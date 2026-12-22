@@ -19,6 +19,9 @@ export default function HomePage() {
         <li>
           <a href="/admin/modules">Modules</a>
         </li>
+        <li>
+          <a href="/admin/jobs">Background jobs</a>
+        </li>
       </ul>
     </>
   );

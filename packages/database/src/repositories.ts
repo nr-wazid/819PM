@@ -28,8 +28,11 @@ import type {
   EnqueueJobInput,
   EnqueueJobResult,
   InstallClaimRecord,
+  JobAttemptRecord,
   JobRecord,
+  JobRetryOutcome,
   JobState,
+  JobWithAttempts,
   OutboxInput,
   OutboxRecord,
   ProbeRecord,
@@ -694,6 +697,63 @@ export function createUnitOfWorkContext(
           RETURNING id
         `);
         return rows.length === 1;
+      },
+
+      async list(input = {}): Promise<readonly JobWithAttempts[]> {
+        const limit = input.limit ?? 100;
+        validateInteger(limit, "limit", 1);
+        if (limit > 200) throw new Error("limit must be <= 200");
+        const stateFilter = input.state ? sql`WHERE state = ${input.state}` : sql``;
+        const jobRows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${JOB_COLUMNS} FROM job
+          ${stateFilter}
+          ORDER BY updated_at DESC, id DESC
+          LIMIT ${limit}
+        `);
+        const jobs = jobRows.map(mapJob);
+        const ids = new Set(jobs.map((job) => job.id));
+        const attemptRows = await session.all<Record<string, unknown>>(
+          sql`SELECT job_id, number, started_at, ended_at, result FROM job_attempt ORDER BY job_id, number`,
+        );
+        const attemptsByJob = new Map<string, JobAttemptRecord[]>();
+        for (const row of attemptRows) {
+          const jobId = String(row.job_id);
+          if (!ids.has(jobId)) continue;
+          const list = attemptsByJob.get(jobId) ?? [];
+          list.push({
+            number: toNumber(row.number, "number"),
+            startedAt: toNumber(row.started_at, "started_at"),
+            endedAt: row.ended_at === null ? null : toNumber(row.ended_at, "ended_at"),
+            result: String(row.result),
+          });
+          attemptsByJob.set(jobId, list);
+        }
+        return jobs.map((job) => ({
+          ...job,
+          attempts: (attemptsByJob.get(job.id) ?? []).sort((a, b) => a.number - b.number),
+        }));
+      },
+
+      async retry(input): Promise<JobRetryOutcome> {
+        validateInteger(input.expectedAttempt, "expectedAttempt", 1);
+        validateInteger(input.at, "at");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          UPDATE job
+          SET state = 'pending', due_at = ${input.at}, lease_until = NULL,
+              updated_at = ${input.at}, revision = revision + 1
+          WHERE id = ${input.jobId} AND state = 'failed' AND attempt = ${input.expectedAttempt}
+          RETURNING id
+        `);
+        if (rows.length === 1) {
+          return { status: "ok", jobId: input.jobId, state: "pending" };
+        }
+        const existing = await session.all<Record<string, unknown>>(sql`
+          SELECT state, attempt FROM job WHERE id = ${input.jobId} LIMIT 1
+        `);
+        const row = existing[0];
+        if (!row) return { status: "not_found" };
+        if (String(row.state) !== "failed") return { status: "not_retryable" };
+        return { status: "stale_attempt" };
       },
     },
 

@@ -51,6 +51,9 @@ export const apiErrorCodeSchema = z.enum([
   "STALE_GENERATION",
   "ROUTE_CONFLICT",
   "MODULE_DISABLED",
+  "JOB_NOT_FOUND",
+  "JOB_NOT_RETRYABLE",
+  "STALE_ATTEMPT",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -256,3 +259,54 @@ export const moduleTransitionResponseSchema = z
 
 export type ModuleListResponse = z.infer<typeof moduleListResponseSchema>;
 export type ModuleTransitionResponse = z.infer<typeof moduleTransitionResponseSchema>;
+
+export const jobAttemptSchema = z
+  .object({
+    number: z.number().int().positive(),
+    startedAt: z.number().int().nonnegative(),
+    endedAt: z.number().int().nonnegative().nullable(),
+    result: z.string().min(1),
+  })
+  .strict();
+
+export const jobSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.string().min(1),
+    dedupeKey: z.string().min(1),
+    dueAt: z.number().int().nonnegative(),
+    priority: z.number().int(),
+    state: z.enum(["pending", "leased", "completed", "failed", "cancelled"]),
+    leaseUntil: z.number().int().nonnegative().nullable(),
+    fence: z.number().int().nonnegative(),
+    attempt: z.number().int().nonnegative(),
+    trace: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+    attempts: z.array(jobAttemptSchema),
+    retryable: z.boolean(),
+  })
+  .strict();
+
+export const jobListResponseSchema = z
+  .object({
+    jobs: z.array(jobSummarySchema),
+  })
+  .strict();
+
+export const jobRetryRequestSchema = z
+  .object({
+    expectedAttempt: z.number().int().positive(),
+  })
+  .strict();
+
+export const jobRetryResponseSchema = z
+  .object({
+    jobId: z.string().min(1),
+    state: z.enum(["pending", "leased", "completed", "failed", "cancelled"]),
+  })
+  .strict();
+
+export type JobListResponse = z.infer<typeof jobListResponseSchema>;
+export type JobRetryResponse = z.infer<typeof jobRetryResponseSchema>;

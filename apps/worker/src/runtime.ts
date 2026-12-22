@@ -169,6 +169,17 @@ async function finalizeExportJob(input: {
         now: input.now,
         result: "denied",
       });
+      await tx.outbox.append({
+        aggregateType: "job",
+        aggregateId: locked.id,
+        streamSequence: input.claimed.job.fence,
+        eventType: "job.exhausted",
+        eventVersion: 1,
+        occurredAt: input.now,
+        trace: locked.trace,
+        payload: { jobId: locked.id, kind: locked.kind },
+        availableAt: input.now,
+      });
       await tx.audit.append({
         actorKey: `worker:${input.workerId}`,
         action: "export.denied",
@@ -297,6 +308,19 @@ async function finalizeFailure(input: {
       now: input.now,
       result: "error",
     });
+    if (!retry) {
+      await tx.outbox.append({
+        aggregateType: "job",
+        aggregateId: locked.id,
+        streamSequence: input.claimed.job.fence,
+        eventType: "job.exhausted",
+        eventVersion: 1,
+        occurredAt: input.now,
+        trace: locked.trace,
+        payload: { jobId: locked.id, kind: locked.kind },
+        availableAt: input.now,
+      });
+    }
     await tx.audit.append({
       actorKey: `worker:${input.workerId}`,
       action: "health.check",

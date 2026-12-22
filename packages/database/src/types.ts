@@ -36,6 +36,23 @@ export interface EnqueueJobInput {
   readonly now: number;
 }
 
+export interface JobAttemptRecord {
+  readonly number: number;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly result: string;
+}
+
+export interface JobWithAttempts extends JobRecord {
+  readonly attempts: readonly JobAttemptRecord[];
+}
+
+export type JobRetryOutcome =
+  | { readonly status: "ok"; readonly jobId: string; readonly state: "pending" }
+  | { readonly status: "not_found" }
+  | { readonly status: "not_retryable" }
+  | { readonly status: "stale_attempt" };
+
 export interface EnqueueJobResult {
   readonly job: JobRecord;
   readonly created: boolean;
@@ -219,6 +236,8 @@ export interface UnitOfWorkContext {
     lockLeased(input: { jobId: string; fence: number; now: number }): Promise<JobRecord | null>;
     complete(input: { jobId: string; fence: number; now: number }): Promise<boolean>;
     fail(input: { jobId: string; fence: number; now: number; retryAt?: number }): Promise<boolean>;
+    list(input?: { state?: JobState; limit?: number }): Promise<readonly JobWithAttempts[]>;
+    retry(input: { jobId: string; expectedAttempt: number; at: number }): Promise<JobRetryOutcome>;
   };
   readonly attempts: {
     finish(input: { jobId: string; number: number; now: number; result: string }): Promise<void>;

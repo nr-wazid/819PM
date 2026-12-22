@@ -1,0 +1,48 @@
+$ biome check .
+apps/web/src/http/app.ts:576:13 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    574 │       const result = await runtime.database.transaction(async (tx) => {
+    575 │         const activation = await tx.modules.getActivation("exports");
+  > 576 │         if (!activation || activation.state !== "active") return { status: "disabled" as const };
+        │             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    577 │         const snapshot = await tx.policy.getSnapshot();
+    578 │         const decision = evaluatePolicy(snapshot, {
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     574  574 │         const result = await runtime.database.transaction(async (tx) => {
+     575  575 │           const activation = await tx.modules.getActivation("exports");
+     576      │ - ········if·(!activation·||·activation.state·!==·"active")·return·{·status:·"disabled"·as·const·};
+          576 │ + ········if·(activation?.state·!==·"active")·return·{·status:·"disabled"·as·const·};
+     577  577 │           const snapshot = await tx.policy.getSnapshot();
+     578  578 │           const decision = evaluatePolicy(snapshot, {
+  
+
+packages/database/src/module-ops.ts:8:3 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+     6 │   ModuleChangedRecord,
+     7 │   ModuleFailureRecord,
+   > 8 │   ModuleManifestRecord,
+       │   ^^^^^^^^^^^^^^^^^^^^
+     9 │   ModuleRecord,
+    10 │   ModuleRequirement,
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+      6   6 │     ModuleChangedRecord,
+      7   7 │     ModuleFailureRecord,
+      8     │ - ··ModuleManifestRecord,
+      9   8 │     ModuleRecord,
+     10   9 │     ModuleRequirement,
+  
+
+Checked 88 files in 57ms. No fixes applied.
+Found 2 warnings.

@@ -13,6 +13,9 @@ import {
   grantChangeRequestSchema,
   grantChangeResponseSchema,
   installationResponseSchema,
+  jobListResponseSchema,
+  jobRetryRequestSchema,
+  jobRetryResponseSchema,
   moduleListResponseSchema,
   moduleTransitionRequestSchema,
   moduleTransitionResponseSchema,
@@ -1021,6 +1024,219 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         false,
       );
       c.header(TRACE_HEADER, errorTrace);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/jobs", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const stateParam = c.req.query("state");
+    if (
+      stateParam !== undefined &&
+      !["pending", "leased", "completed", "failed", "cancelled"].includes(stateParam)
+    ) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Invalid job state filter.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const jobs = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "jobs.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.jobs.list(
+          stateParam
+            ? { state: stateParam as "pending" | "leased" | "completed" | "failed" | "cancelled" }
+            : {},
+        );
+      });
+      if (!jobs) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect jobs.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        jobListResponseSchema.parse({
+          jobs: jobs.map((job) => ({
+            id: job.id,
+            kind: job.kind,
+            dedupeKey: job.dedupeKey,
+            dueAt: job.dueAt,
+            priority: job.priority,
+            state: job.state,
+            leaseUntil: job.leaseUntil,
+            fence: job.fence,
+            attempt: job.attempt,
+            trace: job.trace,
+            createdAt: job.createdAt,
+            updatedAt: job.updatedAt,
+            revision: job.revision,
+            attempts: job.attempts.map((attempt) => ({
+              number: attempt.number,
+              startedAt: attempt.startedAt,
+              endedAt: attempt.endedAt,
+              result: attempt.result,
+            })),
+            retryable: job.state === "failed",
+          })),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/jobs/:id/retry", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = jobRetryRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "expectedAttempt must be a positive integer.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const jobId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "jobs.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.jobs.retry({
+          jobId,
+          expectedAttempt: parsed.data.expectedAttempt,
+          at,
+        });
+        if (outcome.status !== "ok") return { kind: "outcome" as const, outcome };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "job.retry",
+          targetKey: `job:${jobId}`,
+          outcome: "success",
+          change: {
+            jobId,
+            expectedAttempt: parsed.data.expectedAttempt,
+            state: "pending",
+            effect: "same_job",
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, jobId: outcome.jobId, state: outcome.state };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate jobs.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "outcome") {
+        if (result.outcome.status === "not_found") {
+          const { traceId: errorTrace, body } = errorBody(
+            "JOB_NOT_FOUND",
+            "That job does not exist.",
+            false,
+          );
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, 404);
+        }
+        if (result.outcome.status === "not_retryable") {
+          const { traceId: errorTrace, body } = errorBody(
+            "JOB_NOT_RETRYABLE",
+            "Only permanently failed jobs can be retried.",
+            false,
+          );
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, 409);
+        }
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_ATTEMPT",
+          "The job changed; refresh before retrying.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        jobRetryResponseSchema.parse({ jobId: result.jobId, state: result.state }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
       return c.json(body, 500);
     }
   });
