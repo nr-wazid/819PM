@@ -1,0 +1,35 @@
+# Validation register
+
+**State at handoff** — documentation reviewed where linked. Every implementation trial below is **unrun**. A vendor integration example establishes a candidate path. It cannot establish this application's compatibility, performance, privacy or operating cost. Recheck the primary source and lock exact versions at the stated point of use. Record evidence using [the packet](specs/testing/packet.md).
+
+## Findings from primary sources
+
+- [Hono's Next.js guide](https://hono.dev/docs/getting-started/nextjs) describes an App Router catch-all. [Better Auth's Next.js integration](https://better-auth.com/docs/integrations/next) and [Drizzle adapter](https://better-auth.com/docs/adapters/drizzle) describe separate setup boundaries. Test non-overlapping routes and session behavior together.
+- [Next.js self-hosting](https://nextjs.org/docs/app/guides/self-hosting) describes per-instance cache behavior. Two running instances need a demonstrated publication and invalidation protocol.
+- [Cloudflare's Next.js guidance](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/) currently presents vinext and also points to OpenNext. The guide identifies vinext as a beta reimplementation. Keep Next.js as the confirmed framework. Compare packaging paths on the real workload and record compatibility before selecting one. Do not automatically substitute a runtime.
+- [D1 batch execution](https://developers.cloudflare.com/d1/worker-api/d1-database/) is managed by D1. Test conditional multi-write invariants. [Cloudflare Queues](https://developers.cloudflare.com/queues/reference/delivery-guarantees/) can deliver duplicates. Preserve durable consumer identities.
+- [RustFS documentation](https://docs.rustfs.com/en) describes its S3 interface. [R2's compatibility matrix](https://developers.cloudflare.com/r2/api/s3/api/) lists operation-level differences. Prove the subset in use on both.
+- [Puck's data reference](https://puckeditor.com/docs/editor/api-reference/data-model/data) defines an editor-specific model. Preserve platform ownership with a lossless adapter. [Aceternity's terms](https://ui.aceternity.com/licence) make the component distribution decision significant. See [procurement rule](TECH_STACK.md).
+
+## Ordered experiments
+
+| ID and timing | What to prove | If it fails |
+| --- | --- | --- |
+| V01 · R01/K01 | Record supported runtime, package manager, dependency versions, lockfile, provenance and license ledger. Clean install twice and build the same source under the recorded toolchain. | Pin the compatible set. Quarantine questionable assets. Keep untested Bun configurations pending. |
+| V02 · K01/M50 | Production Next.js with embedded Hono, route precedence, auth cookies, trusted host, typed errors and health. Sign in, revoke and recover with the chosen Drizzle adapter on both databases. | Separate routing or adapter concerns within the web application. Keep the failing path unverified. |
+| V03 · K02/M17 | Empty and upgrade migrations, enforced references, unique constraints, atomic rollback, restore and [concurrent writes](specs/database/transactions.md) on real SQLite and PostgreSQL. | Fix the dialect strategy and repeat using independent connections. Never weaken a business invariant. |
+| V04 · K02 and each critical write | Early Workers packaging and D1 exercise. Prove losing writes cause no event, false confirmation or partial reservation. Repeat on the actual serverless target before qualification. | Keep the failing pairing open. Test the separate PostgreSQL path. No D1 equivalence claim. |
+| V05 · K03/M55 | Kill workers before and after commit, repeat dispatch, expire a lease, fail the broker and reconcile uncertain effects. Test all queue adapters. | Keep database obligations recoverable. Block unsafe external retries. |
+| V06 · before M04 | Upload, inspect, transform, multipart retry, quota, private revocation, restore and copy on RustFS and R2. Verify native image handling on each runtime. | Qualify the supported operations only. Choose an approved isolated worker for heavy jobs where necessary. |
+| V07 · before scaling M02 | Puck round-trip of a nested, localized, bound and responsive page with keyboard moves, undo, unsupported component version and controlled styles. Review redistribution and bundle output. | Fix adapter gaps or isolate the unsupported editor path. Keep the document format portable. |
+| V08 · M01/M07 | Two nodes with a warm cache, stale external index and competing publishes. Confirm no mixed revisions, private results or cached withdrawn content. | Serve an authorized origin projection. Disable unsafe caching or search configuration until fixed. |
+| V09 · before M23–M27, M36 | Real test destination or provider sandbox. Confirm delivery semantics, callbacks, scopes, timeout, duplicate, expiry, cancellation and reconciliation. Verify channels independently. | Report only local or provider-specific evidence. Keep unsupported sends disabled and continue other providers. |
+| V10 · before sensitive or externally shared use | Inventory applicable jurisdictions, data classes, consent, messaging policies, processor terms, retention, signature and invoice requirements. Exercise export, withdrawal, deletion and recovery with synthetic data. | Restrict the affected use. Seek qualified review for consequential unresolved rules. Avoid compliance claims. |
+| V11 · M17/M27/M40 | Prove ambiguous clock handling, no traffic scheduler, stream reconnect, cursor gaps, revoked subscriptions and replayed automation over actual runtimes. | Use authorized polling where needed. Record any unproven persistent transport separately. |
+| V12 · M41/M42/M48 | Reconcile reports to facts, test suppression and capture boundaries, approvals, provider isolation and revoked knowledge. | Disable affected collection or tools. Retain manual workflows. |
+| V13 · before each deployment claim | Compare full built journeys on the declared OS, runtime, database, storage and workers. Include representative data, performance, outage, upgrade, clean restore and isolation. | Record exact failures and retest. Never extrapolate VPS density or pricing from the shared conversation. |
+| V14 · K01 through Q4 | Independent verifier uses the original checks, exact artifact, execution counts, controlled negative example and traceable result. Confirm a deliberately incorrect fixture is rejected. | Mark results locally proven at most. Protect the runner and baseline before admitting a release. |
+
+## Evidence-based sizing
+
+Run cold and warm workloads with recorded page mix, object sizes, concurrency, branch and worker counts. Measure memory, CPU, storage operations, job delay, database contention, response percentiles and errors. Increase load until the agreed threshold is missed. Record headroom and recovery behavior. Estimate hosting from measured usage and current provider terms including backups, storage, delivery and management. Treat earlier illustrative prices, server densities and quotas as unverified.

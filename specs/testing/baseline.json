@@ -1,0 +1,2760 @@
+{
+  "format": 1,
+  "purpose": "Proposed acceptance scope only. Contains no test results. Verify against a separately retained trusted copy.",
+  "order_rule": "Start after K03, honor phase gates and each requires list. Work on eligible increments in queue order. Revisit by the named phase. Check cross-cutting obligations separately.",
+  "counts": {
+    "capabilities": 62,
+    "increments": 189,
+    "observations": 310
+  },
+  "quality_checks": [
+    "Q-A",
+    "Q-B",
+    "Q-C",
+    "Q-D",
+    "Q-E",
+    "Q-F",
+    "Q-G",
+    "Q-H"
+  ],
+  "review_perspectives": [
+    "First-time visitor",
+    "Returning customer",
+    "Other affected person",
+    "Mobile, keyboard, screen reader and low vision users",
+    "Different locale or connection",
+    "Owner and manager",
+    "Reception, staff or assignee",
+    "Restricted or departing staff",
+    "Editor, designer or translator",
+    "Campaign or service operator",
+    "Finance and records",
+    "Privacy and safety",
+    "Support and on-call operator",
+    "Installer or hosting operator",
+    "Engineer and maintainer",
+    "Integration, workflow or AI caller",
+    "Independent reviewer"
+  ],
+  "validations": [
+    "V01",
+    "V02",
+    "V03",
+    "V04",
+    "V05",
+    "V06",
+    "V07",
+    "V08",
+    "V09",
+    "V10",
+    "V11",
+    "V12",
+    "V13",
+    "V14"
+  ],
+  "phase_gates": [
+    {
+      "phase": 1,
+      "join": "X1",
+      "journey": "J1"
+    },
+    {
+      "phase": 2,
+      "join": "X2",
+      "journey": "J2"
+    },
+    {
+      "phase": 3,
+      "join": "X3",
+      "journey": "J3"
+    },
+    {
+      "phase": 4,
+      "join": "X4",
+      "journey": "J4"
+    },
+    {
+      "phase": 5,
+      "join": "X5",
+      "journey": "J5"
+    },
+    {
+      "phase": 6,
+      "join": "X6",
+      "journey": "J6"
+    },
+    {
+      "phase": 7,
+      "join": "X7",
+      "journey": "J7"
+    },
+    {
+      "phase": 8,
+      "join": "X8",
+      "journey": "J8"
+    }
+  ],
+  "non_module_assignments": [
+    "R01",
+    "R02",
+    "R03",
+    "K01",
+    "K02",
+    "K03",
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4"
+  ],
+  "modules": [
+    {
+      "module": "M50",
+      "name": "Authentication",
+      "source": "specs/modules/50-authentication.md",
+      "first_phase": 1,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M50.A",
+          "requires": [
+            "K03"
+          ],
+          "outcome": "An installer claims the sole initial owner account and signs back in after a restart."
+        },
+        {
+          "id": "M50.B",
+          "requires": [
+            "M50.A",
+            "M49.A"
+          ],
+          "outcome": "Enable passwordless links and password recovery through configured mail. An expired or reused link fails."
+        },
+        {
+          "id": "M50.C",
+          "requires": [
+            "M50.A",
+            "M53.A"
+          ],
+          "outcome": "Enrol MFA with recovery codes. Confirm a used code cannot grant a second session and recovery is audited."
+        }
+      ],
+      "required_observations": {
+        "M50-1": "Claim, sign out, restart and log in to the same account.",
+        "M50-2": "Race two valid claims. Exactly one initial owner exists.",
+        "M50-3": "Revoke one session on a second device. Its next private read fails.",
+        "M50.F-U": "Recover access without exposing whether someone else has an account.",
+        "M50.F-S": "Race initial owner setup, then ensure a recovered account's old session is invalid."
+      }
+    },
+    {
+      "module": "M51",
+      "name": "Authorization",
+      "source": "specs/modules/51-authorization.md",
+      "first_phase": 1,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M51.A",
+          "requires": [
+            "M50.A"
+          ],
+          "outcome": "An owner grants a receptionist access to one branch and can revoke it immediately."
+        },
+        {
+          "id": "M51.B",
+          "requires": [
+            "M51.A",
+            "M19.A",
+            "M13.A"
+          ],
+          "outcome": "Implement self, assigned, location and business scopes. A portal subject cannot read a sibling record by changing the ID."
+        },
+        {
+          "id": "M51.C",
+          "requires": [
+            "M51.A",
+            "M07.A",
+            "M16.A"
+          ],
+          "outcome": "Add field masks and scoped service identities. A masked column stays absent from exports, search snippets and events."
+        }
+      ],
+      "required_observations": {
+        "M51-1": "A branch grant permits a matching read and excludes all other branches from results and counts.",
+        "M51-2": "Two owners removing each other leave at least one.",
+        "M51-3": "A queued export started before revocation cannot deliver afterward.",
+        "M51.F-U": "See what a staff role can do at one location before applying it.",
+        "M51.F-S": "Revoke an active user's scope and inspect counts, exports, live streams and queued work."
+      }
+    },
+    {
+      "module": "M53",
+      "name": "Security",
+      "source": "specs/modules/53-security.md",
+      "first_phase": 1,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M53.A",
+          "requires": [
+            "M51.A"
+          ],
+          "outcome": "An owner can reconstruct who changed access and when without reading anyone's private content."
+        },
+        {
+          "id": "M53.B",
+          "requires": [
+            "M53.A"
+          ],
+          "outcome": "Add login throttles, session warnings and incident acknowledgement. Repeated failures yield one updatable alert."
+        },
+        {
+          "id": "M53.C",
+          "requires": [
+            "M53.A",
+            "M04.A",
+            "M38.A"
+          ],
+          "outcome": "Enforce the upload policy at M04 and M38. Quarantined content has no public URL or preview."
+        }
+      ],
+      "required_observations": {
+        "M53-1": "A role change shows actor, target, outcome and matching trace.",
+        "M53-2": "A user without audit rights gets no rows or counts.",
+        "M53-3": "Force audit persistence failure and observe unchanged grants.",
+        "M53.F-U": "Find the reason for an access change without seeing confidential field values.",
+        "M53.F-S": "Force a sensitive audit write to fail and verify the corresponding change was rolled back."
+      }
+    },
+    {
+      "module": "M54",
+      "name": "Module management",
+      "source": "specs/modules/54-modules.md",
+      "first_phase": 1,
+      "revisit_by": 7,
+      "increments": [
+        {
+          "id": "M54.A",
+          "requires": [
+            "M51.A",
+            "M53.A"
+          ],
+          "outcome": "An owner enables a capability with known dependencies and sees what disabling it affects."
+        },
+        {
+          "id": "M54.B",
+          "requires": [
+            "M54.A",
+            "M01.A"
+          ],
+          "outcome": "Refuse disable while live actions require the module. After replacement, pending work pauses and stale workers stop."
+        },
+        {
+          "id": "M54.C",
+          "requires": [
+            "M54.A",
+            "M60.A"
+          ],
+          "outcome": "Validate third-party manifests with M60. Reject undeclared capabilities before activation."
+        }
+      ],
+      "required_observations": {
+        "M54-1": "Enable a dependent feature and observe its registered routes once.",
+        "M54-2": "Reject a cycle with the exact dependency path.",
+        "M54-3": "Re-enable after a failed transition and recover retained configuration without duplicate registrations.",
+        "M54.F-U": "See which published action prevents disabling a feature.",
+        "M54.F-S": "Disable and re-enable after draining. Verify stale worker generation, route and search registration."
+      }
+    },
+    {
+      "module": "M55",
+      "name": "Background jobs",
+      "source": "specs/modules/55-jobs.md",
+      "first_phase": 1,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M55.A",
+          "requires": [
+            "M53.A",
+            "M54.A"
+          ],
+          "outcome": "A scheduled operation runs after a process restart even if no visitor returns."
+        },
+        {
+          "id": "M55.B",
+          "requires": [
+            "M55.A"
+          ],
+          "outcome": "Add recurring schedules, cancellation, timeouts and concurrency caps. A missed recurrence follows its recorded catch-up policy."
+        },
+        {
+          "id": "M55.C",
+          "requires": [
+            "M55.A"
+          ],
+          "outcome": "Run the same crash and duplicate-delivery suite against BullMQ and Cloudflare Queues."
+        }
+      ],
+      "required_observations": {
+        "M55-1": "Stop a worker before a due time and restart after it. One persisted effect appears.",
+        "M55-2": "An old lease cannot acknowledge over a newer attempt.",
+        "M55-3": "A permanent failure stops retrying and an authorized operator can resolve it.",
+        "M55.F-U": "Know whether a retry will send again or resume unfinished work.",
+        "M55.F-S": "Let a lease expire while the old worker is finishing and check the fencing result."
+      }
+    },
+    {
+      "module": "M52",
+      "name": "Privacy",
+      "source": "specs/modules/52-privacy.md",
+      "first_phase": 1,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M52.A",
+          "requires": [
+            "M51.A",
+            "M53.A",
+            "M55.A"
+          ],
+          "outcome": "A visitor can withdraw a purpose-specific choice and see the decision take effect immediately."
+        },
+        {
+          "id": "M52.B",
+          "requires": [
+            "M52.A",
+            "M16.A"
+          ],
+          "outcome": "Verify request identity and compile a scoped export via module contributors. Its private link expires."
+        },
+        {
+          "id": "M52.C",
+          "requires": [
+            "M52.A",
+            "M58.A"
+          ],
+          "outcome": "Exercise retention, deletion, holds and restore-time erasure replay. A preserved invoice does not revive marketing consent."
+        }
+      ],
+      "required_observations": {
+        "M52-1": "Reject analytics, reload and observe no analytics collection.",
+        "M52-2": "A stale policy cannot silently grant new purposes.",
+        "M52-3": "A withdrawal before a scheduled send suppresses that delivery only for the affected purpose.",
+        "M52.F-U": "Decline optional processing without losing access to booking.",
+        "M52.F-S": "Merge contacts, withdraw permission, restore a snapshot and check suppression."
+      }
+    },
+    {
+      "module": "M57",
+      "name": "System health",
+      "source": "specs/modules/57-health.md",
+      "first_phase": 1,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M57.A",
+          "requires": [
+            "M55.A"
+          ],
+          "outcome": "An operator can tell whether requests and scheduled work are being served."
+        },
+        {
+          "id": "M57.B",
+          "requires": [
+            "M57.A",
+            "M58.A"
+          ],
+          "outcome": "Add storage quota, backup age, uptime and provider probes. Simulate a timeout without hanging readiness."
+        },
+        {
+          "id": "M57.C",
+          "requires": [
+            "M57.A",
+            "M49.A"
+          ],
+          "outcome": "Correlate request, job and provider timings. A diagnostic export omits addresses and configuration secrets."
+        }
+      ],
+      "required_observations": {
+        "M57-1": "Stop the worker. The oldest due job ages and an incident opens.",
+        "M57-2": "An email outage leaves ordinary page delivery ready.",
+        "M57-3": "Recovery closes the same incident with a duration.",
+        "M57.F-U": "Tell a stale health check from a healthy one at a glance.",
+        "M57.F-S": "Interrupt one optional provider and check readiness, public output and incident recovery."
+      }
+    },
+    {
+      "module": "M56",
+      "name": "Notifications",
+      "source": "specs/modules/56-notifications.md",
+      "first_phase": 1,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M56.A",
+          "requires": [
+            "M51.A",
+            "M55.A",
+            "M57.A"
+          ],
+          "outcome": "Staff receive actionable warnings in the application even without external messaging."
+        },
+        {
+          "id": "M56.B",
+          "requires": [
+            "M56.A",
+            "M16.A",
+            "M17.A",
+            "M39.A"
+          ],
+          "outcome": "Add business alerts for new leads, due tasks and appointment changes. A replay leaves counts stable."
+        },
+        {
+          "id": "M56.C",
+          "requires": [
+            "M56.A",
+            "M23.A",
+            "M24.A"
+          ],
+          "outcome": "Add optional digests via M23 or M24. Channel failure preserves the in-app warning."
+        }
+      ],
+      "required_observations": {
+        "M56-1": "One health event delivered twice yields one unread item for each entitled operator.",
+        "M56-2": "Reading another user's notice changes no state.",
+        "M56-3": "Reconnect by polling and recover all missed items.",
+        "M56.F-U": "Read an alert on one device and see the count settle on another.",
+        "M56.F-S": "Remove the recipient's permission before opening a notification and inspect the deep link."
+      }
+    },
+    {
+      "module": "M49",
+      "name": "Integrations",
+      "source": "specs/modules/49-integrations.md",
+      "first_phase": 1,
+      "revisit_by": 7,
+      "increments": [
+        {
+          "id": "M49.A",
+          "requires": [
+            "M51.A",
+            "M53.A",
+            "M55.A",
+            "M57.A"
+          ],
+          "outcome": "An operator can connect a provider, test its actual capability and revoke it cleanly."
+        },
+        {
+          "id": "M49.B",
+          "requires": [
+            "M49.A"
+          ],
+          "outcome": "Add scoped API credentials, rotation and signed outbound subscriptions. A retry keeps the event ID and reports final disposition."
+        },
+        {
+          "id": "M49.C",
+          "requires": [
+            "M49.A",
+            "M15.C",
+            "M23.C",
+            "M24.A",
+            "M25.A",
+            "M36.C"
+          ],
+          "outcome": "Qualify each channel, payments, calendars, maps and advertising separately. Unsupported operations stay unavailable with an explanation."
+        }
+      ],
+      "required_observations": {
+        "M49-1": "A configured test provider reports its actual scopes.",
+        "M49-2": "An invalid inbound proof creates no business effect.",
+        "M49-3": "Replayed provider IDs and disconnected queued calls cause no duplicate actions.",
+        "M49.F-U": "Distinguish a connected account from one with insufficient permission.",
+        "M49.F-S": "Rotate the connection during scheduled work. Check traces and affected actions."
+      }
+    },
+    {
+      "module": "M13",
+      "name": "Business profile",
+      "source": "specs/modules/13-business-profile.md",
+      "first_phase": 2,
+      "revisit_by": 3,
+      "increments": [
+        {
+          "id": "M13.A",
+          "requires": [
+            "M51.A",
+            "M53.A"
+          ],
+          "outcome": "An owner records a branch and its hours once, with an accurate open or closed preview."
+        },
+        {
+          "id": "M13.B",
+          "requires": [
+            "M13.A"
+          ],
+          "outcome": "Add departments and scoped contact overrides. An archived branch leaves historical records readable."
+        },
+        {
+          "id": "M13.C",
+          "requires": [
+            "M13.A",
+            "M17.A"
+          ],
+          "outcome": "Wire M17 conflict review. A closure removes future slots but leaves a paid appointment for staff resolution."
+        }
+      ],
+      "required_observations": {
+        "M13-1": "A holiday overrides Monday's hours at that branch alone.",
+        "M13-2": "Reject 09–12 and 11–13 together without changing saved hours.",
+        "M13-3": "A midnight crossover renders correctly on both dates after reload.",
+        "M13.F-U": "Check an exceptional closing time just after midnight at the correct branch.",
+        "M13.F-S": "Compare bound hours, structured data and available slots after a closure."
+      }
+    },
+    {
+      "module": "M08",
+      "name": "Localization",
+      "source": "specs/modules/08-localization.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M08.A",
+          "requires": [
+            "M13.A"
+          ],
+          "outcome": "An editor defines two locales with independent slugs and explicit fallback."
+        },
+        {
+          "id": "M08.B",
+          "requires": [
+            "M08.A"
+          ],
+          "outcome": "Format money, numbers, dates and visitor versus branch time. A locale switch preserves the amount and instant."
+        },
+        {
+          "id": "M08.C",
+          "requires": [
+            "M08.A",
+            "M01.A"
+          ],
+          "outcome": "Publish right-to-left and long-string fixtures. Switching languages never links to an unpublished revision."
+        }
+      ],
+      "required_observations": {
+        "M08-1": "Different slugs resolve to the same subject with the selected language.",
+        "M08-2": "A fallback loop and duplicate path both fail before save.",
+        "M08-3": "Updating the source during translation preserves the editor's draft and flags a conflict.",
+        "M08.F-U": "Switch language on a detail page without losing the subject or changing its price.",
+        "M08.F-S": "Render right-to-left content across a local midnight with an untranslated optional field."
+      }
+    },
+    {
+      "module": "M04",
+      "name": "Media",
+      "source": "specs/modules/04-media.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M04.A",
+          "requires": [
+            "M53.A",
+            "M55.A"
+          ],
+          "outcome": "A designer uploads a real image, sees a processed thumbnail and reuses the same asset."
+        },
+        {
+          "id": "M04.B",
+          "requires": [
+            "M04.A"
+          ],
+          "outcome": "Add folders, tags, bulk upload, video and file handling. Retry one failed file without duplicating successful peers."
+        },
+        {
+          "id": "M04.C",
+          "requires": [
+            "M04.A",
+            "M01.A"
+          ],
+          "outcome": "Add crop, resize, compression and responsive WebP. Replacing a five-page asset lists all five uses, and rollback retrieves the old bytes."
+        }
+      ],
+      "required_observations": {
+        "M04-1": "Upload an image, reopen it and fetch the recorded thumbnail from storage.",
+        "M04-2": "An oversized or mismatched file never becomes selectable.",
+        "M04-3": "Restart an interrupted transform. One ready variant exists for the recipe.",
+        "M04.F-U": "Retry one failed upload in a batch without losing the other crops.",
+        "M04.F-S": "Restore a release that still references a replaced image and verify its bytes."
+      }
+    },
+    {
+      "module": "M44",
+      "name": "Brand management",
+      "source": "specs/modules/44-brand.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M44.A",
+          "requires": [
+            "M04.A"
+          ],
+          "outcome": "An owner changes one brand token and previews all affected public components."
+        },
+        {
+          "id": "M44.B",
+          "requires": [
+            "M44.A"
+          ],
+          "outcome": "Load an approved font family with weights and icons. Disabled or unlicensed assets cannot be published."
+        },
+        {
+          "id": "M44.C",
+          "requires": [
+            "M44.A",
+            "M01.A"
+          ],
+          "outcome": "Restore an old brand with M01. The public pages and logo revert together while the admin stays unchanged."
+        }
+      ],
+      "required_observations": {
+        "M44-1": "Changing the accent updates inherited buttons while preserving an explicit override.",
+        "M44-2": "Reject a circular alias with the complete chain.",
+        "M44-3": "A missing font falls back safely and is flagged before release.",
+        "M44.F-U": "Change a logo without wiping a deliberate page override.",
+        "M44.F-S": "Inspect font fallback, contrast and historical brand after release rollback."
+      }
+    },
+    {
+      "module": "M03",
+      "name": "CMS",
+      "source": "specs/modules/03-cms.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M03.A",
+          "requires": [
+            "M08.A",
+            "M04.A"
+          ],
+          "outcome": "An editor defines a Treatments collection and creates a validated draft without a database migration."
+        },
+        {
+          "id": "M03.B",
+          "requires": [
+            "M03.A"
+          ],
+          "outcome": "Add rich text, media, repeaters, relations, custom business fields and computed values. Denied fields remain excluded from queries and derived output."
+        },
+        {
+          "id": "M03.C",
+          "requires": [
+            "M03.A"
+          ],
+          "outcome": "Round-trip CSV and JSON with an import report. A failed migration leaves the old schema readable."
+        },
+        {
+          "id": "M03.D",
+          "requires": [
+            "M03.A",
+            "M01.B",
+            "M01.C"
+          ],
+          "outcome": "Publish localized dynamic pages and schedule expiration. A removal clears routes, search and bindings coherently."
+        }
+      ],
+      "required_observations": {
+        "M03-1": "Create two treatments, filter one by a typed price and reopen its draft.",
+        "M03-2": "Concurrent equal unique slugs yield one claim.",
+        "M03-3": "Renaming a field preserves a binding, and deleting it lists affected consumers.",
+        "M03.F-U": "Rename a field without re-entering data on each page.",
+        "M03.F-S": "Compare binding IDs, filter results and export after migration and re-import."
+      }
+    },
+    {
+      "module": "M02",
+      "name": "Studio",
+      "source": "specs/modules/02-studio.md",
+      "first_phase": 2,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M02.A",
+          "requires": [
+            "M03.A",
+            "M44.A"
+          ],
+          "outcome": "An owner edits, reorders and saves a responsive section, then reopens the same design."
+        },
+        {
+          "id": "M02.B",
+          "requires": [
+            "M02.A",
+            "M03.B"
+          ],
+          "outcome": "Bind a nested repeating list and share a section. Mobile overrides leave desktop layout unchanged and edits show all affected pages."
+        },
+        {
+          "id": "M02.C",
+          "requires": [
+            "M02.A",
+            "M62.B",
+            "M60.C"
+          ],
+          "outcome": "Add restricted developer components, scoped CSS and isolated script slots with M62. Preview and live rendering match while editor controls stay isolated."
+        }
+      ],
+      "required_observations": {
+        "M02-1": "Move a card by keyboard, undo, redo and reload. IDs and breakpoint overrides persist.",
+        "M02-2": "A second tab saves from an old base and receives a recoverable conflict.",
+        "M02-3": "A missing field shows its exact node and blocks release.",
+        "M02.F-U": "Reorder with a keyboard, undo twice and keep the intended item selected.",
+        "M02.F-S": "Round-trip an unfamiliar node version without silently deleting its content."
+      }
+    },
+    {
+      "module": "M05",
+      "name": "Navigation",
+      "source": "specs/modules/05-navigation.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M05.A",
+          "requires": [
+            "M08.A",
+            "M51.A"
+          ],
+          "outcome": "An editor orders a bilingual menu and previews a keyboard-operable mobile version."
+        },
+        {
+          "id": "M05.B",
+          "requires": [
+            "M05.A"
+          ],
+          "outcome": "Render dropdowns, mega menus and a compact drawer from one revision. All destinations remain accessible without hover."
+        },
+        {
+          "id": "M05.C",
+          "requires": [
+            "M05.A",
+            "M01.A"
+          ],
+          "outcome": "Rename a linked page in M01. Header and footer resolve its new path in the same release."
+        }
+      ],
+      "required_observations": {
+        "M05-1": "Reorder three items, reload and traverse the mobile menu using keys.",
+        "M05-2": "Dragging a parent below its child leaves the saved tree intact.",
+        "M05-3": "A missing locale target blocks only the affected release until fixed.",
+        "M05.F-U": "Use Escape inside a nested mobile menu and land on its opener.",
+        "M05.F-S": "Change language while deep in navigation and verify every target is public."
+      }
+    },
+    {
+      "module": "M01",
+      "name": "Website engine",
+      "source": "specs/modules/01-website.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M01.A",
+          "requires": [
+            "M02.A",
+            "M05.A",
+            "M55.A"
+          ],
+          "outcome": "An editor publishes one real page and restores its previous revision without redeploying."
+        },
+        {
+          "id": "M01.B",
+          "requires": [
+            "M01.A",
+            "M55.B"
+          ],
+          "outcome": "Schedule publishing, unpublishing and expiration for single pages and whole sites. A missed job rechecks its base."
+        },
+        {
+          "id": "M01.C",
+          "requires": [
+            "M01.A",
+            "M03.B",
+            "M08.A"
+          ],
+          "outcome": "Add localized dynamic routes, canonical redirects, password access, custom errors and dependency-driven refresh. An unauthenticated request cannot use a warmed protected page."
+        }
+      ],
+      "required_observations": {
+        "M01-1": "Two releases and a rollback give the expected public page while the latest draft survives.",
+        "M01-2": "A failed asset render or stale base leaves the old site intact.",
+        "M01-3": "Parallel readers during promotion see complete old or new layouts only.",
+        "M01.F-U": "Open an old bookmark after a slug change and follow it without a loop.",
+        "M01.F-S": "Warm the old page on two nodes, publish a layout change and inspect the pinned header, body and asset versions."
+      }
+    },
+    {
+      "module": "M62",
+      "name": "Website administration",
+      "source": "specs/modules/62-site-admin.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M62.A",
+          "requires": [
+            "M01.A",
+            "M52.A",
+            "M53.A"
+          ],
+          "outcome": "An owner can put the public site into maintenance while retaining authenticated administration."
+        },
+        {
+          "id": "M62.B",
+          "requires": [
+            "M62.A",
+            "M52.A"
+          ],
+          "outcome": "Add legal publication, cookie categories, pixels and opt-out behavior. A declined script never makes a request."
+        },
+        {
+          "id": "M62.C",
+          "requires": [
+            "M62.A",
+            "M06.A"
+          ],
+          "outcome": "Run contrast, alt text, focus and performance diagnostics. Require manual keyboard checks alongside automated findings."
+        }
+      ],
+      "required_observations": {
+        "M62-1": "Maintenance survives restart and an owner can still turn it off.",
+        "M62-2": "A warm public cache cannot bypass closure.",
+        "M62-3": "Reopening restores the previous release without publishing drafts.",
+        "M62.F-U": "Preview a maintenance message and still find a safe way to reopen.",
+        "M62.F-S": "With cached pages and rejected cookies, inspect closure status, script requests and private routes."
+      }
+    },
+    {
+      "module": "M06",
+      "name": "SEO",
+      "source": "specs/modules/06-seo.md",
+      "first_phase": 2,
+      "revisit_by": 2,
+      "increments": [
+        {
+          "id": "M06.A",
+          "requires": [
+            "M01.A",
+            "M13.A",
+            "M62.A"
+          ],
+          "outcome": "An editor publishes metadata and receives a sitemap containing only reachable public URLs."
+        },
+        {
+          "id": "M06.B",
+          "requires": [
+            "M06.A",
+            "M01.A"
+          ],
+          "outcome": "Scan internal links and bounded external references. A dead target lists every referring page."
+        },
+        {
+          "id": "M06.C",
+          "requires": [
+            "M06.A"
+          ],
+          "outcome": "Add social image and search integration previews. Revoking a provider keeps local diagnostics working."
+        }
+      ],
+      "required_observations": {
+        "M06-1": "A published branch page includes matching local schema, alternates and one canonical sitemap entry.",
+        "M06-2": "A private page and redirect do not appear in the sitemap.",
+        "M06-3": "A slow scan of a retired release cannot replace current diagnostics.",
+        "M06.F-U": "See which live page caused a broken-link warning and jump to the offending link.",
+        "M06.F-S": "Compare rendered canonical, alternates, sitemap and robots rules after unpublishing."
+      }
+    },
+    {
+      "module": "M07",
+      "name": "Search",
+      "source": "specs/modules/07-search.md",
+      "first_phase": 2,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M07.A",
+          "requires": [
+            "M01.A",
+            "M51.A",
+            "M52.A",
+            "M55.A"
+          ],
+          "outcome": "Visitors can find a published article while staff can separately find permitted admin destinations."
+        },
+        {
+          "id": "M07.B",
+          "requires": [
+            "M07.A",
+            "M14.A",
+            "M16.A",
+            "M38.A"
+          ],
+          "outcome": "Index services, scoped contacts and permitted document metadata. A portal search never expands into staff search."
+        },
+        {
+          "id": "M07.C",
+          "requires": [
+            "M07.A",
+            "M07.B"
+          ],
+          "outcome": "Compare native, Meilisearch and Typesense for visibility, paging, deletion and reindex. Count opt-in zero results without recording personal terms."
+        }
+      ],
+      "required_observations": {
+        "M07-1": "A published title produces the expected locale result. A draft does not.",
+        "M07-2": "Remove access while an external index is stale. No title, count or suggestion leaks.",
+        "M07-3": "Swap a rebuilt index and replay updates without duplicating hits.",
+        "M07.F-U": "Return from a result and recover query, filters, position and keyboard focus.",
+        "M07.F-S": "Withdraw access while a page of results is open and verify totals also shrink."
+      }
+    },
+    {
+      "module": "M45",
+      "name": "Template library",
+      "source": "specs/modules/45-templates.md",
+      "first_phase": 2,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M45.A",
+          "requires": [
+            "M01.A",
+            "M03.A",
+            "M44.A"
+          ],
+          "outcome": "A designer saves a reusable section and inserts an independent copy with fresh identifiers."
+        },
+        {
+          "id": "M45.B",
+          "requires": [
+            "M45.A"
+          ],
+          "outcome": "Export and import whole website and component bundles in a clean business with different IDs. No original storage keys remain."
+        },
+        {
+          "id": "M45.C",
+          "requires": [
+            "M45.A",
+            "M10.A",
+            "M20.A",
+            "M23.A",
+            "M40.A"
+          ],
+          "outcome": "Apply the same checks to M10 forms, M20 campaigns, M23 emails and M40 workflows. Imported actions start inactive."
+        }
+      ],
+      "required_observations": {
+        "M45-1": "Insert a section twice and edit only one copy.",
+        "M45-2": "A missing dependency reports its path and creates no partial copy.",
+        "M45-3": "Retry an import after interruption and get the previous result.",
+        "M45.F-U": "Import a section twice and edit one copy.",
+        "M45.F-S": "Inspect IDs, object namespaces and external actions after cross-business template transfer."
+      }
+    },
+    {
+      "module": "M46",
+      "name": "Industry presets",
+      "source": "specs/modules/46-presets.md",
+      "first_phase": 2,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M46.A",
+          "requires": [
+            "M45.A",
+            "M54.A",
+            "M13.A"
+          ],
+          "outcome": "An owner chooses a café preset and receives a relevant draft with booking initially hidden."
+        },
+        {
+          "id": "M46.B",
+          "requires": [
+            "M46.A",
+            "M14.A",
+            "M17.A",
+            "M10.A",
+            "M38.A"
+          ],
+          "outcome": "Deliver dental, clinic, café, consultancy, immigration and custom configurations. Each advertises only functional paths from installed modules."
+        },
+        {
+          "id": "M46.C",
+          "requires": [
+            "M46.A",
+            "M17.A",
+            "M16.A"
+          ],
+          "outcome": "Apply a revised preset to a working business. Record conflicts and preserve appointments, contacts and edited content."
+        }
+      ],
+      "required_observations": {
+        "M46-1": "The café shell shows menu-oriented copy and omits booking actions.",
+        "M46-2": "A missing required module leaves configuration unchanged.",
+        "M46-3": "Reapply after a logo edit and preserve the new logo without duplicate pages.",
+        "M46.F-U": "Change the business preset without losing an edited service.",
+        "M46.F-S": "Compare module activation, old references and existing jobs after applying twice."
+      }
+    },
+    {
+      "module": "M47",
+      "name": "Onboarding",
+      "source": "specs/modules/47-onboarding.md",
+      "first_phase": 2,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M47.A",
+          "requires": [
+            "M46.A",
+            "M13.A",
+            "M01.A",
+            "M49.A"
+          ],
+          "outcome": "A newly claimed installation resumes setup and reaches a public page without any paid service."
+        },
+        {
+          "id": "M47.B",
+          "requires": [
+            "M47.A",
+            "M14.A",
+            "M15.A",
+            "M17.A",
+            "M23.A"
+          ],
+          "outcome": "Add service, team, email, booking and domain guidance. An incomplete room assignment points to that service."
+        },
+        {
+          "id": "M47.C",
+          "requires": [
+            "M47.A",
+            "M36.A"
+          ],
+          "outcome": "Reopen readiness after a required provider expires. Existing pages stay available and affected actions explain recovery."
+        }
+      ],
+      "required_observations": {
+        "M47-1": "Leave after hours setup and resume on another device. Release a real page with no provider.",
+        "M47-2": "An unverified hostname cannot be associated with the site.",
+        "M47-3": "Two publish clicks create one setup completion.",
+        "M47.F-U": "Reload setup midway from a second device and find the right next step.",
+        "M47.F-S": "Race two tabs through final setup and inspect actual domain and live-release status."
+      }
+    },
+    {
+      "module": "M61",
+      "name": "Help center",
+      "source": "specs/modules/61-help.md",
+      "first_phase": 2,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M61.A",
+          "requires": [
+            "M47.A",
+            "M54.A"
+          ],
+          "outcome": "An owner opens help for a failed publishing check and returns to the same draft."
+        },
+        {
+          "id": "M61.B",
+          "requires": [
+            "M61.A",
+            "M01.A",
+            "M17.A",
+            "M58.A"
+          ],
+          "outcome": "Add versioned walkthroughs for publishing, receiving a booking and restoring backups. A renamed control cannot trap the user."
+        },
+        {
+          "id": "M61.C",
+          "requires": [
+            "M61.A",
+            "M08.A"
+          ],
+          "outcome": "Localize articles and check every documented route against the release's enabled navigation."
+        }
+      ],
+      "required_observations": {
+        "M61-1": "A broken page reference opens the correct fix and leaves unsaved content intact.",
+        "M61-2": "A disabled module has no linked administrative shortcut.",
+        "M61-3": "Local guides remain usable with external networking disabled.",
+        "M61.F-U": "Exit a walkthrough midway and regain focus on the original control.",
+        "M61.F-S": "Change locale, release and permissions. Check outdated instructions do not link to hidden actions."
+      }
+    },
+    {
+      "module": "M14",
+      "name": "Service catalog",
+      "source": "specs/modules/14-catalog.md",
+      "first_phase": 3,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M14.A",
+          "requires": [
+            "M13.A",
+            "M08.A",
+            "M04.A"
+          ],
+          "outcome": "A café publishes a menu item with a branch price and no booking action."
+        },
+        {
+          "id": "M14.B",
+          "requires": [
+            "M14.A"
+          ],
+          "outcome": "Add categories, service attributes, packages and add-ons. A selected 15-minute extra removes a slot with only base duration left."
+        },
+        {
+          "id": "M14.C",
+          "requires": [
+            "M14.A",
+            "M17.A",
+            "M34.A"
+          ],
+          "outcome": "Wire M17 booking and M34 quote modes. A quote-only amount cannot initiate an unpriced charge."
+        }
+      ],
+      "required_observations": {
+        "M14-1": "Two branches show different menu prices and neither exposes an appointment control.",
+        "M14-2": "Reject a package that contains itself through another package.",
+        "M14-3": "Editing a price refreshes the public listing without changing a prior agreement.",
+        "M14.F-U": "Tell free, from-price and quote-only items apart on a small menu.",
+        "M14.F-S": "Retire a service and open the original agreed price on an existing booking."
+      }
+    },
+    {
+      "module": "M15",
+      "name": "Staff and resources",
+      "source": "specs/modules/15-resources.md",
+      "first_phase": 3,
+      "revisit_by": 3,
+      "increments": [
+        {
+          "id": "M15.A",
+          "requires": [
+            "M14.A",
+            "M49.A"
+          ],
+          "outcome": "A scheduler assigns a qualified employee and a room to an offering at one location."
+        },
+        {
+          "id": "M15.B",
+          "requires": [
+            "M15.A"
+          ],
+          "outcome": "Add rooms, chairs, shared equipment and group capacities. A full room prevents another allocation despite free staff."
+        },
+        {
+          "id": "M15.C",
+          "requires": [
+            "M15.A",
+            "M49.A"
+          ],
+          "outcome": "Sync supported Google and Outlook calendars. A duplicate busy occurrence blocks once and a deleted occurrence releases only its own block."
+        }
+      ],
+      "required_observations": {
+        "M15-1": "The qualified employee and only matching room overlap for exactly two hours.",
+        "M15-2": "A person at another location cannot satisfy the requirement.",
+        "M15-3": "A holiday removes future availability without deleting appointments.",
+        "M15.F-U": "See a holiday and a calendar-sync gap as distinct reasons.",
+        "M15.F-S": "Remove an imported occurrence without removing the staff member's own break."
+      }
+    },
+    {
+      "module": "M16",
+      "name": "CRM",
+      "source": "specs/modules/16-crm.md",
+      "first_phase": 3,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M16.A",
+          "requires": [
+            "M51.A",
+            "M52.A",
+            "M53.A"
+          ],
+          "outcome": "A receptionist recognizes a returning contact and records a new enquiry without merging two people who share a phone."
+        },
+        {
+          "id": "M16.B",
+          "requires": [
+            "M16.A"
+          ],
+          "outcome": "Add configurable stages, lead scoring, staff assignment, dynamic segments and private notes. A reassigned lead leaves the former restricted owner's view."
+        },
+        {
+          "id": "M16.C",
+          "requires": [
+            "M16.A",
+            "M52.B"
+          ],
+          "outcome": "Import and export multiple channels, tags and custom fields with per-row outcomes. Bulk changes recheck each target and audit skips."
+        }
+      ],
+      "required_observations": {
+        "M16-1": "Two visits by a verified subject show two activities on one contact.",
+        "M16-2": "A shared family phone produces a review task and no automatic merge.",
+        "M16-3": "Replay a form event after merging. Attribution appears once and the existing opt-out persists.",
+        "M16.F-U": "Open a probable duplicate without accidentally linking a family member.",
+        "M16.F-S": "Merge aliases, replay an event and inspect suppression and note visibility."
+      }
+    },
+    {
+      "module": "M17",
+      "name": "Booking",
+      "source": "specs/modules/17-booking.md",
+      "first_phase": 3,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M17.A",
+          "requires": [
+            "M14.A",
+            "M15.A",
+            "M16.A",
+            "M55.A"
+          ],
+          "outcome": "A visitor reserves one practitioner and room together and sees the same confirmed time as reception."
+        },
+        {
+          "id": "M17.B",
+          "requires": [
+            "M17.A",
+            "M15.B"
+          ],
+          "outcome": "Add group and finite recurring appointments. Preview per-occurrence conflicts over clock changes and commit only the agreed set."
+        },
+        {
+          "id": "M17.C",
+          "requires": [
+            "M17.A",
+            "M10.A",
+            "M36.A",
+            "M23.A"
+          ],
+          "outcome": "Add reminders, approval, intake, deposit and cancellation policies with M10 and M36. Late settlement never reclaims a released slot."
+        },
+        {
+          "id": "M17.D",
+          "requires": [
+            "M17.A",
+            "M62.B"
+          ],
+          "outcome": "Support scoped external embeds. A revoked origin cannot start a new hold."
+        }
+      ],
+      "required_observations": {
+        "M17-1": "Two visitors race for one seat. One confirmation exists after key replay and restart.",
+        "M17-2": "A holiday, break, buffer overlap or expired hold rejects confirmation.",
+        "M17-3": "A failed move keeps the old slot. A successful cancellation frees it even when mail fails.",
+        "M17.F-U": "Lose a slot during checkout and keep contact inputs plus a usable next time.",
+        "M17.F-S": "Force a failed atomic move and reconcile both calendars, old hold, reminder and capacity."
+      }
+    },
+    {
+      "module": "M18",
+      "name": "Queue management",
+      "source": "specs/modules/18-queues.md",
+      "first_phase": 3,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M18.A",
+          "requires": [
+            "M17.A",
+            "M56.A"
+          ],
+          "outcome": "A receptionist checks in a walk-in and calls the next eligible customer exactly once."
+        },
+        {
+          "id": "M18.B",
+          "requires": [
+            "M18.A"
+          ],
+          "outcome": "Add self check-in, skip, recall and branch displays. An old check-in link cannot open a second ticket."
+        },
+        {
+          "id": "M18.C",
+          "requires": [
+            "M18.A",
+            "M23.A",
+            "M24.A"
+          ],
+          "outcome": "Add waitlist channels with M23 and M24. A failed delivery does not mark the offer accepted."
+        }
+      ],
+      "required_observations": {
+        "M18-1": "Walk-in and advance-booked arrivals receive distinct ordered numbers.",
+        "M18-2": "Two desks call the same head concurrently. One wins and the other refreshes.",
+        "M18-3": "Expired invitations release their holds before offering to the next person.",
+        "M18.F-U": "Distinguish a skipped ticket from one still waiting on a public display.",
+        "M18.F-S": "Call next from two desks and replay a late invitation acceptance."
+      }
+    },
+    {
+      "module": "M19",
+      "name": "Customer portal",
+      "source": "specs/modules/19-portal.md",
+      "first_phase": 3,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M19.A",
+          "requires": [
+            "M17.A",
+            "M50.A",
+            "M51.A"
+          ],
+          "outcome": "A verified customer views and moves only their own appointment."
+        },
+        {
+          "id": "M19.B",
+          "requires": [
+            "M19.A",
+            "M50.B"
+          ],
+          "outcome": "Offer passwordless entry and verified profile corrections. An unconfirmed email change cannot transfer access."
+        },
+        {
+          "id": "M19.C",
+          "requires": [
+            "M19.A",
+            "M35.A",
+            "M37.A",
+            "M38.A"
+          ],
+          "outcome": "Integrate M35, M37 and M38. A withdrawn document disappears while an authorized receipt remains readable."
+        }
+      ],
+      "required_observations": {
+        "M19-1": "An authenticated move changes both the customer itinerary and staff calendar.",
+        "M19-2": "A different customer cannot list, download or infer that visit.",
+        "M19-3": "A revoked or reused action link stops working and offers safe reauthentication.",
+        "M19.F-U": "Recover from an expired link and return to the intended appointment safely.",
+        "M19.F-S": "Revoke a shared file while a portal session is open. Check the next fetch and back navigation."
+      }
+    },
+    {
+      "module": "M39",
+      "name": "Tasks",
+      "source": "specs/modules/39-tasks.md",
+      "first_phase": 3,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M39.A",
+          "requires": [
+            "M16.A",
+            "M56.A"
+          ],
+          "outcome": "An assignee completes a follow-up from a contact timeline and clears its reminder."
+        },
+        {
+          "id": "M39.B",
+          "requires": [
+            "M39.A"
+          ],
+          "outcome": "Add recurring follow-ups and escalations. Editing a due date cancels the previous reminder occurrence."
+        },
+        {
+          "id": "M39.C",
+          "requires": [
+            "M39.A",
+            "M40.A"
+          ],
+          "outcome": "Accept M40 task creation keyed by workflow step. A replay cannot duplicate the assignment."
+        }
+      ],
+      "required_observations": {
+        "M39-1": "A completed follow-up disappears from overdue and appears once on the timeline.",
+        "M39-2": "Assignment to someone outside the branch is rejected.",
+        "M39-3": "A scheduled reminder after reassignment never reaches the former assignee.",
+        "M39.F-U": "Change a due time while the next staff member has the task open.",
+        "M39.F-S": "Verify a superseded reminder never fires, including after restart."
+      }
+    },
+    {
+      "module": "M43",
+      "name": "Tracking tools",
+      "source": "specs/modules/43-tracking.md",
+      "first_phase": 4,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M43.A",
+          "requires": [
+            "M01.A",
+            "M52.A"
+          ],
+          "outcome": "A café prints one QR code and can change its destination without replacing the print."
+        },
+        {
+          "id": "M43.B",
+          "requires": [
+            "M43.A"
+          ],
+          "outcome": "Add branded domains, UTM presets and lossless QR export. Resolve a code on two real viewport sizes."
+        },
+        {
+          "id": "M43.C",
+          "requires": [
+            "M43.A",
+            "M20.A",
+            "M41.A"
+          ],
+          "outcome": "Associate M20 campaigns and validated conversion events. Refreshing a receipt does not produce a second conversion."
+        }
+      ],
+      "required_observations": {
+        "M43-1": "Scan a printed code before and after a destination edit. Both reach the intended version.",
+        "M43-2": "A loop or reserved path fails validation.",
+        "M43-3": "A visitor declining measurement reaches the page with no stored touch.",
+        "M43.F-U": "Scan an older printed QR after a destination edit and consent refusal.",
+        "M43.F-S": "Check the destination and absence of optional tracking under disabled analytics."
+      }
+    },
+    {
+      "module": "M10",
+      "name": "Forms",
+      "source": "specs/modules/10-forms.md",
+      "first_phase": 4,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M10.A",
+          "requires": [
+            "M03.A",
+            "M16.A",
+            "M52.A",
+            "M55.A"
+          ],
+          "outcome": "A visitor submits a conditional enquiry once and staff can follow it to the correct lead."
+        },
+        {
+          "id": "M10.B",
+          "requires": [
+            "M10.A",
+            "M38.A"
+          ],
+          "outcome": "Add visual sections, file references, intake and external embeds. Quarantined or foreign uploads cannot be attached."
+        },
+        {
+          "id": "M10.C",
+          "requires": [
+            "M10.A",
+            "M23.A"
+          ],
+          "outcome": "Add spam handling, inbox export and action retries. A failed email replay leaves CRM unchanged."
+        }
+      ],
+      "required_observations": {
+        "M10-1": "A valid two-step submission retried after timeout makes one submission, one activity and one notification intent.",
+        "M10-2": "A missing visible field fails even when the browser skipped its step. Hidden answers are absent in storage.",
+        "M10-3": "An outdated form returns a revision conflict without attaching answers to changed questions.",
+        "M10.F-U": "Correct the first invalid answer without losing later valid answers.",
+        "M10.F-S": "Clear a conditional branch and inspect stored answers, export and automation payload."
+      }
+    },
+    {
+      "module": "M11",
+      "name": "Interactive content",
+      "source": "specs/modules/11-interactive.md",
+      "first_phase": 4,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M11.A",
+          "requires": [
+            "M10.A"
+          ],
+          "outcome": "A consultant offers a versioned questionnaire with an explainable result and optional follow-up."
+        },
+        {
+          "id": "M11.B",
+          "requires": [
+            "M11.A"
+          ],
+          "outcome": "Support quizzes, calculators, eligibility branches and weighted answers. A price estimate displays the original currency and rounding."
+        },
+        {
+          "id": "M11.C",
+          "requires": [
+            "M11.A"
+          ],
+          "outcome": "Add surveys including satisfaction and recommendation scales. Report valid response counts and exclude unanswered items from denominators."
+        }
+      ],
+      "required_observations": {
+        "M11-1": "A score at the configured threshold takes the documented inclusive branch.",
+        "M11-2": "An invalid divisor yields a field error instead of a fabricated amount.",
+        "M11-3": "Editing the rubric leaves an earlier saved result reproducible.",
+        "M11.F-U": "See assumptions and rounding before relying on a calculator result.",
+        "M11.F-S": "Evaluate both edges of a range and compare displayed and persisted answers."
+      }
+    },
+    {
+      "module": "M09",
+      "name": "Engagement",
+      "source": "specs/modules/09-engagement.md",
+      "first_phase": 4,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M09.A",
+          "requires": [
+            "M01.A",
+            "M10.A",
+            "M43.A",
+            "M52.A"
+          ],
+          "outcome": "An owner schedules a targeted promotion from admin without opening Studio or editing a page."
+        },
+        {
+          "id": "M09.B",
+          "requires": [
+            "M09.A"
+          ],
+          "outcome": "Add load, delay, scroll, inactivity, click and exit triggers, UTM rules, cooldowns and session or visitor caps. A hidden tab cannot count as a view."
+        },
+        {
+          "id": "M09.C",
+          "requires": [
+            "M09.A",
+            "M29.A",
+            "M12.A",
+            "M22.A"
+          ],
+          "outcome": "Bind widgets, real review statistics, countdowns and experiment variants. Missing offers or expired timers cannot claim a discount."
+        }
+      ],
+      "required_observations": {
+        "M09-1": "A weekend mobile banner appears on the targeted landing page only and stops at local end time.",
+        "M09-2": "Two eligible popups yield one winner. Dismissal survives navigation for its permitted window.",
+        "M09-3": "Pausing a creative prevents a pending delayed trigger from displaying.",
+        "M09.F-U": "Dismiss an offer on a phone without covering the main booking action.",
+        "M09.F-S": "Change campaign status while a timer is pending and verify no hidden impression."
+      }
+    },
+    {
+      "module": "M21",
+      "name": "Funnels",
+      "source": "specs/modules/21-funnels.md",
+      "first_phase": 4,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M21.A",
+          "requires": [
+            "M43.A",
+            "M10.A",
+            "M17.A"
+          ],
+          "outcome": "A manager follows a landing-page visit through an enquiry to a confirmed booking."
+        },
+        {
+          "id": "M21.B",
+          "requires": [
+            "M21.A",
+            "M11.A"
+          ],
+          "outcome": "Support quiz branches and alternative landing paths. A draft dead end cannot activate."
+        },
+        {
+          "id": "M21.C",
+          "requires": [
+            "M21.A",
+            "M40.A",
+            "M23.A"
+          ],
+          "outcome": "Add consented abandoned-booking recovery. No message goes out after a completed booking or withdrawal."
+        }
+      ],
+      "required_observations": {
+        "M21-1": "A verified enquiry and booking complete the same permitted journey.",
+        "M21-2": "Reloading a confirmation page alone cannot convert it.",
+        "M21-3": "A late confirmation cancels pending abandonment follow-up.",
+        "M21.F-U": "Navigate back one step without losing answers or being counted twice.",
+        "M21.F-S": "Receive confirmation after inactivity and cancel a queued recovery message."
+      }
+    },
+    {
+      "module": "M22",
+      "name": "Promotions",
+      "source": "specs/modules/22-promotions.md",
+      "first_phase": 4,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M22.A",
+          "requires": [
+            "M14.A",
+            "M16.A",
+            "M17.A"
+          ],
+          "outcome": "Two customers compete for the final discount and only one can use it."
+        },
+        {
+          "id": "M22.B",
+          "requires": [
+            "M22.A",
+            "M20.A"
+          ],
+          "outcome": "Add packages, service lists, automatic offers and campaign association. Changing the basket invalidates its quote."
+        },
+        {
+          "id": "M22.C",
+          "requires": [
+            "M22.A",
+            "M36.B"
+          ],
+          "outcome": "Integrate refunds with M36. An explicit reversal follows the recorded reuse policy and keeps an audit trail."
+        }
+      ],
+      "required_observations": {
+        "M22-1": "A 12.5 percent offer on 999 minor units saves 125.",
+        "M22-2": "Two concurrent final claims produce one usable reservation.",
+        "M22-3": "Expiring a hold restores capacity once. Replaying consumption never charges the quota twice.",
+        "M22.F-U": "Read why a coupon ceased to apply after changing an add-on.",
+        "M22.F-S": "Race the final use and inspect both reservation release and redemption records."
+      }
+    },
+    {
+      "module": "M20",
+      "name": "Campaigns",
+      "source": "specs/modules/20-campaigns.md",
+      "first_phase": 4,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M20.A",
+          "requires": [
+            "M43.A",
+            "M21.A",
+            "M22.A",
+            "M16.A"
+          ],
+          "outcome": "An owner schedules a landing page and tracked offer with a goal, audience and budget."
+        },
+        {
+          "id": "M20.B",
+          "requires": [
+            "M20.A",
+            "M23.A",
+            "M24.A",
+            "M25.A"
+          ],
+          "outcome": "Add segmented email, SMS, WhatsApp and social calendars with per-channel outcomes. A post-snapshot unsubscribe is respected."
+        },
+        {
+          "id": "M20.C",
+          "requires": [
+            "M20.A",
+            "M41.A",
+            "M36.A"
+          ],
+          "outcome": "Record actual expenses and approved ad integration data. Show cost per lead and return only with valid denominators and matching currency."
+        },
+        {
+          "id": "M20.D",
+          "requires": [
+            "M20.A",
+            "M49.A"
+          ],
+          "outcome": "Support optional public competitor link notes and permitted provider change notices. A failed source displays unknown with last observation."
+        }
+      ],
+      "required_observations": {
+        "M20-1": "An owned-page promotion starts and ends on schedule without a messaging account.",
+        "M20-2": "A removed landing page blocks activation with its identifier.",
+        "M20-3": "A paused campaign restarted after a worker crash does not resend completed recipients.",
+        "M20.F-U": "See local start and end, eligible count and exclusions before launch.",
+        "M20.F-S": "Pause halfway through a batch and reconcile completed, prevented and pending sends."
+      }
+    },
+    {
+      "module": "M12",
+      "name": "Experimentation",
+      "source": "specs/modules/12-experiments.md",
+      "first_phase": 4,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M12.A",
+          "requires": [
+            "M09.A",
+            "M21.A",
+            "M52.A"
+          ],
+          "outcome": "An editor compares two page variants using stable assignment and a predefined conversion."
+        },
+        {
+          "id": "M12.B",
+          "requires": [
+            "M12.A",
+            "M10.A",
+            "M22.A"
+          ],
+          "outcome": "Add headlines, forms and offer experiments. Concurrent tests in an exclusion group never double-assign."
+        },
+        {
+          "id": "M12.C",
+          "requires": [
+            "M12.A",
+            "M41.A"
+          ],
+          "outcome": "Compare attribution windows and render confidence or uncertainty using a reviewed method. No automatic winner from a tiny sample."
+        }
+      ],
+      "required_observations": {
+        "M12-1": "A returning participant sees the same variant and one conversion across refreshes.",
+        "M12-2": "Invalid weights or unpublished content block activation.",
+        "M12-3": "Withdrawing consent stops further measurement and does not affect access to the underlying service.",
+        "M12.F-U": "Preview a variant without entering its audience.",
+        "M12.F-S": "Count a repeated exposure and a conversion before exposure in a controlled dataset."
+      }
+    },
+    {
+      "module": "M23",
+      "name": "Email marketing",
+      "source": "specs/modules/23-email.md",
+      "first_phase": 4,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M23.A",
+          "requires": [
+            "M20.A",
+            "M49.A",
+            "M52.A"
+          ],
+          "outcome": "An owner sends a reviewed newsletter to eligible recipients and can account for each delivery."
+        },
+        {
+          "id": "M23.B",
+          "requires": [
+            "M23.A"
+          ],
+          "outcome": "Add newsletter lists, dynamic audience previews, birthday and seasonal schedules. A changed template cannot alter queued mail."
+        },
+        {
+          "id": "M23.C",
+          "requires": [
+            "M23.A"
+          ],
+          "outcome": "Qualify SMTP and selected API adapters for test, retry and delivery evidence. A timeout after uncertain handoff stays unknown."
+        }
+      ],
+      "required_observations": {
+        "M23-1": "A local mail sink receives one rendered multipart message per eligible target.",
+        "M23-2": "Unsubscribe after scheduling suppresses marketing while an allowed booking notice still works.",
+        "M23-3": "Duplicate bounce events create one suppression and never imply delivery.",
+        "M23.F-U": "Read the plain-text email and unsubscribe without signing into admin.",
+        "M23.F-S": "Compare recipient lists before and after a last-minute opt-out and a bounce."
+      }
+    },
+    {
+      "module": "M24",
+      "name": "SMS and WhatsApp",
+      "source": "specs/modules/24-messaging.md",
+      "first_phase": 4,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M24.A",
+          "requires": [
+            "M20.A",
+            "M49.A",
+            "M52.A"
+          ],
+          "outcome": "Staff can send an authorized appointment reminder through a configured SMS or WhatsApp provider."
+        },
+        {
+          "id": "M24.B",
+          "requires": [
+            "M24.A",
+            "M26.A"
+          ],
+          "outcome": "Support campaigns and replies in M26. Opt-out affects future matching campaigns before the next batch."
+        },
+        {
+          "id": "M24.C",
+          "requires": [
+            "M24.A",
+            "M40.A",
+            "M27.A"
+          ],
+          "outcome": "Add supported missed-call and callback flows. A repeated provider call event generates at most one eligible follow-up."
+        }
+      ],
+      "required_observations": {
+        "M24-1": "A valid reminder reaches the configured provider test environment once.",
+        "M24-2": "Unapproved WhatsApp copy and a suppressed SMS destination cannot send.",
+        "M24-3": "An old accepted callback cannot regress an already delivered message.",
+        "M24.F-U": "Recognize the sender, destination and quiet-hour delay before sending.",
+        "M24.F-S": "Replay delivery and opt-out callbacks in reverse order. Check the next dispatch."
+      }
+    },
+    {
+      "module": "M25",
+      "name": "Social marketing",
+      "source": "specs/modules/25-social.md",
+      "first_phase": 4,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M25.A",
+          "requires": [
+            "M20.A",
+            "M49.A",
+            "M04.A"
+          ],
+          "outcome": "A marketer schedules an approved post for one connected account and receives a real publication reference."
+        },
+        {
+          "id": "M25.B",
+          "requires": [
+            "M25.A"
+          ],
+          "outcome": "Add per-account copy and media validation. Changing an image invalidates earlier approval."
+        },
+        {
+          "id": "M25.C",
+          "requires": [
+            "M25.A",
+            "M41.A"
+          ],
+          "outcome": "Import supported engagement counters with timestamps. Missing provider metrics display unavailable, never invented zeroes."
+        }
+      ],
+      "required_observations": {
+        "M25-1": "A supported test account returns a stable publication reference.",
+        "M25-2": "An expired grant blocks just that account.",
+        "M25-3": "A partial multi-account failure can retry one target without reposting to the others.",
+        "M25.F-U": "Know which account failed and retry only that account.",
+        "M25.F-S": "Reconcile the provider reference after a worker stops between posting and local acknowledgement."
+      }
+    },
+    {
+      "module": "M26",
+      "name": "Unified inbox",
+      "source": "specs/modules/26-inbox.md",
+      "first_phase": 4,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M26.A",
+          "requires": [
+            "M23.A",
+            "M24.A",
+            "M16.A"
+          ],
+          "outcome": "Two staff members can triage a customer conversation without sending competing replies."
+        },
+        {
+          "id": "M26.B",
+          "requires": [
+            "M26.A",
+            "M38.A"
+          ],
+          "outcome": "Add safe file references, notes, templates and filters. Outbound content never includes staff-only notes."
+        },
+        {
+          "id": "M26.C",
+          "requires": [
+            "M26.A",
+            "M27.A"
+          ],
+          "outcome": "Connect M27 live and offline requests. A transfer retains message order and revokes the former restricted agent's view."
+        }
+      ],
+      "required_observations": {
+        "M26-1": "An inbound message appears once and the assigned agent can reply through its original channel.",
+        "M26-2": "Two simultaneous assignment attempts produce one owner and one refreshed view.",
+        "M26-3": "Duplicate inbound delivery leaves unread state unchanged after reading.",
+        "M26.F-U": "Visually distinguish an internal note from a customer reply before pressing Send.",
+        "M26.F-S": "Send a reply during reassignment and inspect who can see and act on the thread afterward."
+      }
+    },
+    {
+      "module": "M27",
+      "name": "Live chat",
+      "source": "specs/modules/27-chat.md",
+      "first_phase": 4,
+      "revisit_by": 7,
+      "increments": [
+        {
+          "id": "M27.A",
+          "requires": [
+            "M26.A",
+            "M52.A"
+          ],
+          "outcome": "A visitor can reconnect to a staffed chat or request a callback when the team is offline."
+        },
+        {
+          "id": "M27.B",
+          "requires": [
+            "M27.A"
+          ],
+          "outcome": "Add live staff replies, queue position and a polling fallback. A transport switch retains unread counts."
+        },
+        {
+          "id": "M27.C",
+          "requires": [
+            "M27.A",
+            "M28.A"
+          ],
+          "outcome": "Add handoff from M28 with source labels. A closed visitor session cannot receive new private replies."
+        }
+      ],
+      "required_observations": {
+        "M27-1": "Disconnect after sending and resume at the previous cursor. Each message appears once in order.",
+        "M27-2": "Another visitor cannot read the thread.",
+        "M27-3": "Staff presence expires and one callback becomes one actionable task.",
+        "M27.F-U": "Switch networks during a conversation without losing the draft or the last message.",
+        "M27.F-S": "Expire staff presence while a visitor is typing. Confirm callback routing and ordering."
+      }
+    },
+    {
+      "module": "M29",
+      "name": "Reputation",
+      "source": "specs/modules/29-reputation.md",
+      "first_phase": 4,
+      "revisit_by": 4,
+      "increments": [
+        {
+          "id": "M29.A",
+          "requires": [
+            "M17.A",
+            "M23.A",
+            "M52.A"
+          ],
+          "outcome": "A completed visit can request feedback and a separate publication grant turns an approved response into a testimonial."
+        },
+        {
+          "id": "M29.B",
+          "requires": [
+            "M29.A",
+            "M04.B"
+          ],
+          "outcome": "Add image and video permission checks via M04. An unapproved attachment stays private."
+        },
+        {
+          "id": "M29.C",
+          "requires": [
+            "M29.A",
+            "M11.C"
+          ],
+          "outcome": "Add supported review source imports and M11 satisfaction surveys. Reimporting the same review cannot inflate rating counts."
+        }
+      ],
+      "required_observations": {
+        "M29-1": "A completed visit yields one request and only approved, consented copy appears online.",
+        "M29-2": "A no-show or expired invitation cannot create a verified review.",
+        "M29-3": "Withdrawing consent removes a cached testimonial and its search entry.",
+        "M29.F-U": "Share private feedback without being featured on the website.",
+        "M29.F-S": "Withdraw testimonial permission, warm an old release and verify every widget hides it."
+      }
+    },
+    {
+      "module": "M38",
+      "name": "Documents",
+      "source": "specs/modules/38-documents.md",
+      "first_phase": 5,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M38.A",
+          "requires": [
+            "M19.A",
+            "M53.A",
+            "M55.A"
+          ],
+          "outcome": "An adviser requests a private file, reviews it and asks for a corrected version."
+        },
+        {
+          "id": "M38.B",
+          "requires": [
+            "M38.A",
+            "M19.A"
+          ],
+          "outcome": "Add deadline reminders and scoped sharing. Revocation takes effect on the next read and survives backup restoration."
+        },
+        {
+          "id": "M38.C",
+          "requires": [
+            "M38.A"
+          ],
+          "outcome": "Add signature evidence tied to signer, time and version. Changing a proposal requires fresh review. Enable regulated uses only after applicable review."
+        }
+      ],
+      "required_observations": {
+        "M38-1": "Upload, reject and replace. Only the accepted version completes the required item.",
+        "M38-2": "A different client and a revoked link cannot read stored bytes.",
+        "M38-3": "A scanner outage keeps a file quarantined until a successful recheck.",
+        "M38.F-U": "Replace one rejected file without re-uploading accepted items.",
+        "M38.F-S": "Restore a snapshot with an old grant and ensure withdrawn access stays revoked."
+      }
+    },
+    {
+      "module": "M34",
+      "name": "Quotes",
+      "source": "specs/modules/34-quotes.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M34.A",
+          "requires": [
+            "M14.A",
+            "M16.A",
+            "M38.A"
+          ],
+          "outcome": "A consultant sends an itemized estimate that a customer can approve exactly once."
+        },
+        {
+          "id": "M34.B",
+          "requires": [
+            "M34.A",
+            "M38.C"
+          ],
+          "outcome": "Add proposal templates, configurable approval requirements and private PDF export. The download matches the reviewed version."
+        },
+        {
+          "id": "M34.C",
+          "requires": [
+            "M34.A",
+            "M35.A",
+            "M19.A"
+          ],
+          "outcome": "Create one M35 order from the accepted revision and expose its customer-safe progress."
+        }
+      ],
+      "required_observations": {
+        "M34-1": "An approved quote retains price and description after catalog edits.",
+        "M34-2": "An expired or superseded link cannot commit an approval.",
+        "M34-3": "Simultaneous acceptance and decline result in one decision.",
+        "M34.F-U": "Compare a revised estimate with the previous offer before agreeing.",
+        "M34.F-S": "Open the obsolete approval link after revision. Check evidence is bound to the final text."
+      }
+    },
+    {
+      "module": "M35",
+      "name": "Service orders",
+      "source": "specs/modules/35-orders.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M35.A",
+          "requires": [
+            "M34.A",
+            "M39.A"
+          ],
+          "outcome": "A service team converts an accepted quote into tracked delivery milestones."
+        },
+        {
+          "id": "M35.B",
+          "requires": [
+            "M35.A",
+            "M38.A"
+          ],
+          "outcome": "Add staff assignment, follow-ups and document blockers. Replacing a required document updates readiness."
+        },
+        {
+          "id": "M35.C",
+          "requires": [
+            "M35.A",
+            "M37.A",
+            "M19.A"
+          ],
+          "outcome": "Connect invoices and public case milestones. Cancelling work never silently refunds money."
+        }
+      ],
+      "required_observations": {
+        "M35-1": "Replay a quote acceptance and observe one order with the original terms.",
+        "M35-2": "Attempting completion with an unmet required milestone returns its name.",
+        "M35-3": "Reopening preserves completion history and private notes stay off the portal.",
+        "M35.F-U": "See what is waiting on you while internal work notes stay hidden.",
+        "M35.F-S": "Reopen a completed order and reconcile downstream tasks, billing and public status."
+      }
+    },
+    {
+      "module": "M36",
+      "name": "Payments",
+      "source": "specs/modules/36-payments.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M36.A",
+          "requires": [
+            "M49.A",
+            "M17.A",
+            "M35.A"
+          ],
+          "outcome": "A customer pays a deposit through a hosted link and staff see one verified settlement."
+        },
+        {
+          "id": "M36.B",
+          "requires": [
+            "M36.A"
+          ],
+          "outcome": "Add full payment, partial and full refunds, expired links and dispute reconciliation. A refund before its capture callback reconciles correctly."
+        },
+        {
+          "id": "M36.C",
+          "requires": [
+            "M36.A"
+          ],
+          "outcome": "Qualify each provider in its sandbox. A lost response after remote creation is reconciled before a new attempt."
+        }
+      ],
+      "required_observations": {
+        "M36-1": "A verified deposit retried after timeout posts once and retains the booking.",
+        "M36-2": "A wrong amount, account or currency never closes the debt.",
+        "M36-3": "Two competing refunds cannot exceed settlement. A late deposit cannot create a second booking.",
+        "M36.F-U": "Return from checkout after a lost connection and see accurate pending status.",
+        "M36.F-S": "Process settlement twice after hold expiry. Check capacity, refund disposition and movements."
+      }
+    },
+    {
+      "module": "M37",
+      "name": "Billing",
+      "source": "specs/modules/37-billing.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M37.A",
+          "requires": [
+            "M36.A",
+            "M35.A"
+          ],
+          "outcome": "An owner issues an invoice and can reconcile a partial payment and the remaining balance."
+        },
+        {
+          "id": "M37.B",
+          "requires": [
+            "M37.A",
+            "M36.B"
+          ],
+          "outcome": "Add refunds, credit notes, adjustments and due reminders. A refund and matching credit leave no phantom debt."
+        },
+        {
+          "id": "M37.C",
+          "requires": [
+            "M37.A"
+          ],
+          "outcome": "Render localized receipts and export to accounting. A historical invoice retains its original address."
+        }
+      ],
+      "required_observations": {
+        "M37-1": "Issue 10000, apply 3000 then 7000. Balance moves to 7000 then zero with two receipts.",
+        "M37-2": "Cross-currency allocation is rejected.",
+        "M37-3": "Replaying the first movement changes neither receipt count nor balance.",
+        "M37.F-U": "Read a receipt on mobile and reconcile printed totals after a partial refund.",
+        "M37.F-S": "Compare seller address, original terms and ledger to a regenerated historical receipt."
+      }
+    },
+    {
+      "module": "M30",
+      "name": "Loyalty",
+      "source": "specs/modules/30-loyalty.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M30.A",
+          "requires": [
+            "M35.A",
+            "M36.A",
+            "M16.A"
+          ],
+          "outcome": "A regular customer earns points for a qualifying visit and redeems a reward once."
+        },
+        {
+          "id": "M30.B",
+          "requires": [
+            "M30.A",
+            "M23.A"
+          ],
+          "outcome": "Add expiry allocation and reminders. Expiring a partly consumed lot removes only its unspent part."
+        },
+        {
+          "id": "M30.C",
+          "requires": [
+            "M30.A"
+          ],
+          "outcome": "Version earning policies and approved manual corrections. New ratios cannot rewrite historical entries."
+        }
+      ],
+      "required_observations": {
+        "M30-1": "A qualifying completed order earns points exactly once after replay.",
+        "M30-2": "Two competing redemptions against one reward balance produce one success.",
+        "M30-3": "A full refund reverses the original earning under its original rule.",
+        "M30.F-U": "See which points expire first and why the displayed balance changed.",
+        "M30.F-S": "Reverse a qualifying order after partial redemption. Check the resulting deficit and history."
+      }
+    },
+    {
+      "module": "M31",
+      "name": "Referrals",
+      "source": "specs/modules/31-referrals.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M31.A",
+          "requires": [
+            "M43.A",
+            "M30.A",
+            "M36.A"
+          ],
+          "outcome": "An existing customer shares a link and earns a reward only after a qualifying referral."
+        },
+        {
+          "id": "M31.B",
+          "requires": [
+            "M31.A"
+          ],
+          "outcome": "Add campaign and partner codes. Attribution remains stable after link expiry for an already eligible purchase."
+        },
+        {
+          "id": "M31.C",
+          "requires": [
+            "M31.A",
+            "M16.A",
+            "M36.B"
+          ],
+          "outcome": "Handle reversals and customer merges. A refunded order cannot leave a newly spendable reward."
+        }
+      ],
+      "required_observations": {
+        "M31-1": "Two links clicked before a first purchase grant one eligible referral reward.",
+        "M31-2": "The same canonical customer on both sides receives none.",
+        "M31-3": "Repeated conversion callbacks cannot duplicate either side's grant.",
+        "M31.F-U": "Give someone a link without revealing your later purchases.",
+        "M31.F-S": "Merge the inviter and recipient before qualification. Verify the reward decision."
+      }
+    },
+    {
+      "module": "M32",
+      "name": "Memberships",
+      "source": "specs/modules/32-memberships.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M32.A",
+          "requires": [
+            "M14.A",
+            "M17.A",
+            "M36.A",
+            "M37.A"
+          ],
+          "outcome": "A customer buys five sessions and can reserve exactly the remaining entitlement."
+        },
+        {
+          "id": "M32.B",
+          "requires": [
+            "M32.A",
+            "M36.B"
+          ],
+          "outcome": "Add auto-renewing plans, payment failure, reminders and end-of-term cancellation. A repeated renewal posts a single period."
+        },
+        {
+          "id": "M32.C",
+          "requires": [
+            "M32.A"
+          ],
+          "outcome": "Support plan version changes on the next period. The old package retains its included services through expiry."
+        }
+      ],
+      "required_observations": {
+        "M32-1": "Five eligible bookings exhaust a five-pack and the sixth fails.",
+        "M32-2": "Two concurrent last-unit reservations cannot both win.",
+        "M32-3": "Cancelling an eligible booking restores the unit once.",
+        "M32.F-U": "See the last included visit and whether cancellation restores it.",
+        "M32.F-S": "Race two redemptions and a renewal callback against the period boundary."
+      }
+    },
+    {
+      "module": "M33",
+      "name": "Gift cards",
+      "source": "specs/modules/33-gift-cards.md",
+      "first_phase": 5,
+      "revisit_by": 5,
+      "increments": [
+        {
+          "id": "M33.A",
+          "requires": [
+            "M36.A",
+            "M37.A"
+          ],
+          "outcome": "A purchaser gives a funded card and a recipient applies part of its value to a service."
+        },
+        {
+          "id": "M33.B",
+          "requires": [
+            "M33.A",
+            "M36.B"
+          ],
+          "outcome": "Add split tender, expiry and permitted reversals. A failed cash leg leaves the card available after reconciliation."
+        },
+        {
+          "id": "M33.C",
+          "requires": [
+            "M33.A"
+          ],
+          "outcome": "Support revocation and authorized replacement. The previous code stops working without duplicating liability."
+        }
+      ],
+      "required_observations": {
+        "M33-1": "Issue 5000 and spend 1200. Reload shows 3800 with one debit.",
+        "M33-2": "Two parallel spends of 3000 from that balance produce only one debit.",
+        "M33-3": "An interrupted order releases reserved value once.",
+        "M33.F-U": "Check a remaining balance without exposing the full code to staff.",
+        "M33.F-S": "Cancel a split payment and verify reserved value can be used exactly once."
+      }
+    },
+    {
+      "module": "M40",
+      "name": "Automation",
+      "source": "specs/modules/40-automation.md",
+      "first_phase": 6,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M40.A",
+          "requires": [
+            "M55.A",
+            "M49.A",
+            "M16.A",
+            "M39.A"
+          ],
+          "outcome": "A staff member creates a follow-up task the next morning when an enquiry remains unassigned."
+        },
+        {
+          "id": "M40.B",
+          "requires": [
+            "M40.A"
+          ],
+          "outcome": "Add approval expiry, cancellation, manual retry and reusable versioned workflows. An edited action invalidates previous approval."
+        },
+        {
+          "id": "M40.C",
+          "requires": [
+            "M40.A",
+            "M24.C",
+            "M29.A",
+            "M32.B"
+          ],
+          "outcome": "Build missed-call, post-service review, renewal and reactivation recipes. Each checks actual send eligibility at execution."
+        }
+      ],
+      "required_observations": {
+        "M40-1": "A worker restart overnight still creates one task for the unchanged lead.",
+        "M40-2": "A lead assigned before waking skips the task. Recursive trigger chains stop with an explanation.",
+        "M40-3": "Duplicate triggers and step retries reuse a single run and effect.",
+        "M40.F-U": "Understand the reason a branch was skipped and safely resume the failed step.",
+        "M40.F-S": "Change permissions and graph version during a delay, then wake the job twice."
+      }
+    },
+    {
+      "module": "M41",
+      "name": "Analytics",
+      "source": "specs/modules/41-analytics.md",
+      "first_phase": 6,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M41.A",
+          "requires": [
+            "M43.A",
+            "M20.A",
+            "M17.A",
+            "M36.A",
+            "M52.A"
+          ],
+          "outcome": "An owner can trace a conversion rate back to the accepted events and time window that produced it."
+        },
+        {
+          "id": "M41.B",
+          "requires": [
+            "M41.A",
+            "M12.A",
+            "M37.A"
+          ],
+          "outcome": "Add website, search, forms, popups, funnels, campaigns, booking, CRM, revenue, staff and retention reports. Reconcile each against the fixture ledger."
+        },
+        {
+          "id": "M41.C",
+          "requires": [
+            "M41.A"
+          ],
+          "outcome": "Add saved reports, comparisons and CSV. Changing branch access also changes a saved report's results."
+        }
+      ],
+      "required_observations": {
+        "M41-1": "Two eligible sessions and one verified conversion show 50 percent with counts.",
+        "M41-2": "Zero eligible sessions show no rate and a reason.",
+        "M41-3": "Replay facts and add a late refund. Rebuilding agrees with incremental totals.",
+        "M41.F-U": "Open a chart as a table and reproduce its numerator and denominator.",
+        "M41.F-S": "Rebuild through a local day boundary and late refund, then compare CSV and totals."
+      }
+    },
+    {
+      "module": "M42",
+      "name": "Behavior analytics",
+      "source": "specs/modules/42-behavior.md",
+      "first_phase": 6,
+      "revisit_by": 6,
+      "increments": [
+        {
+          "id": "M42.A",
+          "requires": [
+            "M41.A",
+            "M52.A",
+            "M62.A"
+          ],
+          "outcome": "An authorized analyst can review consented scroll depth on a public article without collecting typed content."
+        },
+        {
+          "id": "M42.B",
+          "requires": [
+            "M42.A"
+          ],
+          "outcome": "Add click maps and sample thresholds. Changing the page layout never overlays past clicks on new content."
+        },
+        {
+          "id": "M42.C",
+          "requires": [
+            "M42.A",
+            "M52.A",
+            "M04.A"
+          ],
+          "outcome": "Validate opt-in session recording with synthetic sensitive markers. If any marker reaches storage, logs or network payloads, block release."
+        }
+      ],
+      "required_observations": {
+        "M42-1": "A permitted article scroll populates the correct release and viewport bucket.",
+        "M42-2": "A form, customer portal or declined session emits zero interaction payloads.",
+        "M42-3": "Revocation stops capture, clears pending batches and removes linked replay material.",
+        "M42.F-U": "Withdraw consent while still on the article.",
+        "M42.F-S": "Inspect a synthetic marker across network, storage, playback, logs and deletion queues."
+      }
+    },
+    {
+      "module": "M60",
+      "name": "Developer tools",
+      "source": "specs/modules/60-developer.md",
+      "first_phase": 7,
+      "revisit_by": 7,
+      "increments": [
+        {
+          "id": "M60.A",
+          "requires": [
+            "M54.A",
+            "M49.A",
+            "M53.A"
+          ],
+          "outcome": "A developer inspects a real API call and traces its event to a redacted webhook delivery."
+        },
+        {
+          "id": "M60.B",
+          "requires": [
+            "M60.A",
+            "M49.B"
+          ],
+          "outcome": "Add scoped keys, subscription management and explicit retry of a failed delivery. A revoked client stops immediately."
+        },
+        {
+          "id": "M60.C",
+          "requires": [
+            "M60.A",
+            "M54.A"
+          ],
+          "outcome": "Publish SDK contracts for components, routes, admin pages, widgets, actions, providers, permissions and subscribers. An undeclared registration fails without partial installation."
+        }
+      ],
+      "required_observations": {
+        "M60-1": "A real authorized operation appears with its event ID and final webhook result.",
+        "M60-2": "A restricted client cannot see a hidden field through the explorer.",
+        "M60-3": "A failed extension install leaves prior registry and jobs intact.",
+        "M60.F-U": "Copy a real correlation ID and trace the associated event without secret values.",
+        "M60.F-S": "Request a restricted operation through the explorer. Compare grants to the public API."
+      }
+    },
+    {
+      "module": "M48",
+      "name": "AI assistant",
+      "source": "specs/modules/48-assistant.md",
+      "first_phase": 7,
+      "revisit_by": 7,
+      "increments": [
+        {
+          "id": "M48.A",
+          "requires": [
+            "M60.A",
+            "M40.A",
+            "M02.A"
+          ],
+          "outcome": "An authorized owner asks for a homepage change, sees the exact diff and applies it to a draft."
+        },
+        {
+          "id": "M48.B",
+          "requires": [
+            "M48.A",
+            "M20.A",
+            "M41.A"
+          ],
+          "outcome": "Add grounded report explanations, copy and campaign generation. Numbers link to the scoped M41 result and recipients require separate review."
+        },
+        {
+          "id": "M48.C",
+          "requires": [
+            "M48.A"
+          ],
+          "outcome": "Add structured operational tools with explicit approvals for publishing, sending, money and destructive actions. Test provider substitution without changing domain rules."
+        }
+      ],
+      "required_observations": {
+        "M48-1": "Approve a heading edit twice. One draft changes and the live page does not.",
+        "M48-2": "Revoke rights or edit the page after review. Applying the proposal fails with no write.",
+        "M48-3": "A provider timeout retains a recoverable draft and reports no completed action.",
+        "M48.F-U": "Read an exact diff and cancel without changing the draft.",
+        "M48.F-S": "Change the target after review and ensure the previous approval cannot run."
+      }
+    },
+    {
+      "module": "M28",
+      "name": "AI chatbot",
+      "source": "specs/modules/28-chatbot.md",
+      "first_phase": 7,
+      "revisit_by": 7,
+      "increments": [
+        {
+          "id": "M28.A",
+          "requires": [
+            "M27.A",
+            "M48.A",
+            "M07.A"
+          ],
+          "outcome": "A visitor asks about opening hours, receives an answer with a live source or is handed to staff."
+        },
+        {
+          "id": "M28.B",
+          "requires": [
+            "M28.A",
+            "M10.A"
+          ],
+          "outcome": "Enable multilingual retrieval and explicit lead capture. Declining capture leaves help available."
+        },
+        {
+          "id": "M28.C",
+          "requires": [
+            "M28.A",
+            "M26.A",
+            "M27.B"
+          ],
+          "outcome": "Exercise human takeover and recovery after disconnect. A delayed model response cannot interrupt the assigned agent."
+        }
+      ],
+      "required_observations": {
+        "M28-1": "A question about hours cites the published branch page.",
+        "M28-2": "Retracting the only source results in no unsupported answer or private fallback.",
+        "M28-3": "Provider outage or a human request opens one continuing staff conversation.",
+        "M28.F-U": "Request a person in the middle of an automated answer.",
+        "M28.F-S": "Withdraw a knowledge source between retrieval and display and verify handoff without disclosure."
+      }
+    },
+    {
+      "module": "M58",
+      "name": "Backup and recovery",
+      "source": "specs/modules/58-backup.md",
+      "first_phase": 8,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M58.A",
+          "requires": [
+            "M55.A",
+            "M57.A",
+            "M52.A"
+          ],
+          "outcome": "An operator restores a business database and every referenced object onto a clean host."
+        },
+        {
+          "id": "M58.B",
+          "requires": [
+            "M58.A"
+          ],
+          "outcome": "Schedule encrypted off-host copies, rotation and retention. A failed copy cannot prune the last good restore."
+        },
+        {
+          "id": "M58.C",
+          "requires": [
+            "M58.A"
+          ],
+          "outcome": "Migrate SQLite to PostgreSQL and export one managed business to standalone. Compare counts, balances, asset hashes and scoped reads."
+        }
+      ],
+      "required_observations": {
+        "M58-1": "On a fresh host, open the saved public page, private file and pending booking with original references.",
+        "M58-2": "A missing object or key fails verification without changing live data.",
+        "M58-3": "Restored jobs cannot resend an already settled external operation.",
+        "M58.F-U": "Identify the last proven recovery point and what later changes may be missing.",
+        "M58.F-S": "Restore into isolation without delivery credentials and verify every referenced object and balance."
+      }
+    },
+    {
+      "module": "M59",
+      "name": "Update management",
+      "source": "specs/modules/59-updates.md",
+      "first_phase": 8,
+      "revisit_by": 8,
+      "increments": [
+        {
+          "id": "M59.A",
+          "requires": [
+            "M58.A",
+            "M54.A",
+            "M57.A"
+          ],
+          "outcome": "An operator upgrades one installation with a verified recovery point and a compatibility report."
+        },
+        {
+          "id": "M59.B",
+          "requires": [
+            "M59.A"
+          ],
+          "outcome": "Add scheduled checks, offline import and controlled rollout per business. Central outage leaves local management working."
+        },
+        {
+          "id": "M59.C",
+          "requires": [
+            "M59.A",
+            "M58.A"
+          ],
+          "outcome": "Drill compatible rollback and incompatible restore separately. Reconcile later writes and provider effects before reopening."
+        }
+      ],
+      "required_observations": {
+        "M59-1": "Upgrade a populated prior version and complete a booking and publish smoke test.",
+        "M59-2": "Reject a mismatched package or incompatible extension before changing data.",
+        "M59-3": "Restart midway through a migration. Completed steps are not repeated and failed readiness keeps traffic off the candidate.",
+        "M59.F-U": "Identify the final safe rollback step before proceeding.",
+        "M59.F-S": "Interrupt each migration boundary and demonstrate forward recovery from the last checkpoint."
+      }
+    }
+  ],
+  "markdown_sha256": {
+    "AGENTS.md": "432b4a9d66e3eb9395a3f94d7f8ef39145afd208166bf5875127eb502a084b94",
+    "ARCHITECTURE.md": "53561fb5e131a19b69fab93efed89c25699d3202dccf72787bd24918310855cc",
+    "CODEX_PROMPT.md": "600f7efaf6cec781d4f4a706af9281a0a8dfc4dd6fb8a2a74cd3549baab5ffbc",
+    "DECISIONS.md": "2ffb6f7a2e015d3a2d6ce813006dfd8ab508a22bd46001ff26374996d6572e94",
+    "FEATURES.md": "751c653db307420211fd93556163e95fb4771cc46328894f0d35b9ba162adbf3",
+    "PRODUCT.md": "38e9212612dde3441b754ef52fbee466223f9ea2eccd1b1b12a45184a56b79dc",
+    "QUALITY.md": "c52730f1beb9547f49a537c087868697bce89162ab2c931868f1b968a61317e4",
+    "README.md": "c10b916e7b7f58ccc379150b808218340d3ab4fa32dadce86c179c6950793688",
+    "ROADMAP.md": "9da067b713fbc454aad47a489f758fe05e7471445a14b0f76dd4894bd65b9503",
+    "TASKS.md": "bc2190266c617d9015cb6013c96ffa391d1dcf276b1bebbf16192132bf3f281f",
+    "TECH_STACK.md": "6033bedeb61815f18ee254d1a0de3f664c08f74a274b4c6de2baa3b9cc0e6f0a",
+    "VALIDATION.md": "b419ab3c84d3960b5313d4a2cc1ec520b82a57eb7fd8a210157a6967837ed666",
+    "specs/api/README.md": "62e630aa87f691d022d71a49d7f58e0ec7efd2e70bda40adc6e1934aac80ab9e",
+    "specs/api/catalog.md": "fa25eef6929e239a2b014814918fad42331ffed8810242cd633308b2369a28f4",
+    "specs/api/events.md": "9b9cec8ac2bb756375baf12b50dac060ce203e00013f00b99412ec8ce5bdcdd2",
+    "specs/database/README.md": "b32d9ffd9bbd8770bac1b0bd064f4c7181bb485e19e771de63dbd25fcd2822fc",
+    "specs/database/transactions.md": "62201f713262b6ccef74c005d93f79d49f77bac26724e8ab2240aa29f37243b2",
+    "specs/deployment/README.md": "db7532a99d6822e1edf35ba7ecd182c985ca9382f9e4328ef52e837869ac32f6",
+    "specs/engines/README.md": "400592af22e8845bb09781be7ca3c10994821728da574255078ed914193fa7a7",
+    "specs/engines/publishing.md": "77654c892c3e0e2aecf705e51569986e8a9c948f979722937010915a9f2e1042",
+    "specs/modules/01-website.md": "237fcf72c21c6544748b615b1ab8e1f763bc78fbb24ed488235a8a0673f929f8",
+    "specs/modules/02-studio.md": "1e8f5d8ef0f48358b7313b6972396dabfadb9e278574a150bdf8a82d9ee1e7ab",
+    "specs/modules/03-cms.md": "7d1fd93403f23491ee42a37fc774218204737807af318deeae960c1bbc1c97f8",
+    "specs/modules/04-media.md": "20d8c58ebf85a631d8ace4766aa9f642369d4db38f831d651b11dad4089cb0ae",
+    "specs/modules/05-navigation.md": "3f5b2fc60a3fa7ac2f58e745243de0b3f25ba6826060c746db3141e896a6336b",
+    "specs/modules/06-seo.md": "3fe04c4fb02f655d299465e180d35785dd0fb4101a70521d58504af58ea4a240",
+    "specs/modules/07-search.md": "527333a7273886bda71e4a84086aef90595f4c8f3f112ef9ff0ba271a86f7b7b",
+    "specs/modules/08-localization.md": "34a7da50512877ddb1a63596e930ac130f6c69eb2dac42a8c55eb465aa1b1723",
+    "specs/modules/09-engagement.md": "236d7879bc4575a267c7d2f60a89929dbbd07ad6b8fa31ae8467348ed77e6958",
+    "specs/modules/10-forms.md": "b19c5b3ecc8e130ae2a5abef0a256a8f9f24ef15293a53b7a413971566d3ed5c",
+    "specs/modules/11-interactive.md": "c9dc12a3896517a2d845d155f057ec3c5d539d9982c08fdc8f7bdc751f729b75",
+    "specs/modules/12-experiments.md": "a6d57d93cea8beb30ab047f2e1f15916e83822e2e7355431ea314e45ed647507",
+    "specs/modules/13-business-profile.md": "9f1593c493a464b00de53d8a571dda6e97390d3cc5b97253d69a4d2d10d678e5",
+    "specs/modules/14-catalog.md": "0aab1269ecf258c2978b81b0c67a58274c59850ee40ad4414278168b6874e679",
+    "specs/modules/15-resources.md": "ac8a16698224658afe9948d8c866b5d56fba987414d4d951ca974f088099af03",
+    "specs/modules/16-crm.md": "5cb1f06db7a6b7febb9c20bb2540aa0852b352ff70effd7818545fffed84d6ff",
+    "specs/modules/17-booking.md": "b3d603084dd9c29efa26ac4faee7956a3542e81378bb96f6ec64d01933d88117",
+    "specs/modules/18-queues.md": "ed410b029226532d7b731e0d6d9baa24650a66d4edb2c66c349b002c4b33fc6a",
+    "specs/modules/19-portal.md": "9b4f89ee9dadd865762e0cebf49ff0fa468bdf676990e51530367a4084c752d2",
+    "specs/modules/20-campaigns.md": "e4edcf7bb22345c67e545f534945e1a4059a2e8d139bbbb681ab5087baf1a57e",
+    "specs/modules/21-funnels.md": "18c0d6cc8583c650c4cbc1937e5fda962dc5df7f7c5135ab0da5ea9c37de120b",
+    "specs/modules/22-promotions.md": "46f83338b9838030696d72168be489cc78cd5b6d677bae2d8f089f19724a2daf",
+    "specs/modules/23-email.md": "fbd5efc13367ab4611c207108e08cde59234f507dd7db4da9a628b3718947079",
+    "specs/modules/24-messaging.md": "0c49f2ae6833277258dac52b96b192425931946c3871e7ac668584ca80fc8404",
+    "specs/modules/25-social.md": "964744785b25cdfcc04352f7d64893f59d990a9298eba20e28d554233edc7bf9",
+    "specs/modules/26-inbox.md": "3d207e8fb3182a61ab92785fe5f9129f9413d71d1d41ef968ac7b58211ca0d1c",
+    "specs/modules/27-chat.md": "6fd5d84a081f6c59f6c6fa1ff24fad629c9cbf174f8ac7e0d95de22473bebc02",
+    "specs/modules/28-chatbot.md": "e109a48ff3870958f4e2a21d0931864e72826c6f23025c74a77d3ce444510c36",
+    "specs/modules/29-reputation.md": "fba6a9aa312d79c0d6d7cb405a5f89118b690f76f22c8410342c430af508b06a",
+    "specs/modules/30-loyalty.md": "d5722272d9673cde00b705a8f922f8c4763076a7fa5ede79c5069e91b0eb6885",
+    "specs/modules/31-referrals.md": "f4274cded2b17fac16acfa8b321c63552bde4a1ad38fa6965457c0f00a04bb61",
+    "specs/modules/32-memberships.md": "487d37844afdbed6aa2d0cc3b981d5a52fad0511596366f7d600536905a97a28",
+    "specs/modules/33-gift-cards.md": "c01d7a9a18f0ea58cf2cb8f745235b60c9362ea82906c38d7f59b17616073d43",
+    "specs/modules/34-quotes.md": "df34d19d820e489895aa52d8a4b5d33d928226d34f1b9f1549e07a7b2cfad4e8",
+    "specs/modules/35-orders.md": "9a5117136ef4cb0472efbee8696399e505d523839c1a8c962c3efe987d916ef8",
+    "specs/modules/36-payments.md": "1c7a4f15a83f5e0665607d5fb57f23c58f02e1600d34f4395ac779adc69cf29c",
+    "specs/modules/37-billing.md": "378d96a0267e46477686e849ecf57cd91e7796759252c813f74cab56df6ab240",
+    "specs/modules/38-documents.md": "44c8b0a1f56944cfb05f6bbe79af84227d63965f77c764882436de15c0f1dc47",
+    "specs/modules/39-tasks.md": "3724109b675dad32a2fdc9ebec882d0f9c120ee074190b744b3dc6c8857f0552",
+    "specs/modules/40-automation.md": "95a921651e5f94713e592143ac66aca5f7e0704fbbf529fd307cc39ec14c781c",
+    "specs/modules/41-analytics.md": "717b517eba817fd1ef2f30904cbc1d2df39853effbb085226a4636cb03e0cbce",
+    "specs/modules/42-behavior.md": "745583ce4168702a46d9ac0ba1c6bba4a2eacc321a6e7abe4aa7fffcc60ae507",
+    "specs/modules/43-tracking.md": "3624a048b85247dbe1854428fd9774f0718c844be1fe90045f279bae23172597",
+    "specs/modules/44-brand.md": "5ece673cb40887c98f721bb5ad8ebdec31680298acb0e66f780382fadaa194a7",
+    "specs/modules/45-templates.md": "6699ba6502529855ba6443208fb0c490a568508542d16ef3fb4b285ed96d3d56",
+    "specs/modules/46-presets.md": "1c3cd67039cde7b8a73e9e1e673cee7fe0fd60214e510d6051e4f067ee6f4b09",
+    "specs/modules/47-onboarding.md": "8ac173b9a657988193e25b673675c920067a97de4625d103bce841ba5c5aec9d",
+    "specs/modules/48-assistant.md": "3dca9dd5b48f541f8e2d1ca9ffe7e101c9462a0222156b16a841b0b3f52d9a1d",
+    "specs/modules/49-integrations.md": "cf46ece714a519b8b7b5a504d861bcbdc98fee76c00f47248c4f2c1c3645c044",
+    "specs/modules/50-authentication.md": "0b9420a9b0d5b511d98e6493dae62b9d9b93910ef86e116b889422a4f4225c5e",
+    "specs/modules/51-authorization.md": "a6d83b3ca90070d2cbf5dbeeefaa7f5572db39c9eb4b731c029a91aa06419b3f",
+    "specs/modules/52-privacy.md": "748bd35eb46ef2783164bfb75b344f370cf3aa9e229ab3d395d03fea6a8d9b3d",
+    "specs/modules/53-security.md": "5a15730f71ed320426cece5c2ea71f16369736138951de4e5e1c67bb65eefd96",
+    "specs/modules/54-modules.md": "f60bd8ad5d35048ac8ab14a085524957311eaee89c5560ca7329176920be903b",
+    "specs/modules/55-jobs.md": "575f23ab3d6f2776c2d612490a7cc267ae9a4b54a354934f06fc95c192f458dd",
+    "specs/modules/56-notifications.md": "7b162ffb42243591978a048694a230acee148dfafa3b642a022394c91b7fcd8d",
+    "specs/modules/57-health.md": "9c4b0489eeb44e8762539115ccf4106a049f3bbbcbb3229f82f67854d07e1951",
+    "specs/modules/58-backup.md": "85758d4d6e55d3a2685d739024887bfd686d7ca7310e9234b1c011876c031cb4",
+    "specs/modules/59-updates.md": "b1b4a2cc1ce22fbd53eb17f2f8fdadf7dd18ee0b6766b9311c680ee882788554",
+    "specs/modules/60-developer.md": "967782cd5a74d085d6d03960c748e95fea5be978f352b15f9971139797563f56",
+    "specs/modules/61-help.md": "9f7075d58a27234e86ac00941a53179297b3ec4eaa5915c94d0014d916bde2c7",
+    "specs/modules/62-site-admin.md": "8636ce5fc897beec017807c7c06c978b39c04322a2d3c0720afe34fe7728757e",
+    "specs/security/README.md": "f205fa4c261e6753ee3abceda40101253991ead887178b155c5ea171f6b4f118",
+    "specs/testing/README.md": "1bd86c37da6eacf684dd17c396b546da4c79fe3a5181245f8f8c4ded1400a50b",
+    "specs/testing/field-checks.md": "8a11cc6933a71b0b2de96227eea91670e9995cc5cb34546274a8b8743273cdc7",
+    "specs/testing/journeys.md": "6417a465586a2bef53f5f96c297e13c8f0e4bf122bbb1fd5941db659cf9d50a9",
+    "specs/testing/packet.md": "44bb9fd65159c0d05f6c4cefb3717584e994175e1830cead513b12aaefc75158",
+    "specs/testing/perspectives.md": "ecab5d12ef7773919c995ace35f61ac3ce8c502456c93e64e3b1b5c4dad3b17f",
+    "specs/ui-ux/README.md": "76324fee181b6b5b045cb5add165f2128934aa3a9c76a96ff5fd6fd4370b1d4a",
+    "specs/ui-ux/details.md": "b7f83ca2e76c7f2918825aeed82173f73498e597a4a8453d2b578e0d09dcbdff"
+  }
+}
