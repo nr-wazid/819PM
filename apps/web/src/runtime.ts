@@ -33,6 +33,7 @@ async function createRuntime(): Promise<AppRuntime> {
     baseURL: config.appUrl,
     secret: config.betterAuthSecret,
     trustedOrigins: [config.appOrigin],
+    smtp: { host: config.smtpHost, port: config.smtpPort, from: config.smtpFrom },
   });
   const clock = systemClock;
   return {

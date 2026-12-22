@@ -9,6 +9,7 @@
     "@sbp/core": "workspace:*",
     "@sbp/database": "workspace:*",
     "@sbp/permissions": "workspace:*",
-    "better-auth": "1.7.31"
+    "better-auth": "1.7.31",
+    "nodemailer": "11.1.0"
   }
 }

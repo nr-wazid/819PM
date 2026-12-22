@@ -78,7 +78,7 @@ export default function SignInPage() {
         </button>
       </form>
       <p>
-        <a href="/setup">First-time setup</a>
+        <a href="/setup">First-time setup</a> · <a href="/reset-password">Reset password</a>
       </p>
     </>
   );

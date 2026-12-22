@@ -36,3 +36,8 @@ The setup token is compared in constant time; claim responses never contain the 
 - M51.A delegated staff grants and full revocation propagation are not implemented yet; only the owner bootstrap grant and the protected owner installation read exist.
 - M53.B login throttles/security center integration are later increments; Better Auth's built-in rate limiting remains active.
 - Browser automation (Playwright) has not been installed/run yet; production HTTP flows and server-rendered form attributes are verified, not client-side clicks.
+
+
+## Passwordless and recovery links (M50.B)
+
+`emailAndPassword.sendResetPassword` and the Better Auth `magicLink` plugin send through the configured SMTP server (`SMTP_HOST` default localhost, `SMTP_PORT` default 1025, `SMTP_FROM`). Local development uses Mailpit (`http://localhost:8025`). `POST /api/auth/sign-in/magic-link` emails a single-use magic link; `POST /api/auth/request-password-reset` returns the same generic response for known/unknown emails and emails a reset link that redirects to `/reset-password?token=...`; `POST /api/auth/reset-password` updates the password, consumes the token once, and revokes old sessions (`revokeSessionsOnPasswordReset`). Magic links expire after 5 minutes; reset tokens use Better Auth's expiry (1 hour default). Expired/reused links fail without issuing a session.

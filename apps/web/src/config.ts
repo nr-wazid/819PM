@@ -11,6 +11,9 @@ export interface AppConfig {
   readonly dbDialect: DatabaseDialect;
   readonly databaseUrl?: string;
   readonly sqlitePath?: string;
+  readonly smtpHost: string;
+  readonly smtpPort: number;
+  readonly smtpFrom: string;
 }
 
 export class ConfigError extends Error {
@@ -88,6 +91,19 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     issues.push("INSTALL_CLAIM_TOKEN must be at least 16 characters.");
   }
 
+  let smtpPort = 1025;
+  if (env.SMTP_PORT !== undefined) {
+    const result = portSchema.safeParse(env.SMTP_PORT);
+    if (!result.success) {
+      issues.push(`SMTP_PORT ${result.error.issues[0]?.message ?? "is invalid"}.`);
+    } else {
+      smtpPort = result.data;
+    }
+  }
+  const smtpHost = env.SMTP_HOST && env.SMTP_HOST.trim().length > 0 ? env.SMTP_HOST : "localhost";
+  const smtpFrom =
+    env.SMTP_FROM && env.SMTP_FROM.trim().length > 0 ? env.SMTP_FROM : "no-reply@localhost.test";
+
   let dbDialect: DatabaseDialect = "sqlite";
   if (env.DB_DIALECT !== undefined) {
     const result = dialectSchema.safeParse(env.DB_DIALECT);
@@ -135,5 +151,8 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     dbDialect,
     ...(dbDialect === "postgres" && databaseUrl ? { databaseUrl } : {}),
     ...(dbDialect === "sqlite" && sqlitePath ? { sqlitePath } : {}),
+    smtpHost,
+    smtpPort,
+    smtpFrom,
   };
 }
