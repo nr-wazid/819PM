@@ -4,6 +4,7 @@ import {
   apiErrorCodeSchema,
   apiErrorResponseSchema,
   apiVersionResponseSchema,
+  auditListResponseSchema,
   authorizeResponseSchema,
   claimOwnerRequestSchema,
   claimOwnerResponseSchema,
@@ -26,8 +27,6 @@ export const TRACE_HEADER = "x-trace-id";
 export interface ApiDependencies {
   readonly getRuntime: () => Promise<AppRuntime>;
 }
-
-type ApiErrorCode = ReturnType<typeof apiErrorCodeSchema.parse>;
 
 function errorBody(code: string, message: string, retryable: boolean) {
   const parsed = apiErrorCodeSchema.safeParse(code);
@@ -595,6 +594,142 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(exportResponseSchema.parse({ jobId: result.job.id }), 202);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/audit", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const outcomeParam = c.req.query("outcome");
+      if (outcomeParam !== undefined && !["success", "denied", "failure"].includes(outcomeParam)) {
+        const { traceId, body } = errorBody("INVALID_REQUEST", "Invalid outcome filter.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const limitParam = c.req.query("limit");
+      let limit = 25;
+      if (limitParam !== undefined) {
+        if (!/^[1-9]\d{0,2}$/.test(limitParam) || Number(limitParam) > 100) {
+          const { traceId, body } = errorBody(
+            "INVALID_REQUEST",
+            "limit must be between 1 and 100.",
+            false,
+          );
+          c.header(TRACE_HEADER, traceId);
+          return c.json(body, 400);
+        }
+        limit = Number(limitParam);
+      }
+      const parseTime = (value: string | undefined, name: string): number | undefined => {
+        if (value === undefined) return undefined;
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+          throw new Error(`Invalid ${name}`);
+        }
+        return Number(value);
+      };
+      let from: number | undefined;
+      let to: number | undefined;
+      let cursor: { at: number; id: string } | undefined;
+      try {
+        from = parseTime(c.req.query("from"), "from");
+        to = parseTime(c.req.query("to"), "to");
+        const cursorParam = c.req.query("cursor");
+        if (cursorParam !== undefined) {
+          const parsed = JSON.parse(Buffer.from(cursorParam, "base64url").toString("utf8")) as {
+            at?: unknown;
+            id?: unknown;
+          };
+          if (
+            typeof parsed.at !== "number" ||
+            !Number.isSafeInteger(parsed.at) ||
+            parsed.at < 0 ||
+            typeof parsed.id !== "string" ||
+            parsed.id.length === 0
+          ) {
+            throw new Error("Invalid cursor");
+          }
+          cursor = { at: parsed.at, id: parsed.id };
+        }
+      } catch {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Invalid audit filter or cursor.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "security.review",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.audit.query({
+          ...(c.req.query("target") ? { target: c.req.query("target") } : {}),
+          ...(c.req.query("actor") ? { actor: c.req.query("actor") } : {}),
+          ...(c.req.query("action") ? { action: c.req.query("action") } : {}),
+          ...(outcomeParam ? { outcome: outcomeParam as "success" | "denied" | "failure" } : {}),
+          ...(c.req.query("trace") ? { trace: c.req.query("trace") } : {}),
+          ...(from !== undefined ? { from } : {}),
+          ...(to !== undefined ? { to } : {}),
+          limit,
+          ...(cursor ? { cursor } : {}),
+        });
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to review security records.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const next = result.next
+        ? Buffer.from(JSON.stringify(result.next), "utf8").toString("base64url")
+        : null;
+      return c.json(
+        auditListResponseSchema.parse({
+          items: result.items.map((item) => ({
+            id: item.id,
+            actorKey: item.actorKey,
+            action: item.action,
+            targetKey: item.targetKey,
+            outcome: item.outcome,
+            change: item.change,
+            trace: item.trace,
+            at: item.at,
+          })),
+          next,
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

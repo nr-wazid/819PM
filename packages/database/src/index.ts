@@ -16,6 +16,8 @@ export { sqliteAuthSchema } from "./schema/sqlite";
 export type { SqliteDatabaseHandle } from "./sqlite";
 export type {
   AuditInput,
+  AuditQueryInput,
+  AuditQueryResult,
   AuditRecord,
   ClaimedJob,
   DatabaseDialect,

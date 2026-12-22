@@ -1,4 +1,5 @@
 import {
+  type AuditOutcome,
   type DomainMapping,
   type InstallationRecord,
   type NewInstallation,
@@ -76,6 +77,44 @@ function singletonValue(dialect: DatabaseDialect): SQL {
 
 function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
   return dialect === "postgres" ? sql`${value}` : sql`${value ? 1 : 0}`;
+}
+
+const SENSITIVE_AUDIT_KEY =
+  /(password|passwd|credential|secret|token|cookie|authorization|api[_-]?key|email|phone|ssn|body|content)/i;
+
+function assertSafeAuditChange(value: unknown, path = "change"): void {
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      assertSafeAuditChange(entry, `${path}[${index}]`);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_AUDIT_KEY.test(key)) {
+        throw new Error(`Audit change contains disallowed field at ${path}.${key}`);
+      }
+      assertSafeAuditChange(nested, `${path}.${key}`);
+    }
+  }
+}
+
+function redactAuditChange(value: unknown): Record<string, unknown> {
+  const redactValue = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) return entry.map(redactValue);
+    if (entry !== null && typeof entry === "object") {
+      const result: Record<string, unknown> = {};
+      for (const [key, nested] of Object.entries(entry as Record<string, unknown>)) {
+        result[key] = SENSITIVE_AUDIT_KEY.test(key) ? "[redacted]" : redactValue(nested);
+      }
+      return result;
+    }
+    return entry;
+  };
+  const redacted = redactValue(value);
+  return redacted !== null && typeof redacted === "object" && !Array.isArray(redacted)
+    ? (redacted as Record<string, unknown>)
+    : {};
 }
 
 function mapInstallation(row: Record<string, unknown>): InstallationRecord {
@@ -442,6 +481,7 @@ export function createUnitOfWorkContext(
 
     audit: {
       async append(input: AuditInput): Promise<AuditRecord> {
+        assertSafeAuditChange(input.change);
         const record: AuditRecord = { ...input, id: input.id ?? newId() };
         await session.run(sql`
           INSERT INTO audit (id, actor_key, action, target_key, outcome, change, trace, at)
@@ -451,6 +491,53 @@ export function createUnitOfWorkContext(
           )
         `);
         return record;
+      },
+      async query(input) {
+        validateInteger(input.limit, "limit", 1);
+        if (input.limit > 100) throw new Error("limit must be <= 100");
+        const conditions: SQL[] = [];
+        if (input.target !== undefined) conditions.push(sql`target_key = ${input.target}`);
+        if (input.actor !== undefined) conditions.push(sql`actor_key = ${input.actor}`);
+        if (input.action !== undefined) conditions.push(sql`action = ${input.action}`);
+        if (input.outcome !== undefined) conditions.push(sql`outcome = ${input.outcome}`);
+        if (input.trace !== undefined) conditions.push(sql`trace = ${input.trace}`);
+        if (input.from !== undefined) {
+          validateInteger(input.from, "from");
+          conditions.push(sql`at >= ${input.from}`);
+        }
+        if (input.to !== undefined) {
+          validateInteger(input.to, "to");
+          conditions.push(sql`at <= ${input.to}`);
+        }
+        if (input.cursor) {
+          validateInteger(input.cursor.at, "cursor.at");
+          conditions.push(
+            sql`(at < ${input.cursor.at} OR (at = ${input.cursor.at} AND id < ${input.cursor.id}))`,
+          );
+        }
+        const where =
+          conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``;
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT id, actor_key, action, target_key, outcome, change, trace, at
+          FROM audit
+          ${where}
+          ORDER BY at DESC, id DESC
+          LIMIT ${input.limit + 1}
+        `);
+        const mapped: AuditRecord[] = rows.map((row) => ({
+          id: String(row.id),
+          actorKey: String(row.actor_key),
+          action: String(row.action),
+          targetKey: String(row.target_key),
+          outcome: String(row.outcome) as AuditOutcome,
+          change: redactAuditChange(toJson<unknown>(row.change)),
+          trace: String(row.trace),
+          at: toNumber(row.at, "at"),
+        }));
+        const hasMore = mapped.length > input.limit;
+        const items = hasMore ? mapped.slice(0, input.limit) : mapped;
+        const last = items[items.length - 1];
+        return { items, next: hasMore && last ? { at: last.at, id: last.id } : null };
       },
     },
 

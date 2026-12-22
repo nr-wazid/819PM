@@ -22,7 +22,8 @@
     "verify:k03": "bun scripts/k03-verify.ts",
     "schedule:health": "bun scripts/schedule-health-check.ts",
     "verify:m50": "bun scripts/m50-verify.ts",
-    "verify:m51": "bun scripts/m51-verify.ts"
+    "verify:m51": "bun scripts/m51-verify.ts",
+    "verify:m53": "bun scripts/m53-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

@@ -95,6 +95,23 @@ export interface AuditRecord extends Omit<AuditInput, "id"> {
   readonly id: string;
 }
 
+export interface AuditQueryInput {
+  readonly target?: string;
+  readonly actor?: string;
+  readonly action?: string;
+  readonly outcome?: AuditOutcome;
+  readonly trace?: string;
+  readonly from?: number;
+  readonly to?: number;
+  readonly limit: number;
+  readonly cursor?: { readonly at: number; readonly id: string };
+}
+
+export interface AuditQueryResult {
+  readonly items: readonly AuditRecord[];
+  readonly next: { readonly at: number; readonly id: string } | null;
+}
+
 export interface OutboxInput {
   readonly id?: string;
   readonly aggregateType: string;
@@ -119,6 +136,7 @@ export interface UnitOfWorkContext {
   };
   readonly audit: {
     append(input: AuditInput): Promise<AuditRecord>;
+    query(input: AuditQueryInput): Promise<AuditQueryResult>;
   };
   readonly outbox: {
     append(input: OutboxInput): Promise<OutboxRecord>;

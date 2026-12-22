@@ -169,3 +169,26 @@ export const exportResponseSchema = z
     jobId: z.string().min(1),
   })
   .strict();
+
+export const auditItemSchema = z
+  .object({
+    id: z.string().min(1),
+    actorKey: z.string().min(1),
+    action: z.string().min(1),
+    targetKey: z.string().min(1),
+    outcome: z.enum(["success", "denied", "failure"]),
+    change: z.record(z.string(), z.unknown()),
+    trace: z.string().min(1),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const auditListResponseSchema = z
+  .object({
+    items: z.array(auditItemSchema),
+    next: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export type AuditItem = z.infer<typeof auditItemSchema>;
+export type AuditListResponse = z.infer<typeof auditListResponseSchema>;
