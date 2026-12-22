@@ -557,6 +557,60 @@ export const scopeRecord = sqliteTable(
   ],
 );
 
+export const loginThrottle = sqliteTable(
+  "login_throttle",
+  {
+    key: text("key").primaryKey(),
+    failures: integer("failures").notNull().default(0),
+    windowStartedAt: integer("window_started_at").notNull(),
+    lockedUntil: integer("locked_until"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [check("login_throttle_failures_check", sql.raw("failures >= 0"))],
+);
+
+export const securityAlert = sqliteTable(
+  "security_alert",
+  {
+    id: text("id").primaryKey(),
+    rule: text("rule").notNull(),
+    fingerprint: text("fingerprint").notNull().unique(),
+    severity: text("severity").notNull(),
+    state: text("state").notNull(),
+    firstAt: integer("first_at").notNull(),
+    lastAt: integer("last_at").notNull(),
+    occurrences: integer("occurrences").notNull().default(1),
+    acknowledgedAt: integer("acknowledged_at"),
+    acknowledgedBy: text("acknowledged_by"),
+    acknowledgementReason: text("acknowledgement_reason"),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("security_alert_state_last_at_idx").on(table.state, table.lastAt),
+    index("security_alert_rule_idx").on(table.rule),
+    check("security_alert_severity_check", sql.raw("severity in ('info', 'warning', 'critical')")),
+    check("security_alert_state_check", sql.raw("state in ('open', 'acknowledged')")),
+    check("security_alert_occurrences_check", sql.raw("occurrences > 0")),
+    check("security_alert_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const sessionWarning = sqliteTable(
+  "session_warning",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    alertId: text("alert_id").references(() => securityAlert.id, { onDelete: "set null" }),
+    createdAt: integer("created_at").notNull(),
+    acknowledgedAt: integer("acknowledged_at"),
+  },
+  (table) => [index("session_warning_user_created_idx").on(table.userId, table.createdAt)],
+);
+
 export const moduleManifest = sqliteTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -642,6 +696,9 @@ export const sqliteSchema = {
   authTwoFactor,
   mfaUsedCode,
   scopeRecord,
+  loginThrottle,
+  securityAlert,
+  sessionWarning,
   connection,
   connectionSecret,
   inbound,

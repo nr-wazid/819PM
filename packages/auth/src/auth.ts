@@ -24,6 +24,24 @@ export interface CreateAuthOptions {
 export type Auth = ReturnType<typeof createAuth>;
 
 const TOTP_USED_CODE_TTL_MS = 10 * 60 * 1000;
+const LOGIN_THROTTLE_MAX_FAILURES = 5;
+const LOGIN_THROTTLE_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_THROTTLE_LOCK_MS = 15 * 60 * 1000;
+const SECURITY_ALERT_RULE_LOGIN = "login.repeated_failures";
+
+function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  return normalized.length > 0 ? normalized : null;
+}
+
+function loginThrottleKey(email: string): string {
+  return `login:${createHash("sha256").update(email).digest("hex")}`;
+}
+
+function loginAlertFingerprint(email: string): string {
+  return createHash("sha256").update(`login-failures-alert:${email}`).digest("hex");
+}
 
 function hookPath(context: unknown): string | undefined {
   if (context && typeof context === "object" && "path" in context) {
@@ -147,6 +165,11 @@ export function createAuth(database: DatabaseHandle, options: CreateAuthOptions)
     baseURL: options.baseURL,
     secret: options.secret,
     trustedOrigins: [...(options.trustedOrigins ?? [options.baseURL])],
+    rateLimit: {
+      customRules: {
+        "/sign-in/email": false,
+      },
+    },
     emailAndPassword: {
       enabled: true,
       revokeSessionsOnPasswordReset: true,
@@ -210,6 +233,21 @@ export function createAuth(database: DatabaseHandle, options: CreateAuthOptions)
           }
           return;
         }
+        if (ctx.path === "/sign-in/email") {
+          const email = normalizeEmail((ctx.body as { email?: unknown } | undefined)?.email);
+          if (!email) return;
+          const key = loginThrottleKey(email);
+          const throttle = await database.transaction(async (tx) => tx.security.getThrottle(key));
+          if (throttle?.lockedUntil !== null && throttle?.lockedUntil !== undefined) {
+            if (throttle.lockedUntil > Date.now()) {
+              throw new APIError("TOO_MANY_REQUESTS", {
+                code: "LOGIN_THROTTLED",
+                message: "Too many failed sign-in attempts. Try again later.",
+              });
+            }
+          }
+          return;
+        }
         if (ctx.path !== "/two-factor/verify-totp") return;
         const codeValue = (ctx.body as { code?: unknown } | undefined)?.code;
         const code = typeof codeValue === "string" ? codeValue.trim() : "";
@@ -242,12 +280,86 @@ export function createAuth(database: DatabaseHandle, options: CreateAuthOptions)
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/sign-in/email") {
+          const returned = ctx.context.returned;
+          if (returnedErrorCode(returned) === "LOGIN_THROTTLED") return;
+          const email = normalizeEmail((ctx.body as { email?: unknown } | undefined)?.email);
           const newSession = (
             ctx.context as { newSession?: { user?: { id?: string; twoFactorEnabled?: boolean } } }
           ).newSession;
-          if (newSession?.user?.id && !newSession.user.twoFactorEnabled) {
-            await appendLoginRecord("password", newSession.user.id);
+          if (newSession?.user?.id) {
+            if (email) {
+              await database.transaction(async (tx) =>
+                tx.security.clearLoginFailures(loginThrottleKey(email)),
+              );
+            }
+            if (!newSession.user.twoFactorEnabled) {
+              await appendLoginRecord("password", newSession.user.id);
+            }
+            return;
           }
+          if (!email) return;
+          const now = systemClock.nowMs();
+          let userId: string | null = null;
+          try {
+            const found = await ctx.context.internalAdapter.findUserByEmail(email);
+            const candidate = found?.user as { id?: string } | undefined;
+            userId = candidate?.id ?? null;
+          } catch {
+            userId = null;
+          }
+          const trace = randomUUID();
+          await database.transaction(async (tx) => {
+            const outcome = await tx.security.recordLoginFailure({
+              throttleKey: loginThrottleKey(email),
+              fingerprint: loginAlertFingerprint(email),
+              userId,
+              now,
+              windowMs: LOGIN_THROTTLE_WINDOW_MS,
+              maxFailures: LOGIN_THROTTLE_MAX_FAILURES,
+              lockMs: LOGIN_THROTTLE_LOCK_MS,
+              rule: SECURITY_ALERT_RULE_LOGIN,
+              severity: "warning",
+            });
+            await tx.loginRecords.append({
+              ...(userId ? { userId } : {}),
+              method: "password",
+              outcome: "failure",
+              at: now,
+            });
+            if (outcome.thresholdReached && outcome.alert) {
+              await tx.audit.append({
+                actorKey: "system:auth",
+                action: outcome.alertCreated ? "security.alert.opened" : "security.alert.updated",
+                targetKey: `alert:${outcome.alert.id}`,
+                outcome: "success",
+                change: {
+                  alertId: outcome.alert.id,
+                  rule: outcome.alert.rule,
+                  severity: outcome.alert.severity,
+                  occurrences: outcome.alert.occurrences,
+                  reopened: outcome.alertReopened,
+                  locked: outcome.locked,
+                },
+                trace,
+                at: now,
+              });
+              await tx.outbox.append({
+                aggregateType: "security_alert",
+                aggregateId: outcome.alert.id,
+                streamSequence: outcome.alert.revision,
+                eventType: "security.alerted",
+                eventVersion: 1,
+                occurredAt: now,
+                trace,
+                payload: {
+                  alertId: outcome.alert.id,
+                  severity: outcome.alert.severity,
+                  rule: outcome.alert.rule,
+                },
+                availableAt: now,
+              });
+            }
+          });
           return;
         }
         if (ctx.path === "/two-factor/enable") {

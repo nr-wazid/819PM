@@ -243,6 +243,82 @@ export const scopeRecordListResponseSchema = z
 
 export type ScopeRecordListResponse = z.infer<typeof scopeRecordListResponseSchema>;
 
+export const securityAlertSchema = z
+  .object({
+    id: z.string().min(1),
+    rule: z.string().min(1),
+    severity: z.enum(["info", "warning", "critical"]),
+    state: z.enum(["open", "acknowledged"]),
+    firstAt: z.number().int().nonnegative(),
+    lastAt: z.number().int().nonnegative(),
+    occurrences: z.number().int().positive(),
+    acknowledgedAt: z.number().int().nonnegative().nullable(),
+    acknowledgedBy: z.string().min(1).nullable(),
+    acknowledgementReason: z.string().min(1).max(500).nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type SecurityAlert = z.infer<typeof securityAlertSchema>;
+
+export const securityAlertListResponseSchema = z
+  .object({
+    alerts: z.array(securityAlertSchema),
+  })
+  .strict();
+
+export type SecurityAlertListResponse = z.infer<typeof securityAlertListResponseSchema>;
+
+export const acknowledgeSecurityAlertRequestSchema = z
+  .object({
+    reason: z.string().min(1).max(500),
+  })
+  .strict();
+
+export type AcknowledgeSecurityAlertRequest = z.infer<typeof acknowledgeSecurityAlertRequestSchema>;
+
+export const acknowledgeSecurityAlertResponseSchema = z
+  .object({
+    alert: securityAlertSchema,
+  })
+  .strict();
+
+export type AcknowledgeSecurityAlertResponse = z.infer<
+  typeof acknowledgeSecurityAlertResponseSchema
+>;
+
+export const sessionWarningSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.string().min(1),
+    message: z.string().min(1),
+    alertId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    acknowledgedAt: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+export type SessionWarning = z.infer<typeof sessionWarningSchema>;
+
+export const sessionWarningListResponseSchema = z
+  .object({
+    warnings: z.array(sessionWarningSchema),
+  })
+  .strict();
+
+export type SessionWarningListResponse = z.infer<typeof sessionWarningListResponseSchema>;
+
+export const acknowledgeSessionWarningResponseSchema = z
+  .object({
+    warning: sessionWarningSchema,
+  })
+  .strict();
+
+export type AcknowledgeSessionWarningResponse = z.infer<
+  typeof acknowledgeSessionWarningResponseSchema
+>;
+
 export const authorizeResponseSchema = z
   .object({
     allowed: z.boolean(),

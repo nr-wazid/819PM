@@ -28,6 +28,7 @@ import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
+import { createSecurityOperations } from "./security-ops";
 import type {
   AuditInput,
   AuditRecord,
@@ -1135,6 +1136,7 @@ export function createUnitOfWorkContext(
     integrations: createIntegrationOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
+    security: createSecurityOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

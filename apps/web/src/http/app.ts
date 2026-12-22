@@ -1,6 +1,9 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { ClaimError } from "@sbp/auth";
 import {
+  acknowledgeSecurityAlertRequestSchema,
+  acknowledgeSecurityAlertResponseSchema,
+  acknowledgeSessionWarningResponseSchema,
   apiErrorCodeSchema,
   apiErrorResponseSchema,
   apiVersionResponseSchema,
@@ -43,9 +46,19 @@ import {
   scopeRecordCreateRequestSchema,
   scopeRecordListResponseSchema,
   scopeRecordSchema,
+  securityAlertListResponseSchema,
+  securityAlertSchema,
+  sessionWarningListResponseSchema,
+  sessionWarningSchema,
   setupStatusResponseSchema,
 } from "@sbp/contracts";
-import { type ConnectionRecord, type ScopeRecord, schemaLevelFor } from "@sbp/database";
+import {
+  type ConnectionRecord,
+  type ScopeRecord,
+  type SecurityAlertRecord,
+  type SessionWarningRecord,
+  schemaLevelFor,
+} from "@sbp/database";
 import {
   evaluatePolicy,
   evaluateResourceAccess,
@@ -161,6 +174,43 @@ function scopeRecordBody(record: ScopeRecord) {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     revision: record.revision,
+  });
+}
+
+const SESSION_WARNING_MESSAGES: Record<string, string> = {
+  sign_in_throttled:
+    "Sign-in was temporarily locked after repeated failed attempts. If this was not you, reset your password.",
+};
+
+function sessionWarningMessage(kind: string): string {
+  return SESSION_WARNING_MESSAGES[kind] ?? "A security warning needs your attention.";
+}
+
+function securityAlertBody(alert: SecurityAlertRecord) {
+  return securityAlertSchema.parse({
+    id: alert.id,
+    rule: alert.rule,
+    severity: alert.severity,
+    state: alert.state,
+    firstAt: alert.firstAt,
+    lastAt: alert.lastAt,
+    occurrences: alert.occurrences,
+    acknowledgedAt: alert.acknowledgedAt,
+    acknowledgedBy: alert.acknowledgedBy,
+    acknowledgementReason: alert.acknowledgementReason,
+    updatedAt: alert.updatedAt,
+    revision: alert.revision,
+  });
+}
+
+function sessionWarningBody(warning: SessionWarningRecord) {
+  return sessionWarningSchema.parse({
+    id: warning.id,
+    kind: warning.kind,
+    message: sessionWarningMessage(warning.kind),
+    alertId: warning.alertId,
+    createdAt: warning.createdAt,
+    acknowledgedAt: warning.acknowledgedAt,
   });
 }
 
@@ -811,6 +861,277 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           allowed: decision.allowed,
           reason: decision.reason,
           policyRevision: decision.policyRevision,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/security/alerts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const state = c.req.query("state");
+    const severity = c.req.query("severity");
+    const rule = c.req.query("rule");
+    if (
+      (state !== undefined && state !== "open" && state !== "acknowledged") ||
+      (severity !== undefined &&
+        severity !== "info" &&
+        severity !== "warning" &&
+        severity !== "critical") ||
+      (rule !== undefined && (rule.length === 0 || rule.length > 120))
+    ) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Check alert filters.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "security.review",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const alerts = await tx.security.listAlerts({
+          ...(state ? { state } : {}),
+          ...(severity ? { severity } : {}),
+          ...(rule ? { rule } : {}),
+        });
+        return alerts;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to review security alerts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        securityAlertListResponseSchema.parse({ alerts: result.map(securityAlertBody) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/security/alerts/:id/acknowledge", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = acknowledgeSecurityAlertRequestSchema.safeParse(payload);
+    if (!parsed.success || parsed.data.reason.trim().length === 0) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "A reason of at most 500 characters is required.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const reason = parsed.data.reason.trim();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "security.review",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { status: "forbidden" as const };
+        const alert = await tx.security.acknowledgeAlert({
+          alertId: c.req.param("id"),
+          actorUserId: session.user.id,
+          reason,
+          at,
+        });
+        if (!alert) return { status: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "security.alert.acknowledged",
+          targetKey: `alert:${alert.id}`,
+          outcome: "success",
+          change: {
+            alertId: alert.id,
+            rule: alert.rule,
+            severity: alert.severity,
+            occurrences: alert.occurrences,
+            hasReason: true,
+            reasonLength: reason.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { status: "ok" as const, alert };
+      });
+      if (result.status === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to review security alerts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.status === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "NOT_FOUND",
+          "That alert does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        acknowledgeSecurityAlertResponseSchema.parse({
+          alert: securityAlertBody(result.alert),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/security/session-warnings", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const warnings = await runtime.database.transaction(async (tx) =>
+        tx.security.listSessionWarnings(session.user.id),
+      );
+      return c.json(
+        sessionWarningListResponseSchema.parse({
+          warnings: warnings.map(sessionWarningBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/security/session-warnings/:id/acknowledge", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const warningId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const warning = await runtime.database.transaction(async (tx) =>
+        tx.security.acknowledgeSessionWarning({
+          warningId,
+          userId: session.user.id,
+          at,
+        }),
+      );
+      if (!warning) {
+        const { traceId, body } = errorBody("NOT_FOUND", "That warning does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        acknowledgeSessionWarningResponseSchema.parse({
+          warning: sessionWarningBody(warning),
         }),
         200,
       );

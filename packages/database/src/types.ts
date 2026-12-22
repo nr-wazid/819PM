@@ -359,6 +359,70 @@ export interface ScopeRecordCreateInput {
   readonly at: number;
 }
 
+export type SecurityAlertSeverity = "info" | "warning" | "critical";
+export type SecurityAlertState = "open" | "acknowledged";
+
+export interface LoginThrottleRecord {
+  readonly key: string;
+  readonly failures: number;
+  readonly windowStartedAt: number;
+  readonly lockedUntil: number | null;
+  readonly updatedAt: number;
+}
+
+export interface SecurityAlertRecord {
+  readonly id: string;
+  readonly rule: string;
+  readonly fingerprint: string;
+  readonly severity: SecurityAlertSeverity;
+  readonly state: SecurityAlertState;
+  readonly firstAt: number;
+  readonly lastAt: number;
+  readonly occurrences: number;
+  readonly acknowledgedAt: number | null;
+  readonly acknowledgedBy: string | null;
+  readonly acknowledgementReason: string | null;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface SessionWarningRecord {
+  readonly id: string;
+  readonly userId: string;
+  readonly kind: string;
+  readonly alertId: string | null;
+  readonly createdAt: number;
+  readonly acknowledgedAt: number | null;
+}
+
+export interface LoginFailureInput {
+  readonly throttleKey: string;
+  readonly fingerprint: string;
+  readonly userId: string | null;
+  readonly now: number;
+  readonly windowMs: number;
+  readonly maxFailures: number;
+  readonly lockMs: number;
+  readonly rule: string;
+  readonly severity: SecurityAlertSeverity;
+}
+
+export interface LoginFailureOutcome {
+  readonly throttle: LoginThrottleRecord;
+  readonly locked: boolean;
+  readonly thresholdReached: boolean;
+  readonly alert: SecurityAlertRecord | null;
+  readonly alertCreated: boolean;
+  readonly alertReopened: boolean;
+  readonly warning: SessionWarningRecord | null;
+}
+
+export interface SecurityAlertFilter {
+  readonly state?: SecurityAlertState;
+  readonly severity?: SecurityAlertSeverity;
+  readonly rule?: string;
+}
+
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -442,6 +506,25 @@ export interface UnitOfWorkContext {
       codeHash: string;
     }): Promise<void>;
     pruneUsedCodes(before: number): Promise<void>;
+  };
+  readonly security: {
+    getThrottle(key: string): Promise<LoginThrottleRecord | null>;
+    clearLoginFailures(key: string): Promise<void>;
+    recordLoginFailure(input: LoginFailureInput): Promise<LoginFailureOutcome>;
+    listAlerts(filter?: SecurityAlertFilter): Promise<readonly SecurityAlertRecord[]>;
+    getAlert(id: string): Promise<SecurityAlertRecord | null>;
+    acknowledgeAlert(input: {
+      alertId: string;
+      actorUserId: string;
+      reason: string;
+      at: number;
+    }): Promise<SecurityAlertRecord | null>;
+    listSessionWarnings(userId: string): Promise<readonly SessionWarningRecord[]>;
+    acknowledgeSessionWarning(input: {
+      warningId: string;
+      userId: string;
+      at: number;
+    }): Promise<SessionWarningRecord | null>;
   };
   readonly scopeRecords: {
     create(input: ScopeRecordCreateInput): Promise<ScopeRecord>;

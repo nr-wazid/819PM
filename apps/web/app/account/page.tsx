@@ -17,6 +17,15 @@ interface SessionResponse {
   user: { id: string; email: string; name: string };
 }
 
+interface SessionWarningItem {
+  id: string;
+  kind: string;
+  message: string;
+  alertId: string | null;
+  createdAt: number;
+  acknowledgedAt: number | null;
+}
+
 interface InstallationSummary {
   installation: {
     id: string;
@@ -54,6 +63,7 @@ export default function AccountPage() {
   const [currentSessionId, setCurrentSessionId] = useState("");
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [installation, setInstallation] = useState<InstallationSummary | null>(null);
+  const [warnings, setWarnings] = useState<SessionWarningItem[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -95,6 +105,18 @@ export default function AccountPage() {
         const listData = (await listResponse.json()) as SessionItem[];
         setSessions(Array.isArray(listData) ? listData : []);
       }
+
+      const warningsResponse = await fetch("/api/v1/security/session-warnings", {
+        credentials: "same-origin",
+      });
+      if (warningsResponse.ok) {
+        const warningsData = (await warningsResponse.json()) as {
+          warnings?: SessionWarningItem[];
+        };
+        setWarnings(
+          (warningsData.warnings ?? []).filter((warning) => warning.acknowledgedAt === null),
+        );
+      }
     } catch {
       setError("Account details could not be loaded. Check the connection and reload.");
     } finally {
@@ -124,6 +146,32 @@ export default function AccountPage() {
       }
     } catch {
       setError("That device could not be signed out. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function acknowledgeWarning(warningId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/v1/security/session-warnings/${encodeURIComponent(warningId)}/acknowledge`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: "{}",
+        },
+      );
+      if (!response.ok) {
+        setError("That security warning could not be dismissed. Try again.");
+      } else {
+        setWarnings((current) => current.filter((warning) => warning.id !== warningId));
+      }
+    } catch {
+      setError("That security warning could not be dismissed. Check the connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -160,13 +208,36 @@ export default function AccountPage() {
         <p>
           Signed in as <strong>{user.email}</strong>.{" "}
           <a href="/account/mfa">Manage two-factor authentication</a> ·{" "}
-          <a href="/admin/roles">Manage roles and access</a>
+          <a href="/admin/roles">Manage roles and access</a> ·{" "}
+          <a href="/admin/security">Security alerts</a>
         </p>
       ) : null}
       {error ? (
         <p className="error" role="alert">
           {error}
         </p>
+      ) : null}
+      {warnings.length > 0 ? (
+        <section aria-labelledby="security-warnings-heading">
+          <h2 id="security-warnings-heading">Security warnings</h2>
+          <ul className="session-list">
+            {warnings.map((warning) => (
+              <li key={warning.id}>
+                <strong>Account security notice</strong>
+                <div>{warning.message}</div>
+                <div>Recorded: {new Date(warning.createdAt).toLocaleString()}</div>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void acknowledgeWarning(warning.id)}
+                >
+                  Dismiss warning
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {installation ? (
         <section aria-labelledby="installation-heading">

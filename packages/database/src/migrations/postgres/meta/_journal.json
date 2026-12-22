@@ -71,6 +71,13 @@
       "when": 1797982736477,
       "tag": "0009_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797983261911,
+      "tag": "0010_security",
+      "breakpoints": true
     }
   ]
 }

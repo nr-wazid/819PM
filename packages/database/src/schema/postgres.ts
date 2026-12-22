@@ -567,6 +567,60 @@ export const scopeRecord = pgTable(
   ],
 );
 
+export const loginThrottle = pgTable(
+  "login_throttle",
+  {
+    key: text("key").primaryKey(),
+    failures: integer("failures").notNull().default(0),
+    windowStartedAt: bigint("window_started_at", { mode: "number" }).notNull(),
+    lockedUntil: bigint("locked_until", { mode: "number" }),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [check("login_throttle_failures_check", sql.raw("failures >= 0"))],
+);
+
+export const securityAlert = pgTable(
+  "security_alert",
+  {
+    id: text("id").primaryKey(),
+    rule: text("rule").notNull(),
+    fingerprint: text("fingerprint").notNull().unique(),
+    severity: text("severity").notNull(),
+    state: text("state").notNull(),
+    firstAt: bigint("first_at", { mode: "number" }).notNull(),
+    lastAt: bigint("last_at", { mode: "number" }).notNull(),
+    occurrences: integer("occurrences").notNull().default(1),
+    acknowledgedAt: bigint("acknowledged_at", { mode: "number" }),
+    acknowledgedBy: text("acknowledged_by"),
+    acknowledgementReason: text("acknowledgement_reason"),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("security_alert_state_last_at_idx").on(table.state, table.lastAt),
+    index("security_alert_rule_idx").on(table.rule),
+    check("security_alert_severity_check", sql.raw("severity in ('info', 'warning', 'critical')")),
+    check("security_alert_state_check", sql.raw("state in ('open', 'acknowledged')")),
+    check("security_alert_occurrences_check", sql.raw("occurrences > 0")),
+    check("security_alert_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const sessionWarning = pgTable(
+  "session_warning",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    alertId: text("alert_id").references(() => securityAlert.id, { onDelete: "set null" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    acknowledgedAt: bigint("acknowledged_at", { mode: "number" }),
+  },
+  (table) => [index("session_warning_user_created_idx").on(table.userId, table.createdAt)],
+);
+
 export const moduleManifest = pgTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -643,6 +697,9 @@ export const postgresSchema = {
   authTwoFactor,
   mfaUsedCode,
   scopeRecord,
+  loginThrottle,
+  securityAlert,
+  sessionWarning,
   connection,
   connectionSecret,
   inbound,
