@@ -1,6 +1,67 @@
 import type { AuditOutcome, Clock, InstallationRecord, NewInstallation } from "@sbp/core";
+import type { PolicyPort } from "@sbp/permissions";
 
 export type DatabaseDialect = "sqlite" | "postgres";
+
+export const JOB_STATES = ["pending", "leased", "completed", "failed", "cancelled"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+
+export const PROBE_STATES = ["ok", "degraded", "failed"] as const;
+export type ProbeState = (typeof PROBE_STATES)[number];
+
+export interface JobRecord {
+  readonly id: string;
+  readonly kind: string;
+  readonly dedupeKey: string;
+  readonly dueAt: number;
+  readonly priority: number;
+  readonly state: JobState;
+  readonly leaseUntil: number | null;
+  readonly fence: number;
+  readonly attempt: number;
+  readonly payload: Record<string, unknown>;
+  readonly trace: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface EnqueueJobInput {
+  readonly kind: string;
+  readonly dedupeKey: string;
+  readonly dueAt: number;
+  readonly priority?: number;
+  readonly payload: Record<string, unknown>;
+  readonly trace: string;
+  readonly now: number;
+}
+
+export interface EnqueueJobResult {
+  readonly job: JobRecord;
+  readonly created: boolean;
+}
+
+export interface ClaimedJob {
+  readonly job: JobRecord;
+  readonly attemptNumber: number;
+}
+
+export interface ProbeRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly observedAt: number;
+  readonly latencyMs: number;
+  readonly state: ProbeState;
+  readonly detailCode: string;
+}
+
+export interface RecordProbeInput {
+  readonly key: string;
+  readonly observedAt: number;
+  readonly latencyMs: number;
+  readonly state: ProbeState;
+  readonly detailCode: string;
+}
 
 export interface AuditInput {
   readonly id?: string;
@@ -45,6 +106,20 @@ export interface UnitOfWorkContext {
   readonly outbox: {
     append(input: OutboxInput): Promise<OutboxRecord>;
   };
+  readonly jobs: {
+    enqueue(input: EnqueueJobInput): Promise<EnqueueJobResult>;
+    claimNextDue(input: { now: number; leaseMs: number }): Promise<ClaimedJob | null>;
+    lockLeased(input: { jobId: string; fence: number; now: number }): Promise<JobRecord | null>;
+    complete(input: { jobId: string; fence: number; now: number }): Promise<boolean>;
+    fail(input: { jobId: string; fence: number; now: number; retryAt?: number }): Promise<boolean>;
+  };
+  readonly attempts: {
+    finish(input: { jobId: string; number: number; now: number; result: string }): Promise<void>;
+  };
+  readonly probes: {
+    record(input: RecordProbeInput): Promise<ProbeRecord>;
+  };
+  readonly policy: PolicyPort;
 }
 
 export interface MigrationDefinition {

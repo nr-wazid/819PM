@@ -1,0 +1,11 @@
+{
+  "name": "@sbp/permissions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sbp/core": "workspace:*"
+  }
+}

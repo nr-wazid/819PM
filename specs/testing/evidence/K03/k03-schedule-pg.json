@@ -1,0 +1,21 @@
+{
+  "dialect": "postgres",
+  "databaseIdentity": "postgres:service_platform",
+  "created": true,
+  "job": {
+    "id": "280d70d6-2e00-4f3f-aa82-6639321a9b1d",
+    "kind": "health.check",
+    "dedupeKey": "health:dev:pg:k03",
+    "dueAt": 0,
+    "priority": 0,
+    "state": "pending",
+    "leaseUntil": null,
+    "fence": 0,
+    "attempt": 0,
+    "payload": {},
+    "trace": "trace-dev-pg-k03",
+    "createdAt": 1797978480119,
+    "updatedAt": 1797978480119,
+    "revision": 1
+  }
+}

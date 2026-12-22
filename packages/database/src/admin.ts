@@ -19,6 +19,7 @@ export interface BootstrapInstallationOptions {
   readonly environmentClass?: EnvironmentClass;
   readonly operatingState?: OperatingState;
   readonly clock?: Clock;
+  readonly schemaLevel?: number;
 }
 
 export async function bootstrapInstallation(
@@ -37,7 +38,7 @@ export async function bootstrapInstallation(
       domainMappings: [...(options.domainMappings ?? [])],
       environmentClass: options.environmentClass ?? "standalone",
       databaseIdentity: database.databaseIdentity,
-      schemaLevel: schemaLevelFor(database.dialect),
+      schemaLevel: options.schemaLevel ?? schemaLevelFor(database.dialect),
       operatingState: options.operatingState ?? "active",
       createdAt: now,
       updatedAt: now,

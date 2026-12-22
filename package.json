@@ -17,7 +17,10 @@
     "smoke": "bun scripts/k01-smoke.ts",
     "verify": "bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke",
     "db:setup": "bun scripts/db-setup.ts",
-    "verify:k02": "bun scripts/k02-verify.ts"
+    "verify:k02": "bun scripts/k02-verify.ts",
+    "worker": "bun apps/worker/src/cli.ts",
+    "verify:k03": "bun scripts/k03-verify.ts",
+    "schedule:health": "bun scripts/schedule-health-check.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

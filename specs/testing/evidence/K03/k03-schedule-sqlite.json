@@ -1,0 +1,21 @@
+{
+  "dialect": "sqlite",
+  "databaseIdentity": "sqlite:service_platform.sqlite",
+  "created": true,
+  "job": {
+    "id": "d25815b7-021a-4f8f-baf7-c179f4604cc7",
+    "kind": "health.check",
+    "dedupeKey": "health:dev:sqlite:k03",
+    "dueAt": 0,
+    "priority": 0,
+    "state": "pending",
+    "leaseUntil": null,
+    "fence": 0,
+    "attempt": 0,
+    "payload": {},
+    "trace": "trace-dev-sqlite-k03",
+    "createdAt": 1797978480394,
+    "updatedAt": 1797978480394,
+    "revision": 1
+  }
+}

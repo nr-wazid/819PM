@@ -1,0 +1,48 @@
+# Health worker (K03)
+
+The K03 worker processes durable database jobs for the installation. It is the first worker task; the detailed job administration UI and external queue adapters arrive with M55.
+
+## Schedule a health check
+
+Health check jobs require an installed database (`bun run db:setup` or K02/K03 migrations plus an installation row). A job is due immediately when `--due-at=0` or after a delay:
+
+```sh
+# SQLite
+bun scripts/schedule-health-check.ts --dialect=sqlite --path=data/service_platform.sqlite --due-at=0 --dedupe-key=health:manual:sqlite-1
+
+# PostgreSQL
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/service_platform \
+  bun scripts/schedule-health-check.ts --dialect=postgres --due-at=0 --dedupe-key=health:manual:pg-1
+```
+
+Enqueue is idempotent by `dedupeKey`: repeating a key returns the existing job instead of creating another. A job has a durable `due_at`; workers never dispatch it early. A trace ID is stored on the job (pass `--trace=<id>` to choose one) and copied to the health audit record and structured logs.
+
+## Run a worker
+
+Separate process mode (default CLI mode) polls the database, claims due work with a lease, executes it, and finalizes under the fence:
+
+```sh
+# Once (useful for cron/operators and verification)
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/service_platform \
+  bun apps/worker/src/cli.ts --dialect=postgres --worker-id=w-1 --once
+
+bun apps/worker/src/cli.ts --dialect=sqlite --path=data/service_platform.sqlite --worker-id=w-1 --once
+
+# Continuous polling (default; stop with SIGTERM/SIGINT)
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/service_platform \
+  bun apps/worker/src/cli.ts --dialect=postgres --poll-ms=1000 --lease-ms=30000
+```
+
+Local (in-process) mode calls `runDueJobsOnce(database, { workerId, mode: "local", logger, ... })` inside the host process; it uses the same claim/lease/fence/finalize code and persists to the same tables. The web process does not start it automatically yet; M55 wiring will compose the mode selected by configuration. Options: `--lease-ms` (default 30000), `--batch-size` (default 10), `--poll-ms` (default 1000).
+
+## What a successful health check writes
+
+In one business transaction after the handler result is ready, the worker:
+
+1. Locks/checks the job is still `leased` with the same `fence` and an unexpired `lease_until`. An expired or reclaimed lease returns `lease_lost` and writes nothing.
+2. Inserts one `probe` row (`key`, `observed_at`, `latency_ms`, `state` ok/degraded/failed, `detail_code`).
+3. Marks the job `completed` (clearing its lease), finishes the `job_attempt` row with `ok`, and appends an `audit` row (`action: health.check`, `trace` equal to the job trace, `change` containing `jobId`, `probeId`, `state`, `detailCode`, `latencyMs`, `mode`).
+
+Structured JSON logs (pino) include `trace`, `jobId`, `probeId`, `workerId`, `mode`, and event names such as `job.claimed`, `job.completed`, `job.lease_lost`, `worker.poll`. Raw customer content and secrets are not logged.
+
+Failed handlers finish the attempt with `error`, append a failure audit row, and reschedule the job with a bounded backoff while attempts remain; after the attempt cap the job remains `failed` for inspection. Retry/delivery semantics for external providers and the full M55 job UI are not implemented in K03.

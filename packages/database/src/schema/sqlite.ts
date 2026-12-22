@@ -9,6 +9,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import type { JobState, ProbeState } from "../types";
 
 export const installation = sqliteTable(
   "installation",
@@ -107,9 +108,140 @@ export const outbox = sqliteTable(
   ],
 );
 
+export const job = sqliteTable(
+  "job",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    dueAt: integer("due_at").notNull(),
+    priority: integer("priority").notNull().default(0),
+    state: text("state").$type<JobState>().notNull().default("pending"),
+    leaseUntil: integer("lease_until"),
+    fence: integer("fence").notNull().default(0),
+    attempt: integer("attempt").notNull().default(0),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    trace: text("trace").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("job_state_due_idx").on(table.state, table.dueAt),
+    check(
+      "job_state_check",
+      sql.raw("state in ('pending', 'leased', 'completed', 'failed', 'cancelled')"),
+    ),
+    check("job_fence_check", sql.raw("fence >= 0")),
+    check("job_attempt_check", sql.raw("attempt >= 0")),
+    check("job_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const jobAttempt = sqliteTable(
+  "job_attempt",
+  {
+    id: text("id").primaryKey(),
+    jobId: text("job_id")
+      .notNull()
+      .references(() => job.id),
+    number: integer("number").notNull(),
+    startedAt: integer("started_at").notNull(),
+    endedAt: integer("ended_at"),
+    result: text("result").notNull(),
+  },
+  (table) => [
+    uniqueIndex("job_attempt_job_number_uq").on(table.jobId, table.number),
+    check("job_attempt_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const probe = sqliteTable(
+  "probe",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull(),
+    observedAt: integer("observed_at").notNull(),
+    latencyMs: integer("latency_ms").notNull(),
+    state: text("state").$type<ProbeState>().notNull(),
+    detailCode: text("detail_code").notNull(),
+  },
+  (table) => [
+    index("probe_key_observed_at_idx").on(table.key, table.observedAt),
+    check("probe_state_check", sql.raw("state in ('ok', 'degraded', 'failed')")),
+    check("probe_latency_check", sql.raw("latency_ms >= 0")),
+  ],
+);
+
+export const policyRole = sqliteTable(
+  "policy_role",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    system: integer("system", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [check("policy_role_revision_check", sql.raw("revision > 0"))],
+);
+
+export const policyRule = sqliteTable(
+  "policy_rule",
+  {
+    id: text("id").primaryKey(),
+    roleId: text("role_id")
+      .notNull()
+      .references(() => policyRole.id),
+    ability: text("ability").notNull(),
+    scope: text("scope").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("policy_rule_role_ability_scope_uq").on(table.roleId, table.ability, table.scope),
+    check("policy_rule_scope_check", sql.raw("scope in ('installation', 'branch', 'self')")),
+  ],
+);
+
+export const policyGrant = sqliteTable(
+  "policy_grant",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    roleId: text("role_id")
+      .notNull()
+      .references(() => policyRole.id),
+    scopeKey: text("scope_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("policy_grant_user_role_scope_uq").on(table.userId, table.roleId, table.scopeKey),
+  ],
+);
+
+export const policyHead = sqliteTable(
+  "policy_head",
+  {
+    singleton: integer("singleton", { mode: "boolean" }).primaryKey().notNull().default(true),
+    revision: integer("revision").notNull().default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [
+    check("policy_head_singleton_check", sql.raw("singleton = 1")),
+    check("policy_head_revision_check", sql.raw("revision >= 0")),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
   audit,
   outbox,
+  job,
+  jobAttempt,
+  probe,
+  policyRole,
+  policyRule,
+  policyGrant,
+  policyHead,
 };

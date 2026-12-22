@@ -1,0 +1,305 @@
+import { type Clock, systemClock } from "@sbp/core";
+import type { ClaimedJob, DatabaseHandle } from "@sbp/database";
+import type { Logger } from "pino";
+import { checkInstallationHealth, type HealthCheckResult } from "./health";
+
+export type WorkerMode = "local" | "separate";
+
+export interface WorkerRunOptions {
+  readonly workerId: string;
+  readonly mode: WorkerMode;
+  readonly logger: Logger;
+  readonly clock?: Clock;
+  readonly leaseMs?: number;
+  readonly batchSize?: number;
+  readonly maxAttempts?: number;
+}
+
+export interface WorkerJobResult {
+  readonly jobId: string;
+  readonly trace: string;
+  readonly status: "completed" | "retried" | "failed" | "lease_lost";
+  readonly probeId?: string;
+}
+
+export interface WorkerRunSummary {
+  readonly workerId: string;
+  readonly mode: WorkerMode;
+  readonly claimed: number;
+  readonly completed: number;
+  readonly retried: number;
+  readonly failed: number;
+  readonly leaseLost: number;
+  readonly results: readonly WorkerJobResult[];
+}
+
+export interface FinalizeHealthInput {
+  readonly database: DatabaseHandle;
+  readonly claimed: ClaimedJob;
+  readonly health: HealthCheckResult;
+  readonly workerId: string;
+  readonly mode: WorkerMode;
+  readonly clock: Clock;
+  readonly logger: Logger;
+}
+
+export async function finalizeHealthSuccess(
+  input: FinalizeHealthInput,
+): Promise<
+  { readonly status: "completed"; readonly probeId: string } | { readonly status: "lease_lost" }
+> {
+  const now = input.clock.nowMs();
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize",
+      );
+      return { status: "lease_lost" } as const;
+    }
+
+    const probe = await tx.probes.record({
+      key: input.health.key,
+      observedAt: input.health.observedAt,
+      latencyMs: input.health.latencyMs,
+      state: input.health.state,
+      detailCode: input.health.detailCode,
+    });
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now,
+    });
+    if (!completed) {
+      throw new Error("Job lease changed during finalization");
+    }
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now,
+      result: "ok",
+    });
+    await tx.audit.append({
+      actorKey: `worker:${input.workerId}`,
+      action: "health.check",
+      targetKey: `installation:${input.health.installationId ?? "missing"}`,
+      outcome: "success",
+      change: {
+        jobId: locked.id,
+        probeId: probe.id,
+        state: probe.state,
+        detailCode: probe.detailCode,
+        latencyMs: probe.latencyMs,
+        mode: input.mode,
+      },
+      trace: locked.trace,
+      at: now,
+    });
+    input.logger.info(
+      {
+        event: "job.completed",
+        trace: locked.trace,
+        jobId: locked.id,
+        probeId: probe.id,
+        state: probe.state,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "health job completed",
+    );
+    return { status: "completed", probeId: probe.id } as const;
+  });
+}
+
+async function finalizeFailure(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  error: unknown;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  maxAttempts: number;
+  logger: Logger;
+}): Promise<WorkerJobResult["status"]> {
+  const errorCode = input.error instanceof Error ? input.error.name : "UnknownError";
+  const retry = input.claimed.attemptNumber < input.maxAttempts;
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize failure",
+      );
+      return "lease_lost" as const;
+    }
+    const retryAt = retry ? input.now + 1000 * input.claimed.attemptNumber : undefined;
+    const changed = await tx.jobs.fail({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+      ...(retryAt === undefined ? {} : { retryAt }),
+    });
+    if (!changed) {
+      throw new Error("Job lease changed during failure finalization");
+    }
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "error",
+    });
+    await tx.audit.append({
+      actorKey: `worker:${input.workerId}`,
+      action: "health.check",
+      targetKey: `job:${locked.id}`,
+      outcome: "failure",
+      change: {
+        jobId: locked.id,
+        attempt: input.claimed.attemptNumber,
+        errorCode,
+        mode: input.mode,
+      },
+      trace: locked.trace,
+      at: input.now,
+    });
+    input.logger.warn(
+      {
+        event: retry ? "job.retry_scheduled" : "job.failed",
+        trace: locked.trace,
+        jobId: locked.id,
+        attempt: input.claimed.attemptNumber,
+        errorCode,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      retry ? "health job failed and is retried later" : "health job exhausted attempts",
+    );
+    return retry ? ("retried" as const) : ("failed" as const);
+  });
+}
+
+export async function runDueJobsOnce(
+  database: DatabaseHandle,
+  options: WorkerRunOptions,
+): Promise<WorkerRunSummary> {
+  const clock = options.clock ?? systemClock;
+  const leaseMs = options.leaseMs ?? 30_000;
+  const batchSize = options.batchSize ?? 10;
+  const maxAttempts = options.maxAttempts ?? 3;
+
+  let claimedCount = 0;
+  let completed = 0;
+  let retried = 0;
+  let failed = 0;
+  let leaseLost = 0;
+  const results: WorkerJobResult[] = [];
+
+  for (let index = 0; index < batchSize; index += 1) {
+    const now = clock.nowMs();
+    const claimed = await database.transaction(async (tx) =>
+      tx.jobs.claimNextDue({ now, leaseMs }),
+    );
+    if (!claimed) {
+      break;
+    }
+    claimedCount += 1;
+    options.logger.info(
+      {
+        event: "job.claimed",
+        trace: claimed.job.trace,
+        jobId: claimed.job.id,
+        kind: claimed.job.kind,
+        attempt: claimed.attemptNumber,
+        fence: claimed.job.fence,
+        workerId: options.workerId,
+        mode: options.mode,
+      },
+      "job claimed",
+    );
+
+    let health: HealthCheckResult | null = null;
+    let handlerError: unknown = null;
+    try {
+      if (claimed.job.kind !== "health.check") {
+        throw new Error(`Unsupported job kind: ${claimed.job.kind}`);
+      }
+      health = await checkInstallationHealth(database, clock);
+    } catch (error) {
+      handlerError = error;
+    }
+
+    if (handlerError !== null || health === null) {
+      const status = await finalizeFailure({
+        database,
+        claimed,
+        error: handlerError,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      if (status === "lease_lost") leaseLost += 1;
+      else if (status === "retried") retried += 1;
+      else failed += 1;
+      continue;
+    }
+
+    const outcome = await finalizeHealthSuccess({
+      database,
+      claimed,
+      health,
+      workerId: options.workerId,
+      mode: options.mode,
+      clock,
+      logger: options.logger,
+    });
+    if (outcome.status === "completed") {
+      completed += 1;
+      results.push({
+        jobId: claimed.job.id,
+        trace: claimed.job.trace,
+        status: "completed",
+        probeId: outcome.probeId,
+      });
+    } else {
+      leaseLost += 1;
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "lease_lost" });
+    }
+  }
+
+  return {
+    workerId: options.workerId,
+    mode: options.mode,
+    claimed: claimedCount,
+    completed,
+    retried,
+    failed,
+    leaseLost,
+    results,
+  };
+}

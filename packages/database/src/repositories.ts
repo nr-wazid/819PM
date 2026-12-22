@@ -4,13 +4,32 @@ import {
   type NewInstallation,
   newId,
 } from "@sbp/core";
+import {
+  OWNER_BOOTSTRAP_RULES,
+  OWNER_BOOTSTRAP_SCOPE_KEY,
+  OWNER_ROLE_NAME,
+  type PolicyGrant,
+  type PolicyPort,
+  type PolicyRole,
+  type PolicyRule,
+  type PolicyScope,
+  type PolicySnapshot,
+} from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   AuditInput,
   AuditRecord,
+  ClaimedJob,
   DatabaseDialect,
+  EnqueueJobInput,
+  EnqueueJobResult,
+  JobRecord,
+  JobState,
   OutboxInput,
   OutboxRecord,
+  ProbeRecord,
+  ProbeState,
+  RecordProbeInput,
   UnitOfWorkContext,
 } from "./types";
 
@@ -47,8 +66,12 @@ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
   return serialized;
 }
 
-function isSingletonValue(dialect: DatabaseDialect): SQL {
+function singletonValue(dialect: DatabaseDialect): SQL {
   return dialect === "postgres" ? sql`true` : sql`1`;
+}
+
+function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
+  return dialect === "postgres" ? sql`${value}` : sql`${value ? 1 : 0}`;
 }
 
 function mapInstallation(row: Record<string, unknown>): InstallationRecord {
@@ -65,10 +88,182 @@ function mapInstallation(row: Record<string, unknown>): InstallationRecord {
   };
 }
 
+function mapJob(row: Record<string, unknown>): JobRecord {
+  return {
+    id: String(row.id),
+    kind: String(row.kind),
+    dedupeKey: String(row.dedupe_key),
+    dueAt: toNumber(row.due_at, "due_at"),
+    priority: toNumber(row.priority, "priority"),
+    state: String(row.state) as JobState,
+    leaseUntil: row.lease_until === null ? null : toNumber(row.lease_until, "lease_until"),
+    fence: toNumber(row.fence, "fence"),
+    attempt: toNumber(row.attempt, "attempt"),
+    payload: toJson<Record<string, unknown>>(row.payload),
+    trace: String(row.trace),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+
+const JOB_COLUMNS = sql`id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt, payload, trace, created_at, updated_at, revision`;
+
+function validateInteger(value: number, name: string, minimum = 0): void {
+  if (!Number.isSafeInteger(value) || value < minimum) {
+    throw new Error(`${name} must be a safe integer >= ${minimum}`);
+  }
+}
+
 export function createUnitOfWorkContext(
   dialect: DatabaseDialect,
   session: QuerySession,
 ): UnitOfWorkContext {
+  const policy: PolicyPort = {
+    async getSnapshot(): Promise<PolicySnapshot> {
+      const roleRows = await session.all<Record<string, unknown>>(
+        sql`SELECT id, name, system FROM policy_role ORDER BY id`,
+      );
+      const ruleRows = await session.all<Record<string, unknown>>(
+        sql`SELECT id, role_id, ability, scope FROM policy_rule ORDER BY id`,
+      );
+      const grantRows = await session.all<Record<string, unknown>>(
+        sql`SELECT id, user_id, role_id, scope_key FROM policy_grant ORDER BY id`,
+      );
+      const headRows = await session.all<Record<string, unknown>>(
+        sql`SELECT revision FROM policy_head WHERE singleton = ${singletonValue(dialect)} LIMIT 1`,
+      );
+
+      const roles: PolicyRole[] = roleRows.map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        system: Boolean(row.system),
+      }));
+      const rules: PolicyRule[] = ruleRows.map((row) => ({
+        id: String(row.id),
+        roleId: String(row.role_id),
+        ability: String(row.ability),
+        scope: String(row.scope) as PolicyScope,
+      }));
+      const grants: PolicyGrant[] = grantRows.map((row) => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        roleId: String(row.role_id),
+        scopeKey: String(row.scope_key),
+      }));
+      const head = headRows[0];
+      return {
+        revision: head ? toNumber(head.revision, "revision") : 0,
+        roles,
+        rules,
+        grants,
+      };
+    },
+
+    async bootstrapOwner(input) {
+      if (input.userId.trim().length === 0) {
+        throw new Error("Owner bootstrap requires a non-empty userId");
+      }
+      validateInteger(input.at, "at");
+      const scopeKey = input.scopeKey ?? OWNER_BOOTSTRAP_SCOPE_KEY;
+      if (scopeKey.trim().length === 0) {
+        throw new Error("Owner bootstrap requires a non-empty scopeKey");
+      }
+
+      if (dialect === "postgres") {
+        await session.run(sql`
+          INSERT INTO policy_head (singleton, revision, updated_at)
+          VALUES (true, 0, ${input.at})
+          ON CONFLICT (singleton) DO NOTHING
+        `);
+      } else {
+        await session.run(sql`
+          INSERT OR IGNORE INTO policy_head (singleton, revision, updated_at)
+          VALUES (1, 0, ${input.at})
+        `);
+      }
+
+      const headRows =
+        dialect === "postgres"
+          ? await session.all<Record<string, unknown>>(sql`
+              SELECT revision FROM policy_head
+              WHERE singleton = ${singletonValue(dialect)}
+              FOR UPDATE
+            `)
+          : await session.all<Record<string, unknown>>(sql`
+              SELECT revision FROM policy_head
+              WHERE singleton = ${singletonValue(dialect)}
+              LIMIT 1
+            `);
+      const head = headRows[0];
+      const currentRevision = head ? toNumber(head.revision, "revision") : 0;
+
+      let created = false;
+      let roleId: string;
+      const roleRows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM policy_role WHERE name = ${OWNER_ROLE_NAME} LIMIT 1
+      `);
+      const existingRole = roleRows[0];
+      if (existingRole) {
+        roleId = String(existingRole.id);
+      } else {
+        roleId = newId();
+        created = true;
+        await session.run(sql`
+          INSERT INTO policy_role (id, name, system, created_at, updated_at, revision)
+          VALUES (${roleId}, ${OWNER_ROLE_NAME}, ${boolValue(dialect, true)}, ${input.at}, ${input.at}, 1)
+        `);
+      }
+
+      const existingRuleRows = await session.all<Record<string, unknown>>(sql`
+        SELECT ability, scope FROM policy_rule WHERE role_id = ${roleId}
+      `);
+      const ruleKeys = new Set(
+        existingRuleRows.map((row) => `${String(row.ability)}|${String(row.scope)}`),
+      );
+      for (const rule of OWNER_BOOTSTRAP_RULES) {
+        if (ruleKeys.has(`${rule.ability}|${rule.scope}`)) {
+          continue;
+        }
+        created = true;
+        await session.run(sql`
+          INSERT INTO policy_rule (id, role_id, ability, scope, created_at)
+          VALUES (${newId()}, ${roleId}, ${rule.ability}, ${rule.scope}, ${input.at})
+        `);
+      }
+
+      let grantId: string;
+      const existingGrantRows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM policy_grant
+        WHERE user_id = ${input.userId} AND role_id = ${roleId} AND scope_key = ${scopeKey}
+        LIMIT 1
+      `);
+      const existingGrant = existingGrantRows[0];
+      if (existingGrant) {
+        grantId = String(existingGrant.id);
+      } else {
+        grantId = newId();
+        created = true;
+        await session.run(sql`
+          INSERT INTO policy_grant (id, user_id, role_id, scope_key, created_at)
+          VALUES (${grantId}, ${input.userId}, ${roleId}, ${scopeKey}, ${input.at})
+        `);
+      }
+
+      let policyRevision = currentRevision;
+      if (created) {
+        await session.run(sql`
+          UPDATE policy_head
+          SET revision = revision + 1, updated_at = ${input.at}
+          WHERE singleton = ${singletonValue(dialect)}
+        `);
+        policyRevision = currentRevision + 1;
+      }
+
+      return { roleId, grantId, policyRevision, created };
+    },
+  };
+
   return {
     installations: {
       async create(input: NewInstallation): Promise<InstallationRecord> {
@@ -88,7 +283,7 @@ export function createUnitOfWorkContext(
             singleton, id, domain_mappings, environment_class, database_identity,
             schema_level, operating_state, created_at, updated_at, revision
           ) VALUES (
-            ${isSingletonValue(dialect)}, ${record.id},
+            ${singletonValue(dialect)}, ${record.id},
             ${jsonValue(dialect, record.domainMappings)}, ${record.environmentClass},
             ${record.databaseIdentity}, ${record.schemaLevel}, ${record.operatingState},
             ${record.createdAt}, ${record.updatedAt}, ${record.revision}
@@ -102,7 +297,7 @@ export function createUnitOfWorkContext(
           SELECT id, domain_mappings, environment_class, database_identity, schema_level,
                  operating_state, created_at, updated_at, revision
           FROM installation
-          WHERE singleton = ${isSingletonValue(dialect)}
+          WHERE singleton = ${singletonValue(dialect)}
           LIMIT 1
         `);
         const row = rows[0];
@@ -140,5 +335,186 @@ export function createUnitOfWorkContext(
         return record;
       },
     },
+
+    jobs: {
+      async enqueue(input: EnqueueJobInput): Promise<EnqueueJobResult> {
+        if (input.kind.trim().length === 0 || input.dedupeKey.trim().length === 0) {
+          throw new Error("Job requires non-empty kind and dedupeKey");
+        }
+        if (input.trace.trim().length === 0) {
+          throw new Error("Job requires a non-empty trace");
+        }
+        validateInteger(input.dueAt, "dueAt");
+        validateInteger(input.now, "now");
+        const priority = input.priority ?? 0;
+        if (!Number.isSafeInteger(priority)) {
+          throw new Error("priority must be a safe integer");
+        }
+        const jobId = newId();
+        if (dialect === "postgres") {
+          await session.run(sql`
+            INSERT INTO job (
+              id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt,
+              payload, trace, created_at, updated_at, revision
+            ) VALUES (
+              ${jobId}, ${input.kind}, ${input.dedupeKey}, ${input.dueAt}, ${priority},
+              'pending', NULL, 0, 0, ${jsonValue(dialect, input.payload)}, ${input.trace},
+              ${input.now}, ${input.now}, 1
+            ) ON CONFLICT (dedupe_key) DO NOTHING
+          `);
+        } else {
+          await session.run(sql`
+            INSERT OR IGNORE INTO job (
+              id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt,
+              payload, trace, created_at, updated_at, revision
+            ) VALUES (
+              ${jobId}, ${input.kind}, ${input.dedupeKey}, ${input.dueAt}, ${priority},
+              'pending', NULL, 0, 0, ${jsonValue(dialect, input.payload)}, ${input.trace},
+              ${input.now}, ${input.now}, 1
+            )
+          `);
+        }
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${JOB_COLUMNS} FROM job WHERE dedupe_key = ${input.dedupeKey} LIMIT 1
+        `);
+        const row = rows[0];
+        if (!row) {
+          throw new Error("Job enqueue did not produce a row");
+        }
+        return { job: mapJob(row), created: String(row.id) === jobId };
+      },
+
+      async claimNextDue(input): Promise<ClaimedJob | null> {
+        validateInteger(input.now, "now");
+        validateInteger(input.leaseMs, "leaseMs", 1);
+        const lockClause = dialect === "postgres" ? sql` FOR UPDATE SKIP LOCKED` : sql``;
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${JOB_COLUMNS} FROM job
+          WHERE (state = 'pending' AND due_at <= ${input.now})
+             OR (state = 'leased' AND lease_until <= ${input.now})
+          ORDER BY priority DESC, due_at ASC, id ASC
+          LIMIT 1${lockClause}
+        `);
+        const row = rows[0];
+        if (!row) {
+          return null;
+        }
+        const current = mapJob(row);
+        const fence = current.fence + 1;
+        const attemptNumber = current.attempt + 1;
+        const leaseUntil = input.now + input.leaseMs;
+        await session.run(sql`
+          UPDATE job
+          SET state = 'leased', lease_until = ${leaseUntil}, fence = ${fence},
+              attempt = ${attemptNumber}, updated_at = ${input.now}, revision = revision + 1
+          WHERE id = ${current.id} AND fence = ${current.fence} AND state = ${current.state}
+        `);
+        await session.run(sql`
+          INSERT INTO job_attempt (id, job_id, number, started_at, ended_at, result)
+          VALUES (${newId()}, ${current.id}, ${attemptNumber}, ${input.now}, NULL, 'running')
+        `);
+        return {
+          attemptNumber,
+          job: {
+            ...current,
+            state: "leased",
+            leaseUntil,
+            fence,
+            attempt: attemptNumber,
+            updatedAt: input.now,
+            revision: current.revision + 1,
+          },
+        };
+      },
+
+      async lockLeased(input): Promise<JobRecord | null> {
+        validateInteger(input.now, "now");
+        validateInteger(input.fence, "fence", 1);
+        const lockClause = dialect === "postgres" ? sql` FOR UPDATE` : sql``;
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${JOB_COLUMNS} FROM job
+          WHERE id = ${input.jobId} AND state = 'leased' AND fence = ${input.fence}
+            AND lease_until IS NOT NULL AND lease_until >= ${input.now}
+          LIMIT 1${lockClause}
+        `);
+        const row = rows[0];
+        return row ? mapJob(row) : null;
+      },
+
+      async complete(input): Promise<boolean> {
+        validateInteger(input.now, "now");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          UPDATE job
+          SET state = 'completed', lease_until = NULL, updated_at = ${input.now},
+              revision = revision + 1
+          WHERE id = ${input.jobId} AND state = 'leased' AND fence = ${input.fence}
+            AND lease_until IS NOT NULL AND lease_until >= ${input.now}
+          RETURNING id
+        `);
+        return rows.length === 1;
+      },
+
+      async fail(input): Promise<boolean> {
+        validateInteger(input.now, "now");
+        const retry = input.retryAt !== undefined;
+        if (retry) {
+          validateInteger(input.retryAt as number, "retryAt");
+        }
+        const nextState = retry ? sql`'pending'` : sql`'failed'`;
+        const dueExpression = retry ? sql`${input.retryAt as number}` : sql`due_at`;
+        const rows = await session.all<Record<string, unknown>>(sql`
+          UPDATE job
+          SET state = ${nextState}, due_at = ${dueExpression}, lease_until = NULL,
+              updated_at = ${input.now}, revision = revision + 1
+          WHERE id = ${input.jobId} AND state = 'leased' AND fence = ${input.fence}
+            AND lease_until IS NOT NULL AND lease_until >= ${input.now}
+          RETURNING id
+        `);
+        return rows.length === 1;
+      },
+    },
+
+    attempts: {
+      async finish(input): Promise<void> {
+        validateInteger(input.number, "number", 1);
+        validateInteger(input.now, "now");
+        await session.run(sql`
+          UPDATE job_attempt
+          SET ended_at = ${input.now}, result = ${input.result}
+          WHERE job_id = ${input.jobId} AND number = ${input.number} AND ended_at IS NULL
+        `);
+      },
+    },
+
+    probes: {
+      async record(input: RecordProbeInput): Promise<ProbeRecord> {
+        validateInteger(input.observedAt, "observedAt");
+        validateInteger(input.latencyMs, "latencyMs");
+        if (!["ok", "degraded", "failed"].includes(input.state)) {
+          throw new Error(`Invalid probe state: ${input.state}`);
+        }
+        if (input.key.trim().length === 0 || input.detailCode.trim().length === 0) {
+          throw new Error("Probe requires non-empty key and detailCode");
+        }
+        const record: ProbeRecord = {
+          id: newId(),
+          key: input.key,
+          observedAt: input.observedAt,
+          latencyMs: input.latencyMs,
+          state: input.state as ProbeState,
+          detailCode: input.detailCode,
+        };
+        await session.run(sql`
+          INSERT INTO probe (id, key, observed_at, latency_ms, state, detail_code)
+          VALUES (
+            ${record.id}, ${record.key}, ${record.observedAt}, ${record.latencyMs},
+            ${record.state}, ${record.detailCode}
+          )
+        `);
+        return record;
+      },
+    },
+
+    policy,
   };
 }

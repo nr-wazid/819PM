@@ -41,15 +41,14 @@ describe("K02 migration planning", () => {
     );
     expect(fresh.alreadyApplied).toEqual([]);
 
-    const first = available[0];
-    expect(first).toBeDefined();
-    if (!first) return;
-    const rerun = planMigrations("sqlite", available, [
-      { migrationId: first.id, checksum: first.checksum },
-    ]);
+    const appliedAll = available.map((migration) => ({
+      migrationId: migration.id,
+      checksum: migration.checksum,
+    }));
+    const rerun = planMigrations("sqlite", available, appliedAll);
     expect(rerun.pending).toEqual([]);
-    expect(rerun.alreadyApplied).toEqual([first.id]);
-    expect(rerun.checksumVerified).toBe(1);
+    expect(rerun.alreadyApplied).toEqual(available.map((migration) => migration.id));
+    expect(rerun.checksumVerified).toBe(available.length);
   });
 
   it("rejects altered checksums, unknown applied migrations and out-of-order state", () => {

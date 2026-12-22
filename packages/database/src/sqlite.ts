@@ -74,13 +74,29 @@ function applySqliteMigrations(raw: Database, options: MigrationOptions = {}): M
       );
     }
 
+    const schemaLevel = Math.max(-1, ...migrations.map((migration) => migration.ordinal)) + 1;
+    if (plan.pending.length > 0) {
+      const installationTable = raw
+        .query<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'installation'",
+        )
+        .get();
+      if (installationTable) {
+        raw
+          .query(
+            "UPDATE installation SET schema_level = ?, updated_at = ?, revision = revision + 1 WHERE schema_level <> ?",
+          )
+          .run(schemaLevel, clock.nowMs(), schemaLevel);
+      }
+    }
+
     raw.exec("COMMIT");
     return {
       dialect: "sqlite",
       applied: plan.pending.map((migration) => migration.id),
       alreadyApplied: plan.alreadyApplied,
       checksumVerified: plan.checksumVerified,
-      schemaLevel: Math.max(-1, ...migrations.map((migration) => migration.ordinal)) + 1,
+      schemaLevel,
     };
   } catch (error) {
     try {

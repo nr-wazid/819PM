@@ -19,11 +19,13 @@
       "@sbp/contracts": ["./packages/contracts/src/index.ts"],
       "@sbp/core": ["./packages/core/src/index.ts"],
       "@sbp/database": ["./packages/database/src/index.ts"],
+      "@sbp/permissions": ["./packages/permissions/src/index.ts"],
       "@/*": ["./apps/web/src/*"]
     },
     "types": ["node"]
   },
   "include": [
+    "apps/worker/src/**/*.ts",
     "apps/web/src/**/*.ts",
     "apps/web/app/**/*.ts",
     "apps/web/tests/**/*.ts",

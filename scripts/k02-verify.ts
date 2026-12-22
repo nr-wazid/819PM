@@ -71,6 +71,9 @@ async function runSqliteRace(
   return Promise.all([runOne("a"), runOne("b")]);
 }
 
+const K02_SQLITE_MIGRATIONS = listMigrations("sqlite").slice(0, 1);
+const K02_POSTGRES_MIGRATIONS = listMigrations("postgres").slice(0, 1);
+
 const sqliteDir = mkdtempSync(join(WORK_DIR, "k02-sqlite-"));
 const sqlitePath = join(sqliteDir, "service.sqlite");
 const sqliteHandle = openSqliteDatabase(sqlitePath);
@@ -103,7 +106,10 @@ try {
   // ---------------------------------------------------------------------------
   // K02-1 · SQLite empty migration, idempotent rerun and real installation row
   // ---------------------------------------------------------------------------
-  const firstMigration = await sqliteHandle.migrate({ clock: fixedClock(CLOCK_MIGRATION) });
+  const firstMigration = await sqliteHandle.migrate({
+    migrations: K02_SQLITE_MIGRATIONS,
+    clock: fixedClock(CLOCK_MIGRATION),
+  });
   check(
     firstMigration.applied.length === 1,
     `expected 1 applied migration, got ${firstMigration.applied.length}`,
@@ -119,7 +125,10 @@ try {
   );
   pass("K02-1 SQLite empty migration applied 0000_initial");
 
-  const rerun = await sqliteHandle.migrate({ clock: fixedClock(CLOCK_MIGRATION) });
+  const rerun = await sqliteHandle.migrate({
+    migrations: K02_SQLITE_MIGRATIONS,
+    clock: fixedClock(CLOCK_MIGRATION),
+  });
   check(rerun.applied.length === 0, "rerun should apply nothing");
   check(rerun.alreadyApplied.join(",") === "0000_initial", "rerun should see 0000_initial");
   check(rerun.checksumVerified === 1, "rerun should verify one checksum");
@@ -129,6 +138,7 @@ try {
   const sqliteInstallation = await bootstrapInstallation(sqliteHandle, {
     id: sqliteInstallationId,
     clock: fixedClock(CLOCK_BOOTSTRAP),
+    schemaLevel: 1,
   });
   check(sqliteInstallation.id === sqliteInstallationId, "installation id mismatch");
   check(sqliteInstallation.environmentClass === "standalone", "environment class mismatch");
@@ -144,6 +154,7 @@ try {
   const sqliteAgain = await bootstrapInstallation(sqliteHandle, {
     id: newId(),
     clock: fixedClock(CLOCK_BOOTSTRAP + 5_000),
+    schemaLevel: 1,
   });
   check(sqliteAgain.id === sqliteInstallationId, "bootstrap must be idempotent");
 
@@ -171,10 +182,7 @@ try {
   const journalRow = sqliteJournal[0];
   check(journalRow?.dialect === "sqlite", "journal dialect mismatch");
   check(journalRow?.migration_id === "0000_initial", "journal migration id mismatch");
-  check(
-    journalRow?.checksum === listMigrations("sqlite")[0]?.checksum,
-    "journal checksum mismatch",
-  );
+  check(journalRow?.checksum === K02_SQLITE_MIGRATIONS[0]?.checksum, "journal checksum mismatch");
   check(
     journalRow?.started_at === CLOCK_MIGRATION && journalRow?.completed_at === CLOCK_MIGRATION,
     "journal clock mismatch",
@@ -245,11 +253,14 @@ try {
 
   const upgradeRollbackPath = join(sqliteDir, "rollback-upgrade.sqlite");
   const upgradeHandle = openSqliteDatabase(upgradeRollbackPath);
-  await upgradeHandle.migrate({ clock: fixedClock(CLOCK_MIGRATION) });
+  await upgradeHandle.migrate({
+    migrations: K02_SQLITE_MIGRATIONS,
+    clock: fixedClock(CLOCK_MIGRATION),
+  });
   let upgradeFailed = false;
   try {
     await upgradeHandle.migrate({
-      migrations: [...listMigrations("sqlite"), badMigration(1)],
+      migrations: [...K02_SQLITE_MIGRATIONS, badMigration(1)],
       clock: fixedClock(CLOCK_MIGRATION + 1000),
     });
   } catch {
@@ -282,7 +293,7 @@ try {
   };
   const upgradedHandle = openSqliteDatabase(upgradeRollbackPath);
   const sqliteUpgradeApplied = await upgradedHandle.migrate({
-    migrations: [...listMigrations("sqlite"), sqliteGoodUpgrade],
+    migrations: [...K02_SQLITE_MIGRATIONS, sqliteGoodUpgrade],
     clock: fixedClock(CLOCK_MIGRATION + 2000),
   });
   check(
@@ -290,7 +301,7 @@ try {
     "SQLite successful upgrade did not apply 0001_marker",
   );
   const sqliteUpgradeRerun = await upgradedHandle.migrate({
-    migrations: [...listMigrations("sqlite"), sqliteGoodUpgrade],
+    migrations: [...K02_SQLITE_MIGRATIONS, sqliteGoodUpgrade],
     clock: fixedClock(CLOCK_MIGRATION + 3000),
   });
   check(
@@ -546,13 +557,19 @@ try {
   const pgUrl = await createDatabase(pgDb);
   pgHandle = openPostgresDatabase(pgUrl);
 
-  const pgMigration = await pgHandle.migrate({ clock: fixedClock(CLOCK_MIGRATION) });
+  const pgMigration = await pgHandle.migrate({
+    migrations: K02_POSTGRES_MIGRATIONS,
+    clock: fixedClock(CLOCK_MIGRATION),
+  });
   check(
     pgMigration.applied.length === 1 && pgMigration.applied[0] === "0000_initial",
     "PG migration not applied",
   );
   check(pgMigration.schemaLevel === 1, "PG schema level mismatch");
-  const pgRerun = await pgHandle.migrate({ clock: fixedClock(CLOCK_MIGRATION) });
+  const pgRerun = await pgHandle.migrate({
+    migrations: K02_POSTGRES_MIGRATIONS,
+    clock: fixedClock(CLOCK_MIGRATION),
+  });
   check(pgRerun.applied.length === 0 && pgRerun.checksumVerified === 1, "PG rerun not idempotent");
   pass("K02-5 PostgreSQL empty migration and idempotent rerun");
 
@@ -579,7 +596,7 @@ try {
   check(pgJournalRow?.dialect === "postgres", "PG journal dialect mismatch");
   check(pgJournalRow?.migration_id === "0000_initial", "PG journal migration id mismatch");
   check(
-    pgJournalRow?.checksum === listMigrations("postgres")[0]?.checksum,
+    pgJournalRow?.checksum === K02_POSTGRES_MIGRATIONS[0]?.checksum,
     "PG journal checksum mismatch",
   );
   check(Number(pgJournalRow?.started_at) === CLOCK_MIGRATION, "PG journal clock mismatch");
@@ -589,6 +606,7 @@ try {
   const pgInstallation = await bootstrapInstallation(pgHandle, {
     id: pgInstallId,
     clock: fixedClock(CLOCK_BOOTSTRAP),
+    schemaLevel: 1,
   });
   check(pgInstallation.id === pgInstallId, "PG installation id mismatch");
   check(pgInstallation.databaseIdentity === `postgres:${pgDb}`, "PG database identity mismatch");
@@ -596,6 +614,7 @@ try {
   const pgInstallAgain = await bootstrapInstallation(pgHandle, {
     id: newId(),
     clock: fixedClock(CLOCK_BOOTSTRAP + 1000),
+    schemaLevel: 1,
   });
   check(pgInstallAgain.id === pgInstallId, "PG bootstrap should be idempotent");
   const pgInstallRow = await pgInspector.query<{
@@ -623,7 +642,7 @@ try {
   let pgBadMigrationFailed = false;
   try {
     await pgHandle.migrate({
-      migrations: [...listMigrations("postgres"), badMigration(1)],
+      migrations: [...K02_POSTGRES_MIGRATIONS, badMigration(1)],
       clock: fixedClock(CLOCK_MIGRATION + 1000),
     });
   } catch {
@@ -649,7 +668,7 @@ try {
     appMax: "0.1.x",
   };
   const pgUpgradeApplied = await pgHandle.migrate({
-    migrations: [...listMigrations("postgres"), pgGoodUpgrade],
+    migrations: [...K02_POSTGRES_MIGRATIONS, pgGoodUpgrade],
     clock: fixedClock(CLOCK_MIGRATION + 2000),
   });
   check(
@@ -657,7 +676,7 @@ try {
     "PostgreSQL successful upgrade did not apply 0001_marker",
   );
   const pgUpgradeRerun = await pgHandle.migrate({
-    migrations: [...listMigrations("postgres"), pgGoodUpgrade],
+    migrations: [...K02_POSTGRES_MIGRATIONS, pgGoodUpgrade],
     clock: fixedClock(CLOCK_MIGRATION + 3000),
   });
   check(

@@ -76,13 +76,26 @@ async function applyPostgresMigrations(
       );
     }
 
+    const schemaLevel = Math.max(-1, ...migrations.map((migration) => migration.ordinal)) + 1;
+    if (plan.pending.length > 0) {
+      const installationTable = await client.query<{ regclass: string | null }>(
+        "SELECT to_regclass('public.installation')::text AS regclass",
+      );
+      if (installationTable.rows[0]?.regclass) {
+        await client.query(
+          "UPDATE installation SET schema_level = $1, updated_at = $2, revision = revision + 1 WHERE schema_level <> $1",
+          [schemaLevel, clock.nowMs()],
+        );
+      }
+    }
+
     await client.query("COMMIT");
     return {
       dialect: "postgres",
       applied: plan.pending.map((migration) => migration.id),
       alreadyApplied: plan.alreadyApplied,
       checksumVerified: plan.checksumVerified,
-      schemaLevel: Math.max(-1, ...migrations.map((migration) => migration.ordinal)) + 1,
+      schemaLevel,
     };
   } catch (error) {
     try {
