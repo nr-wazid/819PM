@@ -42,6 +42,8 @@ export default function RolesPage() {
   const [selectedRole, setSelectedRole] = useState("receptionist");
   const [scopeKey, setScopeKey] = useState("branch-a");
   const [preview, setPreview] = useState<RolePreview | null>(null);
+  const [roleNameInput, setRoleNameInput] = useState("");
+  const [roleRulesInput, setRoleRulesInput] = useState("records.read:business");
 
   const loadRoles = useCallback(async () => {
     const response = await fetch("/api/v1/roles", { credentials: "same-origin" });
@@ -89,6 +91,76 @@ export default function RolesPage() {
       cancelled = true;
     };
   }, [loadRoles]);
+
+  async function saveRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setMessage("");
+    const name = roleNameInput.trim();
+    const rules = roleRulesInput
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .map((line) => {
+        const separator = line.lastIndexOf(":");
+        if (separator <= 0) return null;
+        return {
+          ability: line.slice(0, separator).trim(),
+          scope: line.slice(separator + 1).trim(),
+        };
+      });
+    if (
+      !name ||
+      rules.length === 0 ||
+      rules.some((rule) => rule === null || !rule.ability || !rule.scope)
+    ) {
+      setError(
+        "Enter a role name and one rule per line as ability:scope (for example records.read:business).",
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/v1/roles", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ name, rules }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        policyRevision?: number;
+        code?: string;
+        changed?: boolean;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        if (response.status === 401) {
+          window.location.assign("/sign-in");
+          return;
+        }
+        setError(
+          data?.code === "ROLE_SYSTEM"
+            ? "System roles cannot be changed."
+            : (data?.message ??
+                "The role could not be saved. Check the name, abilities and scopes."),
+        );
+        return;
+      }
+      setPolicyRevision(data?.policyRevision ?? policyRevision);
+      setSelectedRole(name);
+      setMessage(
+        data?.changed === false
+          ? `Role ${name} already has those rules. Policy revision ${data?.policyRevision}.`
+          : `Role ${name} saved. Policy revision ${data?.policyRevision}.`,
+      );
+      await loadRoles();
+    } catch {
+      setError("The role could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handlePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -205,7 +277,10 @@ export default function RolesPage() {
             <li key={role.id}>
               <strong>{role.name}</strong>
               {role.system ? " · system role" : ""}
-              <div>Abilities: {role.rules.map((rule) => rule.ability).join(", ") || "none"}</div>
+              <div>
+                Abilities:{" "}
+                {role.rules.map((rule) => `${rule.ability} (${rule.scope})`).join(", ") || "none"}
+              </div>
             </li>
           ))}
         </ul>
@@ -222,12 +297,27 @@ export default function RolesPage() {
               value={selectedRole}
               onChange={(event) => setSelectedRole(event.target.value)}
             >
-              <option value="receptionist">receptionist</option>
-              <option value="owner">owner</option>
+              {Array.from(
+                new Set([
+                  "receptionist",
+                  "portal",
+                  ...roles.map((role) => role.name),
+                  selectedRole,
+                ]),
+              ).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
             </select>
           </div>
           <div>
-            <label htmlFor="preview-scope">Scope key (for example a branch ID)</label>
+            <label htmlFor="preview-scope">
+              Scope key
+              <span className="field-note">
+                installation, branch-a, business-acme, assigned or self
+              </span>
+            </label>
             <input
               id="preview-scope"
               name="previewScope"
@@ -257,6 +347,45 @@ export default function RolesPage() {
         ) : null}
       </section>
 
+      <section aria-labelledby="delegated-role-heading">
+        <h2 id="delegated-role-heading">Create or update a delegated role</h2>
+        <p>
+          Rules combine an explicit ability with a scope: installation, business, location, branch,
+          assigned or self. System roles cannot be changed.
+        </p>
+        <form onSubmit={saveRole} aria-busy={busy}>
+          <div>
+            <label htmlFor="role-name">Role name</label>
+            <input
+              id="role-name"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={roleNameInput}
+              onChange={(event) => setRoleNameInput(event.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="role-rules">
+              Rules (one per line: ability:scope)
+              <span className="field-note">For example records.read:business</span>
+            </label>
+            <textarea
+              id="role-rules"
+              rows={4}
+              spellCheck={false}
+              value={roleRulesInput}
+              onChange={(event) => setRoleRulesInput(event.target.value)}
+              required
+            />
+          </div>
+          <button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Save role"}
+          </button>
+        </form>
+      </section>
+
       <section aria-labelledby="grant-heading">
         <h2 id="grant-heading">Grant or revoke access</h2>
         <p>
@@ -278,8 +407,19 @@ export default function RolesPage() {
           <div>
             <label htmlFor="grant-role">Role</label>
             <select id="grant-role" name="role" defaultValue={selectedRole}>
-              <option value="receptionist">receptionist</option>
-              <option value="owner">owner</option>
+              {Array.from(
+                new Set([
+                  "receptionist",
+                  "portal",
+                  "owner",
+                  ...roles.map((role) => role.name),
+                  selectedRole,
+                ]),
+              ).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
             </select>
           </div>
           <div>

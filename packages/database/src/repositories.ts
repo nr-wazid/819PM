@@ -6,10 +6,12 @@ import {
   newId,
 } from "@sbp/core";
 import {
+  DELEGABLE_ABILITIES,
   evaluatePolicy,
   OWNER_BOOTSTRAP_RULES,
   OWNER_BOOTSTRAP_SCOPE_KEY,
   OWNER_ROLE_NAME,
+  POLICY_SCOPES,
   type PolicyGrant,
   type PolicyPort,
   type PolicyRole,
@@ -17,6 +19,7 @@ import {
   type PolicyScope,
   type PolicySnapshot,
   ROLE_PRESETS,
+  type RoleRuleInput,
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
 import { createIntegrationOperations } from "./integrations-ops";
@@ -24,6 +27,7 @@ import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
+import { createScopeRecordOperations } from "./scope-record-ops";
 import type {
   AuditInput,
   AuditRecord,
@@ -452,6 +456,130 @@ export function createUnitOfWorkContext(
         policyRevision,
         changed,
         ...(grantId && input.enabled ? { grantId } : {}),
+      };
+    },
+
+    async upsertRole(input) {
+      validateInteger(input.at, "at");
+      const roleName = input.roleName.trim();
+      if (!/^[a-z][a-z0-9_-]{1,40}$/.test(roleName)) return { status: "invalid_role" };
+      if (input.rules.length === 0 || input.rules.length > 50) return { status: "invalid_role" };
+      const seen = new Set<string>();
+      const rules: RoleRuleInput[] = [];
+      for (const rule of input.rules) {
+        if (!(DELEGABLE_ABILITIES as readonly string[]).includes(rule.ability)) {
+          return { status: "invalid_role" };
+        }
+        if (!(POLICY_SCOPES as readonly string[]).includes(rule.scope)) {
+          return { status: "invalid_role" };
+        }
+        const key = `${rule.ability}|${rule.scope}`;
+        if (seen.has(key)) return { status: "invalid_role" };
+        seen.add(key);
+        rules.push({ ability: rule.ability, scope: rule.scope });
+      }
+
+      if (dialect === "postgres") {
+        await session.run(sql`
+          INSERT INTO policy_head (singleton, revision, updated_at)
+          VALUES (true, 0, ${input.at})
+          ON CONFLICT (singleton) DO NOTHING
+        `);
+      } else {
+        await session.run(sql`
+          INSERT OR IGNORE INTO policy_head (singleton, revision, updated_at)
+          VALUES (1, 0, ${input.at})
+        `);
+      }
+      const headRows =
+        dialect === "postgres"
+          ? await session.all<Record<string, unknown>>(sql`
+              SELECT revision FROM policy_head
+              WHERE singleton = ${singletonValue(dialect)}
+              FOR UPDATE
+            `)
+          : await session.all<Record<string, unknown>>(sql`
+              SELECT revision FROM policy_head
+              WHERE singleton = ${singletonValue(dialect)}
+              LIMIT 1
+            `);
+      const headRevision = headRows[0] ? toNumber(headRows[0].revision, "revision") : 0;
+
+      const snapshot = await policy.getSnapshot();
+      const actorDecision = evaluatePolicy(snapshot, {
+        userId: input.actorUserId,
+        ability: "roles.manage",
+        scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+      });
+      if (!actorDecision.allowed) return { status: "forbidden" };
+
+      const roleRows = await session.all<Record<string, unknown>>(sql`
+        SELECT id, system FROM policy_role WHERE name = ${roleName} LIMIT 1
+      `);
+      const existingRole = roleRows[0];
+      let roleId: string;
+      let created = false;
+      let changed = false;
+      if (existingRole) {
+        if (existingRole.system) return { status: "system_role" };
+        roleId = String(existingRole.id);
+        const existingRules = await session.all<Record<string, unknown>>(sql`
+          SELECT ability, scope FROM policy_rule WHERE role_id = ${roleId}
+        `);
+        const existingKeys = new Set(
+          existingRules.map((row) => `${String(row.ability)}|${String(row.scope)}`),
+        );
+        const same =
+          existingKeys.size === seen.size && [...seen].every((key) => existingKeys.has(key));
+        if (!same) {
+          changed = true;
+          await session.run(sql`DELETE FROM policy_rule WHERE role_id = ${roleId}`);
+          for (const rule of rules) {
+            await session.run(sql`
+              INSERT INTO policy_rule (id, role_id, ability, scope, created_at)
+              VALUES (${newId()}, ${roleId}, ${rule.ability}, ${rule.scope}, ${input.at})
+            `);
+          }
+          await session.run(sql`
+            UPDATE policy_role
+            SET updated_at = ${input.at}, revision = revision + 1
+            WHERE id = ${roleId}
+          `);
+        }
+      } else {
+        created = true;
+        changed = true;
+        roleId = newId();
+        await session.run(sql`
+          INSERT INTO policy_role (id, name, system, created_at, updated_at, revision)
+          VALUES (${roleId}, ${roleName}, ${boolValue(dialect, false)}, ${input.at}, ${input.at}, 1)
+        `);
+        for (const rule of rules) {
+          await session.run(sql`
+            INSERT INTO policy_rule (id, role_id, ability, scope, created_at)
+            VALUES (${newId()}, ${roleId}, ${rule.ability}, ${rule.scope}, ${input.at})
+          `);
+        }
+      }
+
+      let policyRevision = headRevision;
+      if (changed) {
+        await session.run(sql`
+          UPDATE policy_head
+          SET revision = revision + 1, updated_at = ${input.at}
+          WHERE singleton = ${singletonValue(dialect)}
+        `);
+        policyRevision = headRevision + 1;
+      }
+      return {
+        status: "ok",
+        roleId,
+        roleName,
+        system: false,
+        rules,
+        policyRevision,
+        created,
+        changed,
       };
     },
   };
@@ -1006,6 +1134,7 @@ export function createUnitOfWorkContext(
     policy,
     integrations: createIntegrationOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
+    scopeRecords: createScopeRecordOperations(session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

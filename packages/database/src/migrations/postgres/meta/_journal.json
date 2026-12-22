@@ -64,6 +64,13 @@
       "when": 1797981856591,
       "tag": "0008_mfa",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797982736477,
+      "tag": "0009_scopes",
+      "breakpoints": true
     }
   ]
 }

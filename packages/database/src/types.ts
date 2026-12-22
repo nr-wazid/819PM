@@ -335,6 +335,30 @@ export interface MfaUsedCodeInput {
   readonly at: number;
 }
 
+export interface ScopeRecord {
+  readonly id: string;
+  readonly businessKey: string;
+  readonly locationKey: string | null;
+  readonly ownerUserId: string | null;
+  readonly assignedUserId: string | null;
+  readonly title: string;
+  readonly detail: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ScopeRecordCreateInput {
+  readonly id?: string;
+  readonly businessKey: string;
+  readonly locationKey: string | null;
+  readonly ownerUserId: string | null;
+  readonly assignedUserId: string | null;
+  readonly title: string;
+  readonly detail: string;
+  readonly at: number;
+}
+
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -418,6 +442,13 @@ export interface UnitOfWorkContext {
       codeHash: string;
     }): Promise<void>;
     pruneUsedCodes(before: number): Promise<void>;
+  };
+  readonly scopeRecords: {
+    create(input: ScopeRecordCreateInput): Promise<ScopeRecord>;
+    get(id: string): Promise<ScopeRecord | null>;
+    list(): Promise<readonly ScopeRecord[]>;
+    listOwnedBy(ownerUserId: string): Promise<readonly ScopeRecord[]>;
+    userExists(userId: string): Promise<boolean>;
   };
   readonly notifications: {
     fanOut(input: NoticeFanOutInput): Promise<NoticeFanOutResult>;

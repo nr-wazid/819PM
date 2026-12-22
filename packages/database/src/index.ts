@@ -67,5 +67,7 @@ export type {
   ProbeState,
   RecordProbeInput,
   ReserveClaimResult,
+  ScopeRecord,
+  ScopeRecordCreateInput,
   UnitOfWorkContext,
 } from "./types";

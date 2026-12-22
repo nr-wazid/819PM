@@ -1,7 +1,14 @@
 export const OWNER_ROLE_NAME = "owner";
 export const OWNER_BOOTSTRAP_SCOPE_KEY = "installation";
 
-export const POLICY_SCOPES = ["installation", "branch", "self"] as const;
+export const POLICY_SCOPES = [
+  "installation",
+  "business",
+  "location",
+  "branch",
+  "assigned",
+  "self",
+] as const;
 export type PolicyScope = (typeof POLICY_SCOPES)[number];
 
 export const OWNER_BOOTSTRAP_ABILITIES = [
@@ -29,7 +36,28 @@ export const ROLE_PRESETS: Readonly<Record<string, RolePreset>> = Object.freeze(
       { ability: "data.export", scope: "branch" as const },
     ],
   },
+  portal: {
+    system: false,
+    rules: [{ ability: "portal.self", scope: "self" as const }],
+  },
 });
+
+export const DELEGABLE_ABILITIES = [
+  "installation.manage",
+  "roles.manage",
+  "security.review",
+  "health.inspect",
+  "jobs.operate",
+  "modules.configure",
+  "integrations.manage",
+  "contacts.read",
+  "appointments.read",
+  "appointments.manage",
+  "data.export",
+  "records.read",
+  "portal.self",
+] as const;
+export type DelegableAbility = (typeof DELEGABLE_ABILITIES)[number];
 
 export interface OwnerBootstrapRule {
   readonly ability: string;
@@ -67,13 +95,30 @@ export interface PolicySnapshot {
   readonly grants: readonly PolicyGrant[];
 }
 
+export interface PolicyResourceContext {
+  readonly resourceType: string;
+  readonly resourceId: string;
+  readonly businessKey: string;
+  readonly locationKey?: string;
+  readonly ownerUserId?: string;
+  readonly assignedUserId?: string;
+}
+
 export interface AuthorizationRequest {
   readonly userId: string;
   readonly ability: string;
   readonly scopeKey: string;
+  readonly resource?: PolicyResourceContext;
 }
 
-export type PolicyDenyReason = "no_grant" | "no_role" | "no_rule" | "scope_mismatch";
+export interface ResourceAuthorizationRequest {
+  readonly userId: string;
+  readonly ability: string;
+  readonly resource: PolicyResourceContext;
+}
+
+export type PolicyDenyReason =
+  "no_grant" | "no_role" | "no_rule" | "scope_mismatch" | "not_owner" | "not_assigned";
 
 export type PolicyDecision =
   | { readonly allowed: true; readonly reason: "matched"; readonly policyRevision: number }
@@ -83,10 +128,112 @@ export type PolicyDecision =
       readonly policyRevision: number;
     };
 
+export function evaluateResourceAccess(
+  snapshot: PolicySnapshot,
+  request: ResourceAuthorizationRequest,
+): PolicyDecision {
+  const grants = snapshot.grants.filter((grant) => grant.userId === request.userId);
+  if (grants.length === 0) {
+    return { allowed: false, reason: "no_grant", policyRevision: snapshot.revision };
+  }
+
+  const resource = request.resource;
+  let sawRole = false;
+  let sawAbilityRule = false;
+  let sawScopeMismatch = false;
+  let sawNotOwner = false;
+  let sawNotAssigned = false;
+
+  for (const grant of grants) {
+    const role = snapshot.roles.find((candidate) => candidate.id === grant.roleId);
+    if (!role) {
+      continue;
+    }
+    sawRole = true;
+    const matchingRules = snapshot.rules.filter(
+      (candidate) => candidate.roleId === role.id && candidate.ability === request.ability,
+    );
+    for (const rule of matchingRules) {
+      sawAbilityRule = true;
+      if (rule.scope === "installation") {
+        if (grant.scopeKey === "installation") {
+          return { allowed: true, reason: "matched", policyRevision: snapshot.revision };
+        }
+        sawScopeMismatch = true;
+        continue;
+      }
+      if (rule.scope === "business") {
+        if (grant.scopeKey === resource.businessKey) {
+          return { allowed: true, reason: "matched", policyRevision: snapshot.revision };
+        }
+        sawScopeMismatch = true;
+        continue;
+      }
+      if (rule.scope === "location" || rule.scope === "branch") {
+        if (resource.locationKey !== undefined && grant.scopeKey === resource.locationKey) {
+          return { allowed: true, reason: "matched", policyRevision: snapshot.revision };
+        }
+        sawScopeMismatch = true;
+        continue;
+      }
+      if (rule.scope === "assigned") {
+        const applies =
+          grant.scopeKey === "assigned" ||
+          grant.scopeKey === resource.businessKey ||
+          (resource.locationKey !== undefined && grant.scopeKey === resource.locationKey);
+        if (!applies) {
+          sawScopeMismatch = true;
+          continue;
+        }
+        if (resource.assignedUserId === request.userId) {
+          return { allowed: true, reason: "matched", policyRevision: snapshot.revision };
+        }
+        sawNotAssigned = true;
+        continue;
+      }
+      if (rule.scope === "self") {
+        const applies = grant.scopeKey === "self" || grant.scopeKey === `self:${request.userId}`;
+        if (!applies) {
+          sawScopeMismatch = true;
+          continue;
+        }
+        if (resource.ownerUserId === request.userId) {
+          return { allowed: true, reason: "matched", policyRevision: snapshot.revision };
+        }
+        sawNotOwner = true;
+      }
+    }
+  }
+
+  if (!sawRole) {
+    return { allowed: false, reason: "no_role", policyRevision: snapshot.revision };
+  }
+  if (!sawAbilityRule) {
+    return { allowed: false, reason: "no_rule", policyRevision: snapshot.revision };
+  }
+  if (sawNotOwner) {
+    return { allowed: false, reason: "not_owner", policyRevision: snapshot.revision };
+  }
+  if (sawNotAssigned) {
+    return { allowed: false, reason: "not_assigned", policyRevision: snapshot.revision };
+  }
+  if (sawScopeMismatch) {
+    return { allowed: false, reason: "scope_mismatch", policyRevision: snapshot.revision };
+  }
+  return { allowed: false, reason: "no_rule", policyRevision: snapshot.revision };
+}
+
 export function evaluatePolicy(
   snapshot: PolicySnapshot,
   request: AuthorizationRequest,
 ): PolicyDecision {
+  if (request.resource) {
+    return evaluateResourceAccess(snapshot, {
+      userId: request.userId,
+      ability: request.ability,
+      resource: request.resource,
+    });
+  }
   const grants = snapshot.grants.filter((grant) => grant.userId === request.userId);
   if (grants.length === 0) {
     return { allowed: false, reason: "no_grant", policyRevision: snapshot.revision };
@@ -159,10 +306,38 @@ export type GrantChangeOutcome =
   | { readonly status: "role_not_found" }
   | { readonly status: "last_owner" };
 
+export interface RoleRuleInput {
+  readonly ability: string;
+  readonly scope: PolicyScope;
+}
+
+export interface RoleUpsertInput {
+  readonly actorUserId: string;
+  readonly roleName: string;
+  readonly rules: readonly RoleRuleInput[];
+  readonly at: number;
+}
+
+export type RoleUpsertOutcome =
+  | {
+      readonly status: "ok";
+      readonly roleId: string;
+      readonly roleName: string;
+      readonly system: false;
+      readonly rules: readonly RoleRuleInput[];
+      readonly policyRevision: number;
+      readonly created: boolean;
+      readonly changed: boolean;
+    }
+  | { readonly status: "forbidden" }
+  | { readonly status: "system_role" }
+  | { readonly status: "invalid_role" };
+
 export interface PolicyPort {
   bootstrapOwner(input: OwnerBootstrapInput): Promise<OwnerBootstrapResult>;
   getSnapshot(): Promise<PolicySnapshot>;
   applyGrantChange(input: GrantChangeInput): Promise<GrantChangeOutcome>;
+  upsertRole(input: RoleUpsertInput): Promise<RoleUpsertOutcome>;
 }
 
 export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.freeze({

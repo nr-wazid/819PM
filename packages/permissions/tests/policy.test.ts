@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { evaluatePolicy, OWNER_BOOTSTRAP_RULES, type PolicySnapshot } from "../src/index";
+import {
+  evaluatePolicy,
+  evaluateResourceAccess,
+  OWNER_BOOTSTRAP_RULES,
+  type PolicyScope,
+  type PolicySnapshot,
+} from "../src/index";
 
 const snapshot: PolicySnapshot = {
   revision: 3,
@@ -72,5 +78,126 @@ describe("K03 minimal policy boundary", () => {
         { userId: "u1", ability: "health.inspect", scopeKey: "installation" },
       ).allowed,
     ).toBe(false);
+  });
+});
+
+describe("M51.B resource scopes", () => {
+  const resource = {
+    resourceType: "scope_record",
+    resourceId: "rec-1",
+    businessKey: "business-acme",
+    locationKey: "branch-a",
+    ownerUserId: "portal-a",
+    assignedUserId: "staff-assigned",
+  };
+  function snapshotFor(
+    scope: PolicyScope,
+    grantScopeKey: string,
+    userId = "staff",
+  ): PolicySnapshot {
+    return {
+      revision: 4,
+      roles: [{ id: "role-1", name: "custom", system: false }],
+      rules: [{ id: "rule-1", roleId: "role-1", ability: "records.read", scope }],
+      grants: [{ id: "grant-1", userId, roleId: "role-1", scopeKey: grantScopeKey }],
+    };
+  }
+
+  it("business scope allows matching business across locations and denies other businesses", () => {
+    const snapshot = snapshotFor("business", "business-acme");
+    expect(
+      evaluateResourceAccess(snapshot, { userId: "staff", ability: "records.read", resource }),
+    ).toEqual({ allowed: true, reason: "matched", policyRevision: 4 });
+    expect(
+      evaluateResourceAccess(snapshot, {
+        userId: "staff",
+        ability: "records.read",
+        resource: { ...resource, businessKey: "business-other" },
+      }),
+    ).toEqual({ allowed: false, reason: "scope_mismatch", policyRevision: 4 });
+  });
+
+  it("location and legacy branch scopes match only the granted location", () => {
+    const scopes: PolicyScope[] = ["location", "branch"];
+    for (const scope of scopes) {
+      const snapshot = snapshotFor(scope, "branch-a");
+      expect(
+        evaluateResourceAccess(snapshot, { userId: "staff", ability: "records.read", resource })
+          .allowed,
+      ).toBe(true);
+      expect(
+        evaluateResourceAccess(snapshot, {
+          userId: "staff",
+          ability: "records.read",
+          resource: { ...resource, locationKey: "branch-b" },
+        }),
+      ).toEqual({ allowed: false, reason: "scope_mismatch", policyRevision: 4 });
+    }
+  });
+
+  it("assigned scope requires the resource to be assigned to the actor", () => {
+    const base = snapshotFor("assigned", "branch-a", "staff-assigned");
+    const snapshot: PolicySnapshot = {
+      ...base,
+      grants: [
+        ...base.grants,
+        { id: "grant-2", userId: "other-staff", roleId: "role-1", scopeKey: "branch-a" },
+      ],
+    };
+    expect(
+      evaluateResourceAccess(snapshot, {
+        userId: "staff-assigned",
+        ability: "records.read",
+        resource,
+      }).allowed,
+    ).toBe(true);
+    expect(
+      evaluateResourceAccess(snapshot, {
+        userId: "other-staff",
+        ability: "records.read",
+        resource,
+      }),
+    ).toEqual({ allowed: false, reason: "not_assigned", policyRevision: 4 });
+  });
+
+  it("self scope allows the owner and denies sibling records", () => {
+    const base = snapshotFor("self", "self", "portal-a");
+    const snapshot: PolicySnapshot = {
+      ...base,
+      grants: [
+        ...base.grants,
+        { id: "grant-2", userId: "portal-b", roleId: "role-1", scopeKey: "self" },
+      ],
+    };
+    expect(
+      evaluateResourceAccess(snapshot, { userId: "portal-a", ability: "records.read", resource })
+        .allowed,
+    ).toBe(true);
+    expect(
+      evaluateResourceAccess(snapshot, {
+        userId: "portal-b",
+        ability: "records.read",
+        resource,
+      }),
+    ).toEqual({ allowed: false, reason: "not_owner", policyRevision: 4 });
+  });
+
+  it("evaluatePolicy delegates to resource scope rules when a resource is supplied", () => {
+    const base = snapshotFor("self", "self", "portal-a");
+    const snapshot: PolicySnapshot = {
+      ...base,
+      grants: [
+        ...base.grants,
+        { id: "grant-2", userId: "portal-b", roleId: "role-1", scopeKey: "self" },
+      ],
+    };
+    expect(
+      evaluatePolicy(snapshot, {
+        userId: "portal-b",
+        ability: "records.read",
+        scopeKey: "self",
+        resource,
+      }),
+    ).toEqual({ allowed: false, reason: "not_owner", policyRevision: 4 });
   });
 });

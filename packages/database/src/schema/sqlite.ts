@@ -199,7 +199,10 @@ export const policyRule = sqliteTable(
   },
   (table) => [
     uniqueIndex("policy_rule_role_ability_scope_uq").on(table.roleId, table.ability, table.scope),
-    check("policy_rule_scope_check", sql.raw("scope in ('installation', 'branch', 'self')")),
+    check(
+      "policy_rule_scope_check",
+      sql.raw("scope in ('installation', 'business', 'location', 'branch', 'assigned', 'self')"),
+    ),
   ],
 );
 
@@ -530,6 +533,30 @@ export const sqliteAuthSchema = {
   twoFactor: authTwoFactor,
 };
 
+export const scopeRecord = sqliteTable(
+  "scope_record",
+  {
+    id: text("id").primaryKey(),
+    businessKey: text("business_key").notNull(),
+    locationKey: text("location_key"),
+    ownerUserId: text("owner_user_id").references(() => authUser.id, { onDelete: "set null" }),
+    assignedUserId: text("assigned_user_id").references(() => authUser.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    detail: text("detail").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("scope_record_business_location_idx").on(table.businessKey, table.locationKey),
+    index("scope_record_owner_idx").on(table.ownerUserId),
+    index("scope_record_assigned_idx").on(table.assignedUserId),
+    check("scope_record_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const moduleManifest = sqliteTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -614,6 +641,7 @@ export const sqliteSchema = {
   noticePreference,
   authTwoFactor,
   mfaUsedCode,
+  scopeRecord,
   connection,
   connectionSecret,
   inbound,

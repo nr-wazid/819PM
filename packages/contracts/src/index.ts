@@ -42,6 +42,7 @@ export const apiErrorCodeSchema = z.enum([
   "UNAUTHENTICATED",
   "FORBIDDEN",
   "ROLE_NOT_FOUND",
+  "ROLE_SYSTEM",
   "LAST_OWNER",
   "MODULE_NOT_FOUND",
   "CORE_MODULE",
@@ -122,10 +123,19 @@ export const installationResponseSchema = z
 
 export type InstallationResponse = z.infer<typeof installationResponseSchema>;
 
+export const policyScopeSchema = z.enum([
+  "installation",
+  "business",
+  "location",
+  "branch",
+  "assigned",
+  "self",
+]);
+
 export const roleRuleSchema = z
   .object({
-    ability: z.string().min(1),
-    scope: z.enum(["installation", "branch", "self"]),
+    ability: z.string().min(1).max(80),
+    scope: policyScopeSchema,
   })
   .strict();
 
@@ -155,6 +165,30 @@ export const rolePreviewResponseSchema = z
   })
   .strict();
 
+export const roleUpsertRequestSchema = z
+  .object({
+    name: z
+      .string()
+      .min(2)
+      .max(40)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    rules: z.array(roleRuleSchema).min(1).max(50),
+  })
+  .strict();
+
+export type RoleUpsertRequest = z.infer<typeof roleUpsertRequestSchema>;
+
+export const roleUpsertResponseSchema = z
+  .object({
+    role: roleSummarySchema,
+    policyRevision: z.number().int().nonnegative(),
+    created: z.boolean(),
+    changed: z.boolean(),
+  })
+  .strict();
+
+export type RoleUpsertResponse = z.infer<typeof roleUpsertResponseSchema>;
+
 export const grantChangeRequestSchema = z
   .object({
     userId: z.string().min(1),
@@ -168,6 +202,46 @@ export const grantChangeResponseSchema = z
     policyRevision: z.number().int().nonnegative(),
   })
   .strict();
+
+export const scopeRecordCreateRequestSchema = z
+  .object({
+    businessKey: z.string().min(1).max(120),
+    locationKey: z.string().min(1).max(120).nullable().optional(),
+    ownerUserId: z.string().min(1).max(120).nullable().optional(),
+    assignedUserId: z.string().min(1).max(120).nullable().optional(),
+    title: z.string().min(1).max(200),
+    detail: z.string().min(1).max(2000),
+  })
+  .strict();
+
+export type ScopeRecordCreateRequest = z.infer<typeof scopeRecordCreateRequestSchema>;
+
+export const scopeRecordSchema = z
+  .object({
+    id: z.string().min(1),
+    businessKey: z.string().min(1),
+    locationKey: z.string().min(1).nullable(),
+    ownerUserId: z.string().min(1).nullable(),
+    assignedUserId: z.string().min(1).nullable(),
+    title: z.string().min(1),
+    detail: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type ScopeRecord = z.infer<typeof scopeRecordSchema>;
+
+export const scopeRecordListResponseSchema = z
+  .object({
+    items: z.array(scopeRecordSchema),
+    total: z.number().int().nonnegative(),
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type ScopeRecordListResponse = z.infer<typeof scopeRecordListResponseSchema>;
 
 export const authorizeResponseSchema = z
   .object({
