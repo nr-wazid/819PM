@@ -328,6 +328,60 @@ export const sqliteAuthSchema = {
   verification: authVerification,
 };
 
+export const moduleManifest = sqliteTable("manifest", {
+  key: text("key").primaryKey(),
+  version: text("version").notNull(),
+  requires: text("requires", { mode: "json" })
+    .$type<{ key: string; version: string }[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  provides: text("provides", { mode: "json" })
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(sql`'{}'`),
+  configSchema: text("config_schema", { mode: "json" })
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(sql`'{}'`),
+});
+
+export const moduleActivation = sqliteTable(
+  "activation",
+  {
+    key: text("key")
+      .primaryKey()
+      .references(() => moduleManifest.key),
+    state: text("state").$type<"inactive" | "active" | "failed">().notNull(),
+    config: text("config", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    generation: integer("generation").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("activation_state_check", sql.raw("state in ('inactive', 'active', 'failed')")),
+    check("activation_generation_check", sql.raw("generation > 0")),
+    check("activation_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const moduleTransition = sqliteTable(
+  "transition",
+  {
+    key: text("key").notNull(),
+    generation: integer("generation").notNull(),
+    stage: text("stage").notNull(),
+    at: integer("at").notNull(),
+    detail: text("detail", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.generation, table.stage] })],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -346,4 +400,7 @@ export const sqliteSchema = {
   authVerification,
   installClaim,
   loginRecord,
+  moduleManifest,
+  moduleActivation,
+  moduleTransition,
 };

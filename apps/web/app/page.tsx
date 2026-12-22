@@ -16,6 +16,9 @@ export default function HomePage() {
         <li>
           <a href="/admin/roles">Roles and access</a>
         </li>
+        <li>
+          <a href="/admin/modules">Modules</a>
+        </li>
       </ul>
     </>
   );

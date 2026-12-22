@@ -19,6 +19,7 @@ import {
   ROLE_PRESETS,
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
+import { createModuleOperations } from "./module-ops";
 import type {
   AuditInput,
   AuditRecord,
@@ -841,5 +842,6 @@ export function createUnitOfWorkContext(
     },
 
     policy,
+    modules: createModuleOperations(dialect, session),
   };
 }

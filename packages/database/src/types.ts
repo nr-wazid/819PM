@@ -73,6 +73,78 @@ export interface InstallClaimRecord {
 
 export type ReserveClaimResult = "reserved" | "claimed" | "in_progress";
 
+export type ModuleState = "inactive" | "active" | "failed";
+
+export interface ModuleRequirement {
+  readonly key: string;
+  readonly version: string;
+}
+
+export interface ModuleManifestRecord {
+  readonly key: string;
+  readonly version: string;
+  readonly requires: readonly ModuleRequirement[];
+  readonly provides: Readonly<Record<string, unknown>>;
+  readonly configSchema: Readonly<Record<string, unknown>>;
+}
+
+export interface ModuleActivationRecord {
+  readonly key: string;
+  readonly state: ModuleState;
+  readonly config: Readonly<Record<string, unknown>>;
+  readonly generation: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ModuleRecord extends ModuleManifestRecord {
+  activation: ModuleActivationRecord;
+}
+
+export interface ModuleChangedRecord {
+  readonly key: string;
+  readonly state: ModuleState;
+  readonly generation: number;
+  readonly changed: boolean;
+}
+
+export interface ModuleTransitionInput {
+  readonly key: string;
+  readonly target: "active" | "inactive";
+  readonly expectedGeneration: number;
+  readonly at: number;
+}
+
+export type ModuleTransitionOutcome =
+  | {
+      readonly status: "ok";
+      readonly key: string;
+      readonly state: ModuleState;
+      readonly generation: number;
+      readonly changed: readonly ModuleChangedRecord[];
+      readonly registeredRoutes: readonly string[];
+    }
+  | { readonly status: "not_found" }
+  | { readonly status: "stale_generation" }
+  | { readonly status: "core_module" }
+  | { readonly status: "dependency_missing"; readonly dependency: string }
+  | {
+      readonly status: "dependency_version";
+      readonly dependency: string;
+      readonly requiredVersion: string;
+      readonly actualVersion: string;
+    }
+  | { readonly status: "dependency_cycle"; readonly path: string }
+  | { readonly status: "dependants_active"; readonly blockers: readonly string[] }
+  | { readonly status: "route_conflict"; readonly route: string; readonly module: string }
+  | { readonly status: "invalid_transition"; readonly message: string };
+
+export interface ModuleFailureRecord {
+  readonly key: string;
+  readonly at: number;
+  readonly detail: Record<string, unknown>;
+}
+
 export interface LoginRecordInput {
   readonly userId?: string;
   readonly method: string;
@@ -162,6 +234,13 @@ export interface UnitOfWorkContext {
   };
   readonly loginRecords: {
     append(input: LoginRecordInput): Promise<void>;
+  };
+  readonly modules: {
+    list(): Promise<readonly ModuleRecord[]>;
+    getActivation(key: string): Promise<ModuleActivationRecord | null>;
+    registeredRoutes(): Promise<readonly string[]>;
+    applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
+    recordFailure(input: ModuleFailureRecord): Promise<void>;
   };
   readonly policy: PolicyPort;
 }

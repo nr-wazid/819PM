@@ -13,6 +13,9 @@ import {
   grantChangeRequestSchema,
   grantChangeResponseSchema,
   installationResponseSchema,
+  moduleListResponseSchema,
+  moduleTransitionRequestSchema,
+  moduleTransitionResponseSchema,
   roleListResponseSchema,
   rolePreviewResponseSchema,
   setupStatusResponseSchema,
@@ -566,14 +569,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const now = runtime.clock.nowMs();
       const traceId = randomUUID();
       const result = await runtime.database.transaction(async (tx) => {
+        const activation = await tx.modules.getActivation("exports");
+        if (!activation || activation.state !== "active") return { status: "disabled" as const };
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {
           userId: session.user.id,
           ability: "data.export",
           scopeKey: parsed.data.scopeKey,
         });
-        if (!decision.allowed) return null;
-        return tx.jobs.enqueue({
+        if (!decision.allowed) return { status: "forbidden" as const };
+        const enqueued = await tx.jobs.enqueue({
           kind: "export",
           dedupeKey: `export:${session.user.id}:${parsed.data.scopeKey}:${traceId}`,
           dueAt: now,
@@ -582,8 +587,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           trace: traceId,
           now,
         });
+        return { status: "enqueued" as const, job: enqueued.job };
       });
-      if (!result) {
+      if (result.status === "disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MODULE_DISABLED",
+          "The exports module is not active.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.status === "forbidden") {
         const { traceId: errorTrace, body } = errorBody(
           "FORBIDDEN",
           "You do not have access to export this scope.",
@@ -592,7 +607,6 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 403);
       }
-      c.header(TRACE_HEADER, traceId);
       return c.json(exportResponseSchema.parse({ jobId: result.job.id }), 202);
     } catch {
       const { traceId, body } = errorBody(
@@ -737,6 +751,276 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         false,
       );
       c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/modules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "modules.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const records = await tx.modules.list();
+        const routes = await tx.modules.registeredRoutes();
+        return { records, routes, policyRevision: snapshot.revision };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage modules.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const byKey = new Map(result.records.map((record) => [record.key, record]));
+      const requiresTransitively = (startKey: string, targetKey: string): boolean => {
+        const seen = new Set<string>();
+        const walk = (current: string): boolean => {
+          if (current === targetKey) return true;
+          if (seen.has(current)) return false;
+          seen.add(current);
+          const mod = byKey.get(current);
+          return mod ? mod.requires.some((req) => walk(req.key)) : false;
+        };
+        return walk(startKey);
+      };
+      const modules = result.records.map((record) => {
+        const dependants = result.records
+          .filter(
+            (candidate) =>
+              candidate.key !== record.key && requiresTransitively(candidate.key, record.key),
+          )
+          .map((candidate) => candidate.key)
+          .sort();
+        const blockedBy = dependants.filter(
+          (depKey) => byKey.get(depKey)?.activation.state === "active",
+        );
+        return {
+          key: record.key,
+          version: record.version,
+          requires: record.requires.map((req) => ({ key: req.key, version: req.version })),
+          provides: record.provides,
+          configSchema: record.configSchema,
+          activation: {
+            state: record.activation.state,
+            config: record.activation.config,
+            generation: record.activation.generation,
+            updatedAt: record.activation.updatedAt,
+          },
+          dependencies: record.requires.map((req) => req.key),
+          dependants,
+          blockedBy,
+        };
+      });
+      return c.json(
+        moduleListResponseSchema.parse({
+          modules,
+          registeredRoutes: result.routes,
+          policyRevision: result.policyRevision,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/modules/:key/transition", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = moduleTransitionRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Check target and generation.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const runtime = await deps.getRuntime();
+    const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) {
+      const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 401);
+    }
+    const key = c.req.param("key");
+    const at = runtime.clock.nowMs();
+    const traceId = randomUUID();
+    try {
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "modules.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.modules.applyTransition({
+          key,
+          target: parsed.data.target,
+          expectedGeneration: parsed.data.generation,
+          at,
+        });
+        if (outcome.status !== "ok") return { kind: "outcome" as const, outcome };
+        for (const changed of outcome.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "module.transition",
+            targetKey: `module:${changed.key}`,
+            outcome: "success",
+            change: {
+              key: changed.key,
+              target: parsed.data.target,
+              state: changed.state,
+              generation: changed.generation,
+              primary: changed.key === key,
+            },
+            trace: traceId,
+            at,
+          });
+          await tx.outbox.append({
+            aggregateType: "module",
+            aggregateId: changed.key,
+            streamSequence: changed.generation,
+            eventType: "module.changed",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { key: changed.key, generation: changed.generation, state: changed.state },
+            availableAt: at,
+          });
+        }
+        return { kind: "ok" as const, state: outcome.state, generation: outcome.generation };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage modules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "outcome") {
+        const outcome = result.outcome;
+        const respond = (code: string, message: string, status: 400 | 404 | 409) => {
+          const { traceId: errorTrace, body } = errorBody(code, message, false);
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, status);
+        };
+        if (outcome.status === "not_found")
+          return respond("MODULE_NOT_FOUND", "That module does not exist.", 404);
+        if (outcome.status === "stale_generation")
+          return respond(
+            "STALE_GENERATION",
+            "The module changed; refresh and review before retrying.",
+            409,
+          );
+        if (outcome.status === "core_module")
+          return respond("CORE_MODULE", "The core module cannot be disabled.", 409);
+        if (outcome.status === "dependency_missing")
+          return respond(
+            "DEPENDENCY_MISSING",
+            `Missing required module: ${outcome.dependency}.`,
+            409,
+          );
+        if (outcome.status === "dependency_version")
+          return respond(
+            "DEPENDENCY_VERSION",
+            `Incompatible version for ${outcome.dependency}: requires ${outcome.requiredVersion}, found ${outcome.actualVersion}.`,
+            409,
+          );
+        if (outcome.status === "dependency_cycle")
+          return respond("DEPENDENCY_CYCLE", `Dependency cycle: ${outcome.path}`, 409);
+        if (outcome.status === "dependants_active")
+          return respond(
+            "DEPENDANTS_ACTIVE",
+            `Active dependants prevent disabling ${key}: ${outcome.blockers.join(", ")}.`,
+            409,
+          );
+        if (outcome.status === "route_conflict")
+          return respond(
+            "ROUTE_CONFLICT",
+            `Route ${outcome.route} is already registered by ${outcome.module}.`,
+            409,
+          );
+        return respond("INVALID_REQUEST", outcome.message, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        moduleTransitionResponseSchema.parse({
+          state: result.state,
+          generation: result.generation,
+        }),
+        200,
+      );
+    } catch {
+      try {
+        await runtime.database.transaction(async (tx) => {
+          await tx.modules.recordFailure({
+            key,
+            at: runtime.clock.nowMs(),
+            detail: {
+              target: parsed.data.target,
+              expectedGeneration: parsed.data.generation,
+              code: "TRANSITION_FAILED",
+            },
+          });
+        });
+      } catch {
+        // best effort
+      }
+      const { traceId: errorTrace, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The module transition failed. Previous state was kept.",
+        false,
+      );
+      c.header(TRACE_HEADER, errorTrace);
       return c.json(body, 500);
     }
   });

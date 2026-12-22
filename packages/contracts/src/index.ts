@@ -42,6 +42,15 @@ export const apiErrorCodeSchema = z.enum([
   "FORBIDDEN",
   "ROLE_NOT_FOUND",
   "LAST_OWNER",
+  "MODULE_NOT_FOUND",
+  "CORE_MODULE",
+  "DEPENDENCY_MISSING",
+  "DEPENDENCY_VERSION",
+  "DEPENDENCY_CYCLE",
+  "DEPENDANTS_ACTIVE",
+  "STALE_GENERATION",
+  "ROUTE_CONFLICT",
+  "MODULE_DISABLED",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -192,3 +201,58 @@ export const auditListResponseSchema = z
 
 export type AuditItem = z.infer<typeof auditItemSchema>;
 export type AuditListResponse = z.infer<typeof auditListResponseSchema>;
+
+export const moduleRequirementSchema = z
+  .object({
+    key: z.string().min(1),
+    version: z.string().min(1),
+  })
+  .strict();
+
+export const moduleActivationSchema = z
+  .object({
+    state: z.enum(["inactive", "active", "failed"]),
+    config: z.record(z.string(), z.unknown()),
+    generation: z.number().int().positive(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const moduleSummarySchema = z
+  .object({
+    key: z.string().min(1),
+    version: z.string().min(1),
+    requires: z.array(moduleRequirementSchema),
+    provides: z.record(z.string(), z.unknown()),
+    configSchema: z.record(z.string(), z.unknown()),
+    activation: moduleActivationSchema,
+    dependencies: z.array(z.string()),
+    dependants: z.array(z.string()),
+    blockedBy: z.array(z.string()),
+  })
+  .strict();
+
+export const moduleListResponseSchema = z
+  .object({
+    modules: z.array(moduleSummarySchema),
+    registeredRoutes: z.array(z.string().min(1)),
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const moduleTransitionRequestSchema = z
+  .object({
+    target: z.enum(["active", "inactive"]),
+    generation: z.number().int().positive(),
+  })
+  .strict();
+
+export const moduleTransitionResponseSchema = z
+  .object({
+    state: z.enum(["inactive", "active", "failed"]),
+    generation: z.number().int().positive(),
+  })
+  .strict();
+
+export type ModuleListResponse = z.infer<typeof moduleListResponseSchema>;
+export type ModuleTransitionResponse = z.infer<typeof moduleTransitionResponseSchema>;

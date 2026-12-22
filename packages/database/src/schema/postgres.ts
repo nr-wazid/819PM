@@ -338,6 +338,51 @@ export const postgresAuthSchema = {
   verification: authVerification,
 };
 
+export const moduleManifest = pgTable("manifest", {
+  key: text("key").primaryKey(),
+  version: text("version").notNull(),
+  requires: jsonb("requires")
+    .$type<{ key: string; version: string }[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  provides: jsonb("provides").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  configSchema: jsonb("config_schema")
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(sql`'{}'::jsonb`),
+});
+
+export const moduleActivation = pgTable(
+  "activation",
+  {
+    key: text("key")
+      .primaryKey()
+      .references(() => moduleManifest.key),
+    state: text("state").$type<"inactive" | "active" | "failed">().notNull(),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    generation: integer("generation").notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("activation_state_check", sql.raw("state in ('inactive', 'active', 'failed')")),
+    check("activation_generation_check", sql.raw("generation > 0")),
+    check("activation_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const moduleTransition = pgTable(
+  "transition",
+  {
+    key: text("key").notNull(),
+    generation: integer("generation").notNull(),
+    stage: text("stage").notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.generation, table.stage] })],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -356,4 +401,7 @@ export const postgresSchema = {
   authVerification,
   installClaim,
   loginRecord,
+  moduleManifest,
+  moduleActivation,
+  moduleTransition,
 };

@@ -268,6 +268,15 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     });
     check(ownerSignIn.status === 200, "owner sign-in failed");
     const ownerCookie = cookieHeader(ownerSignIn.response);
+    const activateExports = await req(base, "/api/v1/modules/exports/transition", {
+      method: "POST",
+      cookie: ownerCookie,
+      body: { target: "active", generation: 1 },
+    });
+    check(
+      activateExports.status === 200,
+      `activate exports module failed: ${activateExports.text}`,
+    );
 
     // Create receptionist account (untouched by policy yet) and capture its sign-up session cookie.
     const receptionistEmail = `reception-${dialect}@example.test`;
