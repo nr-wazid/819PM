@@ -397,6 +397,43 @@ export const incident = pgTable(
   () => [check("incident_worst_check", sql.raw("worst in ('degraded', 'failed')"))],
 );
 
+export const notice = pgTable(
+  "notice",
+  {
+    id: text("id").primaryKey(),
+    recipientUserId: text("recipient_user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    sourceKey: text("source_key").notNull(),
+    kind: text("kind").notNull(),
+    target: text("target").notNull(),
+    severity: text("severity").$type<"info" | "warning" | "critical">().notNull(),
+    readAt: bigint("read_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("notice_recipient_source_uq").on(table.recipientUserId, table.sourceKey),
+    index("notice_recipient_read_idx").on(table.recipientUserId, table.readAt),
+    check("notice_severity_check", sql.raw("severity in ('info', 'warning', 'critical')")),
+  ],
+);
+
+export const noticePreference = pgTable(
+  "notice_preference",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    channel: text("channel").notNull(),
+    mode: text("mode").$type<"immediate" | "digest" | "off">().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.kind, table.channel] }),
+    check("notice_preference_mode_check", sql.raw("mode in ('immediate', 'digest', 'off')")),
+  ],
+);
+
 export const postgresAuthSchema = {
   user: authUser,
   session: authSession,
@@ -475,4 +512,6 @@ export const postgresSchema = {
   preference,
   dataRequest,
   incident,
+  notice,
+  noticePreference,
 };

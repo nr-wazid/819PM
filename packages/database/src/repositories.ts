@@ -20,6 +20,7 @@ import {
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
 import { createModuleOperations } from "./module-ops";
+import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import type {
   AuditInput,
@@ -1001,6 +1002,7 @@ export function createUnitOfWorkContext(
     },
 
     policy,
+    notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),
   };

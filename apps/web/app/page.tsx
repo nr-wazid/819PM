@@ -28,6 +28,9 @@ export default function HomePage() {
         <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
+        <li>
+          <a href="/notices">Notifications</a>
+        </li>
       </ul>
     </>
   );

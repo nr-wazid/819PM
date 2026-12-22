@@ -169,6 +169,36 @@ export interface ModuleFailureRecord {
   readonly detail: Record<string, unknown>;
 }
 
+export type NoticeSeverity = "info" | "warning" | "critical";
+export interface NoticeRecord {
+  readonly id: string;
+  readonly recipientUserId: string;
+  readonly sourceKey: string;
+  readonly kind: string;
+  readonly target: string;
+  readonly severity: NoticeSeverity;
+  readonly readAt: number | null;
+  readonly createdAt: number;
+}
+export interface NoticeFanOutInput {
+  readonly sourceKey: string;
+  readonly kind: string;
+  readonly target: string;
+  readonly severity: NoticeSeverity;
+  readonly at: number;
+  readonly trace: string;
+}
+export interface NoticeFanOutResult {
+  readonly created: readonly NoticeRecord[];
+  readonly recipientCount: number;
+}
+export interface NoticeListFilter {
+  readonly state?: "all" | "unread";
+  readonly kind?: string;
+}
+export type MarkNoticeReadOutcome =
+  { readonly status: "ok"; readonly readAt: number } | { readonly status: "not_found" };
+
 export type PrivacyChoice = "granted" | "denied";
 export interface PrivacyPolicyRecord {
   readonly purpose: string;
@@ -302,6 +332,19 @@ export interface UnitOfWorkContext {
   };
   readonly loginRecords: {
     append(input: LoginRecordInput): Promise<void>;
+  };
+  readonly notifications: {
+    fanOut(input: NoticeFanOutInput): Promise<NoticeFanOutResult>;
+    listForRecipient(
+      recipientUserId: string,
+      filter?: NoticeListFilter,
+    ): Promise<readonly NoticeRecord[]>;
+    countUnread(recipientUserId: string): Promise<number>;
+    markRead(input: {
+      noticeId: string;
+      recipientUserId: string;
+      at: number;
+    }): Promise<MarkNoticeReadOutcome>;
   };
   readonly privacy: {
     listPolicies(): Promise<readonly PrivacyPolicyRecord[]>;

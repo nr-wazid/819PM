@@ -1,0 +1,13 @@
+# Notifications (M56.A)
+
+In-app staff notices are persisted per recipient and survive reconnects/polling; no external channel is required.
+
+- Open `/notices` (linked from `/` and `/account`). It shows the unread count, all/unread filter, ordered inbox (unread first then newest), source/kind/severity/timestamps, a "Mark read" button per unread notice and a permitted next-action link only when the recipient still has access. The page polls every 10 s so a second device sees read counts settle and missed notices recover.
+- `GET /api/v1/notices?state=all|unread&kind=` requires a session and returns own notices + unread count. Each notice rechecks the recipient's current policy ability for its kind (`health.incident` → `health.inspect`, `job.exhausted` → `jobs.operate`); if permission was removed, `target` is `null` and `accessible:false` while history remains.
+- `POST /api/v1/notices/{id}/read {}` marks only the caller's own notice read (idempotent; returns `{readAt}`). Another user's notice id returns `404 NOT_FOUND` and changes nothing.
+- Fan-out: `worker` job kind `notice.event` calls idempotent `notifications.fanOut` by `sourceKey`: eligible recipients are users with a grant whose role explicitly has the notice kind's ability at `installation` scope; unique `(recipient, sourceKey)` ensures duplicate event delivery creates one notice per entitled recipient and emits `notice.created` outbox `{noticeId}` per created notice. Unknown/ineligible users receive none. Mandatory kinds (health incidents) are not mutable via preference; `notice_preference` table exists for future optional kinds.
+- M57 health detail enqueues `notice.event` jobs when a check has an open or recovered incident; M55 exhausted jobs emit `job.exhausted` outbox events (consumer wiring for job.exhausted into `notice.event` is future M56.B).
+
+## Limits
+
+M56.B business alerts/cross-surface counts, M56.C digests/channel preferences, SSE invalidation hints, and Playwright browser automation remain open. UI verified via SSR/build/API.

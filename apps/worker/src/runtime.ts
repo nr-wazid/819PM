@@ -260,6 +260,95 @@ async function finalizeExportJob(input: {
   });
 }
 
+async function finalizeNoticeEvent(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  logger: Logger;
+}): Promise<"completed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize notification event",
+      );
+      return "lease_lost" as const;
+    }
+    const sourceKey = typeof locked.payload.sourceKey === "string" ? locked.payload.sourceKey : "";
+    const kind = typeof locked.payload.kind === "string" ? locked.payload.kind : "";
+    const target = typeof locked.payload.target === "string" ? locked.payload.target : "";
+    const severity = locked.payload.severity;
+    if (severity !== "info" && severity !== "warning" && severity !== "critical") {
+      throw new Error("Invalid notice severity in job payload");
+    }
+    const result = await tx.notifications.fanOut({
+      sourceKey,
+      kind,
+      target,
+      severity,
+      at: input.now,
+      trace: locked.trace,
+    });
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Notification event job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "ok",
+    });
+    if (result.created.length > 0) {
+      await tx.audit.append({
+        actorKey: `worker:${input.workerId}`,
+        action: "notice.fanout",
+        targetKey: `source:${sourceKey}`,
+        outcome: "success",
+        change: {
+          sourceKey,
+          kind,
+          created: result.created.length,
+          recipients: result.recipientCount,
+          mode: input.mode,
+        },
+        trace: locked.trace,
+        at: input.now,
+      });
+    }
+    input.logger.info(
+      {
+        event: "notice.fanout",
+        trace: locked.trace,
+        jobId: locked.id,
+        sourceKey,
+        created: result.created.length,
+        recipients: result.recipientCount,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "notifications fanned out",
+    );
+    return "completed" as const;
+  });
+}
+
 async function finalizeDeliveryJob(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -512,6 +601,21 @@ export async function runDueJobsOnce(
       },
       "job claimed",
     );
+
+    if (claimed.job.kind === "notice.event") {
+      const status = await finalizeNoticeEvent({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      if (status === "completed") completed += 1;
+      else leaseLost += 1;
+      continue;
+    }
 
     if (claimed.job.kind === "delivery") {
       const status = await finalizeDeliveryJob({

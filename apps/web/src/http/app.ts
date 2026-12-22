@@ -18,9 +18,12 @@ import {
   jobListResponseSchema,
   jobRetryRequestSchema,
   jobRetryResponseSchema,
+  markNoticeReadRequestSchema,
+  markNoticeReadResponseSchema,
   moduleListResponseSchema,
   moduleTransitionRequestSchema,
   moduleTransitionResponseSchema,
+  noticeListResponseSchema,
   PRIVACY_CHANNEL_DEFAULTS,
   preferencesListResponseSchema,
   preferenceUpdateRequestSchema,
@@ -30,7 +33,7 @@ import {
   setupStatusResponseSchema,
 } from "@sbp/contracts";
 import { schemaLevelFor } from "@sbp/database";
-import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
+import { evaluatePolicy, NOTICE_KIND_ABILITIES, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
 import { Hono } from "hono";
 import type { AppRuntime } from "../runtime";
 
@@ -1621,7 +1624,31 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             incident: incidentView(incident),
           });
         }
-        return { checks: [...checks, ...probeChecks], observedAt: now };
+        const allChecks = [...checks, ...probeChecks];
+        for (const check of allChecks) {
+          if (!check.incident) continue;
+          const open = check.incident.restoredAt === null;
+          const sourceKey = `health:${check.key}:${check.incident.openedAt}:${open ? check.incident.worst : "recovered"}`;
+          const severity = open
+            ? check.incident.worst === "failed"
+              ? "critical"
+              : "warning"
+            : "info";
+          await tx.jobs.enqueue({
+            kind: "notice.event",
+            dedupeKey: sourceKey,
+            dueAt: now,
+            payload: {
+              sourceKey,
+              kind: "health.incident",
+              target: "/admin/health",
+              severity,
+            },
+            trace: `health-${check.key}-${check.incident.openedAt}-${open ? "open" : "recovered"}`,
+            now,
+          });
+        }
+        return { checks: allChecks, observedAt: now };
       });
       if (!result) {
         const { traceId, body } = errorBody(
@@ -1633,6 +1660,139 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(healthDetailResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/notices", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const stateParam = c.req.query("state");
+    if (stateParam !== undefined && stateParam !== "all" && stateParam !== "unread") {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "state must be all or unread.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const kind = c.req.query("kind");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const notices = await tx.notifications.listForRecipient(session.user.id, {
+          ...(stateParam === "unread" ? { state: "unread" as const } : {}),
+          ...(kind ? { kind } : {}),
+        });
+        const unreadCount = await tx.notifications.countUnread(session.user.id);
+        return {
+          unreadCount,
+          notices: notices.map((notice) => {
+            const requiredAbility = NOTICE_KIND_ABILITIES[notice.kind];
+            const accessible = requiredAbility
+              ? evaluatePolicy(snapshot, {
+                  userId: session.user.id,
+                  ability: requiredAbility,
+                  scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+                }).allowed
+              : true;
+            return {
+              id: notice.id,
+              kind: notice.kind,
+              sourceKey: notice.sourceKey,
+              target: accessible ? notice.target : null,
+              accessible,
+              severity: notice.severity,
+              readAt: notice.readAt,
+              createdAt: notice.createdAt,
+            };
+          }),
+        };
+      });
+      return c.json(noticeListResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/notices/:id/read", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown = {};
+    try {
+      const raw = await c.req.text();
+      payload = raw.trim().length > 0 ? JSON.parse(raw) : {};
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (!markNoticeReadRequestSchema.safeParse(payload).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Unexpected fields in read request.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const noticeId = c.req.param("id");
+      const outcome = await runtime.database.transaction(async (tx) =>
+        tx.notifications.markRead({
+          noticeId,
+          recipientUserId: session.user.id,
+          at: runtime.clock.nowMs(),
+        }),
+      );
+      if (outcome.status === "not_found") {
+        const { traceId, body } = errorBody("NOT_FOUND", "That notice does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(markNoticeReadResponseSchema.parse({ readAt: outcome.readAt }), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

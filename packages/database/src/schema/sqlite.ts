@@ -387,6 +387,43 @@ export const incident = sqliteTable(
   () => [check("incident_worst_check", sql.raw("worst in ('degraded', 'failed')"))],
 );
 
+export const notice = sqliteTable(
+  "notice",
+  {
+    id: text("id").primaryKey(),
+    recipientUserId: text("recipient_user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    sourceKey: text("source_key").notNull(),
+    kind: text("kind").notNull(),
+    target: text("target").notNull(),
+    severity: text("severity").$type<"info" | "warning" | "critical">().notNull(),
+    readAt: integer("read_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("notice_recipient_source_uq").on(table.recipientUserId, table.sourceKey),
+    index("notice_recipient_read_idx").on(table.recipientUserId, table.readAt),
+    check("notice_severity_check", sql.raw("severity in ('info', 'warning', 'critical')")),
+  ],
+);
+
+export const noticePreference = sqliteTable(
+  "notice_preference",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    channel: text("channel").notNull(),
+    mode: text("mode").$type<"immediate" | "digest" | "off">().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.kind, table.channel] }),
+    check("notice_preference_mode_check", sql.raw("mode in ('immediate', 'digest', 'off')")),
+  ],
+);
+
 export const sqliteAuthSchema = {
   user: authUser,
   session: authSession,
@@ -474,4 +511,6 @@ export const sqliteSchema = {
   preference,
   dataRequest,
   incident,
+  notice,
+  noticePreference,
 };

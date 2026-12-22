@@ -163,3 +163,11 @@ export interface PolicyPort {
   getSnapshot(): Promise<PolicySnapshot>;
   applyGrantChange(input: GrantChangeInput): Promise<GrantChangeOutcome>;
 }
+
+export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.freeze({
+  "health.incident": "health.inspect",
+  "job.exhausted": "jobs.operate",
+});
+
+export const NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;
+export type NoticeSeverity = (typeof NOTICE_SEVERITIES)[number];

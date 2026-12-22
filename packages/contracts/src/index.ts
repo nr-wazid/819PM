@@ -408,3 +408,30 @@ export const healthDetailResponseSchema = z
 
 export type HealthDetailResponse = z.infer<typeof healthDetailResponseSchema>;
 export type HealthCheck = z.infer<typeof healthCheckSchema>;
+
+export const noticeSeveritySchema = z.enum(["info", "warning", "critical"]);
+export const noticeItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.string().min(1),
+    sourceKey: z.string().min(1),
+    target: z.string().min(1).nullable(),
+    accessible: z.boolean(),
+    severity: noticeSeveritySchema,
+    readAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const noticeListResponseSchema = z
+  .object({
+    notices: z.array(noticeItemSchema),
+    unreadCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export const markNoticeReadRequestSchema = z.object({}).strict();
+export const markNoticeReadResponseSchema = z
+  .object({
+    readAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type NoticeListResponse = z.infer<typeof noticeListResponseSchema>;
