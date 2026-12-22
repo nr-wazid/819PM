@@ -30,7 +30,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   box-sizing: border-box;
   display: block;
   width: 100%;

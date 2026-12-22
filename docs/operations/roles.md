@@ -24,5 +24,5 @@ A grant revoked now takes effect on the next authorization check and blocks new 
 ## Current limits
 
 - Real branch records and scoped list/count endpoints arrive with M13/M16/M17; M51-1 currently verifies the policy boundary with two scope keys and the protected installation/export paths. J1 repeats this with real branches after M13.
-- No dedicated role administration page yet; APIs and preview are available, and `/account` shows owner session/device state. A UI for granting/previewing roles is pending.
+- A role administration page is available at `/admin/roles` (linked from `/account` and `/`): signed-in owners can view roles/rules, preview rights at a scope key, grant access, revoke access, and see owner-protection handover guidance. The page clears previewed rights after a revoke and surfaces `LAST_OWNER` errors safely. Browser automation of this page (Playwright) remains pending.
 - M51.B (self/assigned/location/business scope matrix and portal isolation) and M51.C (field masks, scoped service identities) remain open.

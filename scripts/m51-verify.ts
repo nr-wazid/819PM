@@ -284,6 +284,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const receptionistId = receptionistUser.id;
     const receptionistCookie = cookieHeader(receptionistSignUp.response);
     check(receptionistCookie.length > 0, "receptionist sign-up did not set a session cookie");
+    const rolesPage = await req(base, "/admin/roles");
+    check(
+      rolesPage.status === 200 && rolesPage.text.includes("Roles and access"),
+      "roles administration page missing",
+    );
     expectError(await req(base, "/api/v1/roles", { cookie: receptionistCookie }), 403, "FORBIDDEN");
 
     // M51-1: grant receptionist at branch-a only; preview and scope checks.

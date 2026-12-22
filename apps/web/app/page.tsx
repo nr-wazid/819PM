@@ -13,6 +13,9 @@ export default function HomePage() {
         <li>
           <a href="/account">Account and devices</a>
         </li>
+        <li>
+          <a href="/admin/roles">Roles and access</a>
+        </li>
       </ul>
     </>
   );

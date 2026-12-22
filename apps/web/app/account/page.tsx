@@ -158,7 +158,8 @@ export default function AccountPage() {
       <h1>Account and devices</h1>
       {user ? (
         <p>
-          Signed in as <strong>{user.email}</strong>.
+          Signed in as <strong>{user.email}</strong>.{" "}
+          <a href="/admin/roles">Manage roles and access</a>
         </p>
       ) : null}
       {error ? (
