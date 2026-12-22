@@ -162,6 +162,38 @@ export interface ModuleFailureRecord {
   readonly detail: Record<string, unknown>;
 }
 
+export type PrivacyChoice = "granted" | "denied";
+export interface PrivacyPolicyRecord {
+  readonly purpose: string;
+  readonly version: number;
+  readonly textRef: string;
+}
+export interface PrivacyDecision {
+  readonly known: boolean;
+  readonly policyVersion: number | null;
+  readonly effective: PrivacyChoice;
+  readonly at: number | null;
+  readonly decisionId: string | null;
+}
+export interface PrivacySetInput {
+  readonly subject: string;
+  readonly purpose: string;
+  readonly channel: string;
+  readonly choice: PrivacyChoice;
+  readonly policyVersion: number;
+  readonly source: string;
+  readonly at: number;
+}
+export type PrivacySetOutcome =
+  | {
+      readonly status: "ok";
+      readonly decisionId: string;
+      readonly effective: PrivacyChoice;
+      readonly at: number;
+      readonly policyVersion: number;
+    }
+  | { readonly status: "unknown_purpose" }
+  | { readonly status: "stale_policy"; readonly currentVersion: number };
 export interface LoginRecordInput {
   readonly userId?: string;
   readonly method: string;
@@ -253,6 +285,15 @@ export interface UnitOfWorkContext {
   };
   readonly loginRecords: {
     append(input: LoginRecordInput): Promise<void>;
+  };
+  readonly privacy: {
+    listPolicies(): Promise<readonly PrivacyPolicyRecord[]>;
+    getDecision(input: {
+      subject: string;
+      purpose: string;
+      channel: string;
+    }): Promise<PrivacyDecision>;
+    setPreference(input: PrivacySetInput): Promise<PrivacySetOutcome>;
   };
   readonly modules: {
     list(): Promise<readonly ModuleRecord[]>;

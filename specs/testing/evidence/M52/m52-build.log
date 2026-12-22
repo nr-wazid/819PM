@@ -1,0 +1,36 @@
+$ bun run --cwd apps/web build
+$ next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 48ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 162ms
+  Running TypeScript ...
+  Finished TypeScript in 573ms ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/10) ...
+  Generating static pages using 15 workers (2/10) 
+  Generating static pages using 15 workers (4/10) 
+  Generating static pages using 15 workers (7/10) 
+✓ Generating static pages using 15 workers (10/10) in 297ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /account
+├ ○ /admin/jobs
+├ ○ /admin/modules
+├ ○ /admin/roles
+├ ƒ /api/auth/[...all]
+├ ƒ /api/v1/[[...route]]
+├ ƒ /live
+├ ○ /preferences
+├ ƒ /ready
+├ ○ /setup
+└ ○ /sign-in
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

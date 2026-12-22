@@ -54,6 +54,8 @@ export const apiErrorCodeSchema = z.enum([
   "JOB_NOT_FOUND",
   "JOB_NOT_RETRYABLE",
   "STALE_ATTEMPT",
+  "UNKNOWN_PURPOSE",
+  "STALE_POLICY",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -310,3 +312,52 @@ export const jobRetryResponseSchema = z
 
 export type JobListResponse = z.infer<typeof jobListResponseSchema>;
 export type JobRetryResponse = z.infer<typeof jobRetryResponseSchema>;
+
+export const PRIVACY_CHANNEL_DEFAULTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  analytics: ["web"],
+  marketing_email: ["email"],
+  appointment_updates: ["sms"],
+});
+
+export const privacyPolicySchema = z
+  .object({
+    purpose: z.string().min(1),
+    version: z.number().int().positive(),
+    textRef: z.string().min(1),
+    channels: z.array(z.string().min(1)),
+  })
+  .strict();
+
+export const preferenceStateSchema = z
+  .object({
+    purpose: z.string().min(1),
+    channel: z.string().min(1),
+    effective: z.enum(["granted", "denied"]),
+    at: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+export const preferencesListResponseSchema = z
+  .object({
+    policies: z.array(privacyPolicySchema),
+    preferences: z.array(preferenceStateSchema),
+  })
+  .strict();
+
+export const preferenceUpdateRequestSchema = z
+  .object({
+    channel: z.string().min(1).max(64),
+    choice: z.enum(["granted", "denied"]),
+    policyVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export const preferenceUpdateResponseSchema = z
+  .object({
+    effective: z.enum(["granted", "denied"]),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type PreferencesListResponse = z.infer<typeof preferencesListResponseSchema>;
+export type PreferenceUpdateResponse = z.infer<typeof preferenceUpdateResponseSchema>;

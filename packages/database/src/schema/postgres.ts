@@ -331,6 +331,61 @@ export const loginRecord = pgTable(
   (table) => [index("login_record_user_at_idx").on(table.userId, table.at)],
 );
 
+export const privacyPolicy = pgTable(
+  "privacy_policy",
+  {
+    purpose: text("purpose").notNull(),
+    version: integer("version").notNull(),
+    textRef: text("text_ref").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.purpose, table.version] })],
+);
+
+export const consent = pgTable(
+  "consent",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    channel: text("channel").notNull(),
+    purpose: text("purpose").notNull(),
+    version: integer("version").notNull(),
+    choice: text("choice").$type<"granted" | "denied">().notNull(),
+    source: text("source").notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("consent_subject_purpose_channel_at_idx").on(
+      table.subject,
+      table.purpose,
+      table.channel,
+      table.at,
+    ),
+    check("consent_choice_check", sql.raw("choice in ('granted', 'denied')")),
+  ],
+);
+
+export const preference = pgTable(
+  "preference",
+  {
+    subject: text("subject").notNull(),
+    purpose: text("purpose").notNull(),
+    channel: text("channel").notNull(),
+    decisionId: text("decision_id")
+      .notNull()
+      .references(() => consent.id),
+  },
+  (table) => [primaryKey({ columns: [table.subject, table.purpose, table.channel] })],
+);
+
+export const dataRequest = pgTable("data_request", {
+  id: text("id").primaryKey(),
+  subject: text("subject").notNull(),
+  kind: text("kind").notNull(),
+  due: bigint("due", { mode: "number" }).notNull(),
+  state: text("state").notNull(),
+  holdReason: text("hold_reason"),
+});
+
 export const postgresAuthSchema = {
   user: authUser,
   session: authSession,
@@ -404,4 +459,8 @@ export const postgresSchema = {
   moduleManifest,
   moduleActivation,
   moduleTransition,
+  privacyPolicy,
+  consent,
+  preference,
+  dataRequest,
 };

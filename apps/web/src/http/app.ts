@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { ClaimError } from "@sbp/auth";
 import {
   apiErrorCodeSchema,
@@ -19,6 +19,10 @@ import {
   moduleListResponseSchema,
   moduleTransitionRequestSchema,
   moduleTransitionResponseSchema,
+  PRIVACY_CHANNEL_DEFAULTS,
+  preferencesListResponseSchema,
+  preferenceUpdateRequestSchema,
+  preferenceUpdateResponseSchema,
   roleListResponseSchema,
   rolePreviewResponseSchema,
   setupStatusResponseSchema,
@@ -45,6 +49,67 @@ function errorBody(code: string, message: string, retryable: boolean) {
     retryable,
   });
   return { traceId, body };
+}
+
+const PRIVACY_COOKIE = "pref_subject";
+
+function signPrivacySubject(secret: string, subject: string): string {
+  const signature = createHmac("sha256", secret).update(subject).digest("base64url");
+  return `${subject}.${signature}`;
+}
+
+function verifyPrivacySubject(secret: string, token: string): string | null {
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const subject = token.slice(0, dot);
+  const supplied = token.slice(dot + 1);
+  const expected = createHmac("sha256", secret).update(subject).digest("base64url");
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  return subject;
+}
+
+function readCookie(headers: Headers, name: string): string | null {
+  const header = headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index > 0 && part.slice(0, index).trim() === name) {
+      return part.slice(index + 1).trim();
+    }
+  }
+  return null;
+}
+
+async function resolvePrivacySubject(
+  runtime: AppRuntime,
+  headers: Headers,
+): Promise<{ subject: string; source: string; setCookie?: string }> {
+  const session = await runtime.auth.api.getSession({ headers });
+  if (session) {
+    return { subject: `user:${session.user.id}`, source: "session" };
+  }
+  const raw = readCookie(headers, PRIVACY_COOKIE);
+  if (raw) {
+    try {
+      const subject = verifyPrivacySubject(
+        runtime.config.betterAuthSecret,
+        decodeURIComponent(raw),
+      );
+      if (subject) return { subject, source: "preference_cookie" };
+    } catch {
+      // fall through to a fresh preference subject
+    }
+  }
+  const subject = `visitor:${randomUUID()}`;
+  const token = signPrivacySubject(runtime.config.betterAuthSecret, subject);
+  const secure = runtime.config.appUrl.startsWith("https://") ? "; Secure" : "";
+  return {
+    subject,
+    source: "preference_cookie",
+    setCookie: `${PRIVACY_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`,
+  };
 }
 
 export function createApiApp(deps?: Partial<ApiDependencies>) {
@@ -1228,6 +1293,174 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(
         jobRetryResponseSchema.parse({ jobId: result.jobId, state: result.state }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/preferences", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const result = await runtime.database.transaction(async (tx) => {
+        const policies = await tx.privacy.listPolicies();
+        const preferences = [];
+        for (const policy of policies) {
+          const channels = PRIVACY_CHANNEL_DEFAULTS[policy.purpose] ?? ["web"];
+          for (const channel of channels) {
+            const decision = await tx.privacy.getDecision({
+              subject: resolved.subject,
+              purpose: policy.purpose,
+              channel,
+            });
+            preferences.push({
+              purpose: policy.purpose,
+              channel,
+              effective: decision.effective,
+              at: decision.at,
+            });
+          }
+        }
+        return {
+          policies: policies.map((policy) => ({
+            purpose: policy.purpose,
+            version: policy.version,
+            textRef: policy.textRef,
+            channels: [...(PRIVACY_CHANNEL_DEFAULTS[policy.purpose] ?? ["web"])],
+          })),
+          preferences,
+        };
+      });
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      return c.json(preferencesListResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/preferences/:purpose", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = preferenceUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check channel, choice and policyVersion.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const purpose = c.req.param("purpose");
+      const outcome = await runtime.database.transaction(async (tx) => {
+        const result = await tx.privacy.setPreference({
+          subject: resolved.subject,
+          purpose,
+          channel: parsed.data.channel,
+          choice: parsed.data.choice,
+          policyVersion: parsed.data.policyVersion,
+          source: resolved.source,
+          at,
+        });
+        if (result.status !== "ok") return result;
+        await tx.audit.append({
+          actorKey: resolved.subject,
+          action: "consent.changed",
+          targetKey: `subject:${resolved.subject}`,
+          outcome: "success",
+          change: {
+            decisionId: result.decisionId,
+            purpose,
+            channel: parsed.data.channel,
+            choice: parsed.data.choice,
+            policyVersion: result.policyVersion,
+            source: resolved.source,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "consent",
+          aggregateId: result.decisionId,
+          streamSequence: 1,
+          eventType: "consent.changed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { decisionId: result.decisionId, purpose },
+          availableAt: at,
+        });
+        return result;
+      });
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      if (outcome.status === "unknown_purpose") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UNKNOWN_PURPOSE",
+          "That privacy purpose is not defined.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (outcome.status === "stale_policy") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_POLICY",
+          "The privacy policy changed. Reload and review the current policy.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        preferenceUpdateResponseSchema.parse({ effective: outcome.effective, at: outcome.at }),
         200,
       );
     } catch {
