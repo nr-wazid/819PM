@@ -83,7 +83,8 @@ Latest observed: `tailwindcss` 4.3.5, `puck` 1.1.9, `@playwright/test` 1.66.1, `
 
 - **V01 (local K01 pass):** exact versions/digests/licenses recorded above; clean-copy locked install, checks, build and production launch succeeded; deterministic build id matched across clean copies (`specs/testing/evidence/K01.md`). A second host/OS is not available and remains open for independent verification.
 - **V02 (partial in K01, rest later):** production Next.js with embedded Hono on one port, typed 404, `/api/v1/version`, probes and invalid-config startup failure passed locally in K01. Better Auth sign-in/revoke/recovery and both databases are deferred to M50 and remain unverified.
-- **V03 (pending K02):** empty/upgrade migrations, constraints, atomic rollback, restore and concurrent writes on SQLite and PostgreSQL. Not claimed here.
+- **V03 (local K02 pass):** empty/rerun and failed/successful upgrade migrations, checksum protection, singleton/unique/check constraints, temporary-table FK enforcement, atomic audit/outbox with forced-failure rollback, concurrent writers on real SQLite and PostgreSQL 19.0, SQLite `VACUUM INTO` and PostgreSQL `pg_dump`/`pg_restore` clean restores compared (`specs/testing/evidence/K02.md`). No production dependent table exists yet for a schema-level FK; independent verification remains open.
+- **V04 (isolated, unrun):** Cloudflare Workers/D1 conditional atomic-write and packaging experiment fixed in `specs/testing/experiments/V04-cloudflare-d1.md`; no account/runtime available; serverless profile stays unqualified.
 
 ## Exit
 
