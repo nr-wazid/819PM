@@ -1,6 +1,6 @@
 $ bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke
 $ biome check .
-Checked 22 files in 11ms. No fixes applied.
+Checked 22 files in 12ms. No fixes applied.
 $ tsc -p tsconfig.json --noEmit
 $ vitest run
 
@@ -9,21 +9,21 @@ $ vitest run
 
  Test Files  3 passed (3)
       Tests  12 passed (12)
-   Start at  04:10:19
-   Duration  306ms (import 71%, tests 18%, transform 7%, worker 5%)
+   Start at  04:11:17
+   Duration  312ms (import 71%, tests 18%, transform 6%, worker 4%)
 
 $ bun run --cwd apps/web build
 $ next build
 ▲ Next.js 16.5.3 (Turbopack)
-✓ Running next.config.ts took 37ms
+✓ Running next.config.ts took 49ms
 
   Creating an optimized production build ...
-✓ Compiled successfully in 202ms
+✓ Compiled successfully in 183ms
   Running TypeScript ...
-  Finished TypeScript in 258ms ...
+  Finished TypeScript in 241ms ...
   Collecting page data using 6 workers ...
   Generating static pages using 6 workers (0/2) ...
-✓ Generating static pages using 6 workers (2/2) in 153ms
+✓ Generating static pages using 6 workers (2/2) in 118ms
   Finalizing page optimization ...
 
 Route (app)

@@ -81,8 +81,8 @@ Latest observed: `tailwindcss` 4.3.5, `puck` 1.1.9, `@playwright/test` 1.66.1, `
 
 ## V01–V03 experiments
 
-- **V01 (in progress):** record exact versions/digests/licenses (above); run a clean locked install, checks, build and production launch twice (K01-4 second clean copy). A frozen lockfile and reproducible build are recorded in the K01 evidence. A second host/OS is not available and remains open for independent verification.
-- **V02 (partial in K01, rest later):** prove production Next.js with embedded Hono on one port, typed 404, `/api/v1/version`, probes, invalid-config startup failure. Better Auth sign-in/revoke/recovery and both databases are deferred to M50 and remain unverified.
+- **V01 (local K01 pass):** exact versions/digests/licenses recorded above; clean-copy locked install, checks, build and production launch succeeded; deterministic build id matched across clean copies (`specs/testing/evidence/K01.md`). A second host/OS is not available and remains open for independent verification.
+- **V02 (partial in K01, rest later):** production Next.js with embedded Hono on one port, typed 404, `/api/v1/version`, probes and invalid-config startup failure passed locally in K01. Better Auth sign-in/revoke/recovery and both databases are deferred to M50 and remain unverified.
 - **V03 (pending K02):** empty/upgrade migrations, constraints, atomic rollback, restore and concurrent writes on SQLite and PostgreSQL. Not claimed here.
 
 ## Exit
