@@ -112,7 +112,7 @@ export class SqliteDatabaseHandle implements DatabaseHandle {
   readonly dialect = "sqlite" as const;
   readonly databaseIdentity: string;
   private readonly raw: Database;
-  private readonly db: BunSQLiteDatabase<typeof sqliteSchema>;
+  readonly drizzle: BunSQLiteDatabase<typeof sqliteSchema>;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(path: string) {
@@ -123,7 +123,7 @@ export class SqliteDatabaseHandle implements DatabaseHandle {
     if (path !== ":memory:") {
       this.raw.exec("PRAGMA journal_mode = WAL;");
     }
-    this.db = drizzle(this.raw, { schema: sqliteSchema });
+    this.drizzle = drizzle(this.raw, { schema: sqliteSchema });
   }
 
   private exclusive<T>(work: () => Promise<T> | T): Promise<T> {
@@ -144,7 +144,7 @@ export class SqliteDatabaseHandle implements DatabaseHandle {
     return this.exclusive(async () => {
       this.raw.exec("BEGIN IMMEDIATE");
       try {
-        const db = this.db;
+        const db = this.drizzle;
         const session: QuerySession = {
           all: async <TRow extends Record<string, unknown>>(query: SQL) => {
             return db.all(query) as TRow[];

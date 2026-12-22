@@ -12,10 +12,10 @@ import {
   listMigrations,
   type MigrationDefinition,
   openPostgresDatabase,
-  openSqliteDatabase,
   type PostgresDatabaseHandle,
   restoreSqliteBackup,
 } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 import { Pool } from "pg";
 
 const WORK_DIR = "/tmp/opencode";
@@ -494,10 +494,10 @@ try {
   const backupDir = join(sqliteDir, "backups");
   const backupPath = join(backupDir, "service.backup.sqlite");
   const restoredPath = join(backupDir, "restored.sqlite");
-  backupSqliteDatabase(sqlitePath, backupPath);
+  await backupSqliteDatabase(sqlitePath, backupPath);
   check(existsSync(backupPath), "sqlite backup file missing");
   const backupHash = sha256(readFileSync(backupPath));
-  restoreSqliteBackup(backupPath, restoredPath);
+  await restoreSqliteBackup(backupPath, restoredPath);
   const restoredHash = sha256(readFileSync(restoredPath));
   check(backupHash === restoredHash, "restored SQLite file digest differs from backup");
 
@@ -519,7 +519,7 @@ try {
   check(integrity?.integrity_check === "ok", "restored SQLite integrity check failed");
   let restoreExistingRejected = false;
   try {
-    restoreSqliteBackup(backupPath, restoredPath);
+    await restoreSqliteBackup(backupPath, restoredPath);
   } catch {
     restoreExistingRejected = true;
   }

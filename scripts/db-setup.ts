@@ -1,12 +1,8 @@
 #!/usr/bin/env bun
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import {
-  bootstrapInstallation,
-  type DatabaseHandle,
-  openPostgresDatabase,
-  openSqliteDatabase,
-} from "@sbp/database";
+import { bootstrapInstallation, type DatabaseHandle, openPostgresDatabase } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 
 interface CliOptions {
   dialect: "sqlite" | "postgres";

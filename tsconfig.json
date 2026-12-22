@@ -20,7 +20,9 @@
       "@sbp/core": ["./packages/core/src/index.ts"],
       "@sbp/database": ["./packages/database/src/index.ts"],
       "@sbp/permissions": ["./packages/permissions/src/index.ts"],
-      "@/*": ["./apps/web/src/*"]
+      "@/*": ["./apps/web/src/*"],
+      "@sbp/auth": ["./packages/auth/src/index.ts"],
+      "@sbp/database/sqlite": ["./packages/database/src/sqlite.ts"]
     },
     "types": ["node"]
   },

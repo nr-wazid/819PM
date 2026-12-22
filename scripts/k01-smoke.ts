@@ -52,6 +52,10 @@ async function freePort(): Promise<number> {
 function cleanBaseEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "production",
+    BETTER_AUTH_SECRET: "k01-smoke-auth-secret-at-least-32-chars",
+    INSTALL_CLAIM_TOKEN: "k01-smoke-claim-token",
+    DB_DIALECT: "sqlite",
+    SQLITE_PATH: "/tmp/opencode/k01-smoke.sqlite",
   };
   if (process.env.PATH) env.PATH = process.env.PATH;
   if (process.env.HOME) env.HOME = process.env.HOME;

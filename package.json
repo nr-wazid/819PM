@@ -20,7 +20,8 @@
     "verify:k02": "bun scripts/k02-verify.ts",
     "worker": "bun apps/worker/src/cli.ts",
     "verify:k03": "bun scripts/k03-verify.ts",
-    "schedule:health": "bun scripts/schedule-health-check.ts"
+    "schedule:health": "bun scripts/schedule-health-check.ts",
+    "verify:m50": "bun scripts/m50-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

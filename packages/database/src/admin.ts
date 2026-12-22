@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -48,11 +47,12 @@ export async function bootstrapInstallation(
 }
 
 /** SQLite's online backup mechanism: consistent copy without depending on a live file copy. */
-export function backupSqliteDatabase(sourcePath: string, backupPath: string): void {
+export async function backupSqliteDatabase(sourcePath: string, backupPath: string): Promise<void> {
   if (existsSync(backupPath)) {
     throw new Error(`Backup target already exists: ${backupPath}`);
   }
   mkdirSync(dirname(backupPath), { recursive: true });
+  const { Database } = await import("bun:sqlite");
   const database = new Database(sourcePath, { readonly: true });
   try {
     const escaped = backupPath.replaceAll("'", "''");
@@ -62,7 +62,7 @@ export function backupSqliteDatabase(sourcePath: string, backupPath: string): vo
   }
 }
 
-export function restoreSqliteBackup(backupPath: string, targetPath: string): void {
+export async function restoreSqliteBackup(backupPath: string, targetPath: string): Promise<void> {
   if (!existsSync(backupPath)) {
     throw new Error(`Backup file not found: ${backupPath}`);
   }
@@ -72,6 +72,7 @@ export function restoreSqliteBackup(backupPath: string, targetPath: string): voi
   mkdirSync(dirname(targetPath), { recursive: true });
   copyFileSync(backupPath, targetPath);
 
+  const { Database } = await import("bun:sqlite");
   const database = new Database(targetPath, { readonly: true });
   try {
     const integrity = database.query<{ integrity_check: string }>("PRAGMA integrity_check").get();

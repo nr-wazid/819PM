@@ -8,7 +8,11 @@
     "start": "bun src/server.ts"
   },
   "dependencies": {
+    "@sbp/auth": "workspace:*",
     "@sbp/contracts": "workspace:*",
+    "@sbp/core": "workspace:*",
+    "@sbp/database": "workspace:*",
+    "@sbp/permissions": "workspace:*",
     "hono": "5.0.5",
     "next": "16.5.3",
     "react": "19.3.1",

@@ -15,6 +15,13 @@
       "when": 1797978222840,
       "tag": "0001_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797978682565,
+      "tag": "0002_identity",
+      "breakpoints": true
     }
   ]
 }

@@ -10,17 +10,17 @@ A live SQLite file copy is not a backup because WAL content and concurrent write
 
 ```sh
 mkdir -p backups
-bun -e 'import { backupSqliteDatabase } from "./packages/database/src/index.ts"; backupSqliteDatabase("data/service_platform.sqlite", "backups/service_platform.sqlite")'
+bun -e 'import { backupSqliteDatabase } from "./packages/database/src/index.ts"; await backupSqliteDatabase("data/service_platform.sqlite", "backups/service_platform.sqlite")'
 sha256sum backups/service_platform.sqlite
 ```
 
 The backup target must not already exist. To restore, provision a new path (the helper refuses to overwrite):
 
 ```sh
-bun -e 'import { restoreSqliteBackup } from "./packages/database/src/index.ts"; restoreSqliteBackup("backups/service_platform.sqlite", "data/restored/service_platform.sqlite")'
+bun -e 'import { restoreSqliteBackup } from "./packages/database/src/index.ts"; await restoreSqliteBackup("backups/service_platform.sqlite", "data/restored/service_platform.sqlite")'
 ```
 
-`restoreSqliteBackup` checks `PRAGMA integrity_check` and verifies the backup exists before use. Afterward verify independently:
+`backupSqliteDatabase` and `restoreSqliteBackup` are async; `restoreSqliteBackup` checks `PRAGMA integrity_check` and verifies the backup exists before use. Afterward verify independently:
 
 ```sh
 bun -e 'import { Database } from "bun:sqlite"; const db = new Database("data/restored/service_platform.sqlite", { readonly: true }); console.log(db.query("SELECT migration_id, checksum FROM schema_journal ORDER BY ordinal").all()); console.log(db.query("SELECT id, environment_class, operating_state, schema_level, revision FROM installation").all()); console.log(db.query("SELECT (SELECT count(*) FROM audit) AS audit_count, (SELECT count(*) FROM outbox) AS outbox_count").get()); db.close();'

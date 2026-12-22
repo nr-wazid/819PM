@@ -1,8 +1,16 @@
 import { z } from "zod";
 
+export type DatabaseDialect = "sqlite" | "postgres";
+
 export interface AppConfig {
   readonly appUrl: string;
+  readonly appOrigin: string;
   readonly port: number;
+  readonly betterAuthSecret: string;
+  readonly installClaimToken: string;
+  readonly dbDialect: DatabaseDialect;
+  readonly databaseUrl?: string;
+  readonly sqlitePath?: string;
 }
 
 export class ConfigError extends Error {
@@ -17,17 +25,11 @@ const appUrlSchema = z.string().superRefine((value, ctx) => {
   try {
     url = new URL(value);
   } catch {
-    ctx.addIssue({
-      code: "custom",
-      message: "must be an absolute http(s) URL",
-    });
+    ctx.addIssue({ code: "custom", message: "must be an absolute http(s) URL" });
     return;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    ctx.addIssue({
-      code: "custom",
-      message: "must be an absolute http(s) URL",
-    });
+    ctx.addIssue({ code: "custom", message: "must be an absolute http(s) URL" });
   }
 });
 
@@ -38,6 +40,21 @@ const portSchema = z
   .refine((value) => value >= 1 && value <= 65535, {
     message: "must be an integer between 1 and 65535",
   });
+
+const dialectSchema = z.enum(["sqlite", "postgres"]);
+
+const postgresUrlSchema = z.string().superRefine((value, ctx) => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    ctx.addIssue({ code: "custom", message: "must be a valid postgres URL" });
+    return;
+  }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    ctx.addIssue({ code: "custom", message: "must be a valid postgres URL" });
+  }
+});
 
 export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const issues: string[] = [];
@@ -61,12 +78,62 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     }
   }
 
+  const betterAuthSecret = env.BETTER_AUTH_SECRET;
+  if (betterAuthSecret === undefined || betterAuthSecret.length < 32) {
+    issues.push("BETTER_AUTH_SECRET must be at least 32 characters.");
+  }
+
+  const installClaimToken = env.INSTALL_CLAIM_TOKEN;
+  if (installClaimToken === undefined || installClaimToken.length < 16) {
+    issues.push("INSTALL_CLAIM_TOKEN must be at least 16 characters.");
+  }
+
+  let dbDialect: DatabaseDialect = "sqlite";
+  if (env.DB_DIALECT !== undefined) {
+    const result = dialectSchema.safeParse(env.DB_DIALECT);
+    if (!result.success) {
+      issues.push("DB_DIALECT must be sqlite or postgres.");
+    } else {
+      dbDialect = result.data;
+    }
+  }
+
+  let databaseUrl: string | undefined;
+  let sqlitePath: string | undefined = "data/service_platform.sqlite";
+  if (dbDialect === "postgres") {
+    if (env.DATABASE_URL === undefined || env.DATABASE_URL.length === 0) {
+      issues.push("DATABASE_URL is required when DB_DIALECT is postgres.");
+    } else {
+      const result = postgresUrlSchema.safeParse(env.DATABASE_URL);
+      if (!result.success) {
+        issues.push("DATABASE_URL must be a valid postgres URL.");
+      } else {
+        databaseUrl = env.DATABASE_URL;
+      }
+    }
+  } else if (env.SQLITE_PATH !== undefined) {
+    if (env.SQLITE_PATH.trim().length === 0) {
+      issues.push("SQLITE_PATH must not be empty.");
+    } else {
+      sqlitePath = env.SQLITE_PATH;
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigError(issues.join(" "));
   }
 
+  const appUrl = env.APP_URL ?? "";
+  const appOrigin = new URL(appUrl).origin;
+
   return {
-    appUrl: env.APP_URL ?? "",
+    appUrl,
+    appOrigin,
     port,
+    betterAuthSecret: betterAuthSecret ?? "",
+    installClaimToken: installClaimToken ?? "",
+    dbDialect,
+    ...(dbDialect === "postgres" && databaseUrl ? { databaseUrl } : {}),
+    ...(dbDialect === "sqlite" && sqlitePath ? { sqlitePath } : {}),
   };
 }

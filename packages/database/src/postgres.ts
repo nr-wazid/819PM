@@ -1,6 +1,6 @@
 import { systemClock } from "@sbp/core";
 import type { SQL } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import {
   type AppliedMigration,
@@ -113,6 +113,7 @@ export class PostgresDatabaseHandle implements DatabaseHandle {
   readonly dialect = "postgres" as const;
   readonly databaseIdentity: string;
   private readonly pool: Pool;
+  readonly drizzle: NodePgDatabase<typeof postgresSchema>;
 
   constructor(connectionString: string) {
     let databaseName = "postgres";
@@ -124,6 +125,7 @@ export class PostgresDatabaseHandle implements DatabaseHandle {
     }
     this.databaseIdentity = `postgres:${decodeURIComponent(databaseName)}`;
     this.pool = new Pool({ connectionString, max: 5 });
+    this.drizzle = drizzle(this.pool, { schema: postgresSchema });
     this.pool.on("error", () => {
       // Idle client failures are surfaced on the next checked-out connection.
     });

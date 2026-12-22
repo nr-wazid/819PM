@@ -1,6 +1,7 @@
 import { createApiApp } from "@/http/app";
+import { getRuntime } from "@/runtime";
 
-const app = createApiApp();
+const app = createApiApp({ getRuntime });
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

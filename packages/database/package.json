@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sqlite": "./src/sqlite.ts"
   },
   "dependencies": {
     "@sbp/core": "workspace:*",
     "@sbp/permissions": "workspace:*",
+    "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },

@@ -1,0 +1,17 @@
+$ biome check .
+apps/web/src/http/app.ts:23:6 lint/correctness/noUnusedVariables ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This type alias ApiErrorCode is unused.
+  
+    21 │ }
+    22 │ 
+  > 23 │ type ApiErrorCode = ReturnType<typeof apiErrorCodeSchema.parse>;
+       │      ^^^^^^^^^^^^
+    24 │ 
+    25 │ function errorBody(code: string, message: string, retryable: boolean) {
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+
+Checked 78 files in 33ms. No fixes applied.
+Found 1 warning.

@@ -63,6 +63,23 @@ export interface RecordProbeInput {
   readonly detailCode: string;
 }
 
+export interface InstallClaimRecord {
+  readonly singleton: boolean;
+  readonly claimedBy: string | null;
+  readonly claimedAt: number | null;
+  readonly pendingEmail: string | null;
+  readonly pendingAt: number | null;
+}
+
+export type ReserveClaimResult = "reserved" | "claimed" | "in_progress";
+
+export interface LoginRecordInput {
+  readonly userId?: string;
+  readonly method: string;
+  readonly outcome: string;
+  readonly at: number;
+}
+
 export interface AuditInput {
   readonly id?: string;
   readonly actorKey: string;
@@ -118,6 +135,15 @@ export interface UnitOfWorkContext {
   };
   readonly probes: {
     record(input: RecordProbeInput): Promise<ProbeRecord>;
+  };
+  readonly installClaims: {
+    get(): Promise<InstallClaimRecord | null>;
+    reservePending(input: { email: string; now: number }): Promise<ReserveClaimResult>;
+    releasePending(input: { email: string }): Promise<void>;
+    finalize(input: { email: string; userId: string; at: number }): Promise<boolean>;
+  };
+  readonly loginRecords: {
+    append(input: LoginRecordInput): Promise<void>;
   };
   readonly policy: PolicyPort;
 }

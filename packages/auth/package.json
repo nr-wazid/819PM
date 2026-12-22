@@ -1,0 +1,14 @@
+{
+  "name": "@sbp/auth",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sbp/core": "workspace:*",
+    "@sbp/database": "workspace:*",
+    "@sbp/permissions": "workspace:*",
+    "better-auth": "1.7.31"
+  }
+}

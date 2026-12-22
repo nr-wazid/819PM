@@ -10,9 +10,9 @@ import {
   type DatabaseHandle,
   listMigrations,
   openPostgresDatabase,
-  openSqliteDatabase,
   type PostgresDatabaseHandle,
 } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 import {
   evaluatePolicy,
   OWNER_BOOTSTRAP_RULES,
@@ -29,6 +29,10 @@ const BASE = 1_800_000_000_000;
 const MIGRATION_TIME = BASE;
 const BOOTSTRAP_TIME = BASE + 100;
 const POLICY_TIME = BASE + 200;
+const ALL_SQLITE = listMigrations("sqlite");
+const ALL_POSTGRES = listMigrations("postgres");
+const SQLITE_LEVEL = ALL_SQLITE.length;
+const POSTGRES_LEVEL = ALL_POSTGRES.length;
 const PG_ADMIN_URL =
   process.env.K03_PG_ADMIN_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 const WORKER_CLI = fileURLToPath(new URL("../apps/worker/src/cli.ts", import.meta.url));
@@ -121,7 +125,7 @@ try {
   // ---------------------------------------------------------------------------
   const sqliteUpgradePath = join(workDir, "upgrade.sqlite");
   const sqliteUpgradeHandle = openSqliteDatabase(sqliteUpgradePath);
-  const sqliteK02Only = listMigrations("sqlite").slice(0, 1);
+  const sqliteK02Only = ALL_SQLITE.slice(0, 1);
   await sqliteUpgradeHandle.migrate({
     migrations: sqliteK02Only,
     clock: fixedClock(MIGRATION_TIME),
@@ -134,14 +138,17 @@ try {
     clock: fixedClock(MIGRATION_TIME + 1000),
   });
   check(
-    sqliteUpgraded.applied.join(",") === "0001_foundation",
+    sqliteUpgraded.applied.join(",") ===
+      ALL_SQLITE.slice(1)
+        .map((m) => m.id)
+        .join(",") && sqliteUpgraded.applied.includes("0001_foundation"),
     `SQLite K02->K03 upgrade applied ${sqliteUpgraded.applied.join(",")}`,
   );
   const sqliteUpgradedInstall = await sqliteUpgradeHandle.transaction(async (tx) =>
     tx.installations.getSingleton(),
   );
   check(
-    sqliteUpgradedInstall?.schemaLevel === 2,
+    sqliteUpgradedInstall?.schemaLevel === SQLITE_LEVEL,
     "SQLite upgraded installation schema level not updated",
   );
   check(
@@ -155,7 +162,7 @@ try {
   );
   check(
     sqliteUpgradeJournal.map((row) => row.migration_id).join(",") ===
-      "0000_initial,0001_foundation",
+      ALL_SQLITE.map((m) => m.id).join(","),
     "SQLite upgrade journal mismatch",
   );
   pass(
@@ -164,21 +171,27 @@ try {
 
   sqliteHandle = openSqliteDatabase(sqlitePath);
   const sqliteMigration = await sqliteHandle.migrate({ clock: fixedClock(MIGRATION_TIME) });
-  check(sqliteMigration.applied.length === 2, "SQLite fresh migration should apply two migrations");
   check(
-    sqliteMigration.applied.join(",") === "0000_initial,0001_foundation",
+    sqliteMigration.applied.length === ALL_SQLITE.length,
+    "SQLite fresh migration count mismatch",
+  );
+  check(
+    sqliteMigration.applied.join(",") === ALL_SQLITE.map((m) => m.id).join(","),
     "SQLite fresh migration order mismatch",
   );
   const sqliteRerun = await sqliteHandle.migrate({ clock: fixedClock(MIGRATION_TIME) });
   check(
-    sqliteRerun.applied.length === 0 && sqliteRerun.checksumVerified === 2,
+    sqliteRerun.applied.length === 0 && sqliteRerun.checksumVerified === ALL_SQLITE.length,
     "SQLite migration rerun not idempotent",
   );
   const sqliteInstallation = await bootstrapInstallation(sqliteHandle, {
     id: newId(),
     clock: fixedClock(BOOTSTRAP_TIME),
   });
-  check(sqliteInstallation.schemaLevel === 2, "SQLite fresh installation schema level mismatch");
+  check(
+    sqliteInstallation.schemaLevel === SQLITE_LEVEL,
+    "SQLite fresh installation schema level mismatch",
+  );
   pass(
     "K03-1 SQLite fresh database applied 0000_initial+0001_foundation, rerun verified both checksums",
   );
@@ -689,7 +702,7 @@ try {
   const pgDb = `svc_k03_verify_${suffix}`;
   const pgUpgradeUrl = await createDatabase(pgUpgradeDb);
   const pgUpgradeHandle = openPostgresDatabase(pgUpgradeUrl);
-  const pgK02Migrations = listMigrations("postgres").slice(0, 1);
+  const pgK02Migrations = ALL_POSTGRES.slice(0, 1);
   await pgUpgradeHandle.migrate({ migrations: pgK02Migrations, clock: fixedClock(MIGRATION_TIME) });
   await bootstrapInstallation(pgUpgradeHandle, {
     clock: fixedClock(BOOTSTRAP_TIME),
@@ -699,13 +712,19 @@ try {
     clock: fixedClock(MIGRATION_TIME + 1000),
   });
   check(
-    pgUpgradeResult.applied.join(",") === "0001_foundation",
+    pgUpgradeResult.applied.join(",") ===
+      ALL_POSTGRES.slice(1)
+        .map((m) => m.id)
+        .join(",") && pgUpgradeResult.applied.includes("0001_foundation"),
     `PostgreSQL upgrade applied ${pgUpgradeResult.applied.join(",")}`,
   );
   const pgUpgradedInstall = await pgUpgradeHandle.transaction(async (tx) =>
     tx.installations.getSingleton(),
   );
-  check(pgUpgradedInstall?.schemaLevel === 2, "PG upgraded installation schema level not updated");
+  check(
+    pgUpgradedInstall?.schemaLevel === POSTGRES_LEVEL,
+    "PG upgraded installation schema level not updated",
+  );
   check(pgUpgradedInstall?.revision === 2, "PG upgraded installation revision not incremented");
   await pgUpgradeHandle.close();
   const pgUpgradeInspector = new Pool({ connectionString: pgUpgradeUrl, max: 2 });
@@ -714,7 +733,7 @@ try {
   );
   check(
     pgUpgradeJournal.rows.map((row) => row.migration_id).join(",") ===
-      "0000_initial,0001_foundation",
+      ALL_POSTGRES.map((m) => m.id).join(","),
     "PG upgrade journal mismatch",
   );
   await pgUpgradeInspector.end();
@@ -728,14 +747,17 @@ try {
   pgHandle = openPostgresDatabase(pgUrl);
   const pgMigration = await pgHandle.migrate({ clock: fixedClock(MIGRATION_TIME) });
   check(
-    pgMigration.applied.join(",") === "0000_initial,0001_foundation",
+    pgMigration.applied.join(",") === ALL_POSTGRES.map((m) => m.id).join(","),
     "PG fresh migration mismatch",
   );
   const pgInstallation = await bootstrapInstallation(pgHandle, {
     id: newId(),
     clock: fixedClock(BOOTSTRAP_TIME),
   });
-  check(pgInstallation.schemaLevel === 2, "PG fresh installation schema level mismatch");
+  check(
+    pgInstallation.schemaLevel === POSTGRES_LEVEL,
+    "PG fresh installation schema level mismatch",
+  );
 
   const pgPolicy = await pgHandle.transaction(async (tx) => {
     const before = await tx.policy.getSnapshot();

@@ -10,6 +10,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { JobState, ProbeState } from "../types";
@@ -235,6 +236,108 @@ export const policyHead = pgTable(
   ],
 );
 
+export const authUser = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+});
+
+export const authSession = pgTable(
+  "session",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    token: text("token").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("auth_session_user_id_idx").on(table.userId)],
+);
+
+export const authAccount = pgTable(
+  "account",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    index("auth_account_user_id_idx").on(table.userId),
+    uniqueIndex("auth_account_provider_account_uq").on(table.providerId, table.accountId),
+  ],
+);
+
+export const authVerification = pgTable(
+  "verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [index("auth_verification_identifier_idx").on(table.identifier)],
+);
+
+export const installClaim = pgTable(
+  "install_claim",
+  {
+    singleton: boolean("singleton").primaryKey().notNull().default(true),
+    claimedBy: text("claimed_by").references(() => authUser.id),
+    claimedAt: bigint("claimed_at", { mode: "number" }),
+    pendingEmail: text("pending_email"),
+    pendingAt: bigint("pending_at", { mode: "number" }),
+  },
+  () => [check("install_claim_singleton_check", sql.raw("singleton = true"))],
+);
+
+export const loginRecord = pgTable(
+  "login_record",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => authUser.id),
+    method: text("method").notNull(),
+    outcome: text("outcome").notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+  },
+  (table) => [index("login_record_user_at_idx").on(table.userId, table.at)],
+);
+
+export const postgresAuthSchema = {
+  user: authUser,
+  session: authSession,
+  account: authAccount,
+  verification: authVerification,
+};
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -247,4 +350,10 @@ export const postgresSchema = {
   policyRule,
   policyGrant,
   policyHead,
+  authUser,
+  authSession,
+  authAccount,
+  authVerification,
+  installClaim,
+  loginRecord,
 };

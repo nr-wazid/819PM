@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { type DatabaseHandle, openPostgresDatabase, openSqliteDatabase } from "@sbp/database";
+import { type DatabaseHandle, openPostgresDatabase } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 import { createWorkerLogger } from "./logger";
 import { runDueJobsOnce, type WorkerMode } from "./runtime";
 

@@ -11,7 +11,9 @@ export {
   splitSqlStatements,
 } from "./migrations";
 export { openPostgresDatabase, PostgresDatabaseHandle } from "./postgres";
-export { openSqliteDatabase, SqliteDatabaseHandle } from "./sqlite";
+export { postgresAuthSchema } from "./schema/postgres";
+export { sqliteAuthSchema } from "./schema/sqlite";
+export type { SqliteDatabaseHandle } from "./sqlite";
 export type {
   AuditInput,
   AuditRecord,
@@ -20,8 +22,10 @@ export type {
   DatabaseHandle,
   EnqueueJobInput,
   EnqueueJobResult,
+  InstallClaimRecord,
   JobRecord,
   JobState,
+  LoginRecordInput,
   MigrationDefinition,
   MigrationOptions,
   MigrationResult,
@@ -30,5 +34,6 @@ export type {
   ProbeRecord,
   ProbeState,
   RecordProbeInput,
+  ReserveClaimResult,
   UnitOfWorkContext,
 } from "./types";

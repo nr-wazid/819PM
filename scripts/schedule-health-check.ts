@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { newId, systemClock } from "@sbp/core";
-import { type DatabaseHandle, openPostgresDatabase, openSqliteDatabase } from "@sbp/database";
+import { type DatabaseHandle, openPostgresDatabase } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 
 interface CliOptions {
   dialect: "sqlite" | "postgres";

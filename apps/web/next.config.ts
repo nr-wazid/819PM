@@ -40,7 +40,13 @@ const buildId = sourceHash.digest("hex").slice(0, 24);
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  transpilePackages: ["@sbp/contracts"],
+  transpilePackages: [
+    "@sbp/contracts",
+    "@sbp/core",
+    "@sbp/database",
+    "@sbp/permissions",
+    "@sbp/auth",
+  ],
   generateBuildId: async () => buildId,
 };
 

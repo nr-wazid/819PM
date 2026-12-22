@@ -1,0 +1,19 @@
+export default function HomePage() {
+  return (
+    <>
+      <h1>Service Business Platform</h1>
+      <p>Set up this installation or sign in to manage your business.</p>
+      <ul>
+        <li>
+          <a href="/setup">First-time setup</a>
+        </li>
+        <li>
+          <a href="/sign-in">Sign in</a>
+        </li>
+        <li>
+          <a href="/account">Account and devices</a>
+        </li>
+      </ul>
+    </>
+  );
+}

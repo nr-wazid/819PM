@@ -23,6 +23,7 @@ import type {
   DatabaseDialect,
   EnqueueJobInput,
   EnqueueJobResult,
+  InstallClaimRecord,
   JobRecord,
   JobState,
   OutboxInput,
@@ -30,6 +31,7 @@ import type {
   ProbeRecord,
   ProbeState,
   RecordProbeInput,
+  ReserveClaimResult,
   UnitOfWorkContext,
 } from "./types";
 
@@ -512,6 +514,109 @@ export function createUnitOfWorkContext(
           )
         `);
         return record;
+      },
+    },
+
+    installClaims: {
+      async get(): Promise<InstallClaimRecord | null> {
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT claimed_by, claimed_at, pending_email, pending_at
+          FROM install_claim
+          WHERE singleton = ${singletonValue(dialect)}
+          LIMIT 1
+        `);
+        const row = rows[0];
+        if (!row) {
+          return null;
+        }
+        return {
+          singleton: true,
+          claimedBy: row.claimed_by === null ? null : String(row.claimed_by),
+          claimedAt: row.claimed_at === null ? null : toNumber(row.claimed_at, "claimed_at"),
+          pendingEmail: row.pending_email === null ? null : String(row.pending_email),
+          pendingAt: row.pending_at === null ? null : toNumber(row.pending_at, "pending_at"),
+        };
+      },
+
+      async reservePending(input): Promise<ReserveClaimResult> {
+        validateInteger(input.now, "now");
+        if (input.email.trim().length === 0) {
+          throw new Error("Claim reservation requires an email");
+        }
+        const inserted =
+          dialect === "postgres"
+            ? await session.all<Record<string, unknown>>(sql`
+                INSERT INTO install_claim (singleton, claimed_by, claimed_at, pending_email, pending_at)
+                VALUES (${singletonValue(dialect)}, NULL, NULL, ${input.email}, ${input.now})
+                ON CONFLICT (singleton) DO NOTHING
+                RETURNING singleton
+              `)
+            : await session.all<Record<string, unknown>>(sql`
+                INSERT OR IGNORE INTO install_claim (singleton, claimed_by, claimed_at, pending_email, pending_at)
+                VALUES (${singletonValue(dialect)}, NULL, NULL, ${input.email}, ${input.now})
+                RETURNING singleton
+              `);
+        if (inserted.length === 1) {
+          return "reserved";
+        }
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT claimed_by, pending_email
+          FROM install_claim
+          WHERE singleton = ${singletonValue(dialect)}
+          LIMIT 1
+        `);
+        const row = rows[0];
+        if (!row) {
+          throw new Error("Install claim state disappeared during reservation");
+        }
+        if (row.claimed_by !== null) {
+          return "claimed";
+        }
+        if (row.pending_email === null) {
+          const claimedRow = await session.all<Record<string, unknown>>(sql`
+            UPDATE install_claim
+            SET pending_email = ${input.email}, pending_at = ${input.now}
+            WHERE singleton = ${singletonValue(dialect)}
+              AND claimed_by IS NULL AND pending_email IS NULL
+            RETURNING singleton
+          `);
+          return claimedRow.length === 1 ? "reserved" : "in_progress";
+        }
+        return "in_progress";
+      },
+
+      async releasePending(input): Promise<void> {
+        await session.run(sql`
+          DELETE FROM install_claim
+          WHERE singleton = ${singletonValue(dialect)}
+            AND claimed_by IS NULL AND pending_email = ${input.email}
+        `);
+      },
+
+      async finalize(input): Promise<boolean> {
+        validateInteger(input.at, "at");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          UPDATE install_claim
+          SET claimed_by = ${input.userId}, claimed_at = ${input.at},
+              pending_email = NULL, pending_at = NULL
+          WHERE singleton = ${singletonValue(dialect)}
+            AND claimed_by IS NULL AND pending_email = ${input.email}
+          RETURNING singleton
+        `);
+        return rows.length === 1;
+      },
+    },
+
+    loginRecords: {
+      async append(input): Promise<void> {
+        validateInteger(input.at, "at");
+        if (input.method.trim().length === 0 || input.outcome.trim().length === 0) {
+          throw new Error("Login record requires non-empty method and outcome");
+        }
+        await session.run(sql`
+          INSERT INTO login_record (id, user_id, method, outcome, at)
+          VALUES (${newId()}, ${input.userId ?? null}, ${input.method}, ${input.outcome}, ${input.at})
+        `);
       },
     },
 

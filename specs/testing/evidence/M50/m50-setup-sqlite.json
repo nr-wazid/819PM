@@ -1,0 +1,27 @@
+{
+  "dialect": "sqlite",
+  "databaseIdentity": "sqlite:service_platform.sqlite",
+  "migration": {
+    "dialect": "sqlite",
+    "applied": [
+      "0002_identity"
+    ],
+    "alreadyApplied": [
+      "0000_initial",
+      "0001_foundation"
+    ],
+    "checksumVerified": 2,
+    "schemaLevel": 3
+  },
+  "installation": {
+    "id": "8ffdca5a-f823-47a2-af1e-b2baf3372d64",
+    "domainMappings": [],
+    "environmentClass": "standalone",
+    "databaseIdentity": "sqlite:service_platform.sqlite",
+    "schemaLevel": 3,
+    "operatingState": "active",
+    "createdAt": 1797977949373,
+    "updatedAt": 1797979231484,
+    "revision": 3
+  }
+}

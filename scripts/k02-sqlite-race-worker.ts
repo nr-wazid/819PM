@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { openSqliteDatabase } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 
 const [databasePath, tag] = process.argv.slice(2);
 if (!databasePath || !tag) {
