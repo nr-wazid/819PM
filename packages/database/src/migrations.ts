@@ -57,10 +57,11 @@ export function listMigrations(dialect: DatabaseDialect): MigrationDefinition[] 
   return migrations;
 }
 
-export function schemaLevelFor(dialect: DatabaseDialect): number {
-  const migrations = listMigrations(dialect);
-  const last = migrations[migrations.length - 1];
-  return last ? last.ordinal + 1 : 0;
+/** Mirrors the latest contiguous migration ordinal+1 for both dialects; safe in bundled runtimes. */
+export const CURRENT_SCHEMA_LEVEL = 6;
+
+export function schemaLevelFor(_dialect: DatabaseDialect): number {
+  return CURRENT_SCHEMA_LEVEL;
 }
 
 export interface AppliedMigration {

@@ -376,6 +376,17 @@ export const dataRequest = sqliteTable("data_request", {
   holdReason: text("hold_reason"),
 });
 
+export const incident = sqliteTable(
+  "incident",
+  {
+    key: text("key").primaryKey(),
+    opened: integer("opened").notNull(),
+    restored: integer("restored"),
+    worst: text("worst").$type<"degraded" | "failed">().notNull(),
+  },
+  () => [check("incident_worst_check", sql.raw("worst in ('degraded', 'failed')"))],
+);
+
 export const sqliteAuthSchema = {
   user: authUser,
   session: authSession,
@@ -462,4 +473,5 @@ export const sqliteSchema = {
   consent,
   preference,
   dataRequest,
+  incident,
 };

@@ -386,6 +386,17 @@ export const dataRequest = pgTable("data_request", {
   holdReason: text("hold_reason"),
 });
 
+export const incident = pgTable(
+  "incident",
+  {
+    key: text("key").primaryKey(),
+    opened: bigint("opened", { mode: "number" }).notNull(),
+    restored: bigint("restored", { mode: "number" }),
+    worst: text("worst").$type<"degraded" | "failed">().notNull(),
+  },
+  () => [check("incident_worst_check", sql.raw("worst in ('degraded', 'failed')"))],
+);
+
 export const postgresAuthSchema = {
   user: authUser,
   session: authSession,
@@ -463,4 +474,5 @@ export const postgresSchema = {
   consent,
   preference,
   dataRequest,
+  incident,
 };

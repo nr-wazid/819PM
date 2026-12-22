@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   APP_COMPATIBILITY,
+  CURRENT_SCHEMA_LEVEL,
   checksumSql,
   listMigrations,
   planMigrations,
@@ -15,6 +16,7 @@ describe("K02 migration planning", () => {
       expect(migrations.map((migration) => migration.ordinal)).toEqual(
         migrations.map((_, index) => index),
       );
+      expect(migrations.length).toBe(CURRENT_SCHEMA_LEVEL);
       for (const migration of migrations) {
         expect(migration.id).toMatch(/^\d{4}_[a-z0-9_]+$/);
         expect(migration.checksum).toMatch(/^[0-9a-f]{64}$/);

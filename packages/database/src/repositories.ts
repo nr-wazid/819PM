@@ -28,6 +28,7 @@ import type {
   DatabaseDialect,
   EnqueueJobInput,
   EnqueueJobResult,
+  IncidentRecord,
   InstallClaimRecord,
   JobAttemptRecord,
   JobRecord,
@@ -156,6 +157,15 @@ function mapJob(row: Record<string, unknown>): JobRecord {
 }
 
 const JOB_COLUMNS = sql`id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt, payload, trace, created_at, updated_at, revision`;
+
+function mapIncident(row: Record<string, unknown>): IncidentRecord {
+  return {
+    key: String(row.key),
+    opened: toNumber(row.opened, "opened"),
+    restored: row.restored === null ? null : toNumber(row.restored, "restored"),
+    worst: String(row.worst) as "degraded" | "failed",
+  };
+}
 
 function validateInteger(value: number, name: string, minimum = 0): void {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -756,6 +766,21 @@ export function createUnitOfWorkContext(
         if (String(row.state) !== "failed") return { status: "not_retryable" };
         return { status: "stale_attempt" };
       },
+
+      async oldestDue(now: number) {
+        validateInteger(now, "now");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT id, kind, due_at FROM job
+          WHERE (state = 'pending' AND due_at <= ${now})
+             OR (state = 'leased' AND lease_until IS NOT NULL AND lease_until <= ${now})
+          ORDER BY due_at ASC, id ASC
+          LIMIT 1
+        `);
+        const row = rows[0];
+        return row
+          ? { id: String(row.id), kind: String(row.kind), dueAt: toNumber(row.due_at, "due_at") }
+          : null;
+      },
     },
 
     attempts: {
@@ -796,6 +821,79 @@ export function createUnitOfWorkContext(
           )
         `);
         return record;
+      },
+
+      async latest(): Promise<readonly ProbeRecord[]> {
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT id, key, observed_at, latency_ms, state, detail_code
+          FROM probe
+          ORDER BY observed_at DESC, id DESC
+        `);
+        const byKey = new Map<string, ProbeRecord>();
+        for (const row of rows) {
+          const key = String(row.key);
+          if (byKey.has(key)) continue;
+          byKey.set(key, {
+            id: String(row.id),
+            key,
+            observedAt: toNumber(row.observed_at, "observed_at"),
+            latencyMs: toNumber(row.latency_ms, "latency_ms"),
+            state: String(row.state) as ProbeState,
+            detailCode: String(row.detail_code),
+          });
+        }
+        return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
+      },
+
+      async lastSuccessAt(key: string): Promise<number | null> {
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT MAX(observed_at) AS at FROM probe WHERE key = ${key} AND state = 'ok'
+        `);
+        const value = rows[0]?.at;
+        return value === null || value === undefined ? null : toNumber(value, "at");
+      },
+    },
+
+    health: {
+      async reconcileIncident(input): Promise<IncidentRecord | null> {
+        validateInteger(input.now, "now");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT key, opened, restored, worst FROM incident WHERE key = ${input.key} LIMIT 1
+        `);
+        const existing = rows[0];
+        if (input.state === "ok") {
+          if (!existing) return null;
+          if (existing.restored === null) {
+            await session.run(sql`
+              UPDATE incident SET restored = ${input.now} WHERE key = ${input.key} AND restored IS NULL
+            `);
+            return mapIncident({ ...existing, restored: input.now });
+          }
+          return mapIncident(existing);
+        }
+        const worst: "degraded" | "failed" = input.state === "failed" ? "failed" : "degraded";
+        if (!existing) {
+          await session.run(sql`
+            INSERT INTO incident (key, opened, restored, worst)
+            VALUES (${input.key}, ${input.now}, NULL, ${worst})
+          `);
+          return { key: input.key, opened: input.now, restored: null, worst };
+        }
+        if (existing.restored !== null) {
+          await session.run(sql`
+            UPDATE incident SET opened = ${input.now}, restored = NULL, worst = ${worst}
+            WHERE key = ${input.key}
+          `);
+          return { key: input.key, opened: input.now, restored: null, worst };
+        }
+        const mergedWorst: "degraded" | "failed" =
+          existing.worst === "failed" || worst === "failed" ? "failed" : "degraded";
+        if (mergedWorst !== String(existing.worst)) {
+          await session.run(sql`
+            UPDATE incident SET worst = ${mergedWorst} WHERE key = ${input.key}
+          `);
+        }
+        return mapIncident({ ...existing, worst: mergedWorst });
       },
     },
 

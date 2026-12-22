@@ -1,0 +1,106 @@
+$ bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke
+$ biome check .
+apps/web/src/http/app.ts:644:13 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    642 │       const result = await runtime.database.transaction(async (tx) => {
+    643 │         const activation = await tx.modules.getActivation("exports");
+  > 644 │         if (!activation || activation.state !== "active") return { status: "disabled" as const };
+        │             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    645 │         const snapshot = await tx.policy.getSnapshot();
+    646 │         const decision = evaluatePolicy(snapshot, {
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     642  642 │         const result = await runtime.database.transaction(async (tx) => {
+     643  643 │           const activation = await tx.modules.getActivation("exports");
+     644      │ - ········if·(!activation·||·activation.state·!==·"active")·return·{·status:·"disabled"·as·const·};
+          644 │ + ········if·(activation?.state·!==·"active")·return·{·status:·"disabled"·as·const·};
+     645  645 │           const snapshot = await tx.policy.getSnapshot();
+     646  646 │           const decision = evaluatePolicy(snapshot, {
+  
+
+packages/database/src/module-ops.ts:8:3 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+     6 │   ModuleChangedRecord,
+     7 │   ModuleFailureRecord,
+   > 8 │   ModuleManifestRecord,
+       │   ^^^^^^^^^^^^^^^^^^^^
+     9 │   ModuleRecord,
+    10 │   ModuleRequirement,
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+      6   6 │     ModuleChangedRecord,
+      7   7 │     ModuleFailureRecord,
+      8     │ - ··ModuleManifestRecord,
+      9   8 │     ModuleRecord,
+     10   9 │     ModuleRequirement,
+  
+
+Checked 97 files in 56ms. No fixes applied.
+Found 2 warnings.
+$ tsc -p tsconfig.json --noEmit
+$ vitest run
+
+ RUN  v5.1.2 /home/anton/work/819PM
+
+
+ Test Files  6 passed (6)
+      Tests  25 passed (25)
+   Start at  05:07:14
+   Duration  1.54s (import 82%, transform 9%, tests 6%, worker 2%)
+
+$ bun run --cwd apps/web build
+$ next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 51ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 289ms
+  Running TypeScript ...
+  Finished TypeScript in 673ms ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/11) ...
+  Generating static pages using 15 workers (2/11) 
+  Generating static pages using 15 workers (5/11) 
+  Generating static pages using 15 workers (8/11) 
+✓ Generating static pages using 15 workers (11/11) in 494ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /account
+├ ○ /admin/health
+├ ○ /admin/jobs
+├ ○ /admin/modules
+├ ○ /admin/roles
+├ ƒ /api/auth/[...all]
+├ ƒ /api/v1/[[...route]]
+├ ƒ /live
+├ ○ /preferences
+├ ƒ /ready
+├ ○ /setup
+└ ○ /sign-in
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ bun scripts/k01-smoke.ts
+PASS K01-1 production version contract {apiMajor:1}
+PASS K01-1 probes on the single web port
+PASS K01-2 typed JSON 404 with matching trace id
+PASS K01-2 startup failure (missing APP_URL)
+PASS K01-2 startup failure (malformed APP_URL)
+PASS K01-2 startup failure (malformed PORT)
+PASS K01-2 startup error omits supplied values
+K01 smoke checks passed

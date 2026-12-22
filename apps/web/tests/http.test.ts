@@ -29,7 +29,7 @@ describe("K01-1 embedded Hono API", () => {
     const ready = readyResponse();
     expect(ready.status).toBe(200);
     const readyBody = readyResponseSchema.parse(await ready.json());
-    expect(readyBody).toEqual({ status: "ready", checks: { config: "ok" } });
+    expect(readyBody).toEqual({ status: "ready" });
   });
 });
 

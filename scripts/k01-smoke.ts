@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { type ChildProcess, spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,6 +9,8 @@ import {
   liveResponseSchema,
   readyResponseSchema,
 } from "@sbp/contracts";
+import { bootstrapInstallation } from "@sbp/database";
+import { openSqliteDatabase } from "@sbp/database/sqlite";
 
 const rootDir = fileURLToPath(new URL("..", import.meta.url));
 const serverEntry = fileURLToPath(new URL("../apps/web/src/server.ts", import.meta.url));
@@ -55,7 +58,7 @@ function cleanBaseEnv(): NodeJS.ProcessEnv {
     BETTER_AUTH_SECRET: "k01-smoke-auth-secret-at-least-32-chars",
     INSTALL_CLAIM_TOKEN: "k01-smoke-claim-token",
     DB_DIALECT: "sqlite",
-    SQLITE_PATH: "/tmp/opencode/k01-smoke.sqlite",
+    SQLITE_PATH: `/tmp/opencode/k01-smoke-${process.pid}.sqlite`,
   };
   if (process.env.PATH) env.PATH = process.env.PATH;
   if (process.env.HOME) env.HOME = process.env.HOME;
@@ -121,6 +124,12 @@ async function requestJson(path: string, baseUrl: string): Promise<Response> {
 
 async function main(): Promise<void> {
   const expectedMajor = expectedMajorFromArgs(process.argv.slice(2));
+  const smokeDbPath = `/tmp/opencode/k01-smoke-${process.pid}.sqlite`;
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(`${smokeDbPath}${suffix}`, { force: true });
+  const smokeDb = openSqliteDatabase(smokeDbPath);
+  await smokeDb.migrate();
+  await bootstrapInstallation(smokeDb);
+  await smokeDb.close();
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const server: ChildProcess = spawn(process.execPath, [serverEntry], {

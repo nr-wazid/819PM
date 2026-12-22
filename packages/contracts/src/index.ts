@@ -21,11 +21,12 @@ export type LiveResponse = z.infer<typeof liveResponseSchema>;
 export const readyResponseSchema = z
   .object({
     status: z.literal("ready"),
-    checks: z
-      .object({
-        config: z.literal("ok"),
-      })
-      .strict(),
+  })
+  .strict();
+
+export const notReadyResponseSchema = z
+  .object({
+    status: z.literal("not_ready"),
   })
   .strict();
 
@@ -361,3 +362,49 @@ export const preferenceUpdateResponseSchema = z
 
 export type PreferencesListResponse = z.infer<typeof preferencesListResponseSchema>;
 export type PreferenceUpdateResponse = z.infer<typeof preferenceUpdateResponseSchema>;
+
+export const healthCheckStateSchema = z.enum(["ok", "degraded", "failed", "unknown"]);
+
+export const healthIncidentSchema = z
+  .object({
+    openedAt: z.number().int().nonnegative(),
+    restoredAt: z.number().int().nonnegative().nullable(),
+    worst: z.enum(["degraded", "failed"]),
+    durationMs: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+export const healthCheckSchema = z
+  .object({
+    key: z.string().min(1),
+    state: healthCheckStateSchema,
+    essential: z.boolean(),
+    observedAt: z.number().int().nonnegative().nullable(),
+    ageMs: z.number().int().nonnegative().nullable(),
+    stale: z.boolean(),
+    latencyMs: z.number().int().nonnegative().nullable(),
+    detailCode: z.string().min(1),
+    repairAction: z.string().min(1).nullable(),
+    lastSuccessAt: z.number().int().nonnegative().nullable(),
+    oldestDueJob: z
+      .object({
+        id: z.string().min(1),
+        kind: z.string().min(1),
+        dueAt: z.number().int().nonnegative(),
+        ageMs: z.number().int().nonnegative(),
+      })
+      .strict()
+      .nullable(),
+    incident: healthIncidentSchema.nullable(),
+  })
+  .strict();
+
+export const healthDetailResponseSchema = z
+  .object({
+    checks: z.array(healthCheckSchema),
+    observedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type HealthDetailResponse = z.infer<typeof healthDetailResponseSchema>;
+export type HealthCheck = z.infer<typeof healthCheckSchema>;

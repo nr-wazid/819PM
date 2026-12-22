@@ -72,6 +72,13 @@ export interface ProbeRecord {
   readonly detailCode: string;
 }
 
+export interface IncidentRecord {
+  readonly key: string;
+  readonly opened: number;
+  readonly restored: number | null;
+  readonly worst: "degraded" | "failed";
+}
+
 export interface RecordProbeInput {
   readonly key: string;
   readonly observedAt: number;
@@ -268,6 +275,7 @@ export interface UnitOfWorkContext {
     lockLeased(input: { jobId: string; fence: number; now: number }): Promise<JobRecord | null>;
     complete(input: { jobId: string; fence: number; now: number }): Promise<boolean>;
     fail(input: { jobId: string; fence: number; now: number; retryAt?: number }): Promise<boolean>;
+    oldestDue(now: number): Promise<{ id: string; kind: string; dueAt: number } | null>;
     list(input?: { state?: JobState; limit?: number }): Promise<readonly JobWithAttempts[]>;
     retry(input: { jobId: string; expectedAttempt: number; at: number }): Promise<JobRetryOutcome>;
   };
@@ -276,6 +284,15 @@ export interface UnitOfWorkContext {
   };
   readonly probes: {
     record(input: RecordProbeInput): Promise<ProbeRecord>;
+    latest(): Promise<readonly ProbeRecord[]>;
+    lastSuccessAt(key: string): Promise<number | null>;
+  };
+  readonly health: {
+    reconcileIncident(input: {
+      key: string;
+      state: "ok" | "degraded" | "failed" | "unknown";
+      now: number;
+    }): Promise<IncidentRecord | null>;
   };
   readonly installClaims: {
     get(): Promise<InstallClaimRecord | null>;

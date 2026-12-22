@@ -23,6 +23,9 @@ export default function HomePage() {
           <a href="/admin/jobs">Background jobs</a>
         </li>
         <li>
+          <a href="/admin/health">System health</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
       </ul>

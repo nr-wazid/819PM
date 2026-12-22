@@ -12,6 +12,8 @@ import {
   exportResponseSchema,
   grantChangeRequestSchema,
   grantChangeResponseSchema,
+  type HealthCheck,
+  healthDetailResponseSchema,
   installationResponseSchema,
   jobListResponseSchema,
   jobRetryRequestSchema,
@@ -27,6 +29,7 @@ import {
   rolePreviewResponseSchema,
   setupStatusResponseSchema,
 } from "@sbp/contracts";
+import { schemaLevelFor } from "@sbp/database";
 import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
 import { Hono } from "hono";
 import type { AppRuntime } from "../runtime";
@@ -1463,6 +1466,173 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         preferenceUpdateResponseSchema.parse({ effective: outcome.effective, at: outcome.at }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/health/detail", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const now = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "health.inspect",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const probes = await tx.probes.latest();
+        const probeChecks: HealthCheck[] = [];
+        const incidentView = (incident: Awaited<ReturnType<typeof tx.health.reconcileIncident>>) =>
+          incident
+            ? {
+                openedAt: incident.opened,
+                restoredAt: incident.restored,
+                worst: incident.worst,
+                durationMs:
+                  incident.restored === null
+                    ? null
+                    : Math.max(0, incident.restored - incident.opened),
+              }
+            : null;
+        const queryStart = performance.now();
+        const installation = await tx.installations.getSingleton();
+        const latencyMs = Math.max(0, Math.round(performance.now() - queryStart));
+        const storageState = installation ? "ok" : "failed";
+        const storageIncident = await tx.health.reconcileIncident({
+          key: "storage",
+          state: storageState,
+          now,
+        });
+        const checks: HealthCheck[] = [
+          {
+            key: "storage",
+            state: storageState,
+            essential: true,
+            observedAt: now,
+            ageMs: 0,
+            stale: false,
+            latencyMs,
+            detailCode: installation ? "ok" : "installation_missing",
+            repairAction: installation
+              ? null
+              : "Check database connectivity and restore the latest verified backup.",
+            lastSuccessAt: installation ? now : null,
+            oldestDueJob: null,
+            incident: incidentView(storageIncident),
+          },
+        ];
+        const schemaOk =
+          installation !== null &&
+          installation.schemaLevel === schemaLevelFor(runtime.database.dialect);
+        const schemaIncident = await tx.health.reconcileIncident({
+          key: "schema",
+          state: schemaOk ? "ok" : "failed",
+          now,
+        });
+        checks.push({
+          key: "schema",
+          state: schemaOk ? "ok" : "failed",
+          essential: true,
+          observedAt: now,
+          ageMs: 0,
+          stale: false,
+          latencyMs,
+          detailCode: schemaOk ? "ok" : "schema_mismatch",
+          repairAction: schemaOk
+            ? null
+            : "Run database migrations with bun run db:setup before serving traffic.",
+          lastSuccessAt: schemaOk ? now : null,
+          oldestDueJob: null,
+          incident: incidentView(schemaIncident),
+        });
+        const oldest = await tx.jobs.oldestDue(now);
+        const oldestAge = oldest ? Math.max(0, now - oldest.dueAt) : null;
+        const backlog = oldestAge !== null && oldestAge > 30_000;
+        const scheduledState = backlog ? "failed" : "ok";
+        const scheduledIncident = await tx.health.reconcileIncident({
+          key: "scheduled_work",
+          state: scheduledState,
+          now,
+        });
+        checks.push({
+          key: "scheduled_work",
+          state: scheduledState,
+          essential: false,
+          observedAt: now,
+          ageMs: oldestAge,
+          stale: false,
+          latencyMs: null,
+          detailCode: backlog ? "worker_backlog" : oldest ? "job_due" : "ok",
+          repairAction: backlog
+            ? "Start or restart the background worker and inspect failed jobs."
+            : null,
+          lastSuccessAt: backlog ? null : now,
+          oldestDueJob: oldest
+            ? { id: oldest.id, kind: oldest.kind, dueAt: oldest.dueAt, ageMs: oldestAge ?? 0 }
+            : null,
+          incident: incidentView(scheduledIncident),
+        });
+        for (const probe of probes) {
+          const ageMs = Math.max(0, now - probe.observedAt);
+          const stale = ageMs > 5 * 60 * 1000;
+          const state = stale ? "unknown" : probe.state;
+          const detailCode = stale ? "stale_probe" : probe.detailCode;
+          const incident = await tx.health.reconcileIncident({ key: probe.key, state, now });
+          const lastSuccessAt = await tx.probes.lastSuccessAt(probe.key);
+          probeChecks.push({
+            key: probe.key,
+            state,
+            essential: false,
+            observedAt: probe.observedAt,
+            ageMs,
+            stale,
+            latencyMs: probe.latencyMs,
+            detailCode,
+            repairAction:
+              state === "ok"
+                ? null
+                : `Run a health check job or inspect the ${probe.key} integration.`,
+            lastSuccessAt,
+            oldestDueJob: null,
+            incident: incidentView(incident),
+          });
+        }
+        return { checks: [...checks, ...probeChecks], observedAt: now };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect health.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(healthDetailResponseSchema.parse(result), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

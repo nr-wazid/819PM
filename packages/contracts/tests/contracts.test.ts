@@ -18,10 +18,7 @@ describe("K01-1 API version contract", () => {
 
   it("validates probe payloads without exposing machine details", () => {
     expect(liveResponseSchema.parse({ status: "ok" })).toEqual({ status: "ok" });
-    expect(readyResponseSchema.parse({ status: "ready", checks: { config: "ok" } })).toEqual({
-      status: "ready",
-      checks: { config: "ok" },
-    });
+    expect(readyResponseSchema.parse({ status: "ready" })).toEqual({ status: "ready" });
     expect(readyResponseSchema.safeParse({ status: "ready", checks: {} }).success).toBe(false);
   });
 });

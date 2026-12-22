@@ -24,6 +24,7 @@ export type {
   DatabaseHandle,
   EnqueueJobInput,
   EnqueueJobResult,
+  IncidentRecord,
   InstallClaimRecord,
   JobAttemptRecord,
   JobRecord,
