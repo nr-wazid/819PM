@@ -1,0 +1,47 @@
+$ bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke
+$ biome check .
+Checked 22 files in 13ms. No fixes applied.
+$ tsc -p tsconfig.json --noEmit
+$ vitest run
+
+ RUN  v5.1.2 /tmp/opencode/k01-clean
+
+
+ Test Files  3 passed (3)
+      Tests  12 passed (12)
+   Start at  04:10:37
+   Duration  376ms (import 55%, transform 29%, tests 13%, worker 3%)
+
+$ bun run --cwd apps/web build
+$ next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 41ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1716ms
+  Running TypeScript ...
+  Finished TypeScript in 307ms ...
+  Collecting page data using 6 workers ...
+  Generating static pages using 6 workers (0/2) ...
+✓ Generating static pages using 6 workers (2/2) in 151ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /_not-found
+├ ƒ /api/v1/[[...route]]
+├ ƒ /live
+└ ƒ /ready
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ bun scripts/k01-smoke.ts
+PASS K01-1 production version contract {apiMajor:1}
+PASS K01-1 probes on the single web port
+PASS K01-2 typed JSON 404 with matching trace id
+PASS K01-2 startup failure (missing APP_URL)
+PASS K01-2 startup failure (malformed APP_URL)
+PASS K01-2 startup failure (malformed PORT)
+PASS K01-2 startup error omits supplied values
+K01 smoke checks passed
