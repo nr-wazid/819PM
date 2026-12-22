@@ -15,13 +15,17 @@
     "build": "bun run --cwd apps/web build",
     "start": "bun apps/web/src/server.ts",
     "smoke": "bun scripts/k01-smoke.ts",
-    "verify": "bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke"
+    "verify": "bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke",
+    "db:setup": "bun scripts/db-setup.ts",
+    "verify:k02": "bun scripts/k02-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "pg": "8.23.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }

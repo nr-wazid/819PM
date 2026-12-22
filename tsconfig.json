@@ -17,6 +17,8 @@
     "forceConsistentCasingInFileNames": true,
     "paths": {
       "@sbp/contracts": ["./packages/contracts/src/index.ts"],
+      "@sbp/core": ["./packages/core/src/index.ts"],
+      "@sbp/database": ["./packages/database/src/index.ts"],
       "@/*": ["./apps/web/src/*"]
     },
     "types": ["node"]

@@ -1,0 +1,24 @@
+{
+  "dialect": "postgres",
+  "databaseIdentity": "postgres:service_platform",
+  "migration": {
+    "dialect": "postgres",
+    "applied": [
+      "0000_initial"
+    ],
+    "alreadyApplied": [],
+    "checksumVerified": 0,
+    "schemaLevel": 1
+  },
+  "installation": {
+    "id": "a60c0ea4-3c51-4d04-8dec-383e212d3e64",
+    "domainMappings": [],
+    "environmentClass": "standalone",
+    "databaseIdentity": "postgres:service_platform",
+    "schemaLevel": 1,
+    "operatingState": "active",
+    "createdAt": 1797977949154,
+    "updatedAt": 1797977949154,
+    "revision": 1
+  }
+}

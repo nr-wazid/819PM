@@ -8,4 +8,8 @@ coverage/
 .env.*.local
 playwright-report/
 test-results/
+data/
+backups/
+*.sqlite
+*.sqlite-*
 .DS_Store
