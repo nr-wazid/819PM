@@ -11,6 +11,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "health.inspect",
   "jobs.operate",
   "modules.configure",
+  "integrations.manage",
 ] as const;
 
 export interface RolePreset {

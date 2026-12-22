@@ -260,6 +260,123 @@ async function finalizeExportJob(input: {
   });
 }
 
+async function finalizeIntegrationDelivery(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  logger: Logger;
+}): Promise<"completed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize integration delivery",
+      );
+      return "lease_lost" as const;
+    }
+    const connectionId =
+      typeof locked.payload.connectionId === "string" ? locked.payload.connectionId : "";
+    const eventId = typeof locked.payload.eventId === "string" ? locked.payload.eventId : "";
+    const connection = await tx.integrations.getConnection(connectionId);
+    const connected = connection?.state === "connected";
+    const recorded = await tx.integrations.recordDelivery({
+      connectionId,
+      eventId,
+      attempt: input.claimed.attemptNumber,
+      status: connected ? "delivered" : "blocked",
+      at: input.now,
+    });
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Integration delivery job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: connected ? "ok" : "blocked",
+    });
+    if (!connected) {
+      await tx.audit.append({
+        actorKey: `worker:${input.workerId}`,
+        action: "integration.delivery_blocked",
+        targetKey: `connection:${connectionId}`,
+        outcome: "failure",
+        change: {
+          connectionId,
+          eventId,
+          reason: connection ? connection.state : "missing",
+          mode: input.mode,
+        },
+        trace: locked.trace,
+        at: input.now,
+      });
+      input.logger.warn(
+        {
+          event: "integration.delivery_blocked",
+          trace: locked.trace,
+          jobId: locked.id,
+          connectionId,
+          eventId,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "queued integration delivery blocked",
+      );
+    } else if (recorded) {
+      await tx.outbox.append({
+        aggregateType: "integration",
+        aggregateId: `${connectionId}:${eventId}`,
+        streamSequence: 1,
+        eventType: "integration.delivered",
+        eventVersion: 1,
+        occurredAt: input.now,
+        trace: locked.trace,
+        payload: { connectionId, eventId },
+        availableAt: input.now,
+      });
+      await tx.audit.append({
+        actorKey: `worker:${input.workerId}`,
+        action: "integration.delivered",
+        targetKey: `connection:${connectionId}`,
+        outcome: "success",
+        change: { connectionId, eventId, attempt: input.claimed.attemptNumber, mode: input.mode },
+        trace: locked.trace,
+        at: input.now,
+      });
+      input.logger.info(
+        {
+          event: "integration.delivered",
+          trace: locked.trace,
+          jobId: locked.id,
+          connectionId,
+          eventId,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "integration delivery recorded",
+      );
+    }
+    return "completed" as const;
+  });
+}
+
 async function finalizeNoticeEvent(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -601,6 +718,21 @@ export async function runDueJobsOnce(
       },
       "job claimed",
     );
+
+    if (claimed.job.kind === "integration.delivery") {
+      const status = await finalizeIntegrationDelivery({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      if (status === "completed") completed += 1;
+      else leaseLost += 1;
+      continue;
+    }
 
     if (claimed.job.kind === "notice.event") {
       const status = await finalizeNoticeEvent({

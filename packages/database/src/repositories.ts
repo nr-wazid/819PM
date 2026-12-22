@@ -19,6 +19,7 @@ import {
   ROLE_PRESETS,
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
+import { createIntegrationOperations } from "./integrations-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
@@ -1002,6 +1003,7 @@ export function createUnitOfWorkContext(
     },
 
     policy,
+    integrations: createIntegrationOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

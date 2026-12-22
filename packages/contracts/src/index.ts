@@ -57,6 +57,10 @@ export const apiErrorCodeSchema = z.enum([
   "STALE_ATTEMPT",
   "UNKNOWN_PURPOSE",
   "STALE_POLICY",
+  "UNKNOWN_PROVIDER",
+  "INVALID_SIGNATURE",
+  "CONNECTION_NOT_FOUND",
+  "CONNECTION_DISCONNECTED",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -435,3 +439,52 @@ export const markNoticeReadResponseSchema = z
   })
   .strict();
 export type NoticeListResponse = z.infer<typeof noticeListResponseSchema>;
+
+export const connectionStateSchema = z.enum(["configured", "connected", "error", "disconnected"]);
+export const connectionCreateRequestSchema = z
+  .object({
+    kind: z.string().min(1).max(64),
+    provider: z.string().min(1).max(64),
+    label: z.string().min(1).max(120),
+    config: z.record(z.string(), z.unknown()),
+    scopes: z.array(z.string().min(1)).optional(),
+    secret: z.string().min(1).max(4096).optional(),
+  })
+  .strict();
+export const connectionSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.string().min(1),
+    provider: z.string().min(1),
+    label: z.string().min(1),
+    config: z.record(z.string(), z.unknown()),
+    scopes: z.array(z.string()),
+    state: connectionStateSchema,
+    capabilities: z.array(z.string()),
+    checkedAt: z.number().int().nonnegative().nullable(),
+    lastErrorCode: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const connectionListResponseSchema = z
+  .object({ connections: z.array(connectionSummarySchema) })
+  .strict();
+export const connectionTestResponseSchema = z
+  .object({
+    capabilities: z.array(z.string()),
+    checkedAt: z.number().int().nonnegative(),
+    state: connectionStateSchema,
+  })
+  .strict();
+export const connectionDisconnectResponseSchema = z
+  .object({ state: z.literal("disconnected") })
+  .strict();
+export const integrationDeliveryRequestSchema = z
+  .object({ eventId: z.string().min(1).max(200) })
+  .strict();
+export const integrationDeliveryResponseSchema = z.object({ jobId: z.string().min(1) }).strict();
+export const inboundResponseSchema = z
+  .object({ status: z.enum(["accepted", "duplicate"]) })
+  .strict();
+export type ConnectionSummary = z.infer<typeof connectionSummarySchema>;

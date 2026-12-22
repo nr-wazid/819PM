@@ -169,6 +169,44 @@ export interface ModuleFailureRecord {
   readonly detail: Record<string, unknown>;
 }
 
+export type ConnectionState = "configured" | "connected" | "error" | "disconnected";
+export interface ConnectionRecord {
+  readonly id: string;
+  readonly kind: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly config: Readonly<Record<string, unknown>>;
+  readonly secretRef: string | null;
+  readonly scopes: readonly string[];
+  readonly state: ConnectionState;
+  readonly capabilities: readonly string[];
+  readonly checkedAt: number | null;
+  readonly lastErrorCode: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ConnectionSecretRecord {
+  readonly id: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+  readonly tag: string;
+  readonly createdAt: number;
+}
+export interface InboundInput {
+  readonly connectionId: string;
+  readonly providerId: string;
+  readonly received: number;
+  readonly status: string;
+  readonly payload: Record<string, unknown>;
+}
+export interface DeliveryInput {
+  readonly connectionId: string;
+  readonly eventId: string;
+  readonly attempt: number;
+  readonly status: string;
+  readonly at: number;
+}
 export type NoticeSeverity = "info" | "warning" | "critical";
 export interface NoticeRecord {
   readonly id: string;
@@ -332,6 +370,35 @@ export interface UnitOfWorkContext {
   };
   readonly loginRecords: {
     append(input: LoginRecordInput): Promise<void>;
+  };
+  readonly integrations: {
+    listConnections(): Promise<readonly ConnectionRecord[]>;
+    getConnection(id: string): Promise<ConnectionRecord | null>;
+    getSecret(secretRef: string): Promise<ConnectionSecretRecord | null>;
+    createConnection(input: {
+      id: string;
+      kind: string;
+      provider: string;
+      label: string;
+      config: Record<string, unknown>;
+      secret?: { ciphertext: string; iv: string; tag: string };
+      scopes: string[];
+      state: ConnectionState;
+      createdAt: number;
+    }): Promise<ConnectionRecord>;
+    updateTest(
+      id: string,
+      input: {
+        state: ConnectionState;
+        capabilities: string[];
+        checkedAt: number;
+        lastErrorCode: string | null;
+        updatedAt: number;
+      },
+    ): Promise<ConnectionRecord | null>;
+    disconnect(id: string, updatedAt: number): Promise<ConnectionRecord | null>;
+    recordInbound(input: InboundInput): Promise<boolean>;
+    recordDelivery(input: DeliveryInput): Promise<boolean>;
   };
   readonly notifications: {
     fanOut(input: NoticeFanOutInput): Promise<NoticeFanOutResult>;

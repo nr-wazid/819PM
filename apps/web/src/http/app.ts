@@ -8,13 +8,21 @@ import {
   authorizeResponseSchema,
   claimOwnerRequestSchema,
   claimOwnerResponseSchema,
+  connectionCreateRequestSchema,
+  connectionDisconnectResponseSchema,
+  connectionListResponseSchema,
+  connectionSummarySchema,
+  connectionTestResponseSchema,
   exportRequestSchema,
   exportResponseSchema,
   grantChangeRequestSchema,
   grantChangeResponseSchema,
   type HealthCheck,
   healthDetailResponseSchema,
+  inboundResponseSchema,
   installationResponseSchema,
+  integrationDeliveryRequestSchema,
+  integrationDeliveryResponseSchema,
   jobListResponseSchema,
   jobRetryRequestSchema,
   jobRetryResponseSchema,
@@ -32,9 +40,10 @@ import {
   rolePreviewResponseSchema,
   setupStatusResponseSchema,
 } from "@sbp/contracts";
-import { schemaLevelFor } from "@sbp/database";
+import { type ConnectionRecord, schemaLevelFor } from "@sbp/database";
 import { evaluatePolicy, NOTICE_KIND_ABILITIES, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
 import { Hono } from "hono";
+import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import type { AppRuntime } from "../runtime";
 
 export const API_BASE_PATH = "/api/v1";
@@ -1793,6 +1802,660 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 404);
       }
       return c.json(markNoticeReadResponseSchema.parse({ readAt: outcome.readAt }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  const connectionSummary = (c: ConnectionRecord) =>
+    connectionSummarySchema.parse({
+      id: c.id,
+      kind: c.kind,
+      provider: c.provider,
+      label: c.label,
+      config: c.config,
+      scopes: [...c.scopes],
+      state: c.state,
+      capabilities: [...c.capabilities],
+      checkedAt: c.checkedAt,
+      lastErrorCode: c.lastErrorCode,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+    });
+
+  app.get("/connections", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.integrations.listConnections();
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        connectionListResponseSchema.parse({ connections: result.map(connectionSummary) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/connections", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = connectionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check connection kind, provider, label, config and scopes.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const adapter = getProviderAdapter(parsed.data.provider);
+      if (!adapter) {
+        const { traceId, body } = errorBody(
+          "UNKNOWN_PROVIDER",
+          "That provider is not supported.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      if (adapter.requiresSecret && !parsed.data.secret) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "A credential is required for this provider.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const now = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const connection = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const created = await tx.integrations.createConnection({
+          id: randomUUID(),
+          kind: parsed.data.kind,
+          provider: parsed.data.provider,
+          label: parsed.data.label,
+          config: parsed.data.config,
+          ...(parsed.data.secret
+            ? { secret: encryptSecret(runtime.config.betterAuthSecret, parsed.data.secret) }
+            : {}),
+          scopes: parsed.data.scopes ?? [],
+          state: "configured",
+          createdAt: now,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "integration.created",
+          targetKey: `connection:${created.id}`,
+          outcome: "success",
+          change: {
+            connectionId: created.id,
+            provider: created.provider,
+            kind: created.kind,
+            label: created.label,
+            hasAuth: Boolean(parsed.data.secret),
+          },
+          trace: traceId,
+          at: now,
+        });
+        return created;
+      });
+      if (!connection) {
+        const { traceId: et, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(connectionSummarySchema.parse(connectionSummary(connection)), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/connections/:id/test", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const connection = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const record = await tx.integrations.getConnection(id);
+        if (!record) return { kind: "missing" as const };
+        if (record.state === "disconnected") return { kind: "disconnected" as const };
+        const secret = record.secretRef ? await tx.integrations.getSecret(record.secretRef) : null;
+        return { kind: "ok" as const, record, secret };
+      });
+      if (connection.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (connection.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (connection.kind === "disconnected") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_DISCONNECTED",
+          "That connection is disconnected.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      const adapter = getProviderAdapter(connection.record.provider);
+      if (!adapter) {
+        const { traceId, body } = errorBody(
+          "UNKNOWN_PROVIDER",
+          "That provider is not supported.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      let secretValue: string | undefined;
+      if (connection.record.secretRef) {
+        if (!connection.secret) {
+          const { traceId, body } = errorBody(
+            "INTERNAL_ERROR",
+            "The credential could not be loaded.",
+            false,
+          );
+          c.header(TRACE_HEADER, traceId);
+          return c.json(body, 500);
+        }
+        secretValue = decryptSecret(runtime.config.betterAuthSecret, connection.secret);
+      }
+      const started = performance.now();
+      const result = await adapter.test({
+        config: connection.record.config,
+        ...(secretValue ? { secret: secretValue } : {}),
+      });
+      const latencyMs = Math.max(0, Math.round(performance.now() - started));
+      const now = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const updated = await runtime.database.transaction(async (tx) => {
+        const state = result.ok ? "connected" : "error";
+        const next = await tx.integrations.updateTest(id, {
+          state,
+          capabilities: [...result.capabilities],
+          checkedAt: now,
+          lastErrorCode: result.ok ? null : (result.errorCode ?? "test_failed"),
+          updatedAt: now,
+        });
+        await tx.probes.record({
+          key: `integration:${id}`,
+          observedAt: now,
+          latencyMs,
+          state: result.ok ? "ok" : "failed",
+          detailCode: result.ok ? "ok" : (result.errorCode ?? "test_failed"),
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "integration.tested",
+          targetKey: `connection:${id}`,
+          outcome: result.ok ? "success" : "failure",
+          change: {
+            connectionId: id,
+            provider: connection.record.provider,
+            state,
+            capabilities: [...result.capabilities],
+            errorCode: result.ok ? null : (result.errorCode ?? "test_failed"),
+            latencyMs,
+          },
+          trace: traceId,
+          at: now,
+        });
+        if (next) {
+          await tx.outbox.append({
+            aggregateType: "connection",
+            aggregateId: id,
+            streamSequence: next.revision,
+            eventType: "integration.checked",
+            eventVersion: 1,
+            occurredAt: now,
+            trace: traceId,
+            payload: { connectionId: id, state },
+            availableAt: now,
+          });
+        }
+        return next;
+      });
+      if (!updated) {
+        const { traceId: et, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        connectionTestResponseSchema.parse({
+          capabilities: [...updated.capabilities],
+          checkedAt: now,
+          state: updated.state,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/connections/:id/disconnect", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const now = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.integrations.getConnection(id);
+        if (!existing) return { kind: "missing" as const };
+        await tx.integrations.disconnect(id, now);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "integration.disconnected",
+          targetKey: `connection:${id}`,
+          outcome: "success",
+          change: { connectionId: id, provider: existing.provider },
+          trace: traceId,
+          at: now,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: et, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: et, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(connectionDisconnectResponseSchema.parse({ state: "disconnected" }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/connections/:id/deliveries", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = integrationDeliveryRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "eventId is required.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const now = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.integrations.getConnection(id);
+        if (!existing) return { kind: "missing" as const };
+        const enqueued = await tx.jobs.enqueue({
+          kind: "integration.delivery",
+          dedupeKey: `integration-delivery:${id}:${parsed.data.eventId}`,
+          dueAt: now,
+          payload: { connectionId: id, eventId: parsed.data.eventId },
+          trace: traceId,
+          now,
+        });
+        return { kind: "ok" as const, jobId: enqueued.job.id };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: et, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: et, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(integrationDeliveryResponseSchema.parse({ jobId: result.jobId }), 202);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/integrations/inbound/:connectionId", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const connectionId = c.req.param("connectionId");
+      const rawBody = await c.req.text();
+      const signature = c.req.header("x-provider-signature") ?? "";
+      const lookup = await runtime.database.transaction(async (tx) => {
+        const record = await tx.integrations.getConnection(connectionId);
+        if (!record) return { kind: "missing" as const };
+        if (record.state !== "connected") return { kind: "disconnected" as const };
+        const secret = record.secretRef ? await tx.integrations.getSecret(record.secretRef) : null;
+        return { kind: "ok" as const, record, secret };
+      });
+      if (lookup.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (lookup.kind === "disconnected") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_DISCONNECTED",
+          "That connection is disconnected.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      const adapter = getProviderAdapter(lookup.record.provider);
+      if (!adapter?.verifyInbound || !lookup.secret) {
+        const { traceId, body } = errorBody(
+          "INVALID_SIGNATURE",
+          "Inbound authenticity could not be verified.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      let secretValue: string;
+      try {
+        secretValue = decryptSecret(runtime.config.betterAuthSecret, lookup.secret);
+      } catch {
+        const { traceId, body } = errorBody(
+          "INVALID_SIGNATURE",
+          "Inbound authenticity could not be verified.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (!adapter.verifyInbound({ secret: secretValue, rawBody, signature })) {
+        const { traceId, body } = errorBody(
+          "INVALID_SIGNATURE",
+          "Inbound authenticity could not be verified.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      let parsedBody: unknown;
+      try {
+        parsedBody = JSON.parse(rawBody);
+      } catch {
+        parsedBody = null;
+      }
+      const providerId =
+        parsedBody &&
+        typeof parsedBody === "object" &&
+        typeof (parsedBody as { providerId?: unknown }).providerId === "string"
+          ? (parsedBody as { providerId: string }).providerId
+          : "";
+      if (!providerId || providerId.length > 200) {
+        const { traceId, body } = errorBody("INVALID_REQUEST", "providerId is required.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const now = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const outcome = await runtime.database.transaction(async (tx) => {
+        const inserted = await tx.integrations.recordInbound({
+          connectionId,
+          providerId,
+          received: now,
+          status: "accepted",
+          payload: { providerId },
+        });
+        if (!inserted) return "duplicate" as const;
+        await tx.audit.append({
+          actorKey: `provider:${lookup.record.provider}`,
+          action: "integration.inbound",
+          targetKey: `connection:${connectionId}`,
+          outcome: "success",
+          change: { connectionId, providerId },
+          trace: traceId,
+          at: now,
+        });
+        await tx.outbox.append({
+          aggregateType: "integration",
+          aggregateId: `${connectionId}:${providerId}`,
+          streamSequence: 1,
+          eventType: "integration.received",
+          eventVersion: 1,
+          occurredAt: now,
+          trace: traceId,
+          payload: { connectionId, providerId },
+          availableAt: now,
+        });
+        return "accepted" as const;
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(inboundResponseSchema.parse({ status: outcome }), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

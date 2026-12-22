@@ -434,6 +434,67 @@ export const noticePreference = pgTable(
   ],
 );
 
+export const connection = pgTable("connection", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  provider: text("provider").notNull(),
+  label: text("label").notNull(),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  secretRef: text("secret_ref"),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  state: text("state").$type<"configured" | "connected" | "error" | "disconnected">().notNull(),
+  capabilities: jsonb("capabilities").$type<string[]>().notNull(),
+  checkedAt: bigint("checked_at", { mode: "number" }),
+  lastErrorCode: text("last_error_code"),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  revision: integer("revision").notNull().default(1),
+});
+export const connectionSecret = pgTable("connection_secret", {
+  id: text("id").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  tag: text("tag").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+});
+export const inbound = pgTable(
+  "inbound",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id),
+    providerId: text("provider_id").notNull(),
+    received: bigint("received", { mode: "number" }).notNull(),
+    status: text("status").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    uniqueIndex("inbound_connection_provider_uq").on(table.connectionId, table.providerId),
+  ],
+);
+export const delivery = pgTable(
+  "delivery",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id),
+    eventId: text("event_id").notNull(),
+    attempt: integer("attempt").notNull(),
+    status: text("status").notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("delivery_connection_event_attempt_uq").on(
+      table.connectionId,
+      table.eventId,
+      table.attempt,
+    ),
+    index("delivery_connection_event_idx").on(table.connectionId, table.eventId),
+  ],
+);
+
 export const postgresAuthSchema = {
   user: authUser,
   session: authSession,
@@ -514,4 +575,8 @@ export const postgresSchema = {
   incident,
   notice,
   noticePreference,
+  connection,
+  connectionSecret,
+  inbound,
+  delivery,
 };

@@ -424,6 +424,67 @@ export const noticePreference = sqliteTable(
   ],
 );
 
+export const connection = sqliteTable("connection", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  provider: text("provider").notNull(),
+  label: text("label").notNull(),
+  config: text("config", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  secretRef: text("secret_ref"),
+  scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
+  state: text("state").$type<"configured" | "connected" | "error" | "disconnected">().notNull(),
+  capabilities: text("capabilities", { mode: "json" }).$type<string[]>().notNull(),
+  checkedAt: integer("checked_at"),
+  lastErrorCode: text("last_error_code"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+  revision: integer("revision").notNull().default(1),
+});
+export const connectionSecret = sqliteTable("connection_secret", {
+  id: text("id").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  tag: text("tag").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+export const inbound = sqliteTable(
+  "inbound",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id),
+    providerId: text("provider_id").notNull(),
+    received: integer("received").notNull(),
+    status: text("status").notNull(),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    uniqueIndex("inbound_connection_provider_uq").on(table.connectionId, table.providerId),
+  ],
+);
+export const delivery = sqliteTable(
+  "delivery",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id),
+    eventId: text("event_id").notNull(),
+    attempt: integer("attempt").notNull(),
+    status: text("status").notNull(),
+    at: integer("at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("delivery_connection_event_attempt_uq").on(
+      table.connectionId,
+      table.eventId,
+      table.attempt,
+    ),
+    index("delivery_connection_event_idx").on(table.connectionId, table.eventId),
+  ],
+);
+
 export const sqliteAuthSchema = {
   user: authUser,
   session: authSession,
@@ -513,4 +574,8 @@ export const sqliteSchema = {
   incident,
   notice,
   noticePreference,
+  connection,
+  connectionSecret,
+  inbound,
+  delivery,
 };
