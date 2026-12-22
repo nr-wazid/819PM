@@ -237,6 +237,7 @@ export const authUser = sqliteTable("user", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
+  twoFactorEnabled: integer("two_factor_enabled", { mode: "boolean" }).notNull().default(false),
   image: text("image"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
@@ -485,11 +486,48 @@ export const delivery = sqliteTable(
   ],
 );
 
+export const authTwoFactor = sqliteTable(
+  "two_factor",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    verified: integer("verified", { mode: "boolean" }).notNull().default(true),
+    failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+    lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("auth_two_factor_user_id_idx").on(table.userId),
+    index("auth_two_factor_secret_idx").on(table.secret),
+  ],
+);
+
+export const mfaUsedCode = sqliteTable(
+  "mfa_used_code",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    codeHash: text("code_hash").notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("mfa_used_code_user_kind_hash_uq").on(table.userId, table.kind, table.codeHash),
+    index("mfa_used_code_used_at_idx").on(table.usedAt),
+  ],
+);
+
 export const sqliteAuthSchema = {
   user: authUser,
   session: authSession,
   account: authAccount,
   verification: authVerification,
+  twoFactor: authTwoFactor,
 };
 
 export const moduleManifest = sqliteTable("manifest", {
@@ -574,6 +612,8 @@ export const sqliteSchema = {
   incident,
   notice,
   noticePreference,
+  authTwoFactor,
+  mfaUsedCode,
   connection,
   connectionSecret,
   inbound,

@@ -20,6 +20,7 @@ import {
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
 import { createIntegrationOperations } from "./integrations-ops";
+import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
@@ -1004,6 +1005,7 @@ export function createUnitOfWorkContext(
 
     policy,
     integrations: createIntegrationOperations(dialect, session),
+    mfa: createMfaOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

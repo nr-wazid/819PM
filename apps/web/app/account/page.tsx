@@ -159,6 +159,7 @@ export default function AccountPage() {
       {user ? (
         <p>
           Signed in as <strong>{user.email}</strong>.{" "}
+          <a href="/account/mfa">Manage two-factor authentication</a> ·{" "}
           <a href="/admin/roles">Manage roles and access</a>
         </p>
       ) : null}

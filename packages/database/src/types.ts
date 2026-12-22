@@ -325,6 +325,16 @@ export interface OutboxRecord extends Omit<OutboxInput, "id"> {
   readonly id: string;
 }
 
+export type MfaUsedCodeKind = "totp" | "recovery";
+
+export interface MfaUsedCodeInput {
+  readonly id?: string;
+  readonly userId: string;
+  readonly kind: MfaUsedCodeKind;
+  readonly codeHash: string;
+  readonly at: number;
+}
+
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -399,6 +409,15 @@ export interface UnitOfWorkContext {
     disconnect(id: string, updatedAt: number): Promise<ConnectionRecord | null>;
     recordInbound(input: InboundInput): Promise<boolean>;
     recordDelivery(input: DeliveryInput): Promise<boolean>;
+  };
+  readonly mfa: {
+    claimUsedCode(input: MfaUsedCodeInput): Promise<boolean>;
+    releaseUsedCode(input: {
+      userId: string;
+      kind: MfaUsedCodeKind;
+      codeHash: string;
+    }): Promise<void>;
+    pruneUsedCodes(before: number): Promise<void>;
   };
   readonly notifications: {
     fanOut(input: NoticeFanOutInput): Promise<NoticeFanOutResult>;

@@ -37,6 +37,8 @@ export type {
   JobState,
   JobWithAttempts,
   LoginRecordInput,
+  MfaUsedCodeInput,
+  MfaUsedCodeKind,
   MigrationDefinition,
   MigrationOptions,
   MigrationResult,

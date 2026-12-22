@@ -241,6 +241,7 @@ export const authUser = pgTable("user", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
+  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   image: text("image"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
@@ -495,11 +496,48 @@ export const delivery = pgTable(
   ],
 );
 
+export const authTwoFactor = pgTable(
+  "two_factor",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    verified: boolean("verified").notNull().default(true),
+    failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    index("auth_two_factor_user_id_idx").on(table.userId),
+    index("auth_two_factor_secret_idx").on(table.secret),
+  ],
+);
+
+export const mfaUsedCode = pgTable(
+  "mfa_used_code",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => authUser.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("mfa_used_code_user_kind_hash_uq").on(table.userId, table.kind, table.codeHash),
+    index("mfa_used_code_used_at_idx").on(table.usedAt),
+  ],
+);
+
 export const postgresAuthSchema = {
   user: authUser,
   session: authSession,
   account: authAccount,
   verification: authVerification,
+  twoFactor: authTwoFactor,
 };
 
 export const moduleManifest = pgTable("manifest", {
@@ -575,6 +613,8 @@ export const postgresSchema = {
   incident,
   notice,
   noticePreference,
+  authTwoFactor,
+  mfaUsedCode,
   connection,
   connectionSecret,
   inbound,
