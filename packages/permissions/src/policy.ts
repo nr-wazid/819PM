@@ -12,6 +12,23 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "jobs.operate",
 ] as const;
 
+export interface RolePreset {
+  readonly system: boolean;
+  readonly rules: readonly OwnerBootstrapRule[];
+}
+
+export const ROLE_PRESETS: Readonly<Record<string, RolePreset>> = Object.freeze({
+  receptionist: {
+    system: false,
+    rules: [
+      { ability: "contacts.read", scope: "branch" as const },
+      { ability: "appointments.read", scope: "branch" as const },
+      { ability: "appointments.manage", scope: "branch" as const },
+      { ability: "data.export", scope: "branch" as const },
+    ],
+  },
+});
+
 export interface OwnerBootstrapRule {
   readonly ability: string;
   readonly scope: PolicyScope;
@@ -119,7 +136,29 @@ export interface OwnerBootstrapResult {
  * Implemented inside the caller's database unit of work so M50 can combine
  * identity claim and owner bootstrap with one transaction boundary.
  */
+export interface GrantChangeInput {
+  readonly actorUserId: string;
+  readonly roleRef: string;
+  readonly targetUserId: string;
+  readonly scopeKey: string;
+  readonly enabled: boolean;
+  readonly at: number;
+}
+
+export type GrantChangeOutcome =
+  | {
+      readonly status: "ok";
+      readonly roleId: string;
+      readonly policyRevision: number;
+      readonly changed: boolean;
+      readonly grantId?: string;
+    }
+  | { readonly status: "forbidden" }
+  | { readonly status: "role_not_found" }
+  | { readonly status: "last_owner" };
+
 export interface PolicyPort {
   bootstrapOwner(input: OwnerBootstrapInput): Promise<OwnerBootstrapResult>;
   getSnapshot(): Promise<PolicySnapshot>;
+  applyGrantChange(input: GrantChangeInput): Promise<GrantChangeOutcome>;
 }

@@ -4,9 +4,16 @@ import {
   apiErrorCodeSchema,
   apiErrorResponseSchema,
   apiVersionResponseSchema,
+  authorizeResponseSchema,
   claimOwnerRequestSchema,
   claimOwnerResponseSchema,
+  exportRequestSchema,
+  exportResponseSchema,
+  grantChangeRequestSchema,
+  grantChangeResponseSchema,
   installationResponseSchema,
+  roleListResponseSchema,
+  rolePreviewResponseSchema,
   setupStatusResponseSchema,
 } from "@sbp/contracts";
 import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
@@ -194,6 +201,400 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         policyRevision: result.policyRevision,
       });
       return c.json(body, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/roles", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return { snapshot };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage roles.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const roles = result.snapshot.roles.map((role) => ({
+        id: role.id,
+        name: role.name,
+        system: role.system,
+        rules: result.snapshot.rules
+          .filter((rule) => rule.roleId === role.id)
+          .map((rule) => ({ ability: rule.ability, scope: rule.scope })),
+      }));
+      return c.json(
+        roleListResponseSchema.parse({ roles, policyRevision: result.snapshot.revision }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/roles/:roleId/preview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const scopeKey = c.req.query("scopeKey");
+    if (!scopeKey || scopeKey.trim().length === 0) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "scopeKey is required.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { status: "forbidden" as const };
+        const role = snapshot.roles.find(
+          (candidate) =>
+            candidate.id === c.req.param("roleId") || candidate.name === c.req.param("roleId"),
+        );
+        if (!role) return { status: "missing" as const };
+        const abilities = snapshot.rules
+          .filter((rule) => rule.roleId === role.id)
+          .map((rule) => rule.ability)
+          .sort();
+        return { status: "ok" as const, role, abilities, revision: snapshot.revision };
+      });
+      if (result.status === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage roles.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.status === "missing") {
+        const { traceId, body } = errorBody("ROLE_NOT_FOUND", "That role does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        rolePreviewResponseSchema.parse({
+          roleId: result.role.id,
+          roleName: result.role.name,
+          scopeKey,
+          abilities: result.abilities,
+          policyRevision: result.revision,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/roles/:roleId/grants", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = grantChangeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check userId, scopeKey and enabled.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const outcome = await runtime.database.transaction(async (tx) => {
+        const result = await tx.policy.applyGrantChange({
+          actorUserId: session.user.id,
+          roleRef: c.req.param("roleId"),
+          targetUserId: parsed.data.userId,
+          scopeKey: parsed.data.scopeKey,
+          enabled: parsed.data.enabled,
+          at,
+        });
+        if (result.status !== "ok") return result;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "policy.grant.change",
+          targetKey: `user:${parsed.data.userId}`,
+          outcome: "success",
+          change: {
+            roleId: result.roleId,
+            userId: parsed.data.userId,
+            scopeKey: parsed.data.scopeKey,
+            enabled: parsed.data.enabled,
+            changed: result.changed,
+            policyRevision: result.policyRevision,
+          },
+          trace: traceId,
+          at,
+        });
+        if (result.changed) {
+          await tx.outbox.append({
+            aggregateType: "policy",
+            aggregateId: result.roleId,
+            streamSequence: result.policyRevision,
+            eventType: "policy.changed",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { roleId: result.roleId, revision: result.policyRevision },
+            availableAt: at,
+          });
+        }
+        return result;
+      });
+      if (outcome.status === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage roles.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (outcome.status === "role_not_found") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ROLE_NOT_FOUND",
+          "That role does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (outcome.status === "last_owner") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LAST_OWNER",
+          "At least one owner grant must remain.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        grantChangeResponseSchema.parse({ policyRevision: outcome.policyRevision }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/policy/authorize", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const ability = c.req.query("ability");
+    const scopeKey = c.req.query("scopeKey");
+    if (!ability || !scopeKey) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "ability and scopeKey are required.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const decision = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return evaluatePolicy(snapshot, { userId: session.user.id, ability, scopeKey });
+      });
+      return c.json(
+        authorizeResponseSchema.parse({
+          allowed: decision.allowed,
+          reason: decision.reason,
+          policyRevision: decision.policyRevision,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/exports", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = exportRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "scopeKey is required.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const now = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "data.export",
+          scopeKey: parsed.data.scopeKey,
+        });
+        if (!decision.allowed) return null;
+        return tx.jobs.enqueue({
+          kind: "export",
+          dedupeKey: `export:${session.user.id}:${parsed.data.scopeKey}:${traceId}`,
+          dueAt: now,
+          priority: 0,
+          payload: { userId: session.user.id, scopeKey: parsed.data.scopeKey },
+          trace: traceId,
+          now,
+        });
+      });
+      if (!result) {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to export this scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(exportResponseSchema.parse({ jobId: result.job.id }), 202);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

@@ -40,6 +40,8 @@ export const apiErrorCodeSchema = z.enum([
   "CLAIM_FAILED",
   "UNAUTHENTICATED",
   "FORBIDDEN",
+  "ROLE_NOT_FOUND",
+  "LAST_OWNER",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -100,3 +102,70 @@ export const installationResponseSchema = z
   .strict();
 
 export type InstallationResponse = z.infer<typeof installationResponseSchema>;
+
+export const roleRuleSchema = z
+  .object({
+    ability: z.string().min(1),
+    scope: z.enum(["installation", "branch", "self"]),
+  })
+  .strict();
+
+export const roleSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    system: z.boolean(),
+    rules: z.array(roleRuleSchema),
+  })
+  .strict();
+
+export const roleListResponseSchema = z
+  .object({
+    roles: z.array(roleSummarySchema),
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const rolePreviewResponseSchema = z
+  .object({
+    roleId: z.string().min(1),
+    roleName: z.string().min(1),
+    scopeKey: z.string().min(1),
+    abilities: z.array(z.string().min(1)),
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const grantChangeRequestSchema = z
+  .object({
+    userId: z.string().min(1),
+    scopeKey: z.string().min(1),
+    enabled: z.boolean(),
+  })
+  .strict();
+
+export const grantChangeResponseSchema = z
+  .object({
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const authorizeResponseSchema = z
+  .object({
+    allowed: z.boolean(),
+    reason: z.string().min(1),
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const exportRequestSchema = z
+  .object({
+    scopeKey: z.string().min(1),
+  })
+  .strict();
+
+export const exportResponseSchema = z
+  .object({
+    jobId: z.string().min(1),
+  })
+  .strict();

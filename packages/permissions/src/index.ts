@@ -1,6 +1,8 @@
 export {
   type AuthorizationRequest,
   evaluatePolicy,
+  type GrantChangeInput,
+  type GrantChangeOutcome,
   OWNER_BOOTSTRAP_ABILITIES,
   OWNER_BOOTSTRAP_RULES,
   OWNER_BOOTSTRAP_SCOPE_KEY,
@@ -17,4 +19,6 @@ export {
   type PolicyRule,
   type PolicyScope,
   type PolicySnapshot,
+  ROLE_PRESETS,
+  type RolePreset,
 } from "./policy";

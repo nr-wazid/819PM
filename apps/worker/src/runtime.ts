@@ -1,5 +1,6 @@
 import { type Clock, systemClock } from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle } from "@sbp/database";
+import { evaluatePolicy } from "@sbp/permissions";
 import type { Logger } from "pino";
 import { checkInstallationHealth, type HealthCheckResult } from "./health";
 
@@ -123,6 +124,131 @@ export async function finalizeHealthSuccess(
   });
 }
 
+async function finalizeExportJob(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  logger: Logger;
+}): Promise<"completed" | "failed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize export",
+      );
+      return "lease_lost" as const;
+    }
+    const snapshot = await tx.policy.getSnapshot();
+    const userId = typeof locked.payload.userId === "string" ? locked.payload.userId : "";
+    const scopeKey = typeof locked.payload.scopeKey === "string" ? locked.payload.scopeKey : "";
+    const decision = evaluatePolicy(snapshot, { userId, ability: "data.export", scopeKey });
+    if (!decision.allowed) {
+      const failed = await tx.jobs.fail({
+        jobId: locked.id,
+        fence: input.claimed.job.fence,
+        now: input.now,
+      });
+      if (!failed) throw new Error("Export job lease changed during denial");
+      await tx.attempts.finish({
+        jobId: locked.id,
+        number: input.claimed.attemptNumber,
+        now: input.now,
+        result: "denied",
+      });
+      await tx.audit.append({
+        actorKey: `worker:${input.workerId}`,
+        action: "export.denied",
+        targetKey: `job:${locked.id}`,
+        outcome: "failure",
+        change: {
+          jobId: locked.id,
+          reason: decision.reason,
+          policyRevision: decision.policyRevision,
+          mode: input.mode,
+        },
+        trace: locked.trace,
+        at: input.now,
+      });
+      input.logger.warn(
+        {
+          event: "export.denied",
+          trace: locked.trace,
+          jobId: locked.id,
+          reason: decision.reason,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "queued export denied after authorization change",
+      );
+      return "failed" as const;
+    }
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Export job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "ok",
+    });
+    await tx.outbox.append({
+      aggregateType: "export",
+      aggregateId: locked.id,
+      streamSequence: 1,
+      eventType: "export.delivered",
+      eventVersion: 1,
+      occurredAt: input.now,
+      trace: locked.trace,
+      payload: { jobId: locked.id, userId, scopeKey, deliveredAt: input.now },
+      availableAt: input.now,
+    });
+    await tx.audit.append({
+      actorKey: `worker:${input.workerId}`,
+      action: "export.delivered",
+      targetKey: `job:${locked.id}`,
+      outcome: "success",
+      change: {
+        jobId: locked.id,
+        userId,
+        scopeKey,
+        policyRevision: decision.policyRevision,
+        mode: input.mode,
+      },
+      trace: locked.trace,
+      at: input.now,
+    });
+    input.logger.info(
+      {
+        event: "export.delivered",
+        trace: locked.trace,
+        jobId: locked.id,
+        scopeKey,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "queued export delivered",
+    );
+    return "completed" as const;
+  });
+}
+
 async function finalizeFailure(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -239,6 +365,22 @@ export async function runDueJobsOnce(
       },
       "job claimed",
     );
+
+    if (claimed.job.kind === "export") {
+      const status = await finalizeExportJob({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      if (status === "completed") completed += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
 
     let health: HealthCheckResult | null = null;
     let handlerError: unknown = null;

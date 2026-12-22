@@ -5,6 +5,7 @@ import {
   newId,
 } from "@sbp/core";
 import {
+  evaluatePolicy,
   OWNER_BOOTSTRAP_RULES,
   OWNER_BOOTSTRAP_SCOPE_KEY,
   OWNER_ROLE_NAME,
@@ -14,6 +15,7 @@ import {
   type PolicyRule,
   type PolicyScope,
   type PolicySnapshot,
+  ROLE_PRESETS,
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
 import type {
@@ -263,6 +265,137 @@ export function createUnitOfWorkContext(
       }
 
       return { roleId, grantId, policyRevision, created };
+    },
+
+    async applyGrantChange(input) {
+      validateInteger(input.at, "at");
+      if (input.roleRef.trim().length === 0 || input.targetUserId.trim().length === 0) {
+        throw new Error("Grant change requires roleRef and targetUserId");
+      }
+      if (input.scopeKey.trim().length === 0) {
+        throw new Error("Grant change requires scopeKey");
+      }
+
+      if (dialect === "postgres") {
+        await session.run(sql`
+          INSERT INTO policy_head (singleton, revision, updated_at)
+          VALUES (true, 0, ${input.at})
+          ON CONFLICT (singleton) DO NOTHING
+        `);
+      } else {
+        await session.run(sql`
+          INSERT OR IGNORE INTO policy_head (singleton, revision, updated_at)
+          VALUES (1, 0, ${input.at})
+        `);
+      }
+      const headRows =
+        dialect === "postgres"
+          ? await session.all<Record<string, unknown>>(sql`
+              SELECT revision FROM policy_head
+              WHERE singleton = ${singletonValue(dialect)}
+              FOR UPDATE
+            `)
+          : await session.all<Record<string, unknown>>(sql`
+              SELECT revision FROM policy_head
+              WHERE singleton = ${singletonValue(dialect)}
+              LIMIT 1
+            `);
+      const headRevision = headRows[0] ? toNumber(headRows[0].revision, "revision") : 0;
+
+      const snapshot = await policy.getSnapshot();
+      const actorDecision = evaluatePolicy(snapshot, {
+        userId: input.actorUserId,
+        ability: "roles.manage",
+        scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+      });
+      if (!actorDecision.allowed) {
+        return { status: "forbidden" };
+      }
+
+      let changed = false;
+      let roleId: string;
+      let roleName: string;
+      const roleRows = await session.all<Record<string, unknown>>(sql`
+        SELECT id, name FROM policy_role
+        WHERE id = ${input.roleRef} OR name = ${input.roleRef}
+        LIMIT 1
+      `);
+      const existingRole = roleRows[0];
+      if (existingRole) {
+        roleId = String(existingRole.id);
+        roleName = String(existingRole.name);
+      } else {
+        const preset = ROLE_PRESETS[input.roleRef];
+        if (!preset) {
+          return { status: "role_not_found" };
+        }
+        roleId = newId();
+        roleName = input.roleRef;
+        changed = true;
+        await session.run(sql`
+          INSERT INTO policy_role (id, name, system, created_at, updated_at, revision)
+          VALUES (${roleId}, ${roleName}, ${boolValue(dialect, preset.system)}, ${input.at}, ${input.at}, 1)
+        `);
+        for (const rule of preset.rules) {
+          await session.run(sql`
+            INSERT INTO policy_rule (id, role_id, ability, scope, created_at)
+            VALUES (${newId()}, ${roleId}, ${rule.ability}, ${rule.scope}, ${input.at})
+          `);
+        }
+      }
+
+      let grantId: string | undefined;
+      const grantRows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM policy_grant
+        WHERE user_id = ${input.targetUserId} AND role_id = ${roleId} AND scope_key = ${input.scopeKey}
+        LIMIT 1
+      `);
+      const existingGrant = grantRows[0];
+      if (input.enabled) {
+        if (existingGrant) {
+          grantId = String(existingGrant.id);
+        } else {
+          grantId = newId();
+          changed = true;
+          await session.run(sql`
+            INSERT INTO policy_grant (id, user_id, role_id, scope_key, created_at)
+            VALUES (${grantId}, ${input.targetUserId}, ${roleId}, ${input.scopeKey}, ${input.at})
+          `);
+        }
+      } else if (existingGrant) {
+        if (roleName === OWNER_ROLE_NAME) {
+          const ownerCounts = await session.all<Record<string, unknown>>(sql`
+            SELECT COUNT(*) AS count
+            FROM policy_grant g
+            JOIN policy_role r ON r.id = g.role_id
+            WHERE r.name = ${OWNER_ROLE_NAME}
+          `);
+          if (Number(ownerCounts[0]?.count ?? 0) <= 1) {
+            return { status: "last_owner" };
+          }
+        }
+        changed = true;
+        await session.run(sql`
+          DELETE FROM policy_grant WHERE id = ${String(existingGrant.id)}
+        `);
+      }
+
+      let policyRevision = headRevision;
+      if (changed) {
+        await session.run(sql`
+          UPDATE policy_head
+          SET revision = revision + 1, updated_at = ${input.at}
+          WHERE singleton = ${singletonValue(dialect)}
+        `);
+        policyRevision = headRevision + 1;
+      }
+      return {
+        status: "ok",
+        roleId,
+        policyRevision,
+        changed,
+        ...(grantId && input.enabled ? { grantId } : {}),
+      };
     },
   };
 
