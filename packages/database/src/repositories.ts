@@ -56,6 +56,7 @@ import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import { createQueueOperations } from "./queue-ops";
 import { createQuoteOperations } from "./quote-ops";
+import { createReferralOperations } from "./referral-ops";
 import { createResourceOperations } from "./resource-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
@@ -1449,6 +1450,7 @@ export function createUnitOfWorkContext(
     billing: createBillingOperations(dialect, session),
     giftCards: createGiftCardOperations(dialect, session),
     loyalty: createLoyaltyOperations(dialect, session),
+    referrals: createReferralOperations(dialect, session),
     payments: createPaymentOperations(dialect, session),
     portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),

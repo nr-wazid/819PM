@@ -7,6 +7,7 @@ export * from "./loyalty";
 export * from "./orders";
 export * from "./payments";
 export * from "./quotes";
+export * from "./referrals";
 
 export const API_MAJOR = 1 as const;
 
@@ -415,6 +416,13 @@ export const apiErrorCodeSchema = z.enum([
   "CARD_SOURCE_CONFLICT",
   "CARD_NOT_FOUND",
   "LOYALTY_ORDER_NOT_FOUND",
+  "REFERRAL_REWARD_NOT_RELEASABLE",
+  "REFERRAL_ATTRIBUTION_NOT_FOUND",
+  "REFERRAL_NOT_QUALIFIED",
+  "REFERRAL_INVITE_NOT_FOUND",
+  "REFERRAL_PROGRAM_INACTIVE",
+  "REFERRAL_PROGRAM_NOT_FOUND",
+  "REFERRAL_REFERRER_REQUIRED",
   "LOYALTY_DEFICIT",
   "LOYALTY_INSUFFICIENT_POINTS",
   "LOYALTY_SOURCE_CONFLICT",

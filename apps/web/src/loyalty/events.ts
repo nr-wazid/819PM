@@ -1,5 +1,5 @@
 import type { PaymentRecord, ServiceOrderRecord, UnitOfWorkContext } from "@sbp/database";
-import { parseExpiry, qualificationIfCompleted } from "./core";
+import { LoyaltyError, parseExpiry, qualificationIfCompleted } from "./core";
 
 export async function awardOrderCompletion(
   tx: UnitOfWorkContext,
@@ -142,4 +142,76 @@ export async function reverseOrderEarningForRefund(
     at,
   });
   return { reversed: true, duplicate: false, entryId: entry.id };
+}
+
+export async function grantReferralPoints(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly contactId: string;
+    readonly programId: string;
+    readonly points: number;
+    readonly sourceKey: string;
+    readonly reason: string;
+    readonly at: number;
+    readonly traceId: string;
+  },
+) {
+  const existing = await tx.loyalty.getPointsBySourceKey(input.sourceKey);
+  if (existing) {
+    if (
+      existing.kind !== "adjust" ||
+      existing.contactId !== input.contactId ||
+      existing.change !== input.points
+    ) {
+      throw new LoyaltyError(
+        "LOYALTY_SOURCE_CONFLICT",
+        "sourceKey already belongs to a different loyalty entry.",
+        409,
+      );
+    }
+    return { entry: existing, created: false };
+  }
+  const program = await tx.loyalty.getProgram(input.programId);
+  if (!program) {
+    throw new LoyaltyError(
+      "LOYALTY_PROGRAM_NOT_FOUND",
+      "That loyalty program does not exist.",
+      404,
+    );
+  }
+  await tx.loyalty.ensureAccount(input.contactId, input.at);
+  const before = (await tx.loyalty.listPoints(input.contactId)).reduce(
+    (sum, entry) => sum + entry.change,
+    0,
+  );
+  const entry = await tx.loyalty.createPoints({
+    contactId: input.contactId,
+    programId: program.id,
+    change: input.points,
+    kind: "adjust",
+    sourceKey: input.sourceKey,
+    expiresAt: null,
+    reversesId: null,
+    rewardId: null,
+    reason: input.reason,
+    at: input.at,
+  });
+  const balanceAfter = before + input.points;
+  await tx.audit.append({
+    actorKey: "system:referrals",
+    action: "loyalty.points_granted",
+    targetKey: `contact:${input.contactId}`,
+    outcome: "success",
+    change: {
+      entryId: entry.id,
+      contactId: input.contactId,
+      programId: program.id,
+      points: input.points,
+      sourceKey: input.sourceKey,
+      balanceAfter,
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  return { entry, created: true };
 }

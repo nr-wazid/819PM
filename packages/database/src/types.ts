@@ -3132,6 +3132,57 @@ export interface LoyaltyConsumptionRecord {
   readonly points: number;
   readonly createdAt: number;
 }
+export type ReferralAttributionState = "qualified" | "rejected" | "reversed";
+export type ReferralRewardSide = "referrer" | "referred";
+export type ReferralRewardState = "held" | "granted" | "reversed";
+export interface ReferralProgramRuleRecord {
+  readonly programId: string;
+  readonly referrerPoints: number;
+  readonly referredPoints: number;
+  readonly holdSeconds: number;
+  readonly newCustomerOnly: boolean;
+  readonly expiresDays: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ReferralInviteRecord {
+  readonly id: string;
+  readonly referrerContactId: string;
+  readonly programId: string;
+  readonly linkId: string;
+  readonly until: number;
+  readonly rule: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ReferralAttributionRecord {
+  readonly id: string;
+  readonly inviteId: string;
+  readonly referrerContactId: string;
+  readonly referredContactId: string;
+  readonly campaignKey: string;
+  readonly state: ReferralAttributionState;
+  readonly conflictReason: string | null;
+  readonly qualifyingKind: "order" | "payment";
+  readonly qualifyingId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ReferralRewardRecord {
+  readonly id: string;
+  readonly attributionId: string;
+  readonly side: ReferralRewardSide;
+  readonly points: number;
+  readonly state: ReferralRewardState;
+  readonly pointsEntryId: string | null;
+  readonly releaseAt: number | null;
+  readonly grantedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5891,6 +5942,80 @@ export interface UnitOfWorkContext {
       points: number;
       at: number;
     }): Promise<LoyaltyConsumptionRecord>;
+  };
+  readonly referrals: {
+    getProgramRule(programId: string): Promise<ReferralProgramRuleRecord | null>;
+    createProgramRule(input: {
+      programId: string;
+      referrerPoints: number;
+      referredPoints: number;
+      holdSeconds: number;
+      newCustomerOnly: boolean;
+      expiresDays: number;
+      at: number;
+    }): Promise<ReferralProgramRuleRecord>;
+    updateProgramRule(input: {
+      programId: string;
+      referrerPoints: number;
+      referredPoints: number;
+      holdSeconds: number;
+      newCustomerOnly: boolean;
+      expiresDays: number;
+      at: number;
+    }): Promise<ReferralProgramRuleRecord>;
+    createInvite(input: {
+      id?: string;
+      referrerContactId: string;
+      programId: string;
+      linkId: string;
+      until: number;
+      rule: Record<string, unknown>;
+      at: number;
+    }): Promise<ReferralInviteRecord>;
+    getInvite(id: string): Promise<ReferralInviteRecord | null>;
+    getInviteByLinkId(linkId: string): Promise<ReferralInviteRecord | null>;
+    listInvites(): Promise<readonly ReferralInviteRecord[]>;
+    listInvitesByReferrer(contactId: string): Promise<readonly ReferralInviteRecord[]>;
+    createAttribution(input: {
+      id?: string;
+      inviteId: string;
+      referrerContactId: string;
+      referredContactId: string;
+      campaignKey: string;
+      state: ReferralAttributionState;
+      conflictReason: string | null;
+      qualifyingKind: "order" | "payment";
+      qualifyingId: string;
+      at: number;
+    }): Promise<ReferralAttributionRecord>;
+    getAttribution(id: string): Promise<ReferralAttributionRecord | null>;
+    getAttributionForUpdate(id: string): Promise<ReferralAttributionRecord | null>;
+    getAttributionByReferredCampaign(
+      referredContactId: string,
+      campaignKey: string,
+    ): Promise<ReferralAttributionRecord | null>;
+    listAttributions(): Promise<readonly ReferralAttributionRecord[]>;
+    listAttributionsByReferrer(contactId: string): Promise<readonly ReferralAttributionRecord[]>;
+    createReward(input: {
+      id?: string;
+      attributionId: string;
+      side: ReferralRewardSide;
+      points: number;
+      state: ReferralRewardState;
+      pointsEntryId: string | null;
+      releaseAt: number | null;
+      grantedAt: number | null;
+      at: number;
+    }): Promise<ReferralRewardRecord>;
+    getReward(id: string): Promise<ReferralRewardRecord | null>;
+    listRewards(attributionId: string): Promise<readonly ReferralRewardRecord[]>;
+    updateRewardGrant(input: {
+      id: string;
+      state: ReferralRewardState;
+      pointsEntryId: string | null;
+      grantedAt: number | null;
+      at: number;
+    }): Promise<ReferralRewardRecord | null>;
   };
   readonly backup: {
     createBackup(input: {

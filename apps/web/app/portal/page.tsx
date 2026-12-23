@@ -422,7 +422,8 @@ export default function PortalPage() {
         <p role="status">Loading portal…</p>
         <p>
           <a href="/portal/documents">Documents</a> · <a href="/portal/quotes">Quotes</a> ·{" "}
-          <a href="/portal/orders">Orders</a> · <a href="/portal/invoices">Invoices</a>
+          <a href="/portal/orders">Orders</a> · <a href="/portal/invoices">Invoices</a> ·{" "}
+          <a href="/referrals">Share referrals</a>
         </p>
       </>
     );
@@ -454,7 +455,8 @@ export default function PortalPage() {
       <p>
         <a href="/">Back to home</a> · <a href="/book">Book an appointment</a> ·{" "}
         <a href="/portal/documents">Documents</a> · <a href="/portal/quotes">Quotes</a> ·{" "}
-        <a href="/portal/orders">Orders</a> · <a href="/account">Account and devices</a>
+        <a href="/portal/orders">Orders</a> · <a href="/referrals">Share referrals</a> ·{" "}
+        <a href="/account">Account and devices</a>
       </p>
       {error ? (
         <p className="error" role="alert">

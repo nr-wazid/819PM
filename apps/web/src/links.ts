@@ -99,6 +99,7 @@ export type PublicShortLinkResult =
       readonly link: ShortLinkRecord;
       readonly destination: string;
       readonly touched: boolean;
+      readonly referralInvite: { readonly inviteId: string; readonly until: number } | null;
     }
   | { readonly kind: "expired"; readonly link: ShortLinkRecord }
   | { readonly kind: "disabled"; readonly link: ShortLinkRecord }
@@ -184,10 +185,16 @@ export async function resolvePublicShortLink(
     const status = shortLinkStatus(link, at);
     if (status === "expired") return { kind: "expired" as const, link };
     if (status === "disabled") return { kind: "disabled" as const, link };
+    const referralInviteRecord = await tx.referrals.getInviteByLinkId(link.id);
+    const referralInvite =
+      referralInviteRecord && referralInviteRecord.until > at
+        ? { inviteId: referralInviteRecord.id, until: referralInviteRecord.until }
+        : null;
     return {
       kind: "active" as const,
       link,
       destination: buildShortLinkDestination(link.target, link.utm),
+      referralInvite,
     };
   });
   if (found.kind !== "active") return found;
@@ -202,5 +209,6 @@ export async function resolvePublicShortLink(
     link: found.link,
     destination: found.destination,
     touched,
+    referralInvite: found.referralInvite,
   };
 }

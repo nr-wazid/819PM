@@ -3550,6 +3550,80 @@ export const loyaltyPointsConsumption = sqliteTable(
   ],
 );
 
+export const referralProgramRule = sqliteTable("referral_program_rule", {
+  programId: text("program_id").primaryKey(),
+  referrerPoints: integer("referrer_points").notNull(),
+  referredPoints: integer("referred_points").notNull(),
+  holdSeconds: integer("hold_seconds").notNull(),
+  newCustomerOnly: integer("new_customer_only", { mode: "boolean" }).notNull().default(true),
+  expiresDays: integer("expires_days").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+  revision: integer("revision").notNull().default(1),
+});
+export const referralInvite = sqliteTable(
+  "referral_invite",
+  {
+    id: text("id").primaryKey(),
+    referrerContactId: text("referrer_contact_id").notNull(),
+    programId: text("program_id").notNull(),
+    linkId: text("link_id").notNull(),
+    until: integer("until").notNull(),
+    rule: text("rule", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("referral_invite_link_uq").on(table.linkId),
+    index("referral_invite_referrer_idx").on(table.referrerContactId),
+  ],
+);
+export const referralAttribution = sqliteTable(
+  "referral_attribution",
+  {
+    id: text("id").primaryKey(),
+    inviteId: text("invite_id").notNull(),
+    referrerContactId: text("referrer_contact_id").notNull(),
+    referredContactId: text("referred_contact_id").notNull(),
+    campaignKey: text("campaign_key").notNull(),
+    state: text("state").$type<"qualified" | "rejected" | "reversed">().notNull(),
+    conflictReason: text("conflict_reason"),
+    qualifyingKind: text("qualifying_kind").$type<"order" | "payment">().notNull(),
+    qualifyingId: text("qualifying_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("referral_attribution_referred_campaign_uq").on(
+      table.referredContactId,
+      table.campaignKey,
+    ),
+    index("referral_attribution_invite_idx").on(table.inviteId),
+    index("referral_attribution_referrer_idx").on(table.referrerContactId),
+  ],
+);
+export const referralReward = sqliteTable(
+  "referral_reward",
+  {
+    id: text("id").primaryKey(),
+    attributionId: text("attribution_id").notNull(),
+    side: text("side").$type<"referrer" | "referred">().notNull(),
+    points: integer("points").notNull(),
+    state: text("state").$type<"held" | "granted" | "reversed">().notNull(),
+    pointsEntryId: text("points_entry_id"),
+    releaseAt: integer("release_at"),
+    grantedAt: integer("granted_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("referral_reward_attribution_side_uq").on(table.attributionId, table.side),
+    index("referral_reward_state_idx").on(table.state),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3665,6 +3739,10 @@ export const sqliteSchema = {
   loyaltyReward,
   loyaltyPoints,
   loyaltyPointsConsumption,
+  referralProgramRule,
+  referralInvite,
+  referralAttribution,
+  referralReward,
   setup,
   setupCheck,
   preset,

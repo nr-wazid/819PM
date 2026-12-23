@@ -3516,6 +3516,80 @@ export const loyaltyPointsConsumption = pgTable(
   ],
 );
 
+export const referralProgramRule = pgTable("referral_program_rule", {
+  programId: text("program_id").primaryKey(),
+  referrerPoints: integer("referrer_points").notNull(),
+  referredPoints: integer("referred_points").notNull(),
+  holdSeconds: integer("hold_seconds").notNull(),
+  newCustomerOnly: boolean("new_customer_only").notNull().default(true),
+  expiresDays: integer("expires_days").notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  revision: integer("revision").notNull().default(1),
+});
+export const referralInvite = pgTable(
+  "referral_invite",
+  {
+    id: text("id").primaryKey(),
+    referrerContactId: text("referrer_contact_id").notNull(),
+    programId: text("program_id").notNull(),
+    linkId: text("link_id").notNull(),
+    until: bigint("until", { mode: "number" }).notNull(),
+    rule: jsonb("rule").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("referral_invite_link_uq").on(table.linkId),
+    index("referral_invite_referrer_idx").on(table.referrerContactId),
+  ],
+);
+export const referralAttribution = pgTable(
+  "referral_attribution",
+  {
+    id: text("id").primaryKey(),
+    inviteId: text("invite_id").notNull(),
+    referrerContactId: text("referrer_contact_id").notNull(),
+    referredContactId: text("referred_contact_id").notNull(),
+    campaignKey: text("campaign_key").notNull(),
+    state: text("state").$type<"qualified" | "rejected" | "reversed">().notNull(),
+    conflictReason: text("conflict_reason"),
+    qualifyingKind: text("qualifying_kind").$type<"order" | "payment">().notNull(),
+    qualifyingId: text("qualifying_id").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("referral_attribution_referred_campaign_uq").on(
+      table.referredContactId,
+      table.campaignKey,
+    ),
+    index("referral_attribution_invite_idx").on(table.inviteId),
+    index("referral_attribution_referrer_idx").on(table.referrerContactId),
+  ],
+);
+export const referralReward = pgTable(
+  "referral_reward",
+  {
+    id: text("id").primaryKey(),
+    attributionId: text("attribution_id").notNull(),
+    side: text("side").$type<"referrer" | "referred">().notNull(),
+    points: integer("points").notNull(),
+    state: text("state").$type<"held" | "granted" | "reversed">().notNull(),
+    pointsEntryId: text("points_entry_id"),
+    releaseAt: bigint("release_at", { mode: "number" }),
+    grantedAt: bigint("granted_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("referral_reward_attribution_side_uq").on(table.attributionId, table.side),
+    index("referral_reward_state_idx").on(table.state),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3631,6 +3705,10 @@ export const postgresSchema = {
   loyaltyReward,
   loyaltyPoints,
   loyaltyPointsConsumption,
+  referralProgramRule,
+  referralInvite,
+  referralAttribution,
+  referralReward,
   setup,
   setupCheck,
   preset,

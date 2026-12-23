@@ -702,6 +702,7 @@ import { registerOrderRoutes } from "./routes/orders";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerQuoteRoutes } from "./routes/quotes";
+import { registerReferralRoutes } from "./routes/referrals";
 import { registerTaskRoutes } from "./routes/tasks";
 
 export { API_BASE_PATH, TRACE_HEADER } from "./core";
@@ -40754,6 +40755,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerBillingRoutes(app, deps);
   registerGiftCardRoutes(app, deps);
   registerLoyaltyRoutes(app, deps);
+  registerReferralRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

@@ -1,0 +1,11 @@
+PASS M31.A-1 sqlite: two referral links were clicked before the first purchase; the first verified conversion created one qualified attribution with one 100-point referrer and one 50-point referred reward, while converting the second link returned the same attribution/rewards without duplicates
+PASS M31.A-2 sqlite: referring the same canonical customer on both sides was recorded once as rejected/self_referral with no reward rows and no points change
+PASS M31.A-3 sqlite: two parallel repeated conversion callbacks returned the existing attribution with replayed:true; attribution, reward, points entry and event counts stayed fixed
+PASS M31.A-4 sqlite: settled payment conversion created two held rewards and made them visible as 100 pending points to the referrer without exposing the referred customer; early release failed, due release granted each reward once and replay changed nothing
+PASS M31.A-5 sqlite: 4 invites, 3 attributions (1 rejected self-referral), 4 granted rewards, 4 loyalty entries and 2 referral.qualified events persisted at schema 77 with frozen rules and no customer email/display in referral audit
+PASS M31.A-1 postgres: two referral links were clicked before the first purchase; the first verified conversion created one qualified attribution with one 100-point referrer and one 50-point referred reward, while converting the second link returned the same attribution/rewards without duplicates
+PASS M31.A-2 postgres: referring the same canonical customer on both sides was recorded once as rejected/self_referral with no reward rows and no points change
+PASS M31.A-3 postgres: two parallel repeated conversion callbacks returned the existing attribution with replayed:true; attribution, reward, points entry and event counts stayed fixed
+PASS M31.A-4 postgres: settled payment conversion created two held rewards and made them visible as 100 pending points to the referrer without exposing the referred customer; early release failed, due release granted each reward once and replay changed nothing
+PASS M31.A-5 postgres: 4 invites, 3 attributions (1 rejected self-referral), 4 granted rewards, 4 loyalty entries and 2 referral.qualified events persisted at schema 77 with frozen rules and no customer email/display in referral audit
+M31.A checks passed

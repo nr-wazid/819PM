@@ -58,6 +58,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "billing.issue",
   "cards.apply",
   "loyalty.redeem",
+  "referrals.create",
 ] as const;
 
 export interface RolePreset {
@@ -134,6 +135,7 @@ export const DELEGABLE_ABILITIES = [
   "billing.issue",
   "cards.apply",
   "loyalty.redeem",
+  "referrals.create",
   "crm.private.read",
   "cms.private.read",
   "cms.private.write",

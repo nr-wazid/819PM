@@ -27,14 +27,17 @@ export async function GET(
     const runtime = await getRuntime();
     const result = await resolvePublicShortLink(runtime, slug, request.headers, traceId);
     if (result.kind === "redirect") {
-      return new Response(null, {
-        status: 302,
-        headers: {
-          location: result.destination,
-          "cache-control": "no-store",
-          "x-trace-id": traceId,
-        },
-      });
+      const headers: Record<string, string> = {
+        location: result.destination,
+        "cache-control": "no-store",
+        "x-trace-id": traceId,
+      };
+      if (result.referralInvite) {
+        const maxAge = Math.max(1, Math.floor((result.referralInvite.until - Date.now()) / 1000));
+        headers["set-cookie"] =
+          `sbp_referral=${encodeURIComponent(result.referralInvite.inviteId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+      }
+      return new Response(null, { status: 302, headers });
     }
     if (result.kind === "expired") {
       return htmlResponse(
