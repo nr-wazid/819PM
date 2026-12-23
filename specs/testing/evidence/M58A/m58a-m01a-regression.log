@@ -1,0 +1,11 @@
+PASS M01-1/3 sqlite: two releases, rollback restored Version A with draft revC intact; 24 parallel readers saw only complete gen3/gen4 pages
+PASS M01-2 sqlite: stale base rejected 409 and asset/unreleased/reserved-path failures were recorded as failed releases without touching live gen4
+PASS M01.A sqlite: previews stayed private without changing live, protected page checked access before serving, public restored
+PASS M01.A sqlite: site audit/outbox redaction and generation stream/route/dependency/frozen manifest rows verified
+PASS M01.A sqlite: live generation 6 public pages and Studio draft revC persisted after restart
+PASS M01-1/3 postgres: two releases, rollback restored Version A with draft revC intact; 24 parallel readers saw only complete gen3/gen4 pages
+PASS M01-2 postgres: stale base rejected 409 and asset/unreleased/reserved-path failures were recorded as failed releases without touching live gen4
+PASS M01.A postgres: previews stayed private without changing live, protected page checked access before serving, public restored
+PASS M01.A postgres: site audit/outbox redaction and generation stream/route/dependency/frozen manifest rows verified
+PASS M01.A postgres: live generation 6 public pages and Studio draft revC persisted after restart
+M01.A checks passed

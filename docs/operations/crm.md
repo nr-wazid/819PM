@@ -1,6 +1,6 @@
 # CRM contacts and enquiries (M16.A)
 
-`crm.manage` is an owner bootstrap ability (the owner role now has 26 explicit rules; delegable at `installation` scope). Migration `0038_crm` (schema level 39) adds `crm_contact`, `crm_channel`, `crm_stage` (seeded `default` / `New` at position 1), `crm_lead`, `crm_activity`, `crm_note`, `crm_review` and `crm_merge`. Shared channel normalization lives in `@sbp/core` (`packages/core/src/crm.ts`), durable CRM operations in `packages/database/src/crm-ops.ts` and intake/merge/reverse behavior in `apps/web/src/crm.ts`.
+`crm.manage` is an owner bootstrap ability (the owner role now has 27 explicit rules; delegable at `installation` scope). Migration `0038_crm` (schema level 39) adds `crm_contact`, `crm_channel`, `crm_stage` (seeded `default` / `New` at position 1), `crm_lead`, `crm_activity`, `crm_note`, `crm_review` and `crm_merge`. Shared channel normalization lives in `@sbp/core` (`packages/core/src/crm.ts`), durable CRM operations in `packages/database/src/crm-ops.ts` and intake/merge/reverse behavior in `apps/web/src/crm.ts`.
 
 ## Enquiry intake and duplicate quarantine
 

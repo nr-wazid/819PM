@@ -104,6 +104,14 @@ export const apiErrorCodeSchema = z.enum([
   "LINK_RESERVED_PATH",
   "LINK_REDIRECT_LOOP",
   "LINK_INVALID_UTM",
+  "BACKUP_NOT_FOUND",
+  "BACKUP_DESTINATION_EXISTS",
+  "BACKUP_FAILED",
+  "BACKUP_VERIFICATION_FAILED",
+  "RESTORE_NOT_FOUND",
+  "RESTORE_NOT_VERIFIED",
+  "RESTORE_CHECKLIST_REQUIRED",
+  "RESTORE_TARGET_MISMATCH",
   "COLLECTION_EXISTS",
   "SCHEMA_NOT_FOUND",
   "ENTRY_NOT_FOUND",
@@ -4993,3 +5001,134 @@ export const shortLinkScanTestResponseSchema = z
   })
   .strict();
 export type ShortLinkScanTestResponse = z.infer<typeof shortLinkScanTestResponseSchema>;
+
+export const backupKindSchema = z.enum(["disaster"]);
+export type BackupKind = z.infer<typeof backupKindSchema>;
+
+export const backupStateSchema = z.enum(["preparing", "captured", "verified", "failed"]);
+export type BackupState = z.infer<typeof backupStateSchema>;
+
+export const backupSchema = z
+  .object({
+    id: z.string().min(1),
+    snapshotKey: z.string().min(1),
+    kind: backupKindSchema,
+    destinationRef: z.string().min(1),
+    schemaVersion: z.string().min(1),
+    cutoffAt: z.number().int().nonnegative(),
+    state: backupStateSchema,
+    manifestRef: z.string().min(1),
+    recoveryKeyRef: z.string().min(1),
+    databaseDigest: z.string().min(1).nullable(),
+    databaseBytes: z.number().int().nonnegative().nullable(),
+    verifiedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Backup = z.infer<typeof backupSchema>;
+
+export const backupObjectSchema = z
+  .object({
+    id: z.string().min(1),
+    backupId: z.string().min(1),
+    blobKey: z.string().min(1),
+    digest: z.string().min(1),
+    size: z.number().int().nonnegative(),
+    fileRef: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BackupObject = z.infer<typeof backupObjectSchema>;
+
+export const restoresStateSchema = z.enum(["verifying", "verified", "cutover", "failed"]);
+export type RestoresState = z.infer<typeof restoresStateSchema>;
+
+export const restoreSchema = z
+  .object({
+    id: z.string().min(1),
+    backupId: z.string().min(1),
+    targetRef: z.string().min(1),
+    targetStorageBucket: z.string().min(1),
+    state: restoresStateSchema,
+    report: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    verifiedAt: z.number().int().nonnegative().nullable(),
+    cutoverAt: z.number().int().nonnegative().nullable(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Restore = z.infer<typeof restoreSchema>;
+
+export const backupCreateRequestSchema = z
+  .object({
+    destinationRef: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/),
+    kind: backupKindSchema,
+  })
+  .strict();
+export type BackupCreateRequest = z.infer<typeof backupCreateRequestSchema>;
+
+export const backupCreateResponseSchema = z
+  .object({
+    backupId: z.string().min(1),
+    state: backupStateSchema,
+  })
+  .strict();
+export type BackupCreateResponse = z.infer<typeof backupCreateResponseSchema>;
+
+export const backupDetailResponseSchema = z
+  .object({
+    backup: backupSchema,
+    objects: z.array(backupObjectSchema),
+  })
+  .strict();
+export type BackupDetailResponse = z.infer<typeof backupDetailResponseSchema>;
+
+export const backupListResponseSchema = z
+  .object({
+    backups: z.array(backupSchema),
+    latestVerifiedRestore: restoreSchema.nullable(),
+  })
+  .strict();
+export type BackupListResponse = z.infer<typeof backupListResponseSchema>;
+
+export const restoreCreateRequestSchema = z
+  .object({
+    targetRef: z
+      .string()
+      .trim()
+      .min(1)
+      .max(63)
+      .regex(/^[a-z0-9][a-z0-9_-]{0,62}$/),
+    targetStorageBucket: z
+      .string()
+      .trim()
+      .min(3)
+      .max(63)
+      .regex(/^[a-z0-9][a-z0-9.-]{1,62}$/),
+  })
+  .strict();
+export type RestoreCreateRequest = z.infer<typeof restoreCreateRequestSchema>;
+
+export const restoreResponseSchema = z.object({ restore: restoreSchema }).strict();
+export type RestoreResponse = z.infer<typeof restoreResponseSchema>;
+
+export const restoreListResponseSchema = z.object({ restores: z.array(restoreSchema) }).strict();
+export type RestoreListResponse = z.infer<typeof restoreListResponseSchema>;
+
+export const restoreCutoverRequestSchema = z
+  .object({
+    confirmTarget: z.string().min(1).max(80),
+    deletionsReconciled: z.boolean(),
+    externalEffectsReconciled: z.boolean(),
+    permissionsReconciled: z.boolean(),
+  })
+  .strict();
+export type RestoreCutoverRequest = z.infer<typeof restoreCutoverRequestSchema>;

@@ -1,0 +1,5 @@
+PASS M08.C sqlite: published en long-string and ar RTL pages served; links exposed only published ar/en with RTL direction; fr/unpublished draft paths and titles never linked
+PASS M08.C sqlite: published RTL/long-string fixtures and unpublished-language exclusion persisted after restart
+PASS M08.C postgres: published en long-string and ar RTL pages served; links exposed only published ar/en with RTL direction; fr/unpublished draft paths and titles never linked
+PASS M08.C postgres: published RTL/long-string fixtures and unpublished-language exclusion persisted after restart
+M08.C checks passed

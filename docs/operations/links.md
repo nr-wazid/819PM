@@ -1,6 +1,6 @@
 # Tracking links and QR codes (M43.A)
 
-`links.manage` is an owner bootstrap ability (the owner role now has 26 explicit rules; delegable at `installation` scope). Migration `0039_links` (schema level 40) adds `short_link` (`slug` unique, normalized `target`, validated JSON `utm`, optional `expires_at`, `enabled`, revision), `short_link_qr` (`link_id`, `format:"svg"`, `version`, unique per link/format) and `short_link_touch` (`link_id`, pseudonymous `visit_key`, `occurred_at`, unique `source_key`). Shared validation/URL rules live in `packages/core/src/links.ts`, durable operations in `packages/database/src/links-ops.ts`, QR/privacy handling in `apps/web/src/links.ts`, and shared preference-subject resolution in `apps/web/src/privacy-subject.ts`.
+`links.manage` is an owner bootstrap ability (the owner role now has 27 explicit rules; delegable at `installation` scope). Migration `0039_links` (schema level 40) adds `short_link` (`slug` unique, normalized `target`, validated JSON `utm`, optional `expires_at`, `enabled`, revision), `short_link_qr` (`link_id`, `format:"svg"`, `version`, unique per link/format) and `short_link_touch` (`link_id`, pseudonymous `visit_key`, `occurred_at`, unique `source_key`). Shared validation/URL rules live in `packages/core/src/links.ts`, durable operations in `packages/database/src/links-ops.ts`, QR/privacy handling in `apps/web/src/links.ts`, and shared preference-subject resolution in `apps/web/src/privacy-subject.ts`.
 
 ## Link definition, validation and editing
 

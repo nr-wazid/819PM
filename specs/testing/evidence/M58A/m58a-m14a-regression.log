@@ -1,0 +1,9 @@
+PASS M14-1/3 sqlite: branches showed 350 vs 425 then edited 400 with history v1 snapshot 350 unchanged; fixed/starting/free/quote distinct; no booking actions; missing consultation offering surfaced
+PASS M14-2 sqlite: package cycle Deluxe->Brunch->Deluxe and self-cycle rejected with paths; one valid line and one extra stored
+PASS M14.A sqlite: offering.changed outbox/audit traces and DB table counts verified
+PASS M14.A sqlite: branch price, offering history snapshots and package cycle guard persisted after restart
+PASS M14-1/3 postgres: branches showed 350 vs 425 then edited 400 with history v1 snapshot 350 unchanged; fixed/starting/free/quote distinct; no booking actions; missing consultation offering surfaced
+PASS M14-2 postgres: package cycle Deluxe->Brunch->Deluxe and self-cycle rejected with paths; one valid line and one extra stored
+PASS M14.A postgres: offering.changed outbox/audit traces and DB table counts verified
+PASS M14.A postgres: branch price, offering history snapshots and package cycle guard persisted after restart
+M14.A checks passed

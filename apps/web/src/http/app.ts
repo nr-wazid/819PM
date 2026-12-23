@@ -22,6 +22,10 @@ import {
   assetSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
+  backupCreateRequestSchema,
+  backupCreateResponseSchema,
+  backupDetailResponseSchema,
+  backupListResponseSchema,
   brandIssueSchema,
   brandPreviewResponseSchema,
   brandRevisionCreateRequestSchema,
@@ -191,6 +195,10 @@ import {
   publicSiteErrorResponseSchema,
   publicSiteLegalPageResponseSchema,
   publicSiteScriptsResponseSchema,
+  restoreCreateRequestSchema,
+  restoreCutoverRequestSchema,
+  restoreListResponseSchema,
+  restoreResponseSchema,
   roleListResponseSchema,
   rolePreviewResponseSchema,
   roleUpsertRequestSchema,
@@ -412,6 +420,7 @@ import {
   type PolicyResourceContext,
 } from "@sbp/permissions";
 import { Hono } from "hono";
+import { BackupFailure, performBackup, performCutover, performRestore } from "../backup";
 import {
   buildAdminServiceDetail,
   buildPublicCatalog,
@@ -513,6 +522,73 @@ function errorBody(code: string, message: string, retryable: boolean) {
     retryable,
   });
   return { traceId, body };
+}
+
+function backupFailureBody(error: BackupFailure): {
+  status: number;
+  code: string;
+  message: string;
+} {
+  if (error.code === "backup_not_found") {
+    return { status: 404, code: "BACKUP_NOT_FOUND", message: "That backup does not exist." };
+  }
+  if (error.code === "restore_not_found") {
+    return { status: 404, code: "RESTORE_NOT_FOUND", message: "That restore does not exist." };
+  }
+  if (error.code === "backup_destination_exists") {
+    return {
+      status: 409,
+      code: "BACKUP_DESTINATION_EXISTS",
+      message: "That backup destination already exists.",
+    };
+  }
+  if (error.code === "restore_not_verified") {
+    return {
+      status: 409,
+      code: "RESTORE_NOT_VERIFIED",
+      message: "That restore is not verified and cannot cut over.",
+    };
+  }
+  if (error.code === "restore_checklist_required") {
+    return {
+      status: 400,
+      code: "RESTORE_CHECKLIST_REQUIRED",
+      message: "Reconcile deletions, external effects and permissions before cutover.",
+    };
+  }
+  if (error.code === "restore_target_mismatch") {
+    return {
+      status: 409,
+      code: "RESTORE_TARGET_MISMATCH",
+      message: "Cutover must explicitly name the verified restore target.",
+    };
+  }
+  if (
+    error.code === "backup_invalid_destination" ||
+    error.code === "restore_invalid_target" ||
+    error.code === "restore_invalid_bucket"
+  ) {
+    return { status: 400, code: "INVALID_REQUEST", message: "Check the target reference." };
+  }
+  if (
+    error.code.startsWith("restore_") ||
+    error.code.startsWith("backup_verification") ||
+    error.code.startsWith("backup_object_") ||
+    error.code.startsWith("backup_database_") ||
+    error.code.startsWith("backup_manifest_") ||
+    error.code === "recovery_key_unavailable"
+  ) {
+    return {
+      status: 409,
+      code: "BACKUP_VERIFICATION_FAILED",
+      message: `The backup could not be verified (${error.code}). Live data was not changed.`,
+    };
+  }
+  return {
+    status: 500,
+    code: "BACKUP_FAILED",
+    message: `The backup or restore could not be completed (${error.code}).`,
+  };
 }
 
 function scopeRecordContext(record: ScopeRecord): PolicyResourceContext {
@@ -23974,6 +24050,499 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
         "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/backups", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = backupCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check backup destinationRef and kind.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const allowed = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        }).allowed;
+      });
+      if (!allowed) {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      const backup = await performBackup({
+        config: runtime.config,
+        database: runtime.database,
+        destinationRef: parsed.data.destinationRef,
+        kind: parsed.data.kind,
+        actorKey: `user:${session.user.id}`,
+        traceId,
+        at,
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        backupCreateResponseSchema.parse({ backupId: backup.id, state: backup.state }),
+        201,
+      );
+    } catch (error) {
+      if (error instanceof BackupFailure) {
+        const failure = backupFailureBody(error);
+        const { traceId, body } = errorBody(failure.code, failure.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, failure.status as 400 | 404 | 409 | 500);
+      }
+      const { traceId, body } = errorBody(
+        "BACKUP_FAILED",
+        "The backup could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/backups", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return {
+          backups: await tx.backup.listBackups(),
+          latestVerifiedRestore: await tx.backup.latestVerifiedRestore(),
+        };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(backupListResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/backups/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const backup = await tx.backup.getBackup(c.req.param("id"));
+        if (!backup) return { kind: "missing" as const };
+        const objects = await tx.backup.listBackupObjects(backup.id);
+        return { kind: "ok" as const, backup, objects };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "BACKUP_NOT_FOUND",
+          "That backup does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        backupDetailResponseSchema.parse({ backup: result.backup, objects: result.objects }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/restores", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const restores = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.backup.listRestores();
+      });
+      if (!restores) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(restoreListResponseSchema.parse({ restores }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/restores/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const restore = await tx.backup.getRestore(c.req.param("id"));
+        if (!restore) return { kind: "missing" as const };
+        return { kind: "ok" as const, restore };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "RESTORE_NOT_FOUND",
+          "That restore does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(restoreResponseSchema.parse({ restore: result.restore }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/backups/:id/restores", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = restoreCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check targetRef and targetStorageBucket.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const allowed = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        }).allowed;
+      });
+      if (!allowed) {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      const restore = await performRestore({
+        config: runtime.config,
+        database: runtime.database,
+        backupId: c.req.param("id"),
+        targetRef: parsed.data.targetRef,
+        targetStorageBucket: parsed.data.targetStorageBucket,
+        actorKey: `user:${session.user.id}`,
+        traceId,
+        at,
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(restoreResponseSchema.parse({ restore }), 201);
+    } catch (error) {
+      if (error instanceof BackupFailure) {
+        const failure = backupFailureBody(error);
+        const { traceId, body } = errorBody(failure.code, failure.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, failure.status as 400 | 404 | 409 | 500);
+      }
+      const { traceId, body } = errorBody(
+        "BACKUP_FAILED",
+        "The restore could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/restores/:id/cutover", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = restoreCutoverRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Name the target and confirm the cutover checklist.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const allowed = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        }).allowed;
+      });
+      if (!allowed) {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate backups.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      const restore = await performCutover({
+        config: runtime.config,
+        database: runtime.database,
+        restoreId: c.req.param("id"),
+        confirmTarget: parsed.data.confirmTarget,
+        deletionsReconciled: parsed.data.deletionsReconciled,
+        externalEffectsReconciled: parsed.data.externalEffectsReconciled,
+        permissionsReconciled: parsed.data.permissionsReconciled,
+        actorKey: `user:${session.user.id}`,
+        traceId,
+        at,
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(restoreResponseSchema.parse({ restore }), 200);
+    } catch (error) {
+      if (error instanceof BackupFailure) {
+        const failure = backupFailureBody(error);
+        const { traceId, body } = errorBody(failure.code, failure.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, failure.status as 400 | 404 | 409 | 500);
+      }
+      const { traceId, body } = errorBody(
+        "BACKUP_FAILED",
+        "The cutover could not be completed.",
         false,
       );
       c.header(TRACE_HEADER, traceId);

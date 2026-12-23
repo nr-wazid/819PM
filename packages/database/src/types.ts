@@ -221,6 +221,75 @@ export interface ModuleFailureRecord {
   readonly detail: Record<string, unknown>;
 }
 
+export type BackupKind = "disaster";
+export type BackupState = "preparing" | "captured" | "verified" | "failed";
+
+export interface BackupRecord {
+  readonly id: string;
+  readonly snapshotKey: string;
+  readonly kind: BackupKind;
+  readonly destinationRef: string;
+  readonly schemaVersion: string;
+  readonly cutoffAt: number;
+  readonly state: BackupState;
+  readonly manifestRef: string;
+  readonly recoveryKeyRef: string;
+  readonly databaseDigest: string | null;
+  readonly databaseBytes: number | null;
+  readonly verifiedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface BackupObjectRecord {
+  readonly id: string;
+  readonly backupId: string;
+  readonly blobKey: string;
+  readonly digest: string;
+  readonly size: number;
+  readonly fileRef: string;
+  readonly createdAt: number;
+}
+
+export type RestoreState = "verifying" | "verified" | "cutover" | "failed";
+
+export interface RestoreRecord {
+  readonly id: string;
+  readonly backupId: string;
+  readonly targetRef: string;
+  readonly targetStorageBucket: string;
+  readonly state: RestoreState;
+  readonly report: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly verifiedAt: number | null;
+  readonly cutoverAt: number | null;
+  readonly revision: number;
+}
+
+export interface RecoveryGateRecord {
+  readonly isolated: boolean;
+  readonly restoreId: string | null;
+  readonly backupId: string | null;
+  readonly reason: string;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface SnapshotBlobRecord {
+  readonly blobKey: string;
+  readonly digest: string;
+  readonly size: number;
+  readonly contentType: string;
+}
+
+export interface SnapshotInspection {
+  readonly schemaJournal: readonly { readonly migrationId: string; readonly checksum: string }[];
+  readonly counts: Readonly<Record<string, number>>;
+  readonly configVersions: Readonly<Record<string, unknown>>;
+}
+
 export interface ShortLinkRecord {
   readonly id: string;
   readonly slug: string;
@@ -2750,6 +2819,71 @@ export interface UnitOfWorkContext {
     getTouchBySourceKey(sourceKey: string): Promise<ShortLinkTouchRecord | null>;
     listTouches(linkId: string): Promise<readonly ShortLinkTouchRecord[]>;
     countTouches(linkId: string): Promise<number>;
+  };
+  readonly backup: {
+    createBackup(input: {
+      id?: string;
+      snapshotKey: string;
+      kind: BackupKind;
+      destinationRef: string;
+      schemaVersion: string;
+      cutoffAt: number;
+      state: BackupState;
+      manifestRef: string;
+      recoveryKeyRef: string;
+      at: number;
+    }): Promise<BackupRecord>;
+    getBackup(id: string): Promise<BackupRecord | null>;
+    getBackupBySnapshotKey(snapshotKey: string): Promise<BackupRecord | null>;
+    listBackups(): Promise<readonly BackupRecord[]>;
+    updateBackup(input: {
+      id: string;
+      state?: BackupState;
+      databaseDigest?: string;
+      databaseBytes?: number;
+      verifiedAt?: number | null;
+      at: number;
+    }): Promise<BackupRecord | null>;
+    createBackupObject(input: {
+      id?: string;
+      backupId: string;
+      blobKey: string;
+      digest: string;
+      size: number;
+      fileRef: string;
+      at: number;
+    }): Promise<BackupObjectRecord>;
+    listBackupObjects(backupId: string): Promise<readonly BackupObjectRecord[]>;
+    createRestore(input: {
+      id?: string;
+      backupId: string;
+      targetRef: string;
+      targetStorageBucket: string;
+      state: RestoreState;
+      report: Record<string, unknown>;
+      at: number;
+    }): Promise<RestoreRecord>;
+    getRestore(id: string): Promise<RestoreRecord | null>;
+    listRestores(): Promise<readonly RestoreRecord[]>;
+    latestVerifiedRestore(): Promise<RestoreRecord | null>;
+    updateRestore(input: {
+      id: string;
+      state?: RestoreState;
+      report?: Record<string, unknown>;
+      verifiedAt?: number | null;
+      cutoverAt?: number | null;
+      at: number;
+    }): Promise<RestoreRecord | null>;
+    getRecoveryGate(): Promise<RecoveryGateRecord | null>;
+    setRecoveryIsolation(input: {
+      isolated: boolean;
+      restoreId: string | null;
+      backupId: string | null;
+      reason: string;
+      at: number;
+    }): Promise<RecoveryGateRecord>;
+    listReferencedBlobs(): Promise<readonly SnapshotBlobRecord[]>;
+    inspectSnapshot(): Promise<SnapshotInspection>;
   };
   readonly developer: {
     listClients(): Promise<readonly DeveloperClientRecord[]>;

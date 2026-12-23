@@ -98,6 +98,7 @@ try {
           event: "worker.poll",
           workerId: options.workerId,
           mode: options.mode,
+          isolated: summary.isolated,
           claimed: summary.claimed,
           completed: summary.completed,
           retried: summary.retried,

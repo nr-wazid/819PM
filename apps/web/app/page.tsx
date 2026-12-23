@@ -83,6 +83,9 @@ export default function HomePage() {
           <a href="/admin/links">Tracking links</a>
         </li>
         <li>
+          <a href="/admin/backups">Backup and recovery</a>
+        </li>
+        <li>
           <a href="/admin/developer">Developer tools</a>
         </li>
         <li>

@@ -22,6 +22,7 @@ import {
   type RoleRuleInput,
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
+import { createBackupOperations } from "./backup-ops";
 import { createBrandOperations } from "./brand-ops";
 import { createBusinessOperations } from "./business-ops";
 import { createCatalogOperations } from "./catalog-ops";
@@ -1404,6 +1405,7 @@ export function createUnitOfWorkContext(
     modules: createModuleOperations(dialect, session),
     crm: createCrmOperations(dialect, session),
     links: createLinkOperations(dialect, session),
+    backup: createBackupOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };
 }

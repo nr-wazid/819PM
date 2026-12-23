@@ -30,4 +30,4 @@ Settings are read from environment configuration (see `.env.example`):
 
 ## Limits
 
-Probe caching, notifications to M56, retention/pruning of old timing spans/probes/incidents, backup capture/restore automation (M58), and Playwright browser automation remain open. M57.C diagnostics cover API request middleware, worker jobs and provider calls instrumented above; future external providers should reuse the same timing span contract. Backup manifest verification is read-only and does not itself create or restore backups; backup/restore work belongs to M58.
+Probe caching, notifications to M56, retention/pruning of old timing spans/probes/incidents, scheduled off-host backup copies/rotation (M58.B) and Playwright browser automation remain open. M57.C diagnostics cover API request middleware, worker jobs and provider calls instrumented above; future external providers should reuse the same timing span contract. Backup manifest verification is read-only; M58.A writes the verified manifest pointer after an isolated restore passes (see `backup-restore.md`).

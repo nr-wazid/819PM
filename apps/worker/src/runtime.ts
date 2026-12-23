@@ -35,6 +35,7 @@ export interface WorkerJobResult {
 export interface WorkerRunSummary {
   readonly workerId: string;
   readonly mode: WorkerMode;
+  readonly isolated: boolean;
   readonly scheduled: number;
   readonly claimed: number;
   readonly completed: number;
@@ -912,6 +913,33 @@ export async function runDueJobsOnce(
   const batchSize = options.batchSize ?? 10;
   const maxAttempts = options.maxAttempts ?? 3;
 
+  const gate = await database.transaction((tx) => tx.backup.getRecoveryGate());
+  if (gate?.isolated) {
+    options.logger.warn(
+      {
+        event: "worker.isolated",
+        workerId: options.workerId,
+        mode: options.mode,
+        restoreId: gate.restoreId,
+        reason: gate.reason,
+      },
+      "restored database is isolated; jobs paused",
+    );
+    return {
+      workerId: options.workerId,
+      mode: options.mode,
+      isolated: true,
+      scheduled: 0,
+      claimed: 0,
+      completed: 0,
+      retried: 0,
+      failed: 0,
+      paused: 0,
+      leaseLost: 0,
+      results: [],
+    };
+  }
+
   const scheduled = await materializeDueSchedules(database, clock.nowMs(), {
     workerId: options.workerId,
     mode: options.mode,
@@ -1272,6 +1300,7 @@ export async function runDueJobsOnce(
   return {
     workerId: options.workerId,
     mode: options.mode,
+    isolated: false,
     scheduled,
     claimed: claimedCount,
     completed,

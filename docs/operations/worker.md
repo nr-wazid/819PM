@@ -64,3 +64,8 @@ Jobs may carry `requiredModule` (durable `job.module_key`/`job.module_generation
 ## Scheduled site jobs (M01.B)
 
 `site.schedule` jobs carry `{scheduleId}` and run in `apps/worker/src/site-schedule.ts`. They activate a prepared `ready` release only when the live generation/release still matches the schedule base; otherwise they mark the schedule `missed` (`base_changed`), audit/outbox the miss and complete without changing live. Applied/failed outcomes update `site_schedule`, audit, outbox and attempt results atomically. `WorkerRunOptions.appUrl` (populated from `APP_URL` in the CLI) supports setup-completion checks during scheduled activation.
+
+
+## Restored database isolation (M58.A)
+
+Before scheduling or claiming jobs, `runDueJobsOnce` reads the singleton `recovery_gate`. A restored target DB is written with `isolated=true` and the verifying `restoreId`; while isolated the worker logs `worker.isolated` and returns `{isolated:true, scheduled:0, claimed:0, completed:0, ...}` without claiming pending/leased work or sending external deliveries. The explicit cutover checklist in `POST /api/v1/restores/:id/cutover` clears the gate; settled completed jobs remain completed so restored workers do not resend them. See `backup-restore.md`.

@@ -17,6 +17,11 @@ export interface AppConfig {
   readonly storageQuotaBytes: number;
   readonly backupManifestPath: string;
   readonly backupMaxAgeMs: number;
+  readonly backupRootDir: string;
+  readonly restoreRootDir: string;
+  readonly recoveryKeyRef: string;
+  readonly pgDumpCommand: string;
+  readonly pgRestoreCommand: string;
   readonly providerProbeTimeoutMs: number;
   readonly storageEndpoint: string;
   readonly storageRegion: string;
@@ -140,6 +145,29 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       backupMaxAgeMs = result.data;
     }
   }
+  const backupRootDir =
+    env.BACKUP_ROOT_DIR && env.BACKUP_ROOT_DIR.trim().length > 0
+      ? env.BACKUP_ROOT_DIR.trim()
+      : "data/backups";
+  const restoreRootDir =
+    env.RESTORE_ROOT_DIR && env.RESTORE_ROOT_DIR.trim().length > 0
+      ? env.RESTORE_ROOT_DIR.trim()
+      : "data/restores";
+  const recoveryKeyRef =
+    env.RECOVERY_KEY_REF && env.RECOVERY_KEY_REF.trim().length > 0
+      ? env.RECOVERY_KEY_REF.trim()
+      : "env:BACKUP_RECOVERY_KEY";
+  if (!/^env:[A-Z][A-Z0-9_]*$/.test(recoveryKeyRef)) {
+    issues.push("RECOVERY_KEY_REF must look like env:VARIABLE_NAME.");
+  }
+  const pgDumpCommand =
+    env.PG_DUMP_COMMAND && env.PG_DUMP_COMMAND.trim().length > 0
+      ? env.PG_DUMP_COMMAND.trim()
+      : "pg_dump -Fc --dbname={url}";
+  const pgRestoreCommand =
+    env.PG_RESTORE_COMMAND && env.PG_RESTORE_COMMAND.trim().length > 0
+      ? env.PG_RESTORE_COMMAND.trim()
+      : "pg_restore --no-owner --exit-on-error --dbname={url}";
   let providerProbeTimeoutMs = 2000;
   if (env.PROVIDER_PROBE_TIMEOUT_MS !== undefined) {
     const result = z
@@ -256,6 +284,11 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     storageQuotaBytes,
     backupManifestPath,
     backupMaxAgeMs,
+    backupRootDir,
+    restoreRootDir,
+    recoveryKeyRef,
+    pgDumpCommand,
+    pgRestoreCommand,
     providerProbeTimeoutMs,
     storageEndpoint,
     storageRegion,

@@ -38,6 +38,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "developer.inspect",
   "crm.manage",
   "links.manage",
+  "backup.operate",
 ] as const;
 
 export interface RolePreset {
@@ -94,6 +95,7 @@ export const DELEGABLE_ABILITIES = [
   "developer.inspect",
   "crm.manage",
   "links.manage",
+  "backup.operate",
 ] as const;
 export type DelegableAbility = (typeof DELEGABLE_ABILITIES)[number];
 

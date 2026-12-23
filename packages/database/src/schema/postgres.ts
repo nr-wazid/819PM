@@ -1580,6 +1580,105 @@ export const shortLinkTouch = pgTable(
   ],
 );
 
+export const backup = pgTable(
+  "backup",
+  {
+    id: text("id").primaryKey(),
+    snapshotKey: text("snapshot_key").notNull(),
+    kind: text("kind").notNull().default("disaster"),
+    destinationRef: text("destination_ref").notNull(),
+    schemaVersion: text("schema_version").notNull(),
+    cutoffAt: bigint("cutoff_at", { mode: "number" }).notNull(),
+    state: text("state").notNull().default("preparing"),
+    manifestRef: text("manifest_ref").notNull(),
+    recoveryKeyRef: text("recovery_key_ref").notNull(),
+    databaseDigest: text("database_digest"),
+    databaseBytes: bigint("database_bytes", { mode: "number" }),
+    verifiedAt: bigint("verified_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("backup_snapshot_key_uq").on(table.snapshotKey),
+    index("backup_state_idx").on(table.state),
+    index("backup_destination_ref_idx").on(table.destinationRef),
+    check("backup_kind_check", sql.raw("kind in ('disaster')")),
+    check(
+      "backup_state_check",
+      sql.raw("state in ('preparing', 'captured', 'verified', 'failed')"),
+    ),
+    check("backup_cutoff_check", sql.raw("cutoff_at >= 0")),
+    check("backup_database_bytes_check", sql.raw("database_bytes is null or database_bytes >= 0")),
+    check("backup_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const backupObject = pgTable(
+  "backup_object",
+  {
+    id: text("id").primaryKey(),
+    backupId: text("backup_id")
+      .notNull()
+      .references(() => backup.id, { onDelete: "cascade" }),
+    blobKey: text("blob_key").notNull(),
+    digest: text("digest").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    fileRef: text("file_ref").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("backup_object_backup_blob_uq").on(table.backupId, table.blobKey),
+    index("backup_object_backup_idx").on(table.backupId),
+    check("backup_object_size_check", sql.raw("size >= 0")),
+  ],
+);
+
+export const restore = pgTable(
+  "restore",
+  {
+    id: text("id").primaryKey(),
+    backupId: text("backup_id")
+      .notNull()
+      .references(() => backup.id),
+    targetRef: text("target_ref").notNull(),
+    targetStorageBucket: text("target_storage_bucket").notNull(),
+    state: text("state").notNull().default("verifying"),
+    report: jsonb("report").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    verifiedAt: bigint("verified_at", { mode: "number" }),
+    cutoverAt: bigint("cutover_at", { mode: "number" }),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("restore_backup_idx").on(table.backupId),
+    index("restore_state_idx").on(table.state),
+    check(
+      "restore_state_check",
+      sql.raw("state in ('verifying', 'verified', 'cutover', 'failed')"),
+    ),
+    check("restore_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const recoveryGate = pgTable(
+  "recovery_gate",
+  {
+    singleton: boolean("singleton").primaryKey().notNull().default(true),
+    isolated: boolean("isolated").notNull().default(false),
+    restoreId: text("restore_id"),
+    backupId: text("backup_id"),
+    reason: text("reason").notNull().default(""),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("recovery_gate_singleton_check", sql.raw("singleton = true")),
+    check("recovery_gate_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const searchIndexState = pgTable(
   "search_index_state",
   {
@@ -2538,6 +2637,10 @@ export const postgresSchema = {
   shortLink,
   shortLinkQr,
   shortLinkTouch,
+  backup,
+  backupObject,
+  restore,
+  recoveryGate,
   searchRow,
   searchMetric,
   seoMeta,
