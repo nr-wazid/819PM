@@ -41,6 +41,72 @@ interface Diagnostics {
   }>;
 }
 
+interface LinkFinding {
+  sourceUrl: string;
+  sourcePageKey: string;
+  sourceKind: "page" | "menu";
+  nodeIds: string[];
+  linkKind: "internal" | "external";
+  target: string;
+  resolvedPath: string | null;
+  result: string;
+  detail: Record<string, unknown> | null;
+}
+
+interface LinkIssueTarget {
+  target: string;
+  resolvedPath: string | null;
+  result: string;
+  detail: Record<string, unknown> | null;
+  referringPages: Array<{
+    sourceUrl: string;
+    sourcePageKey: string;
+    sourceKind: "page" | "menu";
+    nodeIds: string[];
+    linkKind: "internal" | "external";
+    result: string;
+    detail: Record<string, unknown> | null;
+  }>;
+}
+
+interface LinksReport {
+  releaseId: string | null;
+  generation: number;
+  latestScanId: string | null;
+  latestCheckedAt: number | null;
+  findings: LinkFinding[];
+  issueTargets: LinkIssueTarget[];
+  summary: {
+    totalLinks: number;
+    ok: number;
+    redirected: number;
+    brokenInternal: number;
+    brokenExternal: number;
+    unreachableExternal: number;
+    unapprovedExternal: number;
+    unsafeTarget: number;
+    notChecked: number;
+  };
+}
+
+interface DestinationsState {
+  origins: string[];
+  maxExternalChecks: number;
+}
+
+function safeTargetHref(target: string): string | null {
+  return target.startsWith("/") || /^https?:\/\//i.test(target) ? target : null;
+}
+
+function sourceHref(sourceUrl: string, sourceKind: "page" | "menu"): string {
+  if (sourceKind === "menu") return "/admin/navigation";
+  const separator = sourceUrl.indexOf(":");
+  if (separator <= 0) return "/api/v1/public/site/page";
+  const locale = sourceUrl.slice(0, separator);
+  const path = sourceUrl.slice(separator + 1);
+  return `/api/v1/public/site/page?locale=${encodeURIComponent(locale)}&path=${encodeURIComponent(path)}`;
+}
+
 function entryKey(entry: { subject: string; locale: string }): string {
   return `${entry.subject}\u0000${entry.locale}`;
 }
@@ -60,6 +126,9 @@ export default function SeoAdminPage() {
   const [schemaText, setSchemaText] = useState("{}");
   const [issues, setIssues] = useState<SeoIssue[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
+  const [destinations, setDestinations] = useState<DestinationsState | null>(null);
+  const [originsText, setOriginsText] = useState("");
+  const [links, setLinks] = useState<LinksReport | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,6 +188,20 @@ export default function SeoAdminPage() {
     setDiagnostics((await response.json()) as Diagnostics);
   }, []);
 
+  const loadDestinations = useCallback(async () => {
+    const response = await fetch("/api/v1/seo/destinations", { credentials: "same-origin" });
+    if (!response.ok) return;
+    const data = (await response.json()) as DestinationsState;
+    setDestinations(data);
+    setOriginsText(data.origins.join("\n"));
+  }, []);
+
+  const loadLinks = useCallback(async () => {
+    const response = await fetch("/api/v1/seo/links", { credentials: "same-origin" });
+    if (!response.ok) return;
+    setLinks((await response.json()) as LinksReport);
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const sessionResponse = await fetch("/api/auth/get-session", {
@@ -132,13 +215,13 @@ export default function SeoAdminPage() {
         return;
       }
       setEmail(session.user.email ?? "");
-      await Promise.all([loadOverview(), loadDiagnostics()]);
+      await Promise.all([loadOverview(), loadDiagnostics(), loadDestinations(), loadLinks()]);
     } catch {
       setError("SEO data could not be loaded. Check the connection and reload.");
     } finally {
       setLoading(false);
     }
-  }, [loadOverview, loadDiagnostics]);
+  }, [loadOverview, loadDiagnostics, loadDestinations, loadLinks]);
 
   useEffect(() => {
     void load();
@@ -224,6 +307,39 @@ export default function SeoAdminPage() {
     }
   }
 
+  async function saveOrigins() {
+    if (busy) return;
+    const origins = originsText
+      .split(/[\n,]+/)
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/seo/destinations", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ origins }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Approved destinations could not be saved.");
+        return;
+      }
+      const saved = (await response.json()) as DestinationsState;
+      setDestinations(saved);
+      setOriginsText(saved.origins.join("\n"));
+      setMessage(`Saved ${saved.origins.length} approved external destination(s).`);
+      await loadLinks();
+    } catch {
+      setError("Approved destinations could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function editGroup(group: SeoGroup) {
     const target = entries.find(
       (entry) => entry.subject === group.subject && group.locales.includes(entry.locale),
@@ -237,7 +353,7 @@ export default function SeoAdminPage() {
     <>
       <h1>Search and link previews</h1>
       {loading ? (
-        <p role="status">Loading SEO metadata…</p>
+        <p role="status">Loading SEO metadata, bounded external destinations and link findings…</p>
       ) : (
         <>
           <p>
@@ -395,6 +511,31 @@ export default function SeoAdminPage() {
             </p>
           </section>
 
+          <section aria-labelledby="destinations-heading">
+            <h2 id="destinations-heading">Approved external destinations</h2>
+            <p>
+              Link scans fetch only approved http(s) origins and stop after{" "}
+              {destinations?.maxExternalChecks ?? 0} external checks per scan. Unapproved external
+              links are reported without any request.
+            </p>
+            <p>
+              {destinations && destinations.origins.length > 0
+                ? `Approved origins: ${destinations.origins.join(", ")}`
+                : "No external origins are approved yet."}
+            </p>
+            <label htmlFor="seo-origins">Approved origins (one per line or comma separated)</label>
+            <textarea
+              id="seo-origins"
+              rows={4}
+              value={originsText}
+              onChange={(event) => setOriginsText(event.target.value)}
+              placeholder="https://docs.example.com"
+            />
+            <button type="button" disabled={busy} onClick={() => void saveOrigins()}>
+              Save approved destinations
+            </button>
+          </section>
+
           <section aria-labelledby="diagnostics-heading">
             <h2 id="diagnostics-heading">Link and release diagnostics</h2>
             <p>
@@ -430,6 +571,65 @@ export default function SeoAdminPage() {
                 </li>
               ))}
             </ul>
+            <p>
+              {links?.latestScanId
+                ? `Link findings scan ${links.latestScanId} for release ${links.releaseId ?? "none"} (generation ${links.generation}).`
+                : "No link findings for the live release yet."}
+            </p>
+            {links ? (
+              <p>
+                Links: {links.summary.totalLinks} · ok {links.summary.ok} · redirected{" "}
+                {links.summary.redirected} · broken internal {links.summary.brokenInternal} · broken
+                external {links.summary.brokenExternal} · unreachable external{" "}
+                {links.summary.unreachableExternal} · unapproved external{" "}
+                {links.summary.unapprovedExternal} · unsafe {links.summary.unsafeTarget} · not
+                checked {links.summary.notChecked}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void loadLinks()}
+            >
+              Refresh link findings
+            </button>
+            <h3>Broken links and referring pages</h3>
+            {links && links.issueTargets.length > 0 ? (
+              <ul>
+                {links.issueTargets.map((target) => {
+                  const targetHref = safeTargetHref(target.target);
+                  return (
+                    <li key={`${target.result}-${target.target}-${target.resolvedPath ?? ""}`}>
+                      <strong>{target.result}</strong>:{` `}
+                      {targetHref ? (
+                        <a href={targetHref} rel="noreferrer noopener">
+                          {target.target}
+                        </a>
+                      ) : (
+                        <code>{target.target}</code>
+                      )}
+                      {target.resolvedPath ? ` → ${target.resolvedPath}` : ""}
+                      {target.detail ? ` ${JSON.stringify(target.detail)}` : ""}
+                      <ul>
+                        {target.referringPages.map((page) => (
+                          <li key={`${page.sourceUrl}-${page.nodeIds.join(",")}`}>
+                            Referring page:{" "}
+                            <a href={sourceHref(page.sourceUrl, page.sourceKind)}>
+                              {page.sourceUrl}
+                            </a>{" "}
+                            ({page.sourceKind}: {page.sourcePageKey}; nodes{" "}
+                            {page.nodeIds.join(", ")})
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>No broken link warnings for the current live release scan.</p>
+            )}
           </section>
         </>
       )}

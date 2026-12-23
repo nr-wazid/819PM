@@ -1,6 +1,14 @@
 import { newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
-import type { DatabaseDialect, SeoMetaRecord, SeoScanRecord, SeoScanResult } from "./types";
+import type {
+  DatabaseDialect,
+  SeoApprovedOriginRecord,
+  SeoLinkFindingRecord,
+  SeoLinkResult,
+  SeoMetaRecord,
+  SeoScanRecord,
+  SeoScanResult,
+} from "./types";
 
 export interface SeoSession {
   all<T extends Record<string, unknown>>(query: SQL): Promise<T[]>;
@@ -40,6 +48,8 @@ function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
 
 const META_COLUMNS = sql`subject, locale, title, description, canonical, social_image_asset_version_id, indexable, schema_json, revision, updated_at, updated_by_user_id`;
 const SCAN_COLUMNS = sql`id, scan_id, release_id, url, checked_at, result, detail, created_at`;
+const ORIGIN_COLUMNS = sql`origin, created_at, created_by_user_id`;
+const LINK_FINDING_COLUMNS = sql`id, scan_id, release_id, source_url, source_page_key, source_kind, node_ids, link_kind, target, resolved_path, result, detail, checked_at, created_at`;
 
 function mapMeta(row: Record<string, unknown>): SeoMetaRecord {
   return {
@@ -67,6 +77,37 @@ function mapScan(row: Record<string, unknown>): SeoScanRecord {
     result: String(row.result) as SeoScanResult,
     detail:
       detail === null || detail === undefined ? null : toJson<Record<string, unknown>>(detail),
+  };
+}
+function toStringArray(value: unknown): readonly string[] {
+  const parsed = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
+  return Array.isArray(parsed) ? parsed.map((entry) => String(entry)) : [];
+}
+function mapOrigin(row: Record<string, unknown>): SeoApprovedOriginRecord {
+  return {
+    origin: String(row.origin),
+    createdAt: toNumber(row.created_at, "created_at"),
+    createdByUserId: nullableString(row.created_by_user_id),
+  };
+}
+function mapLinkFinding(row: Record<string, unknown>): SeoLinkFindingRecord {
+  const detail = row.detail;
+  return {
+    id: String(row.id),
+    scanId: String(row.scan_id),
+    releaseId: String(row.release_id),
+    sourceUrl: String(row.source_url),
+    sourcePageKey: String(row.source_page_key),
+    sourceKind: String(row.source_kind) as SeoLinkFindingRecord["sourceKind"],
+    nodeIds: toStringArray(row.node_ids),
+    linkKind: String(row.link_kind) as SeoLinkFindingRecord["linkKind"],
+    target: String(row.target),
+    resolvedPath: nullableString(row.resolved_path),
+    result: String(row.result) as SeoLinkResult,
+    detail:
+      detail === null || detail === undefined ? null : toJson<Record<string, unknown>>(detail),
+    checkedAt: toNumber(row.checked_at, "checked_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
   };
 }
 
@@ -179,6 +220,90 @@ export function createSeoOperations(dialect: DatabaseDialect, session: SeoSessio
         LIMIT 500
       `);
       return rows.map(mapScan);
+    },
+    async listApprovedOrigins(): Promise<readonly SeoApprovedOriginRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ORIGIN_COLUMNS} FROM seo_approved_origin ORDER BY origin ASC
+      `);
+      return rows.map(mapOrigin);
+    },
+    async replaceApprovedOrigins(input: {
+      origins: readonly string[];
+      createdByUserId: string | null;
+      at: number;
+    }): Promise<readonly SeoApprovedOriginRecord[]> {
+      await session.run(sql`DELETE FROM seo_approved_origin`);
+      for (const origin of input.origins) {
+        await session.run(sql`
+          INSERT INTO seo_approved_origin (origin, created_at, created_by_user_id)
+          VALUES (${origin}, ${input.at}, ${input.createdByUserId})
+        `);
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ORIGIN_COLUMNS} FROM seo_approved_origin ORDER BY origin ASC
+      `);
+      return rows.map(mapOrigin);
+    },
+    async insertLinkFindings(input: {
+      scanId: string;
+      releaseId: string;
+      checkedAt: number;
+      findings: readonly {
+        readonly sourceUrl: string;
+        readonly sourcePageKey: string;
+        readonly sourceKind: "page" | "menu";
+        readonly nodeIds: readonly string[];
+        readonly linkKind: "internal" | "external";
+        readonly target: string;
+        readonly resolvedPath: string | null;
+        readonly result: SeoLinkResult;
+        readonly detail: Record<string, unknown> | null;
+      }[];
+      at: number;
+    }): Promise<readonly SeoLinkFindingRecord[]> {
+      for (const finding of input.findings) {
+        const nodeIds = jsonValue(dialect, finding.nodeIds);
+        const detail = finding.detail === null ? null : jsonValue(dialect, finding.detail);
+        if (dialect === "postgres") {
+          await session.run(sql`
+            INSERT INTO seo_link_finding (
+              id, scan_id, release_id, source_url, source_page_key, source_kind, node_ids,
+              link_kind, target, resolved_path, result, detail, checked_at, created_at
+            ) VALUES (
+              ${newId()}, ${input.scanId}, ${input.releaseId}, ${finding.sourceUrl},
+              ${finding.sourcePageKey}, ${finding.sourceKind}, ${nodeIds},
+              ${finding.linkKind}, ${finding.target}, ${finding.resolvedPath}, ${finding.result},
+              ${detail}, ${input.checkedAt}, ${input.at}
+            ) ON CONFLICT (scan_id, source_url, target) DO NOTHING
+          `);
+        } else {
+          await session.run(sql`
+            INSERT OR IGNORE INTO seo_link_finding (
+              id, scan_id, release_id, source_url, source_page_key, source_kind, node_ids,
+              link_kind, target, resolved_path, result, detail, checked_at, created_at
+            ) VALUES (
+              ${newId()}, ${input.scanId}, ${input.releaseId}, ${finding.sourceUrl},
+              ${finding.sourcePageKey}, ${finding.sourceKind}, ${nodeIds},
+              ${finding.linkKind}, ${finding.target}, ${finding.resolvedPath}, ${finding.result},
+              ${detail}, ${input.checkedAt}, ${input.at}
+            )
+          `);
+        }
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${LINK_FINDING_COLUMNS} FROM seo_link_finding
+        WHERE scan_id = ${input.scanId}
+        ORDER BY source_url ASC, target ASC, id ASC
+      `);
+      return rows.map(mapLinkFinding);
+    },
+    async listLinkFindings(scanId: string): Promise<readonly SeoLinkFindingRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${LINK_FINDING_COLUMNS} FROM seo_link_finding
+        WHERE scan_id = ${scanId}
+        ORDER BY source_url ASC, target ASC, id ASC
+      `);
+      return rows.map(mapLinkFinding);
     },
   };
 }

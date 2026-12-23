@@ -748,7 +748,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       detail.backup.state === "captured" &&
         detail.backup.verifiedAt === null &&
         detail.backup.destinationRef === destinationRef &&
-        detail.backup.schemaVersion === "45" &&
+        detail.backup.schemaVersion === "46" &&
         detail.backup.recoveryKeyRef === "env:BACKUP_RECOVERY_KEY" &&
         detail.backup.manifestRef === `${destinationRef}/manifest.json` &&
         detail.backup.databaseDigest !== null &&
@@ -776,11 +776,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       manifest.manifestVersion === 1 &&
         manifest.backupId === backupId &&
         manifest.dialect === dialect &&
-        manifest.schemaVersion === "45" &&
+        manifest.schemaVersion === "46" &&
         manifest.recoveryKeyRef === "env:BACKUP_RECOVERY_KEY" &&
         manifest.database?.digest === detail.backup.databaseDigest &&
         manifest.database?.bytes === detail.backup.databaseBytes &&
-        (manifest.database?.schemaJournal?.length ?? 0) === 45 &&
+        (manifest.database?.schemaJournal?.length ?? 0) === 46 &&
         manifest.objects?.length === detail.objects.length &&
         manifest.counts?.installation === 1 &&
         manifest.counts?.asset === 1 &&
@@ -959,7 +959,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     check(
       pointer.backupId === backupId &&
         pointer.restoreId === restoreId &&
-        pointer.schemaVersion === "45" &&
+        pointer.schemaVersion === "46" &&
         typeof pointer.verifiedAt === "number" &&
         pointer.verifiedAt > 0,
       "verified backup manifest pointer mismatch",
@@ -1015,7 +1015,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const targetSchema = await targetInspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(targetSchema[0]?.schema_level) === 45, "target schema level mismatch");
+    check(Number(targetSchema[0]?.schema_level) === 46, "target schema level mismatch");
     pass(
       `M58.A ${dialect}: restore verified database/objects/configuration, marked backup proven and left target isolated with sends disabled`,
     );
@@ -1415,9 +1415,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const sourceSchema = await sourceInspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(sourceSchema[0]?.schema_level) === 45, "source schema 45 not recorded");
+    check(Number(sourceSchema[0]?.schema_level) === 46, "source schema 46 not recorded");
     pass(
-      `M58.A ${dialect}: restore lifecycle states, backup.verified outbox/audit counts, redaction and schema 45 verified`,
+      `M58.A ${dialect}: restore lifecycle states, backup.verified outbox/audit counts, redaction and schema 46 verified`,
     );
   } finally {
     await server.stop();

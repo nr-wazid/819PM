@@ -1397,6 +1397,66 @@ export const seoScan = sqliteTable(
   ],
 );
 
+export const seoApprovedOrigin = sqliteTable(
+  "seo_approved_origin",
+  {
+    origin: text("origin").primaryKey(),
+    createdAt: integer("created_at").notNull(),
+    createdByUserId: text("created_by_user_id"),
+  },
+  (table) => [index("seo_approved_origin_created_idx").on(table.createdAt)],
+);
+
+export const seoLinkFinding = sqliteTable(
+  "seo_link_finding",
+  {
+    id: text("id").primaryKey(),
+    scanId: text("scan_id").notNull(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    sourceUrl: text("source_url").notNull(),
+    sourcePageKey: text("source_page_key").notNull(),
+    sourceKind: text("source_kind").$type<"page" | "menu">().notNull(),
+    nodeIds: text("node_ids", { mode: "json" }).$type<string[]>().notNull(),
+    linkKind: text("link_kind").$type<"internal" | "external">().notNull(),
+    target: text("target").notNull(),
+    resolvedPath: text("resolved_path"),
+    result: text("result")
+      .$type<
+        | "ok"
+        | "redirected"
+        | "broken_internal"
+        | "broken_external"
+        | "unreachable_external"
+        | "unapproved_external"
+        | "not_checked"
+        | "unsafe_target"
+      >()
+      .notNull(),
+    detail: text("detail", { mode: "json" }).$type<Record<string, unknown>>(),
+    checkedAt: integer("checked_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("seo_link_finding_release_checked_idx").on(table.releaseId, table.checkedAt),
+    index("seo_link_finding_scan_idx").on(table.scanId),
+    uniqueIndex("seo_link_finding_scan_source_target_uq").on(
+      table.scanId,
+      table.sourceUrl,
+      table.target,
+    ),
+    check("seo_link_finding_source_kind_check", sql.raw("source_kind in ('page', 'menu')")),
+    check("seo_link_finding_link_kind_check", sql.raw("link_kind in ('internal', 'external')")),
+    check(
+      "seo_link_finding_result_check",
+      sql.raw(
+        "result in ('ok', 'redirected', 'broken_internal', 'broken_external', 'unreachable_external', 'unapproved_external', 'not_checked', 'unsafe_target')",
+      ),
+    ),
+  ],
+);
+
 export const crmContact = sqliteTable(
   "crm_contact",
   {

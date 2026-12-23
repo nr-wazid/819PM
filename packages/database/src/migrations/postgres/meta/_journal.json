@@ -316,6 +316,13 @@
       "when": 1798015646033,
       "tag": "0044_cms_migrations",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798017209746,
+      "tag": "0045_seo_links",
+      "breakpoints": true
     }
   ]
 }

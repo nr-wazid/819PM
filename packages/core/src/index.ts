@@ -195,6 +195,20 @@ export {
   encryptSecret,
 } from "./secrets";
 export {
+  classifyRawLink,
+  extractStudioLinks,
+  normalizeApprovedOrigin,
+  planExternalChecks,
+  resolveInternalLink,
+  SEO_MAX_EXTERNAL_CHECKS,
+  SEO_MAX_LINK_REFS_PER_SCAN,
+  type SeoClassifiedLink,
+  type SeoExternalCheckPlanEntry,
+  type SeoExtractedLink,
+  type SeoInternalResolution,
+  type SeoInternalRoute,
+} from "./seo-links";
+export {
   collectSiteAssetVersionIds,
   hashSitePassword,
   isDynamicSitePath,

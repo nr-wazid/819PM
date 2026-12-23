@@ -1153,6 +1153,7 @@ export async function runDueJobsOnce(
           mode: options.mode,
           now: clock.nowMs(),
           logger: options.logger,
+          appUrl: options.appUrl ?? process.env.APP_URL,
         });
       } catch (error) {
         status = await finalizeFailure({

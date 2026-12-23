@@ -1153,6 +1153,39 @@ export interface SeoScanRecord {
   readonly detail: Record<string, unknown> | null;
 }
 
+export type SeoLinkResult =
+  | "ok"
+  | "redirected"
+  | "broken_internal"
+  | "broken_external"
+  | "unreachable_external"
+  | "unapproved_external"
+  | "not_checked"
+  | "unsafe_target";
+
+export interface SeoApprovedOriginRecord {
+  readonly origin: string;
+  readonly createdAt: number;
+  readonly createdByUserId: string | null;
+}
+
+export interface SeoLinkFindingRecord {
+  readonly id: string;
+  readonly scanId: string;
+  readonly releaseId: string;
+  readonly sourceUrl: string;
+  readonly sourcePageKey: string;
+  readonly sourceKind: "page" | "menu";
+  readonly nodeIds: readonly string[];
+  readonly linkKind: "internal" | "external";
+  readonly target: string;
+  readonly resolvedPath: string | null;
+  readonly result: SeoLinkResult;
+  readonly detail: Record<string, unknown> | null;
+  readonly checkedAt: number;
+  readonly createdAt: number;
+}
+
 export interface SitePolicyRecord {
   revision: number;
   maintenance: boolean;
@@ -2289,6 +2322,30 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<readonly SeoScanRecord[]>;
     listScans(releaseId: string): Promise<readonly SeoScanRecord[]>;
+    listApprovedOrigins(): Promise<readonly SeoApprovedOriginRecord[]>;
+    replaceApprovedOrigins(input: {
+      origins: readonly string[];
+      createdByUserId: string | null;
+      at: number;
+    }): Promise<readonly SeoApprovedOriginRecord[]>;
+    insertLinkFindings(input: {
+      scanId: string;
+      releaseId: string;
+      checkedAt: number;
+      findings: readonly {
+        readonly sourceUrl: string;
+        readonly sourcePageKey: string;
+        readonly sourceKind: "page" | "menu";
+        readonly nodeIds: readonly string[];
+        readonly linkKind: "internal" | "external";
+        readonly target: string;
+        readonly resolvedPath: string | null;
+        readonly result: SeoLinkResult;
+        readonly detail: Record<string, unknown> | null;
+      }[];
+      at: number;
+    }): Promise<readonly SeoLinkFindingRecord[]>;
+    listLinkFindings(scanId: string): Promise<readonly SeoLinkFindingRecord[]>;
   };
   readonly siteAdmin: {
     listCookieCategories(): Promise<readonly SiteCookieCategoryRecord[]>;

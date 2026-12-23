@@ -3241,6 +3241,97 @@ export const seoDiagnosticsResponseSchema = z
   .strict();
 export type SeoDiagnosticsResponse = z.infer<typeof seoDiagnosticsResponseSchema>;
 
+export const seoApprovedOriginsResponseSchema = z
+  .object({
+    origins: z.array(z.string().min(1).max(300)),
+    maxExternalChecks: z.number().int().positive(),
+  })
+  .strict();
+export type SeoApprovedOriginsResponse = z.infer<typeof seoApprovedOriginsResponseSchema>;
+
+export const seoApprovedOriginsUpdateRequestSchema = z
+  .object({
+    origins: z.array(z.string().min(1).max(300)).max(50),
+  })
+  .strict();
+export type SeoApprovedOriginsUpdateRequest = z.infer<typeof seoApprovedOriginsUpdateRequestSchema>;
+
+export const seoLinkResultSchema = z.enum([
+  "ok",
+  "redirected",
+  "broken_internal",
+  "broken_external",
+  "unreachable_external",
+  "unapproved_external",
+  "not_checked",
+  "unsafe_target",
+]);
+export type SeoLinkResult = z.infer<typeof seoLinkResultSchema>;
+
+export const seoLinkFindingSchema = z
+  .object({
+    sourceUrl: z.string().min(1).max(500),
+    sourcePageKey: z.string().min(1).max(200),
+    sourceKind: z.enum(["page", "menu"]),
+    nodeIds: z.array(z.string().min(1)).min(1),
+    linkKind: z.enum(["internal", "external"]),
+    target: z.string().min(1).max(2000),
+    resolvedPath: z.string().min(1).max(500).nullable(),
+    result: seoLinkResultSchema,
+    detail: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .strict();
+export type SeoLinkFinding = z.infer<typeof seoLinkFindingSchema>;
+
+export const seoReferringPageSchema = z
+  .object({
+    sourceUrl: z.string().min(1).max(500),
+    sourcePageKey: z.string().min(1).max(200),
+    sourceKind: z.enum(["page", "menu"]),
+    nodeIds: z.array(z.string().min(1)).min(1),
+    linkKind: z.enum(["internal", "external"]),
+    result: seoLinkResultSchema,
+    detail: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .strict();
+export type SeoReferringPage = z.infer<typeof seoReferringPageSchema>;
+
+export const seoLinkIssueTargetSchema = z
+  .object({
+    target: z.string().min(1).max(2000),
+    resolvedPath: z.string().min(1).max(500).nullable(),
+    result: seoLinkResultSchema,
+    detail: z.record(z.string(), z.unknown()).nullable(),
+    referringPages: z.array(seoReferringPageSchema),
+  })
+  .strict();
+export type SeoLinkIssueTarget = z.infer<typeof seoLinkIssueTargetSchema>;
+
+export const seoLinksResponseSchema = z
+  .object({
+    releaseId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+    latestScanId: z.string().min(1).nullable(),
+    latestCheckedAt: z.number().int().nonnegative().nullable(),
+    findings: z.array(seoLinkFindingSchema),
+    issueTargets: z.array(seoLinkIssueTargetSchema),
+    summary: z
+      .object({
+        totalLinks: z.number().int().nonnegative(),
+        ok: z.number().int().nonnegative(),
+        redirected: z.number().int().nonnegative(),
+        brokenInternal: z.number().int().nonnegative(),
+        brokenExternal: z.number().int().nonnegative(),
+        unreachableExternal: z.number().int().nonnegative(),
+        unapprovedExternal: z.number().int().nonnegative(),
+        unsafeTarget: z.number().int().nonnegative(),
+        notChecked: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export type SeoLinksResponse = z.infer<typeof seoLinksResponseSchema>;
+
 export const searchScopeSchema = z.enum(["public", "staff"]);
 export type SearchScope = z.infer<typeof searchScopeSchema>;
 

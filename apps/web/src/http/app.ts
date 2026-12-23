@@ -281,7 +281,10 @@ import {
   searchScopeSchema,
   securityAlertListResponseSchema,
   securityAlertSchema,
+  seoApprovedOriginsResponseSchema,
+  seoApprovedOriginsUpdateRequestSchema,
   seoDiagnosticsResponseSchema,
+  seoLinksResponseSchema,
   seoMetaOverviewResponseSchema,
   seoMetaUpdateRequestSchema,
   seoMetaUpdateResponseSchema,
@@ -414,6 +417,7 @@ import {
   moduleProvidedActions,
   newId,
   nextScheduleOccurrence,
+  normalizeApprovedOrigin,
   normalizeDomainHostname,
   normalizeLocalPath,
   normalizeShortLinkSlug,
@@ -426,6 +430,7 @@ import {
   resolveContact,
   resolveLocalizedFields,
   resolveSiteLayoutChain,
+  SEO_MAX_EXTERNAL_CHECKS,
   type ScheduleRule,
   sha256HexBytes,
   shortLinkStatus,
@@ -21627,6 +21632,317 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(seoDiagnosticsResponseSchema.parse(result.diagnostics), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/seo/destinations", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const origins = await tx.seo.listApprovedOrigins();
+        return { kind: "ok" as const, origins: origins.map((entry) => entry.origin) };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage SEO destinations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        seoApprovedOriginsResponseSchema.parse({
+          origins: result.origins,
+          maxExternalChecks: SEO_MAX_EXTERNAL_CHECKS,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/seo/destinations", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = seoApprovedOriginsUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide up to 50 approved external origins.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const normalized = new Set<string>();
+    for (const raw of parsed.data.origins) {
+      const origin = normalizeApprovedOrigin(raw);
+      if (origin === null) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Each approved destination must be an http(s) origin without credentials or path.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      normalized.add(origin);
+    }
+    const origins = [...normalized].sort();
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const saved = await tx.seo.replaceApprovedOrigins({
+          origins,
+          createdByUserId: session.user.id,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "seo.destinations.updated",
+          targetKey: "seo_destinations",
+          outcome: "success",
+          change: { count: saved.length },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, origins: saved.map((entry) => entry.origin) };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage SEO destinations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        seoApprovedOriginsResponseSchema.parse({
+          origins: result.origins,
+          maxExternalChecks: SEO_MAX_EXTERNAL_CHECKS,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/seo/links", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        const scans = live.releaseId ? await tx.seo.listScans(live.releaseId) : [];
+        const latest = scans[0] ?? null;
+        const findings = latest ? await tx.seo.listLinkFindings(latest.scanId) : [];
+        const summary = {
+          totalLinks: findings.length,
+          ok: 0,
+          redirected: 0,
+          brokenInternal: 0,
+          brokenExternal: 0,
+          unreachableExternal: 0,
+          unapprovedExternal: 0,
+          unsafeTarget: 0,
+          notChecked: 0,
+        };
+        const issueGroups = new Map<
+          string,
+          {
+            target: string;
+            resolvedPath: string | null;
+            result: (typeof findings)[number]["result"];
+            detail: Record<string, unknown> | null;
+            referringPages: {
+              sourceUrl: string;
+              sourcePageKey: string;
+              sourceKind: "page" | "menu";
+              nodeIds: readonly string[];
+              linkKind: "internal" | "external";
+              result: (typeof findings)[number]["result"];
+              detail: Record<string, unknown> | null;
+            }[];
+          }
+        >();
+        for (const finding of findings) {
+          if (finding.result === "ok") summary.ok += 1;
+          else if (finding.result === "redirected") summary.redirected += 1;
+          else if (finding.result === "broken_internal") summary.brokenInternal += 1;
+          else if (finding.result === "broken_external") summary.brokenExternal += 1;
+          else if (finding.result === "unreachable_external") summary.unreachableExternal += 1;
+          else if (finding.result === "unapproved_external") summary.unapprovedExternal += 1;
+          else if (finding.result === "unsafe_target") summary.unsafeTarget += 1;
+          else summary.notChecked += 1;
+          if (finding.result === "ok" || finding.result === "redirected") continue;
+          const groupKey = `${finding.result}\u0000${finding.target}\u0000${finding.resolvedPath ?? ""}`;
+          let group = issueGroups.get(groupKey);
+          if (!group) {
+            group = {
+              target: finding.target,
+              resolvedPath: finding.resolvedPath,
+              result: finding.result,
+              detail: finding.detail,
+              referringPages: [],
+            };
+            issueGroups.set(groupKey, group);
+          }
+          group.referringPages.push({
+            sourceUrl: finding.sourceUrl,
+            sourcePageKey: finding.sourcePageKey,
+            sourceKind: finding.sourceKind,
+            nodeIds: [...finding.nodeIds],
+            linkKind: finding.linkKind,
+            result: finding.result,
+            detail: finding.detail,
+          });
+        }
+        const issueTargets = [...issueGroups.values()]
+          .map((group) => ({
+            ...group,
+            referringPages: [...group.referringPages].sort((a, b) =>
+              a.sourceUrl.localeCompare(b.sourceUrl),
+            ),
+          }))
+          .sort((a, b) => {
+            const targetDelta = a.target.localeCompare(b.target);
+            return targetDelta !== 0 ? targetDelta : a.result.localeCompare(b.result);
+          });
+        return {
+          kind: "ok" as const,
+          links: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            latestScanId: latest?.scanId ?? null,
+            latestCheckedAt: latest?.checkedAt ?? null,
+            findings: findings.map((finding) => ({
+              sourceUrl: finding.sourceUrl,
+              sourcePageKey: finding.sourcePageKey,
+              sourceKind: finding.sourceKind,
+              nodeIds: [...finding.nodeIds],
+              linkKind: finding.linkKind,
+              target: finding.target,
+              resolvedPath: finding.resolvedPath,
+              result: finding.result,
+              detail: finding.detail,
+            })),
+            issueTargets,
+            summary,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to SEO link diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(seoLinksResponseSchema.parse(result.links), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
