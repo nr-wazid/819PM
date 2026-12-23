@@ -456,6 +456,13 @@
       "when": 1798045001000,
       "tag": "0064_engagement",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798046001000,
+      "tag": "0065_offers",
+      "breakpoints": true
     }
   ]
 }

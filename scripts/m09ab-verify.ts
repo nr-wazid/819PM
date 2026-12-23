@@ -477,8 +477,8 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     );
     expectError(
       await createCreative(modalOne.id, { action: { type: "offer", offerId: "offer-1" } }),
-      400,
-      "ENGAGEMENT_ACTION_UNAVAILABLE",
+      404,
+      "OFFER_NOT_FOUND",
     );
     expectError(
       await createCreative(modalOne.id, { designRevisionId: "missing-design-revision" }),
@@ -1647,9 +1647,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 65, "schema 65 mismatch");
+    check(Number(schemaRow[0]?.schema_level) === 66, "schema 66 mismatch");
     pass(
-      `M09.B ${dialect}: load/delay/scroll/inactivity/click/exit triggers, UTM rule mismatch, analytics consent gate, session/visitor caps, cooldown, persistent-rule skip, link/missing action handling and paused placement/creative blocking verified; schema 65 verified`,
+      `M09.B ${dialect}: load/delay/scroll/inactivity/click/exit triggers, UTM rule mismatch, analytics consent gate, session/visitor caps, cooldown, persistent-rule skip, link/missing action handling and paused placement/creative blocking verified; schema 66 verified`,
     );
   } finally {
     await server.stop();

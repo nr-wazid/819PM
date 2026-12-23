@@ -1,0 +1,15 @@
+PASS M04-1 sqlite: real PNG uploaded, transformed to 256x171 WebP thumbnail in RustFS and fetched through admin/public routes
+PASS M04-2 sqlite: magic/size/header mismatches were rejected, released reservations and left the asset draft with no versions
+PASS M04.A sqlite: restricted visibility stays private and duplicate digests are stored separately per visibility class
+PASS M04-3 sqlite: partial transform objects and failed storage attempt recovered after worker restart with one ready variant per recipe
+PASS M04.A sqlite: replacing an asset created a second version and retained old bytes/variant with ordered ready events
+PASS M04.A sqlite: media audit/outbox traces match requests and redact titles, tags, bytes and content keys
+PASS M04.A sqlite: assets/versions/variants persisted across reload and reduced storage quota rejected new reservations
+PASS M04-1 postgres: real PNG uploaded, transformed to 256x171 WebP thumbnail in RustFS and fetched through admin/public routes
+PASS M04-2 postgres: magic/size/header mismatches were rejected, released reservations and left the asset draft with no versions
+PASS M04.A postgres: restricted visibility stays private and duplicate digests are stored separately per visibility class
+PASS M04-3 postgres: partial transform objects and failed storage attempt recovered after worker restart with one ready variant per recipe
+PASS M04.A postgres: replacing an asset created a second version and retained old bytes/variant with ordered ready events
+PASS M04.A postgres: media audit/outbox traces match requests and redact titles, tags, bytes and content keys
+PASS M04.A postgres: assets/versions/variants persisted across reload and reduced storage quota rejected new reservations
+M04.A checks passed

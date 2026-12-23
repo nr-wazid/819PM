@@ -92,6 +92,9 @@ export default function HomePage() {
           <a href="/engagement">Engagement preview page</a>
         </li>
         <li>
+          <a href="/admin/offers">Offers and promotions</a> · <a href="/offers">Public offers</a>
+        </li>
+        <li>
           <a href="/admin/backups">Backup and recovery</a>
         </li>
         <li>

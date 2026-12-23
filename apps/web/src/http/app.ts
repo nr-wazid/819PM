@@ -143,6 +143,19 @@ import {
   engagementPlacementUpdateRequestSchema,
   engagementPreviewRequestSchema,
   engagementPreviewResponseSchema,
+  offerConsumeRequestSchema,
+  offerConsumeResponseSchema,
+  offerCreateRequestSchema,
+  offerDetailResponseSchema,
+  offerListResponseSchema,
+  offerQuoteRequestSchema,
+  offerQuoteResponseSchema,
+  offerReleaseRequestSchema,
+  offerReleaseResponseSchema,
+  offerReservationResponseSchema,
+  offerReserveRequestSchema,
+  offerResponseSchema,
+  publicOfferListResponseSchema,
   bookingEmbedListResponseSchema,
   bookingEmbedRevokeResponseSchema,
   queueCallNextRequestSchema,
@@ -593,6 +606,8 @@ import {
   nextTaskOccurrence,
   normalizeApprovedOrigin,
   normalizeCrmChannelValue,
+  normalizeOfferCode,
+  normalizeOfferRuleInput,
   normalizeDomainHostname,
   normalizeLocalPath,
   normalizeShortLinkSlug,
@@ -650,6 +665,7 @@ import {
   type DesignRecord,
   type EngagementCreativeRecord,
   type EngagementPlacementState,
+  type OfferRecord,
   type DesignRevisionRecord,
   type DeveloperClientRecord,
   type FolderRecord,
@@ -736,6 +752,15 @@ import {
   requireBookingEmbed,
   slotToUtc,
 } from "../booking";
+import {
+  OfferError,
+  buildOfferQuote,
+  consumeOfferReservation,
+  offerToContract,
+  redemptionToContract,
+  releaseOfferReservation,
+  reserveOffer,
+} from "../offers";
 import {
   buildEngagementDecision,
   buildEngagementPreview,
@@ -41071,18 +41096,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
 
   const validateCreativeActionForAdmin = async (
     tx: UnitOfWorkContext,
-    action: { readonly type: string },
-    now: number,
+    action: { readonly type: string; readonly offerId?: string },
+    _now: number,
   ): Promise<void> => {
     if (action.type === "offer") {
-      throw new EngagementError(
-        "ENGAGEMENT_ACTION_UNAVAILABLE",
-        "Offer actions become available when the promotions module is installed.",
-        400,
-      );
+      const offer = action.offerId ? await tx.offers.getOffer(action.offerId) : null;
+      if (!offer) {
+        throw new EngagementError("OFFER_NOT_FOUND", "That offer does not exist.", 404);
+      }
     }
-    void tx;
-    void now;
   };
 
   const createCreativeInTransaction = async (
@@ -41862,6 +41884,520 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(engagementDismissResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  // M22.A · Offers, trusted-price quotes, reservations, consumption and release.
+  const offerAccess = async (runtime: AppRuntime, c: Context, ability: string) => {
+    const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) return { kind: "unauthenticated" as const };
+    return { kind: "session" as const, userId: session.user.id, ability };
+  };
+
+  const offerViewFor = async (
+    tx: UnitOfWorkContext,
+    offer: OfferRecord,
+    now: number,
+  ) => {
+    const activeReservations = await tx.offers.countActiveRedemptions(offer.id, now);
+    const consumedRedemptions = await tx.offers.countConsumedRedemptions(offer.id);
+    const remainingTotal =
+      offer.totalLimit === null ? null : Math.max(0, offer.totalLimit - activeReservations);
+    return {
+      ...offerToContract(offer, now),
+      usage: { activeReservations, consumedRedemptions, remainingTotal },
+    };
+  };
+
+  app.post("/offers", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = offerCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check offer code, kind, amount, currency, rule, window and limits.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.manage");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const code = normalizeOfferCode(parsed.data.code);
+      if (code === null) {
+        return sendError(c, 400, "OFFER_INVALID_RULE", "Offer code must use 3-40 uppercase letters, digits, hyphens or underscores.");
+      }
+      const ruleResult = normalizeOfferRuleInput(parsed.data.rule ?? {});
+      if (!ruleResult.ok) return sendError(c, 400, "OFFER_INVALID_RULE", ruleResult.message);
+      if (parsed.data.ends <= parsed.data.starts) {
+        return sendError(c, 400, "OFFER_INVALID_RULE", "Offer end must be later than start.");
+      }
+      if (parsed.data.kind === "percent" && parsed.data.amount > 10_000) {
+        return sendError(c, 400, "OFFER_INVALID_RULE", "Percent offers use basis points up to 10000.");
+      }
+      if (parsed.data.kind === "fixed" && parsed.data.currency === undefined) {
+        return sendError(c, 400, "OFFER_INVALID_RULE", "Fixed offers require a currency.");
+      }
+      const currency = parsed.data.currency?.toUpperCase() ?? null;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "offers.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.offers.getOfferByCode(code);
+        if (existing) return { kind: "conflict" as const };
+        const offer = await tx.offers.createOffer({
+          code,
+          kind: parsed.data.kind,
+          amount: parsed.data.amount,
+          currency,
+          rule: {
+            services: ruleResult.rule.services,
+            minSubtotal: ruleResult.rule.minSubtotal,
+            minQuantity: ruleResult.rule.minQuantity,
+            reservationMinutes: ruleResult.rule.reservationMinutes,
+          },
+          starts: parsed.data.starts,
+          ends: parsed.data.ends,
+          totalLimit: parsed.data.totalLimit ?? null,
+          personLimit: parsed.data.personLimit ?? null,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "offer.created",
+          targetKey: `offer:${offer.id}`,
+          outcome: "success",
+          change: {
+            offerId: offer.id,
+            code: offer.code,
+            kind: offer.kind,
+            amount: offer.amount,
+            currency: offer.currency,
+            starts: offer.starts,
+            ends: offer.ends,
+            totalLimit: offer.totalLimit,
+            personLimit: offer.personLimit,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          offer: await offerViewFor(tx, offer, at),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage offers.");
+      if (result.kind === "conflict") return sendError(c, 409, "OFFER_CODE_CONFLICT", "That offer code already exists.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(offerResponseSchema.parse({ offer: result.offer }), 201);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/offers", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.manage");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "offers.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const offers = await tx.offers.listOffers();
+        const views = [];
+        for (const offer of offers) views.push(await offerViewFor(tx, offer, at));
+        return { kind: "ok" as const, offers: views };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage offers.");
+      return c.json(offerListResponseSchema.parse({ offers: result.offers }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/offers/quote", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = offerQuoteRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check basket items (serviceId, locationId, quantity) and optional code.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.reserve");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "offers.reserve",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const quote = await buildOfferQuote(tx, {
+            items: parsed.data.items,
+            ...(parsed.data.code ? { code: parsed.data.code } : {}),
+            now: at,
+          });
+          return { kind: "ok" as const, quote };
+        });
+      } catch (error) {
+        if (error instanceof OfferError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to reserve offers.");
+      return c.json(offerQuoteResponseSchema.parse(result.quote), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/offers/reservations/:id/consume", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = offerConsumeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide orderKey and optional pricingVersion.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.reserve");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "offers.reserve",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          return consumeOfferReservation(tx, {
+            redemptionId: c.req.param("id"),
+            orderKey: parsed.data.orderKey,
+            ...(parsed.data.pricingVersion ? { pricingVersion: parsed.data.pricingVersion } : {}),
+            actorKey: `user:${auth.userId}`,
+            traceId,
+            now: at,
+          });
+        });
+      } catch (error) {
+        if (error instanceof OfferError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to reserve offers.");
+      if (result.kind === "error") return sendError(c, result.status, result.code, result.message);
+      if (result.kind === "expired") {
+        return sendError(c, 409, "OFFER_RESERVATION_EXPIRED", "That offer reservation has expired.");
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        offerConsumeResponseSchema.parse({
+          redemptionId: result.redemption.id,
+          offerId: result.redemption.offerId,
+          orderKey: result.redemption.orderKey,
+          discount: result.redemption.discount,
+          currency: result.redemption.currency,
+          state: "consumed",
+          consumedAt: result.redemption.consumedAt ?? at,
+          replayed: result.replayed,
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/offers/reservations/:id/release", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = offerReleaseRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide orderKey.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.reserve");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "offers.reserve",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          return releaseOfferReservation(tx, {
+            redemptionId: c.req.param("id"),
+            orderKey: parsed.data.orderKey,
+            actorKey: `user:${auth.userId}`,
+            traceId,
+            now: at,
+          });
+        });
+      } catch (error) {
+        if (error instanceof OfferError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to reserve offers.");
+      if (result.kind === "error") return sendError(c, result.status, result.code, result.message);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        offerReleaseResponseSchema.parse({
+          redemptionId: result.redemption.id,
+          offerId: result.redemption.offerId,
+          orderKey: result.redemption.orderKey,
+          state: result.redemption.state,
+          releasedAt: result.redemption.releasedAt,
+          replayed: result.replayed,
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/offers/:id/reservations", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = offerReserveRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check orderKey, pricingVersion, items and optional customerKey.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.reserve");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "offers.reserve",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          return reserveOffer(tx, {
+            offerId: c.req.param("id"),
+            orderKey: parsed.data.orderKey,
+            pricingVersion: parsed.data.pricingVersion,
+            customerKey: parsed.data.customerKey ?? `user:${auth.userId}`,
+            items: parsed.data.items,
+            actorKey: `user:${auth.userId}`,
+            traceId,
+            now: at,
+          });
+        });
+      } catch (error) {
+        if (error instanceof OfferError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to reserve offers.");
+      if (result.kind === "error") return sendError(c, result.status, result.code, result.message);
+      const reservation = result.reservation;
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        offerReservationResponseSchema.parse({
+          reservationId: reservation.id,
+          offerId: reservation.offerId,
+          discount: reservation.discount,
+          until: reservation.until,
+          state: reservation.state,
+          currency: reservation.currency,
+          orderKey: reservation.orderKey,
+          pricingVersion: reservation.pricingVersion,
+          subtotal: reservation.subtotal,
+          replayed: result.kind === "replayed",
+        }),
+        result.kind === "created" ? 201 : 200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/offers/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.manage");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "offers.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const offer = await tx.offers.getOffer(c.req.param("id"));
+        if (!offer) return { kind: "missing" as const };
+        const redemptions = await tx.offers.listRedemptions(offer.id);
+        return {
+          kind: "ok" as const,
+          offer: await offerViewFor(tx, offer, at),
+          redemptions: redemptions.map(redemptionToContract),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage offers.");
+      if (result.kind === "missing") return sendError(c, 404, "OFFER_NOT_FOUND", "That offer does not exist.");
+      return c.json(
+        offerDetailResponseSchema.parse({ offer: result.offer, redemptions: result.redemptions }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/offers/:id/archive", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await offerAccess(runtime, c, "offers.manage");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "offers.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.offers.getOfferForUpdate(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const offer =
+          existing.archivedAt !== null
+            ? existing
+            : await tx.offers.archiveOffer({ id: existing.id, at });
+        if (!offer) return { kind: "missing" as const };
+        if (existing.archivedAt === null) {
+          await tx.audit.append({
+            actorKey: `user:${auth.userId}`,
+            action: "offer.archived",
+            targetKey: `offer:${offer.id}`,
+            outcome: "success",
+            change: { offerId: offer.id, code: offer.code, archivedAt: offer.archivedAt },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, offer: await offerViewFor(tx, offer, at) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage offers.");
+      if (result.kind === "missing") return sendError(c, 404, "OFFER_NOT_FOUND", "That offer does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(offerResponseSchema.parse({ offer: result.offer }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+
+  app.get("/public/offers", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const offers = await tx.offers.listOffers();
+        return offers
+          .map((offer) => offerToContract(offer, at))
+          .filter((offer) => offer.state === "active")
+          .map((offer) => ({
+            id: offer.id,
+            code: offer.code,
+            kind: offer.kind,
+            amount: offer.amount,
+            currency: offer.currency,
+            rule: {
+              services: [...offer.rule.services],
+              minSubtotal: offer.rule.minSubtotal,
+              minQuantity: offer.rule.minQuantity,
+            },
+            starts: offer.starts,
+            ends: offer.ends,
+          }));
+      });
+      return c.json(publicOfferListResponseSchema.parse({ offers: result }), 200);
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }

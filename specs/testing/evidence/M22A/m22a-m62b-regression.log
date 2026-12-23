@@ -1,0 +1,7 @@
+PASS M62.B scripts/cookies sqlite: unapproved enable rejected; admin approval+enable; anonymous/privileged/reserved/declined returned none; analytics grant and marketing grant/decline gated per category
+PASS M62.B legal pages sqlite: version 2 latest public, version 1 retained, fr fell back to en, missing/unknown legal kinds rejected; audit redaction and DB rows verified
+PASS M62.B sqlite: legal version 2, declined analytics suppression and granted marketing scope persisted after restart
+PASS M62.B scripts/cookies postgres: unapproved enable rejected; admin approval+enable; anonymous/privileged/reserved/declined returned none; analytics grant and marketing grant/decline gated per category
+PASS M62.B legal pages postgres: version 2 latest public, version 1 retained, fr fell back to en, missing/unknown legal kinds rejected; audit redaction and DB rows verified
+PASS M62.B postgres: legal version 2, declined analytics suppression and granted marketing scope persisted after restart
+M62.B checks passed

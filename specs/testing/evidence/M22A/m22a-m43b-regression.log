@@ -1,0 +1,15 @@
+PASS M43.B sqlite: verified branded domains listed and UTM presets validated, scoped, created, updated, conflict-checked and deleted
+PASS M43.B sqlite: branded-domain links copied preset UTM, default links kept app URL, QR payloads/scans matched and public scans redirected without cookies
+PASS M43.B sqlite: consent-gated branded scan recorded one hashed same-day touch and one link.followed event; repeat and declined scans stored nothing while still redirecting
+PASS M43.B sqlite: domain/preset edits warned, kept QR rows stable, cleared domain back to app URL and rejected invalid/conflicting/missing updates
+PASS M43.B sqlite: SVG and lossless PNG exports matched the branded payload at 256 mobile and 1024 print widths, stayed deterministic/scoped and created no QR rows
+PASS M43.B sqlite: link/preset/QR/touch/outbox/audit counts, domain/preset rows, redaction and schema 66 verified
+PASS M43.B sqlite: verified domains, UTM preset, branded/default links, QR payload/export hash and touch state persisted after restart
+PASS M43.B postgres: verified branded domains listed and UTM presets validated, scoped, created, updated, conflict-checked and deleted
+PASS M43.B postgres: branded-domain links copied preset UTM, default links kept app URL, QR payloads/scans matched and public scans redirected without cookies
+PASS M43.B postgres: consent-gated branded scan recorded one hashed same-day touch and one link.followed event; repeat and declined scans stored nothing while still redirecting
+PASS M43.B postgres: domain/preset edits warned, kept QR rows stable, cleared domain back to app URL and rejected invalid/conflicting/missing updates
+PASS M43.B postgres: SVG and lossless PNG exports matched the branded payload at 256 mobile and 1024 print widths, stayed deterministic/scoped and created no QR rows
+PASS M43.B postgres: link/preset/QR/touch/outbox/audit counts, domain/preset rows, redaction and schema 66 verified
+PASS M43.B postgres: verified domains, UTM preset, branded/default links, QR payload/export hash and touch state persisted after restart
+M43.B checks passed

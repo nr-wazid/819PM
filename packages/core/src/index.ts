@@ -193,6 +193,7 @@ export {
   type ObjectStorageConfig,
   ObjectStorageError,
 } from "./object-storage";
+export * from "./offers";
 export {
   applyContactFieldMasks,
   type ContactFieldMaskRule,

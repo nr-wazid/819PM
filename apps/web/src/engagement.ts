@@ -205,7 +205,11 @@ export async function resolveEngagementAction(
     return { ok: true, url: query.length > 0 ? `/book?${query}` : "/book" };
   }
   if (action.type === "offer") {
-    return { ok: false, reason: "action_unavailable" };
+    const offer = await tx.offers.getOffer(action.offerId);
+    if (!offer || offer.archivedAt !== null || now < offer.starts || now >= offer.ends) {
+      return { ok: false, reason: "action_unavailable" };
+    }
+    return { ok: true, url: `/offers?offer=${encodeURIComponent(offer.code)}` };
   }
   return { ok: false, reason: "action_unavailable" };
 }

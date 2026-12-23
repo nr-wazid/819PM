@@ -273,6 +273,18 @@ export const apiErrorCodeSchema = z.enum([
   "ENGAGEMENT_ACTION_UNAVAILABLE",
   "ENGAGEMENT_NOT_ELIGIBLE",
   "ENGAGEMENT_EXPOSURE_NOT_FOUND",
+  "OFFER_NOT_FOUND",
+  "OFFER_CODE_CONFLICT",
+  "OFFER_INVALID_RULE",
+  "OFFER_NOT_ELIGIBLE",
+  "OFFER_LIMIT_REACHED",
+  "OFFER_PERSON_LIMIT_REACHED",
+  "OFFER_ORDER_CONFLICT",
+  "OFFER_RESERVATION_NOT_FOUND",
+  "OFFER_RESERVATION_EXPIRED",
+  "OFFER_RESERVATION_CONSUMED",
+  "OFFER_RESERVATION_RELEASED",
+  "OFFER_PRICE_UNAVAILABLE",
   "QUEUE_TICKET_NOT_FOUND",
   "QUEUE_TICKET_NOT_CALLABLE",
   "QUEUE_VERSION_CONFLICT",
@@ -9134,3 +9146,237 @@ export type EngagementPreviewResponse = z.infer<typeof engagementPreviewResponse
 export type EngagementCandidatesResponse = z.infer<typeof engagementCandidatesResponseSchema>;
 export type EngagementDisplayResponse = z.infer<typeof engagementDisplayResponseSchema>;
 export type EngagementDismissResponse = z.infer<typeof engagementDismissResponseSchema>;
+
+export const offerKindSchema = z.enum(["percent", "fixed"]);
+export type OfferKind = z.infer<typeof offerKindSchema>;
+export const offerStateSchema = z.enum(["scheduled", "active", "expired", "archived"]);
+export type OfferState = z.infer<typeof offerStateSchema>;
+export const offerRuleSchema = z
+  .object({
+    services: z.array(z.string().min(1).max(120)).max(100).default([]),
+    minSubtotal: z.number().int().min(0).max(1_000_000_000).default(0),
+    minQuantity: z.number().int().min(1).max(10_000).default(1),
+    reservationMinutes: z.number().int().min(1).max(120).default(15),
+  })
+  .strict();
+export type OfferRule = z.infer<typeof offerRuleSchema>;
+const offerRuleInputSchema = z
+  .object({
+    services: z.array(z.string().trim().min(1).max(120)).max(100).optional(),
+    minSubtotal: z.number().int().min(0).max(1_000_000_000).optional(),
+    minQuantity: z.number().int().min(1).max(10_000).optional(),
+    reservationMinutes: z.number().int().min(1).max(120).optional(),
+  })
+  .strict();
+export const offerSchema = z
+  .object({
+    id: z.string().min(1),
+    code: z.string().min(3).max(40),
+    kind: offerKindSchema,
+    amount: z.number().int().positive(),
+    currency: z.string().length(3).nullable(),
+    rule: offerRuleSchema,
+    starts: z.number().int().nonnegative(),
+    ends: z.number().int().nonnegative(),
+    totalLimit: z.number().int().positive().nullable(),
+    personLimit: z.number().int().positive().nullable(),
+    archivedAt: z.number().int().nonnegative().nullable(),
+    state: offerStateSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Offer = z.infer<typeof offerSchema>;
+export const offerUsageSchema = z
+  .object({
+    activeReservations: z.number().int().nonnegative(),
+    consumedRedemptions: z.number().int().nonnegative(),
+    remainingTotal: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export const offerViewSchema = offerSchema.extend({ usage: offerUsageSchema }).strict();
+export type OfferView = z.infer<typeof offerViewSchema>;
+export const offerCreateRequestSchema = z
+  .object({
+    code: z.string().trim().min(3).max(40),
+    kind: offerKindSchema,
+    amount: z.number().int().positive().max(1_000_000_000),
+    currency: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z]{3}$/)
+      .optional(),
+    rule: offerRuleInputSchema.optional(),
+    starts: z.number().int().nonnegative(),
+    ends: z.number().int().nonnegative(),
+    totalLimit: z.number().int().positive().max(1_000_000_000).optional(),
+    personLimit: z.number().int().positive().max(1_000_000_000).optional(),
+  })
+  .strict();
+export const offerResponseSchema = z.object({ offer: offerViewSchema }).strict();
+export type OfferResponse = z.infer<typeof offerResponseSchema>;
+export const offerListResponseSchema = z.object({ offers: z.array(offerViewSchema) }).strict();
+export type OfferListResponse = z.infer<typeof offerListResponseSchema>;
+export const offerRedemptionStateSchema = z.enum(["reserved", "consumed", "released", "expired"]);
+export type OfferRedemptionState = z.infer<typeof offerRedemptionStateSchema>;
+export const offerRedemptionSchema = z
+  .object({
+    id: z.string().min(1),
+    offerId: z.string().min(1),
+    orderKey: z.string().min(1),
+    pricingVersion: z.string().min(1),
+    subtotal: z.number().int().nonnegative(),
+    discount: z.number().int().nonnegative(),
+    currency: z.string().length(3),
+    state: offerRedemptionStateSchema,
+    until: z.number().int().nonnegative(),
+    consumedAt: z.number().int().nonnegative().nullable(),
+    releasedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type OfferRedemption = z.infer<typeof offerRedemptionSchema>;
+export const offerDetailResponseSchema = z
+  .object({ offer: offerViewSchema, redemptions: z.array(offerRedemptionSchema) })
+  .strict();
+export type OfferDetailResponse = z.infer<typeof offerDetailResponseSchema>;
+export const offerBasketItemSchema = z
+  .object({
+    serviceId: z.string().min(1).max(120),
+    locationId: z.string().min(1).max(120),
+    quantity: z.number().int().min(1).max(100),
+  })
+  .strict();
+export const offerQuoteRequestSchema = z
+  .object({
+    items: z.array(offerBasketItemSchema).min(1).max(50),
+    code: z.string().trim().min(3).max(40).optional(),
+  })
+  .strict();
+export const offerQuoteOptionSchema = z
+  .object({
+    offerId: z.string().min(1),
+    code: z.string().min(1),
+    kind: offerKindSchema,
+    amount: z.number().int().positive(),
+    discount: z.number().int().nonnegative(),
+    currency: z.string().length(3),
+    subtotal: z.number().int().nonnegative(),
+    eligibleSubtotal: z.number().int().nonnegative(),
+    eligibleQuantity: z.number().int().nonnegative(),
+    starts: z.number().int().nonnegative(),
+    ends: z.number().int().nonnegative(),
+  })
+  .strict();
+export const offerQuoteResponseSchema = z
+  .object({
+    basket: z
+      .object({
+        lines: z.array(
+          z
+            .object({
+              serviceId: z.string().min(1),
+              locationId: z.string().min(1),
+              quantity: z.number().int().positive(),
+              unitAmount: z.number().int().nonnegative(),
+              lineTotal: z.number().int().nonnegative(),
+            })
+            .strict(),
+        ),
+        subtotal: z.number().int().nonnegative(),
+        currency: z.string().length(3),
+      })
+      .strict(),
+    best: offerQuoteOptionSchema.nullable(),
+    eligible: z.array(offerQuoteOptionSchema),
+    exclusions: z.array(
+      z
+        .object({
+          offerId: z.string().min(1),
+          code: z.string().min(1),
+          reason: z.string().min(1),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type OfferQuoteResponse = z.infer<typeof offerQuoteResponseSchema>;
+export const offerReserveRequestSchema = z
+  .object({
+    orderKey: z.string().trim().min(8).max(120),
+    pricingVersion: z.string().trim().min(1).max(120),
+    customerKey: z.string().trim().min(1).max(160).optional(),
+    items: z.array(offerBasketItemSchema).min(1).max(50),
+  })
+  .strict();
+export const offerReservationResponseSchema = z
+  .object({
+    reservationId: z.string().min(1),
+    offerId: z.string().min(1),
+    discount: z.number().int().nonnegative(),
+    until: z.number().int().nonnegative(),
+    state: offerRedemptionStateSchema,
+    currency: z.string().length(3),
+    orderKey: z.string().min(1),
+    pricingVersion: z.string().min(1),
+    subtotal: z.number().int().nonnegative(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export type OfferReservationResponse = z.infer<typeof offerReservationResponseSchema>;
+export const offerConsumeRequestSchema = z
+  .object({
+    orderKey: z.string().trim().min(8).max(120),
+    pricingVersion: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+export const offerConsumeResponseSchema = z
+  .object({
+    redemptionId: z.string().min(1),
+    offerId: z.string().min(1),
+    orderKey: z.string().min(1),
+    discount: z.number().int().nonnegative(),
+    currency: z.string().length(3),
+    state: z.literal("consumed"),
+    consumedAt: z.number().int().nonnegative(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export const offerReleaseRequestSchema = z
+  .object({ orderKey: z.string().trim().min(8).max(120) })
+  .strict();
+export const offerReleaseResponseSchema = z
+  .object({
+    redemptionId: z.string().min(1),
+    offerId: z.string().min(1),
+    orderKey: z.string().min(1),
+    state: offerRedemptionStateSchema,
+    releasedAt: z.number().int().nonnegative().nullable(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export const publicOfferRuleSchema = z
+  .object({
+    services: z.array(z.string().min(1)).max(100),
+    minSubtotal: z.number().int().nonnegative(),
+    minQuantity: z.number().int().positive(),
+  })
+  .strict();
+export const publicOfferSchema = z
+  .object({
+    id: z.string().min(1),
+    code: z.string().min(1),
+    kind: offerKindSchema,
+    amount: z.number().int().positive(),
+    currency: z.string().length(3).nullable(),
+    rule: publicOfferRuleSchema,
+    starts: z.number().int().nonnegative(),
+    ends: z.number().int().nonnegative(),
+  })
+  .strict();
+export const publicOfferListResponseSchema = z
+  .object({ offers: z.array(publicOfferSchema) })
+  .strict();

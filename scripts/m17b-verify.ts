@@ -897,11 +897,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     check(
       Number(finalCounts[0]?.series) === 2 &&
         Number(finalCounts[0]?.bookings) === 4 &&
-        Number(schemaRow[0]?.schema_level) === 65,
+        Number(schemaRow[0]?.schema_level) === 66,
       `final counts/schema mismatch: ${JSON.stringify({ finalCounts, schemaRow })}`,
     );
     pass(
-      `M17.B-3 ${dialect}: partial selected set/stale digest/conflicting seats=2 commits rejected atomically; full reviewed set created series, 2 bookings/holds/allocations/history/audits/outbox and one contact activity with redacted audit; newly previewed reduced finite set committed one more booking; schema 65 preserved`,
+      `M17.B-3 ${dialect}: partial selected set/stale digest/conflicting seats=2 commits rejected atomically; full reviewed set created series, 2 bookings/holds/allocations/history/audits/outbox and one contact activity with redacted audit; newly previewed reduced finite set committed one more booking; schema 66 preserved`,
     );
   } finally {
     await server.stop();

@@ -319,6 +319,42 @@ export interface SnapshotInspection {
   readonly configVersions: Readonly<Record<string, unknown>>;
 }
 
+export type OfferKind = "percent" | "fixed";
+export type OfferRedemptionState = "reserved" | "consumed" | "released" | "expired";
+export interface OfferRecord {
+  readonly id: string;
+  readonly code: string;
+  readonly kind: OfferKind;
+  readonly amount: number;
+  readonly currency: string | null;
+  readonly rule: Record<string, unknown>;
+  readonly starts: number;
+  readonly ends: number;
+  readonly totalLimit: number | null;
+  readonly personLimit: number | null;
+  readonly archivedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface OfferRedemptionRecord {
+  readonly id: string;
+  readonly offerId: string;
+  readonly orderKey: string;
+  readonly customerKey: string;
+  readonly pricingVersion: string;
+  readonly subtotal: number;
+  readonly discount: number;
+  readonly currency: string;
+  readonly state: OfferRedemptionState;
+  readonly until: number;
+  readonly consumedAt: number | null;
+  readonly releasedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export type EngagementPlacementKind =
   | "banner"
   | "inline"
@@ -4860,6 +4896,53 @@ export interface UnitOfWorkContext {
       exposureId: string;
       at: number;
     }): Promise<EngagementDisplayRecord>;
+  };
+  readonly offers: {
+    createOffer(input: {
+      code: string;
+      kind: OfferKind;
+      amount: number;
+      currency: string | null;
+      rule: Record<string, unknown>;
+      starts: number;
+      ends: number;
+      totalLimit: number | null;
+      personLimit: number | null;
+      at: number;
+    }): Promise<OfferRecord>;
+    getOffer(id: string): Promise<OfferRecord | null>;
+    getOfferForUpdate(id: string): Promise<OfferRecord | null>;
+    getOfferByCode(code: string): Promise<OfferRecord | null>;
+    listOffers(): Promise<readonly OfferRecord[]>;
+    archiveOffer(input: { id: string; at: number }): Promise<OfferRecord | null>;
+    createRedemption(input: {
+      offerId: string;
+      orderKey: string;
+      customerKey: string;
+      pricingVersion: string;
+      subtotal: number;
+      discount: number;
+      currency: string;
+      until: number;
+      at: number;
+    }): Promise<OfferRedemptionRecord>;
+    getRedemption(id: string): Promise<OfferRedemptionRecord | null>;
+    getRedemptionForUpdate(id: string): Promise<OfferRedemptionRecord | null>;
+    getRedemptionByOfferOrder(
+      offerId: string,
+      orderKey: string,
+    ): Promise<OfferRedemptionRecord | null>;
+    listRedemptions(offerId: string): Promise<readonly OfferRedemptionRecord[]>;
+    countActiveRedemptions(offerId: string, now: number): Promise<number>;
+    countActiveRedemptionsForCustomer(
+      offerId: string,
+      customerKey: string,
+      now: number,
+    ): Promise<number>;
+    countConsumedRedemptions(offerId: string): Promise<number>;
+    consumeRedemption(input: { id: string; at: number }): Promise<OfferRedemptionRecord | null>;
+    releaseRedemption(input: { id: string; at: number }): Promise<OfferRedemptionRecord | null>;
+    expireRedemption(input: { id: string; at: number }): Promise<OfferRedemptionRecord | null>;
   };
   readonly backup: {
     createBackup(input: {

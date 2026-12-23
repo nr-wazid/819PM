@@ -1009,11 +1009,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "SELECT schema_level FROM installation LIMIT 1",
     );
     check(
-      Number(metaRows[0]?.count) === 1 && Number(schemaRow[0]?.schema_level) === 65,
-      "seo_meta or schema level 65 mismatch",
+      Number(metaRows[0]?.count) === 1 && Number(schemaRow[0]?.schema_level) === 66,
+      "seo_meta or schema level 66 mismatch",
     );
     pass(
-      `M06.C ${dialect}: provider state rows, redacted audit/outbox revisions and sequence numbers, read-only preview calls and schema 65 verified`,
+      `M06.C ${dialect}: provider state rows, redacted audit/outbox revisions and sequence numbers, read-only preview calls and schema 66 verified`,
     );
 
     // Restart persistence.

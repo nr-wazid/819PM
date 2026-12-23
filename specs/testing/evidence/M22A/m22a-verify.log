@@ -1,0 +1,12 @@
+$ bun scripts/m22a-verify.ts
+PASS M22.A-1 sqlite: offers.manage/reserve rules and auth, admin/public pages/nav, code/rule/window/currency validation, unique code conflict, offer persistence and audit verified
+PASS M22.A-1b sqlite: trusted catalog basket, 12.5% half-up rounding of 999 to 125, code/service/min-quantity/min-subtotal/currency exclusions, best offer selection, unavailable/null prices and strict client-price rejection verified
+PASS M22.A-2 sqlite: concurrent final-use claims left exactly one reservation; consume emitted one offer.redeemed event and replay returned the same redemption without charging quota twice
+PASS M22.A-3 sqlite: per-customer limit and orderKey/pricing idempotency, explicit release restoring capacity, consume/release conflicts and expired hold restoring capacity once verified
+PASS M22.A-4 sqlite: archive preserved redemption history, blocked new quotes/reservations, allowed existing settlement, and engagement offer action routed only for active offer; schema 66 verified
+PASS M22.A-1 postgres: offers.manage/reserve rules and auth, admin/public pages/nav, code/rule/window/currency validation, unique code conflict, offer persistence and audit verified
+PASS M22.A-1b postgres: trusted catalog basket, 12.5% half-up rounding of 999 to 125, code/service/min-quantity/min-subtotal/currency exclusions, best offer selection, unavailable/null prices and strict client-price rejection verified
+PASS M22.A-2 postgres: concurrent final-use claims left exactly one reservation; consume emitted one offer.redeemed event and replay returned the same redemption without charging quota twice
+PASS M22.A-3 postgres: per-customer limit and orderKey/pricing idempotency, explicit release restoring capacity, consume/release conflicts and expired hold restoring capacity once verified
+PASS M22.A-4 postgres: archive preserved redemption history, blocked new quotes/reservations, allowed existing settlement, and engagement offer action routed only for active offer; schema 66 verified
+M22.A checks passed

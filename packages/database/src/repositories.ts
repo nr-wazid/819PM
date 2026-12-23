@@ -42,6 +42,7 @@ import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNavigationOperations } from "./navigation-ops";
 import { createNotificationOperations } from "./notifications-ops";
+import { createOfferOperations } from "./offer-ops";
 import { createPortalOperations } from "./portal-ops";
 import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
@@ -1446,6 +1447,7 @@ export function createUnitOfWorkContext(
     crm: createCrmOperations(dialect, session),
     links: createLinkOperations(dialect, session),
     engagement: createEngagementOperations(dialect, session),
+    offers: createOfferOperations(dialect, session),
     backup: createBackupOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };
