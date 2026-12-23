@@ -1,0 +1,322 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+interface PresetPage {
+  pageKey: string;
+  title: string;
+  templateKeys: string[];
+}
+
+interface PresetTemplate {
+  key: string;
+  title: string;
+  purpose: string;
+  industry: string;
+  rights: string;
+}
+
+interface PresetSummary {
+  key: string;
+  number: number;
+  title: string;
+  description: string;
+  modules: {
+    required: string[];
+    setupQuestions?: Array<{ key: string; question: string }>;
+  };
+  vocabulary: Record<string, string | null>;
+  templates: PresetTemplate[];
+  pages: PresetPage[];
+  defaults: {
+    booking: { enabled: boolean; hidden: boolean };
+    vocabulary: Record<string, string | null>;
+  };
+  conflicts: Array<{ key: string; kind: "page" | "template" | "collection"; label: string }>;
+}
+
+interface ApplyDiff {
+  presetKey: string;
+  version: number;
+  modules: { activated: string[]; alreadyActive: string[] };
+  collections: { created: string[]; preserved: string[] };
+  templates: {
+    created: string[];
+    preserved: string[];
+    replaced: string[];
+    skipped: string[];
+  };
+  pages: Array<{
+    pageKey: string;
+    designId: string | null;
+    status: string;
+    revisionIds: string[];
+    templateKeys: string[];
+  }>;
+  conflicts: Array<{ key: string; kind: string; resolution: string }>;
+  booking: { enabled: boolean; hidden: boolean };
+  vocabulary: Record<string, string | null>;
+  brandPreserved: { revisionId: string | null; logoVersionId: string | null };
+}
+
+export default function PresetsAdminPage() {
+  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState("");
+  const [presets, setPresets] = useState<PresetSummary[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [choices, setChoices] = useState<Record<string, "keep" | "replace" | "skip">>({});
+  const [runKey, setRunKey] = useState("");
+  const [result, setResult] = useState<{ runId: string; diff: ApplyDiff } | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const sessionResponse = await fetch("/api/auth/get-session", {
+        credentials: "same-origin",
+      });
+      const session = (await sessionResponse.json().catch(() => null)) as {
+        user?: { email?: string };
+      } | null;
+      if (!session?.user) {
+        window.location.assign("/sign-in");
+        return;
+      }
+      setEmail(session.user.email ?? "");
+      const response = await fetch("/api/v1/presets", { credentials: "same-origin" });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Presets could not be loaded.");
+        return;
+      }
+      const data = (await response.json()) as { presets: PresetSummary[] };
+      setPresets(data.presets);
+      setSelectedId(
+        (current) => current || `${data.presets[0]?.key ?? ""}:${data.presets[0]?.number ?? ""}`,
+      );
+    } catch {
+      setError("Presets could not be loaded. Check the connection and reload.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const selected =
+    presets.find((preset) => `${preset.key}:${preset.number}` === selectedId) ?? presets[0] ?? null;
+
+  async function applyPreset() {
+    if (busy || !selected) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setResult(null);
+    try {
+      const conflictChoices: Record<string, "keep" | "replace" | "skip"> = {};
+      for (const conflict of selected.conflicts) {
+        conflictChoices[conflict.key] = choices[conflict.key] ?? "keep";
+      }
+      const body: {
+        version: number;
+        choices: { conflicts: Record<string, "keep" | "replace" | "skip">; runKey?: string };
+      } = {
+        version: selected.number,
+        choices: { conflicts: conflictChoices },
+      };
+      if (runKey.trim().length > 0) body.choices.runKey = runKey.trim();
+      const response = await fetch(`/api/v1/presets/${encodeURIComponent(selected.key)}/apply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(failure?.message ?? "Preset could not be applied.");
+        return;
+      }
+      const data = (await response.json()) as { runId: string; diff: ApplyDiff };
+      setResult(data);
+      setMessage(
+        `Preset ${data.diff.presetKey} v${data.diff.version} applied as run ${data.runId}. Booking is ${
+          data.diff.booking.hidden ? "hidden" : "enabled"
+        }.`,
+      );
+      await load();
+    } catch {
+      setError("Preset could not be applied. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <h1>Industry presets</h1>
+      <p>
+        Compare presets by resulting pages, setup questions and enabled features. Show keep, replace
+        or skip on individual conflicts. Custom setup can start with a blank editable design. Preset
+        application activates allowed module dependencies and creates drafts only; it never sends
+        external messages or seeds fictional people.
+      </p>
+      {loading ? (
+        <p role="status">Loading presets…</p>
+      ) : (
+        <>
+          <p>
+            Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
+            <a href="/admin/templates">Template library</a>
+          </p>
+          {error ? (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {message ? <p role="status">{message}</p> : null}
+
+          <section aria-labelledby="preset-list-heading">
+            <h2 id="preset-list-heading">Compare presets</h2>
+            <label htmlFor="preset-select">Preset version</label>
+            <select
+              id="preset-select"
+              value={selected ? `${selected.key}:${selected.number}` : ""}
+              onChange={(event) => {
+                setSelectedId(event.target.value);
+                setChoices({});
+                setResult(null);
+              }}
+            >
+              {presets.map((preset) => (
+                <option
+                  key={`${preset.key}:${preset.number}`}
+                  value={`${preset.key}:${preset.number}`}
+                >
+                  {preset.title} v{preset.number} ({preset.key})
+                </option>
+              ))}
+            </select>
+          </section>
+
+          {selected ? (
+            <section aria-labelledby="preset-preview-heading">
+              <h2 id="preset-preview-heading">
+                {selected.title} v{selected.number}
+              </h2>
+              <p>{selected.description}</p>
+              <p>
+                Booking: {selected.defaults.booking.hidden ? "initially hidden" : "visible"} ·
+                enabled: {selected.defaults.booking.enabled ? "yes" : "no"} · required modules:{" "}
+                {selected.modules.required.join(", ")}
+              </p>
+              <p>
+                Headline: {selected.vocabulary.headline ?? "none"} · menu heading:{" "}
+                {selected.vocabulary.menuHeading ?? "none"} · booking action:{" "}
+                {selected.vocabulary.bookingAction ?? "omitted"}
+              </p>
+              <h3>Resulting pages</h3>
+              <ul>
+                {selected.pages.map((page) => (
+                  <li key={page.pageKey}>
+                    {page.pageKey} — {page.title} · templates: {page.templateKeys.join(", ")}
+                  </li>
+                ))}
+              </ul>
+              <h3>Setup questions</h3>
+              <ul>
+                {(selected.modules.setupQuestions ?? []).map((question) => (
+                  <li key={question.key}>
+                    {question.question} ({question.key})
+                  </li>
+                ))}
+              </ul>
+              <h3>Included section templates</h3>
+              <ul>
+                {selected.templates.map((template) => (
+                  <li key={template.key}>
+                    {template.title} · {template.key} · {template.purpose}/{template.industry} ·{" "}
+                    {template.rights}
+                  </li>
+                ))}
+              </ul>
+              <h3>Conflicts</h3>
+              {selected.conflicts.length === 0 ? (
+                <p>No conflicting pages, templates or collections.</p>
+              ) : (
+                <ul>
+                  {selected.conflicts.map((conflict) => (
+                    <li key={conflict.key}>
+                      <label htmlFor={`conflict-${conflict.key}`}>
+                        {conflict.kind}: {conflict.label} ({conflict.key})
+                      </label>
+                      <select
+                        id={`conflict-${conflict.key}`}
+                        value={choices[conflict.key] ?? "keep"}
+                        onChange={(event) =>
+                          setChoices((current) => ({
+                            ...current,
+                            [conflict.key]:
+                              event.target.value === "replace"
+                                ? "replace"
+                                : event.target.value === "skip"
+                                  ? "skip"
+                                  : "keep",
+                          }))
+                        }
+                      >
+                        <option value="keep">keep existing</option>
+                        <option value="replace">replace with preset</option>
+                        <option value="skip">skip preset item</option>
+                      </select>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <label htmlFor="preset-run-key">Run key (optional idempotency key)</label>
+              <input
+                id="preset-run-key"
+                type="text"
+                value={runKey}
+                onChange={(event) => setRunKey(event.target.value)}
+              />
+              <button type="button" disabled={busy} onClick={() => void applyPreset()}>
+                Apply preset
+              </button>
+              {result ? (
+                <div role="status">
+                  <h3>Import report</h3>
+                  <p>Run: {result.runId}</p>
+                  <p>
+                    Modules activated: {result.diff.modules.activated.join(", ") || "none"} ·
+                    already active: {result.diff.modules.alreadyActive.join(", ") || "none"}
+                  </p>
+                  <p>
+                    Pages:{" "}
+                    {result.diff.pages.map((page) => `${page.pageKey}=${page.status}`).join(", ") ||
+                      "none"}
+                  </p>
+                  <p>
+                    Templates created: {result.diff.templates.created.join(", ") || "none"} ·
+                    preserved: {result.diff.templates.preserved.join(", ") || "none"}
+                  </p>
+                  <p>
+                    Collections created: {result.diff.collections.created.join(", ") || "none"} ·
+                    preserved: {result.diff.collections.preserved.join(", ") || "none"}
+                  </p>
+                  <p>
+                    Booking hidden: {result.diff.booking.hidden ? "yes" : "no"} · brand preserved:{" "}
+                    {result.diff.brandPreserved.revisionId ?? "none"} (logo{" "}
+                    {result.diff.brandPreserved.logoVersionId ?? "none"})
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}

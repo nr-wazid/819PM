@@ -102,6 +102,11 @@ export const apiErrorCodeSchema = z.enum([
   "TEMPLATE_MISSING_DEPENDENCY",
   "TEMPLATE_RUN_CONFLICT",
   "TEMPLATE_APPLY_FAILED",
+  "PRESET_NOT_FOUND",
+  "PRESET_VERSION_NOT_FOUND",
+  "PRESET_MISSING_MODULE",
+  "PRESET_RUN_CONFLICT",
+  "PRESET_APPLY_FAILED",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -2989,3 +2994,207 @@ export const templateApplyResponseSchema = z
   })
   .strict();
 export type TemplateApplyResponse = z.infer<typeof templateApplyResponseSchema>;
+
+export const presetKeySchema = z
+  .string()
+  .min(2)
+  .max(60)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/);
+
+export const presetModuleRequirementsSchema = z
+  .object({
+    required: z.array(z.string().min(1).max(80)).min(1).max(50),
+    setupQuestions: z
+      .array(
+        z
+          .object({
+            key: z.string().min(1).max(80),
+            question: z.string().min(1).max(300),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+export type PresetModuleRequirements = z.infer<typeof presetModuleRequirementsSchema>;
+
+export const presetTemplateDefinitionSchema = z
+  .object({
+    key: templateKeySchema,
+    title: z.string().min(1).max(160),
+    purpose: z.string().min(1).max(80),
+    industry: z.string().min(1).max(80),
+    rights: z.string().min(1).max(200),
+    content: templateContentSchema,
+    requires: templateRequiresSchema,
+  })
+  .strict();
+
+export const presetPageDefinitionSchema = z
+  .object({
+    pageKey: sitePageKeySchema,
+    title: z.string().min(1).max(160),
+    templateKeys: z.array(templateKeySchema).min(1).max(20),
+  })
+  .strict();
+
+export const presetDefaultCollectionSchema = z
+  .object({
+    key: z.string().min(1).max(80),
+    fields: z
+      .array(
+        z
+          .object({
+            key: z.string().min(1).max(120),
+            label: z.string().min(1).max(160).optional(),
+            type: z.enum(["text", "number", "boolean", "select"]),
+            required: z.boolean().optional(),
+            unique: z.boolean().optional(),
+            options: z.array(z.string().min(1).max(120)).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
+
+export const presetVocabularyValueSchema = z.union([z.string(), z.null()]);
+
+export const presetDefaultsSchema = z
+  .object({
+    booking: z
+      .object({
+        enabled: z.boolean(),
+        hidden: z.boolean(),
+      })
+      .strict(),
+    vocabulary: z.record(z.string(), presetVocabularyValueSchema),
+    collections: z.array(presetDefaultCollectionSchema).max(20).optional(),
+  })
+  .strict();
+
+export const presetSchema = z
+  .object({
+    key: presetKeySchema,
+    number: z.number().int().positive(),
+    title: z.string().min(1).max(160),
+    description: z.string().max(500),
+    modules: presetModuleRequirementsSchema,
+    vocabulary: z.record(z.string(), presetVocabularyValueSchema),
+    templates: z.array(presetTemplateDefinitionSchema),
+    pages: z.array(presetPageDefinitionSchema),
+    defaults: presetDefaultsSchema,
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type Preset = z.infer<typeof presetSchema>;
+
+export const presetConflictSchema = z
+  .object({
+    key: z.string().min(1).max(160),
+    kind: z.enum(["page", "template", "collection"]),
+    label: z.string().min(1).max(160),
+  })
+  .strict();
+
+export const presetSummarySchema = presetSchema
+  .extend({ conflicts: z.array(presetConflictSchema) })
+  .strict();
+export type PresetSummary = z.infer<typeof presetSummarySchema>;
+
+export const presetListResponseSchema = z
+  .object({ presets: z.array(presetSummarySchema) })
+  .strict();
+export type PresetListResponse = z.infer<typeof presetListResponseSchema>;
+
+export const presetConflictResolutionSchema = z.enum(["keep", "replace", "skip"]);
+
+export const presetApplyRequestSchema = z
+  .object({
+    version: z.number().int().positive(),
+    choices: z
+      .object({
+        runKey: z
+          .string()
+          .min(1)
+          .max(120)
+          .regex(/^[A-Za-z0-9._:-]+$/)
+          .optional(),
+        conflicts: z.record(z.string().min(1).max(160), presetConflictResolutionSchema).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PresetApplyRequest = z.infer<typeof presetApplyRequestSchema>;
+
+export const presetApplyPageResultSchema = z
+  .object({
+    pageKey: sitePageKeySchema,
+    designId: z.string().min(1).nullable(),
+    status: z.enum(["created", "preserved", "replaced", "skipped"]),
+    revisionIds: z.array(z.string().min(1)),
+    templateKeys: z.array(templateKeySchema),
+  })
+  .strict();
+
+export const presetApplyDiffSchema = z
+  .object({
+    presetKey: presetKeySchema,
+    version: z.number().int().positive(),
+    modules: z
+      .object({
+        activated: z.array(z.string().min(1)),
+        alreadyActive: z.array(z.string().min(1)),
+      })
+      .strict(),
+    collections: z
+      .object({
+        created: z.array(z.string().min(1)),
+        preserved: z.array(z.string().min(1)),
+      })
+      .strict(),
+    templates: z
+      .object({
+        created: z.array(z.string().min(1)),
+        preserved: z.array(z.string().min(1)),
+        replaced: z.array(z.string().min(1)),
+        skipped: z.array(z.string().min(1)),
+      })
+      .strict(),
+    pages: z.array(presetApplyPageResultSchema),
+    conflicts: z.array(
+      z
+        .object({
+          key: z.string().min(1).max(160),
+          kind: z.enum(["page", "template", "collection"]),
+          resolution: presetConflictResolutionSchema,
+        })
+        .strict(),
+    ),
+    booking: z
+      .object({
+        enabled: z.boolean(),
+        hidden: z.boolean(),
+      })
+      .strict(),
+    vocabulary: z.record(z.string(), presetVocabularyValueSchema),
+    brandPreserved: z
+      .object({
+        revisionId: z.string().min(1).nullable(),
+        logoVersionId: z.string().min(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type PresetApplyDiff = z.infer<typeof presetApplyDiffSchema>;
+
+export const presetApplyResponseSchema = z
+  .object({
+    runId: z.string().min(1),
+    diff: presetApplyDiffSchema,
+  })
+  .strict();
+export type PresetApplyResponse = z.infer<typeof presetApplyResponseSchema>;

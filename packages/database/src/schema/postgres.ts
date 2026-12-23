@@ -1315,6 +1315,42 @@ export const templateImportResult = pgTable(
   () => [check("template_import_result_mode_check", sql.raw("mode in ('copy', 'linked')"))],
 );
 
+export const preset = pgTable(
+  "preset",
+  {
+    key: text("key").notNull(),
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    modules: jsonb("modules").$type<Record<string, unknown>>().notNull(),
+    vocabulary: jsonb("vocabulary").$type<Record<string, unknown>>().notNull(),
+    templates: jsonb("templates").$type<Record<string, unknown>[]>().notNull(),
+    pages: jsonb("pages").$type<Record<string, unknown>[]>().notNull(),
+    defaults: jsonb("defaults").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.key, table.number] }),
+    check("preset_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const presetApplication = pgTable(
+  "preset_application",
+  {
+    runKey: text("run_key").primaryKey(),
+    presetKey: text("preset_key").notNull(),
+    presetNumber: integer("preset_number").notNull(),
+    baseline: jsonb("baseline").$type<Record<string, unknown>>().notNull(),
+    report: jsonb("report").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("preset_application_preset_idx").on(table.presetKey, table.presetNumber),
+    check("preset_application_number_check", sql.raw("preset_number > 0")),
+  ],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1813,6 +1849,8 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  preset,
+  presetApplication,
   template,
   templateVersion,
   templateImportMap,

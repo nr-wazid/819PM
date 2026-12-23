@@ -62,6 +62,9 @@ export default function HomePage() {
           <a href="/admin/templates">Template library</a>
         </li>
         <li>
+          <a href="/admin/presets">Industry presets</a>
+        </li>
+        <li>
           <a href="/search">Search</a>
         </li>
         <li>

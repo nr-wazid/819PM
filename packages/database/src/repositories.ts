@@ -32,6 +32,7 @@ import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNavigationOperations } from "./navigation-ops";
 import { createNotificationOperations } from "./notifications-ops";
+import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
@@ -1292,6 +1293,7 @@ export function createUnitOfWorkContext(
     navigation: createNavigationOperations(dialect, session),
     seo: createSeoOperations(dialect, session),
     search: createSearchOperations(dialect, session),
+    presets: createPresetOperations(dialect, session),
     templates: createTemplateOperations(dialect, session),
     site: createSiteOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),

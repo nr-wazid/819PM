@@ -122,6 +122,10 @@ import {
   preferencesListResponseSchema,
   preferenceUpdateRequestSchema,
   preferenceUpdateResponseSchema,
+  presetApplyRequestSchema,
+  presetApplyResponseSchema,
+  presetKeySchema,
+  presetListResponseSchema,
   providerProbeRequestSchema,
   providerProbeResponseSchema,
   publicAssetListResponseSchema,
@@ -286,6 +290,7 @@ import {
 } from "@sbp/permissions";
 import { Hono } from "hono";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
+import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
 import type { AppRuntime } from "../runtime";
 import { decodeSearchCursor, runAuthorizedSearch, searchDayKey, searchTermKey } from "../search";
 import {
@@ -12397,6 +12402,275 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/presets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "presets.apply",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const summaries = await listPresetSummaries(tx);
+        return { kind: "ok" as const, summaries };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to browse presets.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(presetListResponseSchema.parse({ presets: [...result.summaries] }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/presets/:key/apply", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const keyParsed = presetKeySchema.safeParse(c.req.param("key"));
+    if (!keyParsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Preset key is invalid.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = presetApplyRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide version and optional choices (runKey and conflict resolutions).",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = keyParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "presets.apply",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const runKey = parsed.data.choices?.runKey ?? `preset-${newId()}`;
+        const existing = await tx.presets.getApplication(runKey);
+        if (existing) {
+          if (existing.presetKey !== key || existing.presetNumber !== parsed.data.version) {
+            return { kind: "run_conflict" as const };
+          }
+          const replay = presetApplyResponseSchema.safeParse({
+            runId: existing.runKey,
+            diff: existing.report,
+          });
+          if (!replay.success) return { kind: "run_conflict" as const };
+          return { kind: "replayed" as const, response: replay.data };
+        }
+        const presetRecord = await tx.presets.getPreset(key, parsed.data.version);
+        if (!presetRecord) {
+          const latest = await tx.presets.getLatestPreset(key);
+          return latest
+            ? ({ kind: "version_missing" } as const)
+            : ({ kind: "preset_missing" } as const);
+        }
+        const preset = presetToContract(presetRecord);
+        const outcome = await applyPresetToConfig(tx, {
+          preset,
+          ...(parsed.data.choices !== undefined ? { choices: parsed.data.choices } : {}),
+          runId: runKey,
+          userId: session.user.id,
+          at,
+        });
+        if (outcome.status === "missing_module") {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "preset.apply.rejected",
+            targetKey: `preset:${key}:${parsed.data.version}`,
+            outcome: "failure",
+            change: {
+              presetKey: key,
+              presetNumber: parsed.data.version,
+              missingCount: outcome.missing.length,
+              missingPaths: outcome.missing.map((entry) => entry.path),
+              missingKeys: outcome.missing.map((entry) => entry.key),
+            },
+            trace: traceId,
+            at,
+          });
+          return { kind: "missing_module" as const, missing: outcome.missing };
+        }
+        await tx.presets.recordApplication({
+          runKey,
+          presetKey: key,
+          presetNumber: parsed.data.version,
+          baseline: outcome.baseline,
+          report: outcome.diff as unknown as Record<string, unknown>,
+          at,
+        });
+        const createdPages = outcome.diff.pages.filter((page) => page.status === "created").length;
+        const preservedPages = outcome.diff.pages.filter(
+          (page) => page.status === "preserved",
+        ).length;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "preset.applied",
+          targetKey: `preset:${key}:${parsed.data.version}`,
+          outcome: "success",
+          change: {
+            presetKey: key,
+            presetNumber: parsed.data.version,
+            runId: runKey,
+            modulesActivated: outcome.diff.modules.activated.length,
+            templatesCreated: outcome.diff.templates.created.length,
+            templatesPreserved: outcome.diff.templates.preserved.length,
+            collectionsCreated: outcome.diff.collections.created.length,
+            pagesCreated: createdPages,
+            pagesPreserved: preservedPages,
+            conflictCount: outcome.diff.conflicts.length,
+            bookingHidden: outcome.diff.booking.hidden,
+          },
+          trace: traceId,
+          at,
+        });
+        const aggregateId = `${key}:${parsed.data.version}`;
+        const streamSequence = await tx.outbox.nextStreamSequence("preset", aggregateId);
+        await tx.outbox.append({
+          aggregateType: "preset",
+          aggregateId,
+          streamSequence,
+          eventType: "preset.applied",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { runId: runKey, presetKey: key },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          response: presetApplyResponseSchema.parse({
+            runId: runKey,
+            diff: outcome.diff,
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to apply presets.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "run_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PRESET_RUN_CONFLICT",
+          "That runKey was already used for a different preset or version.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "preset_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PRESET_NOT_FOUND",
+          "That preset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "version_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PRESET_VERSION_NOT_FOUND",
+          "That preset version does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing_module") {
+        const details = result.missing
+          .map((entry) => `${entry.path} (module=${entry.key})`)
+          .join(", ");
+        const { traceId: errorTrace, body } = errorBody(
+          "PRESET_MISSING_MODULE",
+          `Missing required preset module: ${details}. Configuration was not changed.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      const response = presetApplyResponseSchema.parse(result.response);
+      return c.json(response, result.kind === "replayed" ? 200 : 201);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

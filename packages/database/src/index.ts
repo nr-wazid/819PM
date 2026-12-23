@@ -110,6 +110,8 @@ export type {
   OutboundSubscriptionRecord,
   OutboxInput,
   OutboxRecord,
+  PresetApplicationRecord,
+  PresetRecord,
   PrivacyChoice,
   PrivacyDecision,
   PrivacyPolicyRecord,

@@ -1,6 +1,6 @@
 # Business profile, locations, hours, departments and contacts (M13.A/B)
 
-`business.edit` is an owner bootstrap ability (the owner role now has 19 explicit rules; delegated roles may be granted `business.edit` through `POST /api/v1/roles`).
+`business.edit` is an owner bootstrap ability (the owner role now has 20 explicit rules; delegated roles may be granted `business.edit` through `POST /api/v1/roles`).
 
 ## Business profile and locations
 

@@ -9,6 +9,7 @@ Built-in manifests are seeded by migration `0003_modules`:
 | `authorization` | `identity@1.0.0` | roles/policy routes | active |
 | `security` | `authorization@1.0.0` | `/api/v1/audit` | active |
 | `exports` | `authorization@1.0.0` | `/api/v1/exports` | inactive (`{"format":"json"}`) |
+| `website` | `authorization@1.0.0` | (none yet) | inactive (seeded by M46.A migration 0027 for preset activation) |
 
 ## API (requires `modules.configure` at `installation` scope)
 

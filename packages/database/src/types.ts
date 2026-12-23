@@ -603,6 +603,28 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface PresetRecord {
+  readonly key: string;
+  readonly number: number;
+  readonly title: string;
+  readonly description: string;
+  readonly modules: Readonly<Record<string, unknown>>;
+  readonly vocabulary: Readonly<Record<string, unknown>>;
+  readonly templates: readonly Readonly<Record<string, unknown>>[];
+  readonly pages: readonly Readonly<Record<string, unknown>>[];
+  readonly defaults: Readonly<Record<string, unknown>>;
+  readonly createdAt: number;
+}
+
+export interface PresetApplicationRecord {
+  readonly runKey: string;
+  readonly presetKey: string;
+  readonly presetNumber: number;
+  readonly baseline: Readonly<Record<string, unknown>>;
+  readonly report: Readonly<Record<string, unknown>>;
+  readonly createdAt: number;
+}
+
 export type TemplateKind = "section";
 
 export interface TemplateRecord {
@@ -1423,6 +1445,20 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly presets: {
+    listPresets(): Promise<readonly PresetRecord[]>;
+    getPreset(key: string, number: number): Promise<PresetRecord | null>;
+    getLatestPreset(key: string): Promise<PresetRecord | null>;
+    getApplication(runKey: string): Promise<PresetApplicationRecord | null>;
+    recordApplication(input: {
+      runKey: string;
+      presetKey: string;
+      presetNumber: number;
+      baseline: Record<string, unknown>;
+      report: Record<string, unknown>;
+      at: number;
+    }): Promise<void>;
   };
   readonly templates: {
     getTemplate(id: string): Promise<TemplateRecord | null>;

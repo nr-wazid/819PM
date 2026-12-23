@@ -1313,6 +1313,42 @@ export const templateImportResult = sqliteTable(
   () => [check("template_import_result_mode_check", sql.raw("mode in ('copy', 'linked')"))],
 );
 
+export const preset = sqliteTable(
+  "preset",
+  {
+    key: text("key").notNull(),
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    modules: text("modules", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    vocabulary: text("vocabulary", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    templates: text("templates", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    pages: text("pages", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    defaults: text("defaults", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.key, table.number] }),
+    check("preset_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const presetApplication = sqliteTable(
+  "preset_application",
+  {
+    runKey: text("run_key").primaryKey(),
+    presetKey: text("preset_key").notNull(),
+    presetNumber: integer("preset_number").notNull(),
+    baseline: text("baseline", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    report: text("report", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("preset_application_preset_idx").on(table.presetKey, table.presetNumber),
+    check("preset_application_number_check", sql.raw("preset_number > 0")),
+  ],
+);
+
 export const menu = sqliteTable(
   "menu",
   {
@@ -1822,6 +1858,8 @@ export const sqliteSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  preset,
+  presetApplication,
   template,
   templateVersion,
   templateImportMap,
