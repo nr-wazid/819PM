@@ -1,4 +1,4 @@
-# Navigation menus (M05.A)
+# Navigation menus and release-time page-link resolution (M05.A/C)
 
 `navigation.edit` is an owner bootstrap ability (owner role now has 14 rules; delegable at `installation` scope). Migration `0021_navigation` (schema level 22) adds `menu`, `menu_revision` and `menu_target`.
 
@@ -21,7 +21,14 @@
 - Saving creates an immutable draft revision, advances menu head, records audit `menu.revised` (ids/layout/counts/status only, never labels/targets) and outbox `menu.revised` v1 `{menuId, revisionId}` on aggregate `menu:{menuId}` with the request trace; response `201 {revisionId, unresolved}`. Drafts may retain unresolved targets for editor repair.
 - `POST /api/v1/menus/{id}/revisions/{revisionId}/publish` requires the current head (`409 REVISION_CONFLICT` otherwise) and zero unresolved targets. Unresolved targets return `409 MENU_UNRESOLVED_TARGETS` naming affected node/code/message and leave the revision draft; other locale menus publish independently. Success marks the revision `published`/`publishedAt`, supersedes the previous published revision, records audit `menu.published` and outbox `menu.published` v1; repeat publish is idempotent. Missing menu/revision return `404 MENU_NOT_FOUND`/`REVISION_NOT_FOUND`.
 
+## Release-time page rename resolution (M05.C)
+
+- When M01 prepares a site release, `apps/web/src/site-build.ts` re-resolves every manifest menu subject target (`kind:"subject"`, stored in menu targets as `subject:{subject}`) against the current M08 `local_path` for the menu locale, including menus copied forward from the live manifest and menus supplied as published revisions. Updated destinations and `local_path:{locale}:{path} -> menu:{key}:{locale}` dependencies are frozen into the new immutable release.
+- If a targeted subject has no valid localized path at release preparation, the release fails with `menu_target_unresolved` and the live release remains unchanged. Dependency cleanup replaces stale `local_path` dependencies for menus and rebuilt pages, and old `brand_revision` dependencies for the new brand snapshot, so a renamed page does not leave stale dependencies in the new manifest while old immutable releases retain their old dependencies.
+- Renaming a page path in M08 (`PUT /api/v1/translations/{subject}/{locale}` with a new `path`) does not mutate the live release or frozen menu revisions: the live release continues serving the old path/links until a new site release is prepared. That new release converges header/footer menu destinations (and any other menu locale targets) to the renamed path via the affected released page revision, and rollback/reactivation restores each release's frozen menu links together with its page paths.
+
 ## UI and limits
 
 - `/admin/navigation` (linked from `/account` and `/`) manages menus/locales, layout and tree JSON (nested/flat), top-level item addition, Move up/Move down reorder buttons, drag handles with parent/child drop reparenting (cycle rejection leaves the tree intact), unresolved target badges, save/publish status, revision history, current-page marker, and a mobile preview: Tab traverses links/openers, Enter toggles submenus, Escape closes the current level and restores focus to its opener; missing translations are explained inline.
-- Browser automation/Playwright for keyboard traversal and drag-and-drop remains unavailable; validation/move/cycle behavior is unit-tested and persistence/preview states are API-verified. M05.B (rendering mega menus/drawers from one revision with hover-free accessibility) and M05.C (M01 page renames resolving in the same release) remain open, as do remaining P1 B/C and P2–P8 increments, independent verifier and protected CI.
+- Browser automation/Playwright for keyboard traversal and drag-and-drop remains unavailable; validation/move/cycle behavior is unit-tested and persistence/preview states are API-verified. M05.B (rendering mega menus/drawers from one revision with hover-free accessibility) remains open, as do remaining P1 B/C and P2–P8 increments, independent verifier and protected CI.
+- **Verification:** `bun run verify:m05a` and `bun run verify:m05c` run local production-build SQLite + PostgreSQL 19.0 checks; see `specs/testing/evidence/M05A.md` and `specs/testing/evidence/M05C.md`.

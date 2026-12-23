@@ -1,0 +1,5 @@
+PASS M57-C sqlite: request, job and provider timings correlate by trace id without storing addresses or secrets
+PASS M57-C sqlite: diagnostic export requires health.inspect and omits addresses, config/credentials and payload secrets
+PASS M57-C postgres: request, job and provider timings correlate by trace id without storing addresses or secrets
+PASS M57-C postgres: diagnostic export requires health.inspect and omits addresses, config/credentials and payload secrets
+M57.C checks passed

@@ -43,7 +43,13 @@ interface SiteManifest {
     layoutKey: string;
     layouts: string[];
   }>;
-  menus: Array<{ menuKey: string; locale: string; revisionId: string; layout: string }>;
+  menus: Array<{
+    menuKey: string;
+    locale: string;
+    revisionId: string;
+    layout: string;
+    targets: Array<{ nodeId: string; subject: string; kind: string; destination: string | null }>;
+  }>;
   routes: Array<{ locale: string; path: string; kind: string; targetKey: string }>;
   assets: Array<{ assetVersionId: string; blobKey: string; digest: string }>;
   dependencies: Array<{ sourceKey: string; consumer: string }>;
@@ -926,6 +932,17 @@ export default function SiteAdminPage() {
                     Menus: {detailManifest.menus.length} · routes: {detailManifest.routes.length} ·
                     assets: {detailManifest.assets.length} · dependencies:{" "}
                     {detailManifest.dependencies.length}
+                  </p>
+                  <p>
+                    Menu targets:{" "}
+                    {detailManifest.menus
+                      .flatMap((menu) =>
+                        menu.targets.map(
+                          (target) =>
+                            `${menu.menuKey}:${menu.locale}:${target.nodeId} → ${target.destination ?? "unresolved"}`,
+                        ),
+                      )
+                      .join(" · ") || "none"}
                   </p>
                   <p>
                     Brand snapshot:{" "}

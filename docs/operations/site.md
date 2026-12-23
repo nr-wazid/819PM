@@ -56,4 +56,6 @@ Migration `0035_site_access_errors` (schema level 36) adds `site_page.password_h
 
 **Brand snapshot (M44.C):** every release manifest freezes the published brand projection (`brand`), public page responses include it, and `/api/v1/public/brand` serves the live release snapshot so rollback restores pages and logo together while admin brand management stays current. See `brand.md`.
 
+**Menu link resolution (M05.C):** every release manifest re-resolves menu subject targets against current M08 localized paths for the menu locale and freezes the destinations plus `local_path` dependencies, so header/footer links follow a page path rename in the same release and rollback restores the old paths/links together. See `navigation.md`.
+
 **Limits:** M03.D collection-bound dynamic page data, browser automation/Playwright, independent verification and protected CI remain open.

@@ -76,6 +76,14 @@ export async function buildSiteCandidate(
       dependencies.push({ sourceKey, consumer });
     }
   };
+  const removeDependencies = (
+    predicate: (dependency: (typeof dependencies)[number]) => boolean,
+  ) => {
+    for (let index = dependencies.length - 1; index >= 0; index -= 1) {
+      const dependency = dependencies[index];
+      if (dependency && predicate(dependency)) dependencies.splice(index, 1);
+    }
+  };
 
   for (const revisionId of input.revisionIds) {
     if (failure) break;
@@ -133,6 +141,7 @@ export async function buildSiteCandidate(
         break;
       }
       const consumer = `page:${design.pageKey}:${design.locale}`;
+      removeDependencies((dependency) => dependency.consumer === consumer);
       addDependency(`design_revision:${designRevision.id}`, consumer);
       addDependency(`layout:${pageConfig.layoutKey}`, consumer);
       addDependency(`local_path:${design.locale}:${path}`, consumer);
@@ -243,6 +252,8 @@ export async function buildSiteCandidate(
         break;
       }
       const targets = await tx.navigation.listTargets(menuRevision.id);
+      const menuConsumer = `menu:${menu.key}:${menu.locale}`;
+      removeDependencies((dependency) => dependency.consumer === menuConsumer);
       menus = menus.filter(
         (entry) => !(entry.menuKey === menu.key && entry.locale === menu.locale),
       );
@@ -272,6 +283,50 @@ export async function buildSiteCandidate(
 
   if (failure) return { ok: false, failure };
 
+  // Re-resolve menu subject targets against current M08 localized paths so page
+  // renames and both header/footer menus converge in the same immutable release.
+  removeDependencies(
+    (dependency) =>
+      dependency.consumer.startsWith("menu:") && dependency.sourceKey.startsWith("local_path:"),
+  );
+  const resolvedMenus: SiteManifestMenu[] = [];
+  for (const menu of menus) {
+    const resolvedTargets: SiteManifestMenu["targets"][number][] = [];
+    for (const target of menu.targets) {
+      if (target.kind !== "subject") {
+        resolvedTargets.push({ ...target });
+        continue;
+      }
+      const subject = target.subject.startsWith("subject:")
+        ? target.subject.slice("subject:".length)
+        : target.subject;
+      const pathRecord = await tx.localization.getLocalPathForSubject(subject, menu.locale);
+      const normalizedPath = pathRecord ? normalizeSitePath(pathRecord.path) : null;
+      if (normalizedPath === null) {
+        failure = {
+          code: "menu_target_unresolved",
+          message: `Menu ${menu.menuKey} (${menu.locale}) target ${subject} has no localized path.`,
+          detail: {
+            menuKey: menu.menuKey,
+            locale: menu.locale,
+            nodeId: target.nodeId,
+            subject,
+          },
+        };
+        break;
+      }
+      resolvedTargets.push({ ...target, destination: normalizedPath });
+      addDependency(
+        `local_path:${menu.locale}:${normalizedPath}`,
+        `menu:${menu.menuKey}:${menu.locale}`,
+      );
+    }
+    if (failure) break;
+    resolvedMenus.push({ ...menu, targets: resolvedTargets });
+  }
+  if (failure) return { ok: false, failure };
+  menus = resolvedMenus;
+
   const routeInputs: SiteRouteInput[] = pages.map((page) => ({
     locale: page.locale,
     path: page.path,
@@ -300,6 +355,10 @@ export async function buildSiteCandidate(
   }
   const publishedBrandRevision = await tx.brand.getPublishedRevision();
   const brand = await buildBrandPublicSnapshot(tx, publishedBrandRevision);
+  removeDependencies(
+    (dependency) =>
+      dependency.consumer === "brand" && dependency.sourceKey.startsWith("brand_revision:"),
+  );
   if (publishedBrandRevision) {
     addDependency(`brand_revision:${publishedBrandRevision.id}`, "brand");
   }
