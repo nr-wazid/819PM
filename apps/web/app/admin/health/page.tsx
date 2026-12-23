@@ -17,6 +17,7 @@ export default function HealthPage() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<HealthDetailResponse | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -42,6 +43,29 @@ export default function HealthPage() {
     void load();
   }, [load]);
 
+  async function runProviderProbes() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/v1/health/provider-probes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: "{}",
+      });
+      if (!response.ok) {
+        setError("Provider probes could not be run. Check your access and try again.");
+      } else {
+        await load();
+      }
+    } catch {
+      setError("Provider probes could not be run. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const renderCheck = (check: HealthCheck) => (
     <li key={check.key}>
       <strong>{check.key}</strong> — <strong>{check.state}</strong>
@@ -51,6 +75,14 @@ export default function HealthPage() {
         {check.latencyMs !== null ? ` · latency ${check.latencyMs} ms` : ""}
       </div>
       <div>Detail: {check.detailCode}</div>
+      {check.metrics ? (
+        <div>
+          Metrics:{" "}
+          {Object.entries(check.metrics)
+            .map(([key, value]) => `${key}: ${String(value)}`)
+            .join(" · ")}
+        </div>
+      ) : null}
       <div>Last successful check: {formatTime(check.lastSuccessAt)}</div>
       {check.oldestDueJob ? (
         <div>
@@ -90,8 +122,16 @@ export default function HealthPage() {
           {error}
         </p>
       ) : null}
-      <button type="button" onClick={() => void load()}>
+      <button type="button" onClick={() => void load()} disabled={busy}>
         Refresh diagnostics
+      </button>{" "}
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => void runProviderProbes()}
+        disabled={busy}
+      >
+        Run provider probes
       </button>{" "}
       <a href="/api/v1/health/diagnostics">Download diagnostic export</a>
       {data ? (

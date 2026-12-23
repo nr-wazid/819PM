@@ -7,14 +7,18 @@ export interface ProviderTestResult {
 }
 export interface ProviderAdapter {
   readonly requiresSecret: boolean;
-  test(input: { config: Record<string, unknown>; secret?: string }): Promise<ProviderTestResult>;
+  test(input: {
+    config: Record<string, unknown>;
+    secret?: string;
+    timeoutMs?: number;
+  }): Promise<ProviderTestResult>;
   verifyInbound?(input: { secret: string; rawBody: string; signature: string }): boolean;
 }
 
 function testProvider(): ProviderAdapter {
   return {
     requiresSecret: true,
-    async test({ config, secret }) {
+    async test({ config, secret, timeoutMs }) {
       const baseUrl = typeof config.baseUrl === "string" ? config.baseUrl : "";
       let url: URL;
       try {
@@ -28,7 +32,7 @@ function testProvider(): ProviderAdapter {
         const response = await fetch(url, {
           method: "GET",
           headers: { authorization: `Bearer ${secret}` },
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(timeoutMs ?? 3000),
         });
         if (response.status === 401 || response.status === 403) {
           return { ok: false, capabilities: [], errorCode: "provider_unauthorized" };
@@ -43,8 +47,16 @@ function testProvider(): ProviderAdapter {
           return { ok: false, capabilities: [], errorCode: "provider_invalid_response" };
         }
         return { ok: true, capabilities: data.scopes as string[] };
-      } catch {
-        return { ok: false, capabilities: [], errorCode: "provider_unreachable" };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        return {
+          ok: false,
+          capabilities: [],
+          errorCode:
+            name === "TimeoutError" || name === "AbortError"
+              ? "provider_timeout"
+              : "provider_unreachable",
+        };
       }
     },
     verifyInbound({ secret, rawBody, signature }) {

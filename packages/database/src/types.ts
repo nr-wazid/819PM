@@ -637,6 +637,7 @@ export interface UnitOfWorkContext {
     record(input: RecordProbeInput): Promise<ProbeRecord>;
     latest(): Promise<readonly ProbeRecord[]>;
     lastSuccessAt(key: string): Promise<number | null>;
+    usageBytes(): Promise<number>;
   };
   readonly health: {
     reconcileIncident(input: {

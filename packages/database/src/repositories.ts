@@ -1104,6 +1104,18 @@ export function createUnitOfWorkContext(
         const value = rows[0]?.at;
         return value === null || value === undefined ? null : toNumber(value, "at");
       },
+      async usageBytes(): Promise<number> {
+        if (dialect === "postgres") {
+          const rows = await session.all<Record<string, unknown>>(sql`
+            SELECT pg_database_size(current_database()) AS bytes
+          `);
+          return toNumber(rows[0]?.bytes ?? 0, "bytes");
+        }
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()
+        `);
+        return toNumber(rows[0]?.bytes ?? 0, "bytes");
+      },
     },
 
     health: {

@@ -677,6 +677,9 @@ export const healthCheckSchema = z
       .strict()
       .nullable(),
     incident: healthIncidentSchema.nullable(),
+    metrics: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+      .optional(),
   })
   .strict();
 
@@ -1210,3 +1213,33 @@ export const publicHoursPreviewResponseSchema = z
   .strict();
 
 export type PublicHoursPreviewResponse = z.infer<typeof publicHoursPreviewResponseSchema>;
+
+export const providerProbeRequestSchema = z
+  .object({
+    connectionId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type ProviderProbeRequest = z.infer<typeof providerProbeRequestSchema>;
+
+export const providerProbeResultSchema = z
+  .object({
+    connectionId: z.string().min(1),
+    provider: z.string().min(1),
+    key: z.string().min(1),
+    state: z.enum(["ok", "failed"]),
+    detailCode: z.string().min(1),
+    latencyMs: z.number().int().nonnegative(),
+    observedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type ProviderProbeResult = z.infer<typeof providerProbeResultSchema>;
+
+export const providerProbeResponseSchema = z
+  .object({
+    probes: z.array(providerProbeResultSchema),
+  })
+  .strict();
+
+export type ProviderProbeResponse = z.infer<typeof providerProbeResponseSchema>;

@@ -14,6 +14,10 @@ export interface AppConfig {
   readonly smtpHost: string;
   readonly smtpPort: number;
   readonly smtpFrom: string;
+  readonly storageQuotaBytes: number;
+  readonly backupManifestPath: string;
+  readonly backupMaxAgeMs: number;
+  readonly providerProbeTimeoutMs: number;
 }
 
 export class ConfigError extends Error {
@@ -100,6 +104,52 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       smtpPort = result.data;
     }
   }
+  let storageQuotaBytes = 10 * 1024 * 1024 * 1024;
+  if (env.STORAGE_QUOTA_BYTES !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,15}$/, "must be a positive integer byte count")
+      .transform((value) => Number(value))
+      .safeParse(env.STORAGE_QUOTA_BYTES);
+    if (!result.success || !Number.isSafeInteger(result.data)) {
+      issues.push("STORAGE_QUOTA_BYTES must be a positive integer byte count.");
+    } else {
+      storageQuotaBytes = result.data;
+    }
+  }
+  const backupManifestPath =
+    env.BACKUP_MANIFEST_PATH && env.BACKUP_MANIFEST_PATH.trim().length > 0
+      ? env.BACKUP_MANIFEST_PATH.trim()
+      : "data/backup-manifest.json";
+  let backupMaxAgeMs = 24 * 60 * 60 * 1000;
+  if (env.BACKUP_MAX_AGE_MS !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,15}$/, "must be a positive integer millisecond count")
+      .transform((value) => Number(value))
+      .safeParse(env.BACKUP_MAX_AGE_MS);
+    if (!result.success || !Number.isSafeInteger(result.data)) {
+      issues.push("BACKUP_MAX_AGE_MS must be a positive integer millisecond count.");
+    } else {
+      backupMaxAgeMs = result.data;
+    }
+  }
+  let providerProbeTimeoutMs = 2000;
+  if (env.PROVIDER_PROBE_TIMEOUT_MS !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,5}$/, "must be an integer between 1 and 30000")
+      .transform((value) => Number(value))
+      .refine((value) => value >= 1 && value <= 30_000, {
+        message: "must be an integer between 1 and 30000",
+      })
+      .safeParse(env.PROVIDER_PROBE_TIMEOUT_MS);
+    if (!result.success) {
+      issues.push("PROVIDER_PROBE_TIMEOUT_MS must be an integer between 1 and 30000.");
+    } else {
+      providerProbeTimeoutMs = result.data;
+    }
+  }
   const smtpHost = env.SMTP_HOST && env.SMTP_HOST.trim().length > 0 ? env.SMTP_HOST : "localhost";
   const smtpFrom =
     env.SMTP_FROM && env.SMTP_FROM.trim().length > 0 ? env.SMTP_FROM : "no-reply@localhost.test";
@@ -154,5 +204,9 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     smtpHost,
     smtpPort,
     smtpFrom,
+    storageQuotaBytes,
+    backupManifestPath,
+    backupMaxAgeMs,
+    providerProbeTimeoutMs,
   };
 }

@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { ClaimError } from "@sbp/auth";
 import {
   acknowledgeSecurityAlertRequestSchema,
@@ -63,6 +64,8 @@ import {
   preferencesListResponseSchema,
   preferenceUpdateRequestSchema,
   preferenceUpdateResponseSchema,
+  providerProbeRequestSchema,
+  providerProbeResponseSchema,
   publicBusinessResponseSchema,
   publicHoursPreviewResponseSchema,
   publicLocationHoursResponseSchema,
@@ -561,6 +564,48 @@ function buildDiagnosticsExport(
     },
     traces: traceItems,
   });
+}
+
+type BackupManifestState =
+  | { readonly kind: "missing" }
+  | { readonly kind: "invalid" }
+  | {
+      readonly kind: "ok";
+      readonly verifiedAt: number;
+      readonly backupId: string | null;
+      readonly schemaVersion: string | null;
+    };
+
+async function readBackupManifest(path: string): Promise<BackupManifestState> {
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf8");
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { kind: "missing" }
+      : { kind: "invalid" };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const verifiedAt = parsed.verifiedAt;
+    if (
+      typeof verifiedAt !== "number" ||
+      !Number.isSafeInteger(verifiedAt) ||
+      verifiedAt <= 0 ||
+      verifiedAt > Date.now() + 24 * 60 * 60 * 1000
+    ) {
+      return { kind: "invalid" };
+    }
+    return {
+      kind: "ok",
+      verifiedAt,
+      backupId: typeof parsed.backupId === "string" ? parsed.backupId.slice(0, 120) : null,
+      schemaVersion:
+        typeof parsed.schemaVersion === "string" ? parsed.schemaVersion.slice(0, 40) : null,
+    };
+  } catch {
+    return { kind: "invalid" };
+  }
 }
 
 export function createApiApp(deps?: Partial<ApiDependencies>) {
@@ -3150,6 +3195,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 401);
       }
       const now = runtime.clock.nowMs();
+      const backupManifest = await readBackupManifest(runtime.config.backupManifestPath);
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {
@@ -3250,6 +3296,122 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             : null,
           incident: incidentView(scheduledIncident),
         });
+        const usedBytes = await tx.probes.usageBytes();
+        const quotaBytes = runtime.config.storageQuotaBytes;
+        const usedRatio = quotaBytes > 0 ? Number((usedBytes / quotaBytes).toFixed(4)) : 1;
+        const quotaState: HealthCheck["state"] =
+          usedBytes >= quotaBytes
+            ? "failed"
+            : usedBytes * 100 >= quotaBytes * 80
+              ? "degraded"
+              : "ok";
+        const quotaDetail =
+          quotaState === "failed"
+            ? "storage_quota_exceeded"
+            : quotaState === "degraded"
+              ? "storage_quota_warning"
+              : "ok";
+        const quotaIncident = await tx.health.reconcileIncident({
+          key: "storage.quota",
+          state: quotaState,
+          now,
+        });
+        checks.push({
+          key: "storage.quota",
+          state: quotaState,
+          essential: false,
+          observedAt: now,
+          ageMs: 0,
+          stale: false,
+          latencyMs: null,
+          detailCode: quotaDetail,
+          repairAction:
+            quotaState === "ok"
+              ? null
+              : "Free space, increase STORAGE_QUOTA_BYTES or move storage before writes fail.",
+          lastSuccessAt: quotaState === "ok" ? now : null,
+          oldestDueJob: null,
+          incident: incidentView(quotaIncident),
+          metrics: { usedBytes, quotaBytes, usedRatio },
+        });
+        const backupMaxAgeMs = runtime.config.backupMaxAgeMs;
+        if (backupManifest.kind === "ok") {
+          const backupAgeMs = Math.max(0, now - backupManifest.verifiedAt);
+          const backupState: HealthCheck["state"] =
+            backupAgeMs > backupMaxAgeMs ? "degraded" : "ok";
+          const backupIncident = await tx.health.reconcileIncident({
+            key: "backup.latest",
+            state: backupState,
+            now,
+          });
+          checks.push({
+            key: "backup.latest",
+            state: backupState,
+            essential: false,
+            observedAt: backupManifest.verifiedAt,
+            ageMs: backupAgeMs,
+            stale: backupAgeMs > backupMaxAgeMs,
+            latencyMs: null,
+            detailCode: backupState === "ok" ? "backup_fresh" : "backup_stale",
+            repairAction:
+              backupState === "ok"
+                ? null
+                : "Create a fresh verified backup; the latest manifest is older than the allowed age.",
+            lastSuccessAt: backupState === "ok" ? backupManifest.verifiedAt : null,
+            oldestDueJob: null,
+            incident: incidentView(backupIncident),
+            metrics: {
+              ageMs: backupAgeMs,
+              maxAgeMs: backupMaxAgeMs,
+              verifiedAt: backupManifest.verifiedAt,
+            },
+          });
+        } else {
+          const backupState: HealthCheck["state"] =
+            backupManifest.kind === "invalid" ? "failed" : "unknown";
+          const backupIncident =
+            backupManifest.kind === "invalid"
+              ? await tx.health.reconcileIncident({
+                  key: "backup.latest",
+                  state: "failed",
+                  now,
+                })
+              : null;
+          checks.push({
+            key: "backup.latest",
+            state: backupState,
+            essential: false,
+            observedAt: null,
+            ageMs: null,
+            stale: false,
+            latencyMs: null,
+            detailCode: backupManifest.kind === "invalid" ? "backup_unverified" : "backup_missing",
+            repairAction:
+              backupManifest.kind === "invalid"
+                ? "Repair the backup manifest and verify a clean restore before relying on it."
+                : "Create and verify a backup, then record its verified manifest.",
+            lastSuccessAt: null,
+            oldestDueJob: null,
+            incident: incidentView(backupIncident),
+            metrics: { maxAgeMs: backupMaxAgeMs },
+          });
+        }
+        const uptimeMs = Math.max(0, Math.round(process.uptime() * 1000));
+        checks.push({
+          key: "uptime",
+          state: "ok",
+          essential: false,
+          observedAt: now,
+          ageMs: 0,
+          stale: false,
+          latencyMs: null,
+          detailCode: "ok",
+          repairAction: null,
+          lastSuccessAt: now,
+          oldestDueJob: null,
+          incident: null,
+          metrics: { uptimeMs },
+        });
         for (const probe of probes) {
           const ageMs = Math.max(0, now - probe.observedAt);
           const stale = ageMs > 5 * 60 * 1000;
@@ -3311,6 +3473,175 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(healthDetailResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/health/provider-probes", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown = {};
+    try {
+      const text = await c.req.text();
+      if (text.trim().length > 0) payload = JSON.parse(text);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = providerProbeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "connectionId must be a string.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const loaded = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "health.inspect",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connections = parsed.data.connectionId
+          ? [await tx.integrations.getConnection(parsed.data.connectionId)].filter(
+              (candidate): candidate is ConnectionRecord => candidate !== null,
+            )
+          : await tx.integrations.listConnections();
+        if (parsed.data.connectionId && connections.length === 0) {
+          return { kind: "missing" as const };
+        }
+        const items = [];
+        for (const connection of connections) {
+          const secretRecord = connection.secretRef
+            ? await tx.integrations.getSecret(connection.secretRef)
+            : null;
+          items.push({ connection, secretRecord });
+        }
+        return { kind: "ok" as const, items };
+      });
+      if (loaded.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect system health.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (loaded.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const traceId = requestTraceId(c);
+      const probed = await Promise.all(
+        loaded.items.map(async ({ connection, secretRecord }) => {
+          const adapter = getProviderAdapter(connection.provider);
+          const started = performance.now();
+          let result: { ok: boolean; errorCode?: string } = {
+            ok: false,
+            errorCode: "unknown_provider",
+          };
+          if (adapter) {
+            let secretValue: string | undefined;
+            if (secretRecord) {
+              try {
+                secretValue = decryptSecret(runtime.config.betterAuthSecret, secretRecord);
+              } catch {
+                result = { ok: false, errorCode: "secret_unreadable" };
+              }
+            }
+            if (!secretRecord || secretValue !== undefined) {
+              result = await adapter.test({
+                config: connection.config,
+                ...(secretValue ? { secret: secretValue } : {}),
+                timeoutMs: runtime.config.providerProbeTimeoutMs,
+              });
+            }
+          }
+          const latencyMs = Math.max(0, Math.round(performance.now() - started));
+          const observedAt = runtime.clock.nowMs();
+          const state: "ok" | "failed" = result.ok ? "ok" : "failed";
+          const detailCode = result.ok ? "ok" : (result.errorCode ?? "probe_failed");
+          return { connection, state, detailCode, latencyMs, observedAt };
+        }),
+      );
+      await runtime.database.transaction(async (tx) => {
+        for (const item of probed) {
+          const key = `provider:${item.connection.id}`;
+          await tx.probes.record({
+            key,
+            observedAt: item.observedAt,
+            latencyMs: item.latencyMs,
+            state: item.state,
+            detailCode: item.detailCode,
+          });
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "provider.probed",
+            targetKey: `connection:${item.connection.id}`,
+            outcome: item.state === "ok" ? "success" : "failure",
+            change: {
+              connectionId: item.connection.id,
+              provider: item.connection.provider,
+              state: item.state,
+              detailCode: item.detailCode,
+              latencyMs: item.latencyMs,
+            },
+            trace: traceId,
+            at: item.observedAt,
+          });
+        }
+      });
+      return c.json(
+        providerProbeResponseSchema.parse({
+          probes: probed.map((item) => ({
+            connectionId: item.connection.id,
+            provider: item.connection.provider,
+            key: `provider:${item.connection.id}`,
+            state: item.state,
+            detailCode: item.detailCode,
+            latencyMs: item.latencyMs,
+            observedAt: item.observedAt,
+          })),
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

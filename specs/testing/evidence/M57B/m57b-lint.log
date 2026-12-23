@@ -1,0 +1,407 @@
+$ biome check .
+apps/worker/src/integration-webhook.ts:141:9 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    139 │     }
+    140 │     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+  > 141 │     if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    142 │       return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 │     }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    139 139 │       }
+    140 140 │       const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+    141     │ - ····if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        141 │ + ····if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    142 142 │         return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 143 │       }
+  
+
+apps/worker/src/integration-webhook.ts:256:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    254 │     if (!connection) blockedReason = "connection_missing";
+    255 │     else if (connection.state !== "connected") blockedReason = connection.state;
+  > 256 │     else if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    257 │       blockedReason = "subscription_unavailable";
+    258 │     } else if (subscription.secretRef !== preflight.secretRef) {
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    254 254 │       if (!connection) blockedReason = "connection_missing";
+    255 255 │       else if (connection.state !== "connected") blockedReason = connection.state;
+    256     │ - ····else·if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        256 │ + ····else·if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    257 257 │         blockedReason = "subscription_unavailable";
+    258 258 │       } else if (subscription.secretRef !== preflight.secretRef) {
+  
+
+packages/auth/src/auth.ts:58:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function hookUserId is unused.
+  
+    56 │ }
+    57 │ 
+  > 58 │ function hookUserId(record: unknown): string | null {
+       │          ^^^^^^^^^^
+    59 │   if (record && typeof record === "object" && "userId" in record) {
+    60 │     const userId = (record as { userId?: unknown }).userId;
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend hookUserId with an underscore.
+  
+     56  56 │   }
+     57  57 │   
+     58     │ - function·hookUserId(record:·unknown):·string·|·null·{
+         58 │ + function·_hookUserId(record:·unknown):·string·|·null·{
+     59  59 │     if (record && typeof record === "object" && "userId" in record) {
+     60  60 │       const userId = (record as { userId?: unknown }).userId;
+  
+
+packages/core/src/business-hours.ts:112:24 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    110 │     list.sort((left, right) => left.start - right.start || left.end - right.end);
+    111 │     for (let index = 1; index < list.length; index += 1) {
+  > 112 │       const previous = list[index - 1]!;
+        │                        ^^^^^^^^^^^^^^^^
+    113 │       const current = list[index]!;
+    114 │       if (current.start < previous.end) return { ok: false };
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/src/business-hours.ts:113:23 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    111 │     for (let index = 1; index < list.length; index += 1) {
+    112 │       const previous = list[index - 1]!;
+  > 113 │       const current = list[index]!;
+        │                       ^^^^^^^^^^^^
+    114 │       if (current.start < previous.end) return { ok: false };
+    115 │     }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/src/business-hours.ts:150:13 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    148 │       list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 │       for (let index = 1; index < list.length; index += 1) {
+  > 150 │         if (list[index]!.start < list[index - 1]!.end) {
+        │             ^^^^^^^^^^^^
+    151 │           return { ok: false, code: "overlap" };
+    152 │         }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    148 148 │         list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 149 │         for (let index = 1; index < list.length; index += 1) {
+    150     │ - ········if·(list[index]!.start·<·list[index·-·1]!.end)·{
+        150 │ + ········if·(list[index]?.start·<·list[index·-·1]!.end)·{
+    151 151 │             return { ok: false, code: "overlap" };
+    152 152 │           }
+  
+
+packages/core/src/business-hours.ts:150:34 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    148 │       list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 │       for (let index = 1; index < list.length; index += 1) {
+  > 150 │         if (list[index]!.start < list[index - 1]!.end) {
+        │                                  ^^^^^^^^^^^^^^^^
+    151 │           return { ok: false, code: "overlap" };
+    152 │         }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    148 148 │         list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 149 │         for (let index = 1; index < list.length; index += 1) {
+    150     │ - ········if·(list[index]!.start·<·list[index·-·1]!.end)·{
+        150 │ + ········if·(list[index]!.start·<·list[index·-·1]?.end)·{
+    151 151 │             return { ok: false, code: "overlap" };
+    152 152 │           }
+  
+
+packages/database/src/module-ops.ts:8:3 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+     6 │   ModuleChangedRecord,
+     7 │   ModuleFailureRecord,
+   > 8 │   ModuleManifestRecord,
+       │   ^^^^^^^^^^^^^^^^^^^^
+     9 │   ModuleRecord,
+    10 │   ModuleRequirement,
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+      6   6 │     ModuleChangedRecord,
+      7   7 │     ModuleFailureRecord,
+      8     │ - ··ModuleManifestRecord,
+      9   8 │     ModuleRecord,
+     10   9 │     ModuleRequirement,
+  
+
+packages/database/src/schema/sqlite.ts:661:4 lint/correctness/noUnusedFunctionParameters  FIXABLE  ━━━━━━━━━━
+
+  ! This parameter table is unused.
+  
+    659 │     updatedAt: integer("updated_at").notNull(),
+    660 │   },
+  > 661 │   (table) => [check("login_throttle_failures_check", sql.raw("failures >= 0"))],
+        │    ^^^^^
+    662 │ );
+    663 │ 
+  
+  i Unused parameters might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: If this is intentional, prepend table with an underscore.
+  
+    659 659 │       updatedAt: integer("updated_at").notNull(),
+    660 660 │     },
+    661     │ - ··(table)·=>·[check("login_throttle_failures_check",·sql.raw("failures·>=·0"))],
+        661 │ + ··(_table)·=>·[check("login_throttle_failures_check",·sql.raw("failures·>=·0"))],
+    662 662 │   );
+    663 663 │   
+  
+
+scripts/m50b-verify.ts:7:10 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+    5 │ import { join } from "node:path";
+    6 │ import { fileURLToPath } from "node:url";
+  > 7 │ import { apiErrorResponseSchema, claimOwnerResponseSchema } from "@sbp/contracts";
+      │          ^^^^^^^^^^^^^^^^^^^^^^
+    8 │ import { bootstrapInstallation, openPostgresDatabase } from "@sbp/database";
+    9 │ import { openSqliteDatabase } from "@sbp/database/sqlite";
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+    7 │ import·{·apiErrorResponseSchema,·claimOwnerResponseSchema·}·from·"@sbp/contracts";
+      │          ------------------------                                                 
+
+scripts/m50c-verify.ts:240:18 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    238 │   buffer.writeBigUInt64BE(BigInt(counter));
+    239 │   const digest = createHmac("sha1", base32Decode(secretBase32)).update(buffer).digest();
+  > 240 │   const offset = digest[digest.length - 1]! & 0x0f;
+        │                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    241 │   const code =
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:242:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    240 │   const offset = digest[digest.length - 1]! & 0x0f;
+    241 │   const code =
+  > 242 │     ((digest[offset]! & 0x7f) << 24) |
+        │       ^^^^^^^^^^^^^^^
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:243:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    241 │   const code =
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+  > 243 │     ((digest[offset + 1]! & 0xff) << 16) |
+        │       ^^^^^^^^^^^^^^^^^^^
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+    245 │     (digest[offset + 3]! & 0xff);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:244:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+  > 244 │     ((digest[offset + 2]! & 0xff) << 8) |
+        │       ^^^^^^^^^^^^^^^^^^^
+    245 │     (digest[offset + 3]! & 0xff);
+    246 │   return String(code % 1_000_000).padStart(6, "0");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:245:6 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+  > 245 │     (digest[offset + 3]! & 0xff);
+        │      ^^^^^^^^^^^^^^^^^^^
+    246 │   return String(code % 1_000_000).padStart(6, "0");
+    247 │ }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:358:24 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    356 │     check(secret.length > 0, "totp secret missing from URI");
+    357 │     const backupCodes = enableData.backupCodes;
+  > 358 │     const backupCode = backupCodes[0]!;
+        │                        ^^^^^^^^^^^^^^^
+    359 │ 
+    360 │     const twoFactorRows = await inspector.query<{
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:366:12 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    364 │     }>("SELECT secret, backup_codes, verified FROM two_factor");
+    365 │     check(twoFactorRows.length === 1, "two_factor row missing");
+  > 366 │     check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+        │            ^^^^^^^^^^^^^^^^^
+    367 │     check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+    368 │     check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    364 364 │       }>("SELECT secret, backup_codes, verified FROM two_factor");
+    365 365 │       check(twoFactorRows.length === 1, "two_factor row missing");
+    366     │ - ····check(!twoFactorRows[0]!.secret.includes(secret),·"TOTP·secret·stored·in·plaintext");
+        366 │ + ····check(!twoFactorRows[0]?.secret.includes(secret),·"TOTP·secret·stored·in·plaintext");
+    367 367 │       check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+    368 368 │       check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+  
+
+scripts/m50c-verify.ts:367:12 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    365 │     check(twoFactorRows.length === 1, "two_factor row missing");
+    366 │     check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+  > 367 │     check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+        │            ^^^^^^^^^^^^^^^^^
+    368 │     check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+    369 │     const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    365 365 │       check(twoFactorRows.length === 1, "two_factor row missing");
+    366 366 │       check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+    367     │ - ····check(!twoFactorRows[0]!.backup_codes.includes(backupCode),·"backup·codes·stored·in·plaintext");
+        367 │ + ····check(!twoFactorRows[0]?.backup_codes.includes(backupCode),·"backup·codes·stored·in·plaintext");
+    368 368 │       check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+    369 369 │       const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+  
+
+scripts/m50c-verify.ts:368:12 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    366 │     check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+    367 │     check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+  > 368 │     check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+        │            ^^^^^^^^^^^^^^^^^
+    369 │     const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+    370 │       'SELECT two_factor_enabled FROM "user" WHERE email = ?',
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    366 366 │       check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+    367 367 │       check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+    368     │ - ····check(!twoFactorRows[0]!.verified,·"two_factor·should·require·enrollment·verification");
+        368 │ + ····check(!twoFactorRows[0]?.verified,·"two_factor·should·require·enrollment·verification");
+    369 369 │       const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+    370 370 │         'SELECT two_factor_enabled FROM "user" WHERE email = ?',
+  
+
+scripts/m53b-verify.ts:338:19 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    336 │     );
+    337 │     check(alertsAfterLock.length === 1, "expected one aggregated security alert");
+  > 338 │     const alert = alertsAfterLock[0]!;
+        │                   ^^^^^^^^^^^^^^^^^^^
+    339 │     check(
+    340 │       alert.rule === "login.repeated_failures" &&
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.
+Diagnostics not shown: 13.
+Checked 151 files in 184ms. No fixes applied.
+Found 32 warnings.
+Found 1 info.
