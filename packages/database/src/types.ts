@@ -1,4 +1,11 @@
-import type { AuditOutcome, Clock, InstallationRecord, NewInstallation } from "@sbp/core";
+import type {
+  AuditOutcome,
+  Clock,
+  InstallationRecord,
+  NewInstallation,
+  ScheduleCatchUpPolicy,
+  ScheduleRule,
+} from "@sbp/core";
 import type { PolicyPort } from "@sbp/permissions";
 
 export type DatabaseDialect = "sqlite" | "postgres";
@@ -21,6 +28,9 @@ export interface JobRecord {
   readonly attempt: number;
   readonly payload: Record<string, unknown>;
   readonly trace: string;
+  readonly timeoutMs: number | null;
+  readonly concurrencyKey: string | null;
+  readonly concurrencyLimit: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly revision: number;
@@ -34,7 +44,14 @@ export interface EnqueueJobInput {
   readonly payload: Record<string, unknown>;
   readonly trace: string;
   readonly now: number;
+  readonly timeoutMs?: number | null;
+  readonly concurrencyKey?: string | null;
+  readonly concurrencyLimit?: number | null;
 }
+
+export type JobCancelOutcome =
+  | { readonly status: "ok"; readonly jobId: string; readonly previousState: JobState }
+  | { readonly status: "not_found" | "not_cancellable" | "stale_attempt" };
 
 export interface JobAttemptRecord {
   readonly number: number;
@@ -359,6 +376,44 @@ export interface ScopeRecordCreateInput {
   readonly at: number;
 }
 
+export interface ScheduleRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly rule: ScheduleRule;
+  readonly zone: string;
+  readonly payload: Record<string, unknown>;
+  readonly priority: number;
+  readonly catchUpPolicy: ScheduleCatchUpPolicy;
+  readonly nextAt: number;
+  readonly enabled: boolean;
+  readonly timeoutMs: number | null;
+  readonly concurrencyKey: string | null;
+  readonly concurrencyLimit: number | null;
+  readonly lastTickAt: number | null;
+  readonly lastJobId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ScheduleCreateInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly rule: ScheduleRule;
+  readonly zone: string;
+  readonly payload: Record<string, unknown>;
+  readonly priority: number;
+  readonly catchUpPolicy: ScheduleCatchUpPolicy;
+  readonly nextAt: number;
+  readonly enabled: boolean;
+  readonly timeoutMs: number | null;
+  readonly concurrencyKey: string | null;
+  readonly concurrencyLimit: number | null;
+  readonly at: number;
+}
+
 export type SecurityAlertSeverity = "info" | "warning" | "critical";
 export type SecurityAlertState = "open" | "acknowledged";
 
@@ -444,6 +499,26 @@ export interface UnitOfWorkContext {
     oldestDue(now: number): Promise<{ id: string; kind: string; dueAt: number } | null>;
     list(input?: { state?: JobState; limit?: number }): Promise<readonly JobWithAttempts[]>;
     retry(input: { jobId: string; expectedAttempt: number; at: number }): Promise<JobRetryOutcome>;
+    cancel(input: {
+      jobId: string;
+      expectedAttempt?: number;
+      at: number;
+    }): Promise<JobCancelOutcome>;
+  };
+  readonly schedules: {
+    create(input: ScheduleCreateInput): Promise<ScheduleRecord | null>;
+    get(id: string): Promise<ScheduleRecord | null>;
+    getByName(name: string): Promise<ScheduleRecord | null>;
+    list(): Promise<readonly ScheduleRecord[]>;
+    due(now: number): Promise<readonly ScheduleRecord[]>;
+    lockDue(id: string, now: number): Promise<ScheduleRecord | null>;
+    recordTick(input: {
+      scheduleId: string;
+      nextAt: number;
+      jobId: string | null;
+      at: number;
+    }): Promise<ScheduleRecord | null>;
+    cancel(id: string, at: number): Promise<{ schedule: ScheduleRecord; changed: boolean } | null>;
   };
   readonly attempts: {
     finish(input: { jobId: string; number: number; now: number; result: string }): Promise<void>;

@@ -27,6 +27,7 @@ import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
+import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSecurityOperations } from "./security-ops";
 import type {
@@ -39,6 +40,7 @@ import type {
   IncidentRecord,
   InstallClaimRecord,
   JobAttemptRecord,
+  JobCancelOutcome,
   JobRecord,
   JobRetryOutcome,
   JobState,
@@ -158,13 +160,25 @@ function mapJob(row: Record<string, unknown>): JobRecord {
     attempt: toNumber(row.attempt, "attempt"),
     payload: toJson<Record<string, unknown>>(row.payload),
     trace: String(row.trace),
+    timeoutMs:
+      row.timeout_ms === null || row.timeout_ms === undefined
+        ? null
+        : toNumber(row.timeout_ms, "timeout_ms"),
+    concurrencyKey:
+      row.concurrency_key === null || row.concurrency_key === undefined
+        ? null
+        : String(row.concurrency_key),
+    concurrencyLimit:
+      row.concurrency_limit === null || row.concurrency_limit === undefined
+        ? null
+        : toNumber(row.concurrency_limit, "concurrency_limit"),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
   };
 }
 
-const JOB_COLUMNS = sql`id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt, payload, trace, created_at, updated_at, revision`;
+const JOB_COLUMNS = sql`id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt, payload, trace, timeout_ms, concurrency_key, concurrency_limit, created_at, updated_at, revision`;
 
 function mapIncident(row: Record<string, unknown>): IncidentRecord {
   return {
@@ -719,15 +733,28 @@ export function createUnitOfWorkContext(
         if (!Number.isSafeInteger(priority)) {
           throw new Error("priority must be a safe integer");
         }
+        const timeoutMs = input.timeoutMs ?? null;
+        const concurrencyKey = input.concurrencyKey ?? null;
+        const concurrencyLimit = input.concurrencyLimit ?? null;
+        if (timeoutMs !== null) validateInteger(timeoutMs, "timeoutMs", 1);
+        if ((concurrencyKey === null) !== (concurrencyLimit === null)) {
+          throw new Error("concurrencyKey and concurrencyLimit must be provided together");
+        }
+        if (concurrencyKey !== null && concurrencyKey.trim().length === 0) {
+          throw new Error("concurrencyKey must be non-empty");
+        }
+        if (concurrencyLimit !== null) validateInteger(concurrencyLimit, "concurrencyLimit", 1);
         const jobId = newId();
         if (dialect === "postgres") {
           await session.run(sql`
             INSERT INTO job (
               id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt,
-              payload, trace, created_at, updated_at, revision
+              payload, trace, timeout_ms, concurrency_key, concurrency_limit,
+              created_at, updated_at, revision
             ) VALUES (
               ${jobId}, ${input.kind}, ${input.dedupeKey}, ${input.dueAt}, ${priority},
               'pending', NULL, 0, 0, ${jsonValue(dialect, input.payload)}, ${input.trace},
+              ${timeoutMs}, ${concurrencyKey}, ${concurrencyLimit},
               ${input.now}, ${input.now}, 1
             ) ON CONFLICT (dedupe_key) DO NOTHING
           `);
@@ -735,10 +762,12 @@ export function createUnitOfWorkContext(
           await session.run(sql`
             INSERT OR IGNORE INTO job (
               id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt,
-              payload, trace, created_at, updated_at, revision
+              payload, trace, timeout_ms, concurrency_key, concurrency_limit,
+              created_at, updated_at, revision
             ) VALUES (
               ${jobId}, ${input.kind}, ${input.dedupeKey}, ${input.dueAt}, ${priority},
               'pending', NULL, 0, 0, ${jsonValue(dialect, input.payload)}, ${input.trace},
+              ${timeoutMs}, ${concurrencyKey}, ${concurrencyLimit},
               ${input.now}, ${input.now}, 1
             )
           `);
@@ -756,11 +785,36 @@ export function createUnitOfWorkContext(
       async claimNextDue(input): Promise<ClaimedJob | null> {
         validateInteger(input.now, "now");
         validateInteger(input.leaseMs, "leaseMs", 1);
+        if (dialect === "postgres") {
+          await session.run(sql`
+            SELECT pg_advisory_xact_lock(hashtext(concurrency_key))
+            FROM (
+              SELECT DISTINCT concurrency_key FROM job
+              WHERE concurrency_key IS NOT NULL AND concurrency_limit IS NOT NULL
+                AND ((state = 'pending' AND due_at <= ${input.now})
+                  OR (state = 'leased' AND lease_until <= ${input.now}))
+              ORDER BY concurrency_key
+            ) AS due_keys
+          `);
+        }
         const lockClause = dialect === "postgres" ? sql` FOR UPDATE SKIP LOCKED` : sql``;
         const rows = await session.all<Record<string, unknown>>(sql`
           SELECT ${JOB_COLUMNS} FROM job
-          WHERE (state = 'pending' AND due_at <= ${input.now})
-             OR (state = 'leased' AND lease_until <= ${input.now})
+          WHERE (
+              (state = 'pending' AND due_at <= ${input.now})
+              OR (state = 'leased' AND lease_until <= ${input.now})
+            )
+            AND (
+              concurrency_key IS NULL OR concurrency_limit IS NULL
+              OR (
+                SELECT COUNT(*) FROM job AS j2
+                WHERE j2.concurrency_key = job.concurrency_key
+                  AND j2.id <> job.id
+                  AND j2.state = 'leased'
+                  AND j2.lease_until IS NOT NULL
+                  AND j2.lease_until > ${input.now}
+              ) < job.concurrency_limit
+            )
           ORDER BY priority DESC, due_at ASC, id ASC
           LIMIT 1${lockClause}
         `);
@@ -897,6 +951,63 @@ export function createUnitOfWorkContext(
         if (!row) return { status: "not_found" };
         if (String(row.state) !== "failed") return { status: "not_retryable" };
         return { status: "stale_attempt" };
+      },
+
+      async cancel(input): Promise<JobCancelOutcome> {
+        validateInteger(input.at, "at");
+        if (input.expectedAttempt !== undefined) {
+          validateInteger(input.expectedAttempt, "expectedAttempt", 1);
+        }
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT state, attempt FROM job WHERE id = ${input.jobId} LIMIT 1
+        `);
+        const row = rows[0];
+        if (!row) return { status: "not_found" };
+        const state = String(row.state) as JobState;
+        const attempt = toNumber(row.attempt, "attempt");
+        if (input.expectedAttempt !== undefined && attempt !== input.expectedAttempt) {
+          return { status: "stale_attempt" };
+        }
+        if (state !== "pending" && state !== "leased" && state !== "failed") {
+          return { status: "not_cancellable" };
+        }
+        const updated = await session.all<Record<string, unknown>>(sql`
+          UPDATE job
+          SET state = 'cancelled', lease_until = NULL, updated_at = ${input.at},
+              revision = revision + 1
+          WHERE id = ${input.jobId} AND state = ${state} AND attempt = ${attempt}
+          RETURNING id
+        `);
+        if (updated.length !== 1) {
+          const again = await session.all<Record<string, unknown>>(sql`
+            SELECT state, attempt FROM job WHERE id = ${input.jobId} LIMIT 1
+          `);
+          const current = again[0];
+          if (!current) return { status: "not_found" };
+          if (
+            input.expectedAttempt !== undefined &&
+            toNumber(current.attempt, "attempt") !== input.expectedAttempt
+          ) {
+            return { status: "stale_attempt" };
+          }
+          const currentState = String(current.state);
+          if (
+            currentState !== "pending" &&
+            currentState !== "leased" &&
+            currentState !== "failed"
+          ) {
+            return { status: "not_cancellable" };
+          }
+          return { status: "stale_attempt" };
+        }
+        if (state === "leased") {
+          await session.run(sql`
+            UPDATE job_attempt
+            SET ended_at = ${input.at}, result = 'cancelled'
+            WHERE job_id = ${input.jobId} AND ended_at IS NULL
+          `);
+        }
+        return { status: "ok", jobId: input.jobId, previousState: state };
       },
 
       async oldestDue(now: number) {
@@ -1137,6 +1248,7 @@ export function createUnitOfWorkContext(
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),
+    schedules: createScheduleOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

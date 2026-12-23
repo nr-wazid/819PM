@@ -1,8 +1,9 @@
 import { type Clock, systemClock } from "@sbp/core";
-import type { ClaimedJob, DatabaseHandle } from "@sbp/database";
+import type { ClaimedJob, DatabaseHandle, JobRecord } from "@sbp/database";
 import { evaluatePolicy } from "@sbp/permissions";
 import type { Logger } from "pino";
 import { checkInstallationHealth, type HealthCheckResult } from "./health";
+import { materializeDueSchedules } from "./scheduler";
 
 export type WorkerMode = "local" | "separate";
 
@@ -26,6 +27,7 @@ export interface WorkerJobResult {
 export interface WorkerRunSummary {
   readonly workerId: string;
   readonly mode: WorkerMode;
+  readonly scheduled: number;
   readonly claimed: number;
   readonly completed: number;
   readonly retried: number;
@@ -42,12 +44,89 @@ export interface FinalizeHealthInput {
   readonly mode: WorkerMode;
   readonly clock: Clock;
   readonly logger: Logger;
+  readonly maxAttempts?: number;
+}
+
+type TransactionContext = Parameters<Parameters<DatabaseHandle["transaction"]>[0]>[0];
+type TimeoutOutcome = "retried" | "failed" | null;
+
+async function abortTimedOutAttempt(input: {
+  tx: TransactionContext;
+  locked: JobRecord;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  maxAttempts: number;
+  logger: Logger;
+}): Promise<TimeoutOutcome> {
+  if (input.locked.timeoutMs === null) return null;
+  if (input.now - input.locked.updatedAt <= input.locked.timeoutMs) return null;
+  const retry = input.claimed.attemptNumber < input.maxAttempts;
+  const retryAt = retry ? input.now + 1000 * input.claimed.attemptNumber : undefined;
+  const changed = await input.tx.jobs.fail({
+    jobId: input.locked.id,
+    fence: input.claimed.job.fence,
+    now: input.now,
+    ...(retryAt === undefined ? {} : { retryAt }),
+  });
+  if (!changed) throw new Error("Job lease changed during timeout finalization");
+  await input.tx.attempts.finish({
+    jobId: input.locked.id,
+    number: input.claimed.attemptNumber,
+    now: input.now,
+    result: "timeout",
+  });
+  if (!retry) {
+    await input.tx.outbox.append({
+      aggregateType: "job",
+      aggregateId: input.locked.id,
+      streamSequence: input.claimed.job.fence,
+      eventType: "job.exhausted",
+      eventVersion: 1,
+      occurredAt: input.now,
+      trace: input.locked.trace,
+      payload: { jobId: input.locked.id, kind: input.locked.kind },
+      availableAt: input.now,
+    });
+  }
+  await input.tx.audit.append({
+    actorKey: `worker:${input.workerId}`,
+    action: "job.timeout",
+    targetKey: `job:${input.locked.id}`,
+    outcome: "failure",
+    change: {
+      jobId: input.locked.id,
+      attempt: input.claimed.attemptNumber,
+      timeoutMs: input.locked.timeoutMs,
+      retry,
+      mode: input.mode,
+    },
+    trace: input.locked.trace,
+    at: input.now,
+  });
+  input.logger.warn(
+    {
+      event: retry ? "job.timeout_retry" : "job.timeout_failed",
+      trace: input.locked.trace,
+      jobId: input.locked.id,
+      attempt: input.claimed.attemptNumber,
+      timeoutMs: input.locked.timeoutMs,
+      workerId: input.workerId,
+      mode: input.mode,
+    },
+    retry ? "job timed out and is retried later" : "job timed out and exhausted attempts",
+  );
+  return retry ? "retried" : "failed";
 }
 
 export async function finalizeHealthSuccess(
   input: FinalizeHealthInput,
 ): Promise<
-  { readonly status: "completed"; readonly probeId: string } | { readonly status: "lease_lost" }
+  | { readonly status: "completed"; readonly probeId: string }
+  | { readonly status: "retried" }
+  | { readonly status: "failed" }
+  | { readonly status: "lease_lost" }
 > {
   const now = input.clock.nowMs();
   return input.database.transaction(async (tx) => {
@@ -70,6 +149,17 @@ export async function finalizeHealthSuccess(
       );
       return { status: "lease_lost" } as const;
     }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now,
+      maxAttempts: input.maxAttempts ?? 3,
+      logger: input.logger,
+    });
+    if (timedOut) return { status: timedOut } as const;
 
     const probe = await tx.probes.record({
       key: input.health.key,
@@ -130,8 +220,9 @@ async function finalizeExportJob(input: {
   workerId: string;
   mode: WorkerMode;
   now: number;
+  maxAttempts: number;
   logger: Logger;
-}): Promise<"completed" | "failed" | "lease_lost"> {
+}): Promise<"completed" | "failed" | "retried" | "lease_lost"> {
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -152,6 +243,17 @@ async function finalizeExportJob(input: {
       );
       return "lease_lost" as const;
     }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
     const snapshot = await tx.policy.getSnapshot();
     const userId = typeof locked.payload.userId === "string" ? locked.payload.userId : "";
     const scopeKey = typeof locked.payload.scopeKey === "string" ? locked.payload.scopeKey : "";
@@ -266,8 +368,9 @@ async function finalizeIntegrationDelivery(input: {
   workerId: string;
   mode: WorkerMode;
   now: number;
+  maxAttempts: number;
   logger: Logger;
-}): Promise<"completed" | "lease_lost"> {
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -288,6 +391,17 @@ async function finalizeIntegrationDelivery(input: {
       );
       return "lease_lost" as const;
     }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
     const connectionId =
       typeof locked.payload.connectionId === "string" ? locked.payload.connectionId : "";
     const eventId = typeof locked.payload.eventId === "string" ? locked.payload.eventId : "";
@@ -383,8 +497,9 @@ async function finalizeNoticeEvent(input: {
   workerId: string;
   mode: WorkerMode;
   now: number;
+  maxAttempts: number;
   logger: Logger;
-}): Promise<"completed" | "lease_lost"> {
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -405,6 +520,17 @@ async function finalizeNoticeEvent(input: {
       );
       return "lease_lost" as const;
     }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
     const sourceKey = typeof locked.payload.sourceKey === "string" ? locked.payload.sourceKey : "";
     const kind = typeof locked.payload.kind === "string" ? locked.payload.kind : "";
     const target = typeof locked.payload.target === "string" ? locked.payload.target : "";
@@ -472,8 +598,9 @@ async function finalizeDeliveryJob(input: {
   workerId: string;
   mode: WorkerMode;
   now: number;
+  maxAttempts: number;
   logger: Logger;
-}): Promise<"completed" | "lease_lost"> {
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -494,6 +621,17 @@ async function finalizeDeliveryJob(input: {
       );
       return "lease_lost" as const;
     }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
     const subject = typeof locked.payload.subject === "string" ? locked.payload.subject : "";
     const purpose = typeof locked.payload.purpose === "string" ? locked.payload.purpose : "";
     const channel = typeof locked.payload.channel === "string" ? locked.payload.channel : "";
@@ -689,6 +827,11 @@ export async function runDueJobsOnce(
   const batchSize = options.batchSize ?? 10;
   const maxAttempts = options.maxAttempts ?? 3;
 
+  const scheduled = await materializeDueSchedules(database, clock.nowMs(), {
+    workerId: options.workerId,
+    mode: options.mode,
+    logger: options.logger,
+  });
   let claimedCount = 0;
   let completed = 0;
   let retried = 0;
@@ -726,10 +869,13 @@ export async function runDueJobsOnce(
         workerId: options.workerId,
         mode: options.mode,
         now: clock.nowMs(),
+        maxAttempts,
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
       else leaseLost += 1;
       continue;
     }
@@ -741,10 +887,13 @@ export async function runDueJobsOnce(
         workerId: options.workerId,
         mode: options.mode,
         now: clock.nowMs(),
+        maxAttempts,
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
       else leaseLost += 1;
       continue;
     }
@@ -756,10 +905,13 @@ export async function runDueJobsOnce(
         workerId: options.workerId,
         mode: options.mode,
         now: clock.nowMs(),
+        maxAttempts,
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
       else leaseLost += 1;
       continue;
     }
@@ -771,10 +923,12 @@ export async function runDueJobsOnce(
         workerId: options.workerId,
         mode: options.mode,
         now: clock.nowMs(),
+        maxAttempts,
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
       else leaseLost += 1;
       continue;
@@ -816,6 +970,7 @@ export async function runDueJobsOnce(
       workerId: options.workerId,
       mode: options.mode,
       clock,
+      maxAttempts,
       logger: options.logger,
     });
     if (outcome.status === "completed") {
@@ -826,6 +981,12 @@ export async function runDueJobsOnce(
         status: "completed",
         probeId: outcome.probeId,
       });
+    } else if (outcome.status === "retried") {
+      retried += 1;
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "retried" });
+    } else if (outcome.status === "failed") {
+      failed += 1;
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "failed" });
     } else {
       leaseLost += 1;
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "lease_lost" });
@@ -835,6 +996,7 @@ export async function runDueJobsOnce(
   return {
     workerId: options.workerId,
     mode: options.mode,
+    scheduled,
     claimed: claimedCount,
     completed,
     retried,

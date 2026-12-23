@@ -26,6 +26,8 @@ import {
   installationResponseSchema,
   integrationDeliveryRequestSchema,
   integrationDeliveryResponseSchema,
+  jobCancelRequestSchema,
+  jobCancelResponseSchema,
   jobListResponseSchema,
   jobRetryRequestSchema,
   jobRetryResponseSchema,
@@ -43,6 +45,11 @@ import {
   rolePreviewResponseSchema,
   roleUpsertRequestSchema,
   roleUpsertResponseSchema,
+  scheduleCancelResponseSchema,
+  scheduleCreateRequestSchema,
+  scheduleListResponseSchema,
+  scheduleResponseSchema,
+  scheduleSchema,
   scopeRecordCreateRequestSchema,
   scopeRecordListResponseSchema,
   scopeRecordSchema,
@@ -52,8 +59,10 @@ import {
   sessionWarningSchema,
   setupStatusResponseSchema,
 } from "@sbp/contracts";
+import { isValidTimeZone, nextScheduleOccurrence, type ScheduleRule } from "@sbp/core";
 import {
   type ConnectionRecord,
+  type ScheduleRecord,
   type ScopeRecord,
   type SecurityAlertRecord,
   type SessionWarningRecord,
@@ -174,6 +183,29 @@ function scopeRecordBody(record: ScopeRecord) {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     revision: record.revision,
+  });
+}
+
+function scheduleBody(schedule: ScheduleRecord) {
+  return scheduleSchema.parse({
+    id: schedule.id,
+    name: schedule.name,
+    kind: schedule.kind,
+    rule: schedule.rule,
+    zone: schedule.zone,
+    payload: schedule.payload,
+    priority: schedule.priority,
+    catchUpPolicy: schedule.catchUpPolicy,
+    nextAt: schedule.nextAt,
+    enabled: schedule.enabled,
+    timeoutMs: schedule.timeoutMs,
+    concurrencyKey: schedule.concurrencyKey,
+    concurrencyLimit: schedule.concurrencyLimit,
+    lastTickAt: schedule.lastTickAt,
+    lastJobId: schedule.lastJobId,
+    createdAt: schedule.createdAt,
+    updatedAt: schedule.updatedAt,
+    revision: schedule.revision,
   });
 }
 
@@ -2009,6 +2041,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             fence: job.fence,
             attempt: job.attempt,
             trace: job.trace,
+            timeoutMs: job.timeoutMs,
+            concurrencyKey: job.concurrencyKey,
+            concurrencyLimit: job.concurrencyLimit,
             createdAt: job.createdAt,
             updatedAt: job.updatedAt,
             revision: job.revision,
@@ -2019,6 +2054,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
               result: attempt.result,
             })),
             retryable: job.state === "failed",
+            cancellable:
+              job.state === "pending" || job.state === "leased" || job.state === "failed",
           })),
         }),
         200,
@@ -2146,6 +2183,428 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(
         jobRetryResponseSchema.parse({ jobId: result.jobId, state: result.state }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/jobs/:id/cancel", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown = {};
+    try {
+      const text = await c.req.text();
+      if (text.trim().length > 0) payload = JSON.parse(text);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = jobCancelRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "expectedAttempt must be a positive integer when provided.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const jobId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "jobs.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.jobs.cancel({
+          jobId,
+          ...(parsed.data.expectedAttempt !== undefined
+            ? { expectedAttempt: parsed.data.expectedAttempt }
+            : {}),
+          at,
+        });
+        if (outcome.status !== "ok") return { kind: "outcome" as const, outcome };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "job.cancelled",
+          targetKey: `job:${jobId}`,
+          outcome: "success",
+          change: {
+            jobId,
+            previousState: outcome.previousState,
+            ...(parsed.data.expectedAttempt !== undefined
+              ? { expectedAttempt: parsed.data.expectedAttempt }
+              : {}),
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          jobId: outcome.jobId,
+          previousState: outcome.previousState,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate jobs.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "outcome") {
+        if (result.outcome.status === "not_found") {
+          const { traceId: errorTrace, body } = errorBody(
+            "JOB_NOT_FOUND",
+            "That job does not exist.",
+            false,
+          );
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, 404);
+        }
+        if (result.outcome.status === "not_cancellable") {
+          const { traceId: errorTrace, body } = errorBody(
+            "JOB_NOT_CANCELLABLE",
+            "That job can no longer be cancelled.",
+            false,
+          );
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, 409);
+        }
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_ATTEMPT",
+          "The job changed; refresh before cancelling.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        jobCancelResponseSchema.parse({
+          jobId: result.jobId,
+          state: "cancelled",
+          previousState: result.previousState,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/schedules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const schedules = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "jobs.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.schedules.list();
+      });
+      if (!schedules) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect schedules.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        scheduleListResponseSchema.parse({ schedules: schedules.map(scheduleBody) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/schedules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = scheduleCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check schedule name, kind, rule, time zone and limits.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (!isValidTimeZone(parsed.data.zone)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Choose a valid IANA time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const concurrencyKey = parsed.data.concurrencyKey ?? null;
+    const concurrencyLimit = parsed.data.concurrencyLimit ?? null;
+    if ((concurrencyKey === null) !== (concurrencyLimit === null)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "concurrencyKey and concurrencyLimit must be provided together.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const rule = parsed.data.rule as ScheduleRule;
+      let nextAt: number;
+      try {
+        nextAt = nextScheduleOccurrence(rule, parsed.data.zone, at);
+      } catch {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "The schedule rule could not be evaluated.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "jobs.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const schedule = await tx.schedules.create({
+          name: parsed.data.name,
+          kind: parsed.data.kind,
+          rule,
+          zone: parsed.data.zone,
+          payload: parsed.data.payload ?? {},
+          priority: parsed.data.priority ?? 0,
+          catchUpPolicy: parsed.data.catchUpPolicy,
+          nextAt,
+          enabled: parsed.data.enabled ?? true,
+          timeoutMs: parsed.data.timeoutMs ?? null,
+          concurrencyKey,
+          concurrencyLimit,
+          at,
+        });
+        if (!schedule) return { kind: "exists" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "schedule.created",
+          targetKey: `schedule:${schedule.id}`,
+          outcome: "success",
+          change: {
+            scheduleId: schedule.id,
+            name: schedule.name,
+            kind: schedule.kind,
+            ruleType: schedule.rule.type,
+            zone: schedule.zone,
+            catchUpPolicy: schedule.catchUpPolicy,
+            nextAt: schedule.nextAt,
+            enabled: schedule.enabled,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, schedule };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate schedules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "exists") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEDULE_EXISTS",
+          "A schedule with that name already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(scheduleResponseSchema.parse({ schedule: scheduleBody(result.schedule) }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/schedules/:id/cancel", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const scheduleId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "jobs.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const cancelled = await tx.schedules.cancel(scheduleId, at);
+        if (!cancelled) return { kind: "missing" as const };
+        if (cancelled.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "schedule.cancelled",
+            targetKey: `schedule:${scheduleId}`,
+            outcome: "success",
+            change: {
+              scheduleId,
+              kind: cancelled.schedule.kind,
+              nextAt: cancelled.schedule.nextAt,
+              enabled: false,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, schedule: cancelled.schedule };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to operate schedules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEDULE_NOT_FOUND",
+          "That schedule does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        scheduleCancelResponseSchema.parse({ schedule: scheduleBody(result.schedule) }),
         200,
       );
     } catch {

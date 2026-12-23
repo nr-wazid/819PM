@@ -55,7 +55,10 @@ export const apiErrorCodeSchema = z.enum([
   "MODULE_DISABLED",
   "JOB_NOT_FOUND",
   "JOB_NOT_RETRYABLE",
+  "JOB_NOT_CANCELLABLE",
   "STALE_ATTEMPT",
+  "SCHEDULE_NOT_FOUND",
+  "SCHEDULE_EXISTS",
   "UNKNOWN_PURPOSE",
   "STALE_POLICY",
   "UNKNOWN_PROVIDER",
@@ -438,11 +441,15 @@ export const jobSummarySchema = z
     fence: z.number().int().nonnegative(),
     attempt: z.number().int().nonnegative(),
     trace: z.string().min(1),
+    timeoutMs: z.number().int().positive().nullable(),
+    concurrencyKey: z.string().min(1).nullable(),
+    concurrencyLimit: z.number().int().positive().nullable(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
     attempts: z.array(jobAttemptSchema),
     retryable: z.boolean(),
+    cancellable: z.boolean(),
   })
   .strict();
 
@@ -467,6 +474,119 @@ export const jobRetryResponseSchema = z
 
 export type JobListResponse = z.infer<typeof jobListResponseSchema>;
 export type JobRetryResponse = z.infer<typeof jobRetryResponseSchema>;
+
+export const jobCancelRequestSchema = z
+  .object({
+    expectedAttempt: z.number().int().positive().optional(),
+  })
+  .strict();
+
+export type JobCancelRequest = z.infer<typeof jobCancelRequestSchema>;
+
+export const jobCancelResponseSchema = z
+  .object({
+    jobId: z.string().min(1),
+    state: z.literal("cancelled"),
+    previousState: z.enum(["pending", "leased", "completed", "failed", "cancelled"]),
+  })
+  .strict();
+
+export type JobCancelResponse = z.infer<typeof jobCancelResponseSchema>;
+
+export const scheduleRuleSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("interval"),
+      everyMs: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("daily"),
+      hour: z.number().int().min(0).max(23),
+      minute: z.number().int().min(0).max(59),
+    })
+    .strict(),
+]);
+
+export type ScheduleRuleContract = z.infer<typeof scheduleRuleSchema>;
+
+export const scheduleCreateRequestSchema = z
+  .object({
+    name: z
+      .string()
+      .min(2)
+      .max(80)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    kind: z
+      .string()
+      .min(2)
+      .max(80)
+      .regex(/^[a-z][a-z0-9._-]*$/),
+    rule: scheduleRuleSchema,
+    zone: z.string().min(1).max(80),
+    payload: z.record(z.string(), z.unknown()).optional(),
+    priority: z.number().int().min(-1000).max(1000).optional(),
+    catchUpPolicy: z.enum(["skip", "run_once"]),
+    enabled: z.boolean().optional(),
+    timeoutMs: z.number().int().positive().nullable().optional(),
+    concurrencyKey: z.string().min(1).max(120).nullable().optional(),
+    concurrencyLimit: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+export type ScheduleCreateRequest = z.infer<typeof scheduleCreateRequestSchema>;
+
+export const scheduleSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    kind: z.string().min(1),
+    rule: scheduleRuleSchema,
+    zone: z.string().min(1),
+    payload: z.record(z.string(), z.unknown()),
+    priority: z.number().int(),
+    catchUpPolicy: z.enum(["skip", "run_once"]),
+    nextAt: z.number().int().nonnegative(),
+    enabled: z.boolean(),
+    timeoutMs: z.number().int().positive().nullable(),
+    concurrencyKey: z.string().min(1).nullable(),
+    concurrencyLimit: z.number().int().positive().nullable(),
+    lastTickAt: z.number().int().nonnegative().nullable(),
+    lastJobId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type Schedule = z.infer<typeof scheduleSchema>;
+
+export const scheduleListResponseSchema = z
+  .object({
+    schedules: z.array(scheduleSchema),
+  })
+  .strict();
+
+export type ScheduleListResponse = z.infer<typeof scheduleListResponseSchema>;
+
+export const scheduleResponseSchema = z
+  .object({
+    schedule: scheduleSchema,
+  })
+  .strict();
+
+export type ScheduleResponse = z.infer<typeof scheduleResponseSchema>;
+
+export const scheduleCancelRequestSchema = z.object({}).strict();
+
+export const scheduleCancelResponseSchema = z
+  .object({
+    schedule: scheduleSchema,
+  })
+  .strict();
+
+export type ScheduleCancelResponse = z.infer<typeof scheduleCancelResponseSchema>;
 
 export const PRIVACY_CHANNEL_DEFAULTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   analytics: ["web"],

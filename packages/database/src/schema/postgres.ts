@@ -126,6 +126,9 @@ export const job = pgTable(
     attempt: integer("attempt").notNull().default(0),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
     trace: text("trace").notNull(),
+    timeoutMs: integer("timeout_ms"),
+    concurrencyKey: text("concurrency_key"),
+    concurrencyLimit: integer("concurrency_limit"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
     revision: integer("revision").notNull().default(1),
@@ -157,6 +160,42 @@ export const jobAttempt = pgTable(
   (table) => [
     uniqueIndex("job_attempt_job_number_uq").on(table.jobId, table.number),
     check("job_attempt_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const jobSchedule = pgTable(
+  "job_schedule",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    kind: text("kind").notNull(),
+    rule: jsonb("rule").$type<Record<string, unknown>>().notNull(),
+    zone: text("zone").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    priority: integer("priority").notNull().default(0),
+    catchUpPolicy: text("catch_up_policy").notNull(),
+    nextAt: bigint("next_at", { mode: "number" }).notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    timeoutMs: integer("timeout_ms"),
+    concurrencyKey: text("concurrency_key"),
+    concurrencyLimit: integer("concurrency_limit"),
+    lastTickAt: bigint("last_tick_at", { mode: "number" }),
+    lastJobId: text("last_job_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("job_schedule_enabled_next_idx").on(table.enabled, table.nextAt),
+    check("job_schedule_catch_up_policy_check", sql.raw("catch_up_policy in ('skip', 'run_once')")),
+    check("job_schedule_timeout_check", sql.raw("timeout_ms is null or timeout_ms > 0")),
+    check(
+      "job_schedule_concurrency_check",
+      sql.raw(
+        "(concurrency_key is null and concurrency_limit is null) or (concurrency_key is not null and concurrency_limit is not null and concurrency_limit > 0)",
+      ),
+    ),
+    check("job_schedule_revision_check", sql.raw("revision > 0")),
   ],
 );
 
@@ -673,6 +712,7 @@ export const postgresSchema = {
   outbox,
   job,
   jobAttempt,
+  jobSchedule,
   probe,
   policyRole,
   policyRule,

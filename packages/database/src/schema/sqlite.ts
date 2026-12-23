@@ -122,6 +122,9 @@ export const job = sqliteTable(
     attempt: integer("attempt").notNull().default(0),
     payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
     trace: text("trace").notNull(),
+    timeoutMs: integer("timeout_ms"),
+    concurrencyKey: text("concurrency_key"),
+    concurrencyLimit: integer("concurrency_limit"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     revision: integer("revision").notNull().default(1),
@@ -153,6 +156,42 @@ export const jobAttempt = sqliteTable(
   (table) => [
     uniqueIndex("job_attempt_job_number_uq").on(table.jobId, table.number),
     check("job_attempt_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const jobSchedule = sqliteTable(
+  "job_schedule",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    kind: text("kind").notNull(),
+    rule: text("rule", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    zone: text("zone").notNull(),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    priority: integer("priority").notNull().default(0),
+    catchUpPolicy: text("catch_up_policy").notNull(),
+    nextAt: integer("next_at").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    timeoutMs: integer("timeout_ms"),
+    concurrencyKey: text("concurrency_key"),
+    concurrencyLimit: integer("concurrency_limit"),
+    lastTickAt: integer("last_tick_at"),
+    lastJobId: text("last_job_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("job_schedule_enabled_next_idx").on(table.enabled, table.nextAt),
+    check("job_schedule_catch_up_policy_check", sql.raw("catch_up_policy in ('skip', 'run_once')")),
+    check("job_schedule_timeout_check", sql.raw("timeout_ms is null or timeout_ms > 0")),
+    check(
+      "job_schedule_concurrency_check",
+      sql.raw(
+        "(concurrency_key is null and concurrency_limit is null) or (concurrency_key is not null and concurrency_limit is not null and concurrency_limit > 0)",
+      ),
+    ),
+    check("job_schedule_revision_check", sql.raw("revision > 0")),
   ],
 );
 
@@ -672,6 +711,7 @@ export const sqliteSchema = {
   outbox,
   job,
   jobAttempt,
+  jobSchedule,
   probe,
   policyRole,
   policyRule,
