@@ -1,0 +1,445 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+interface SitePage {
+  key: string;
+  access: "public" | "protected";
+  layoutKey: string;
+  revision: number;
+}
+
+interface SiteRelease {
+  id: string;
+  baseReleaseId: string | null;
+  digest: string;
+  state: "preparing" | "ready" | "active" | "superseded" | "failed";
+  generation: number | null;
+  effectiveAt: number | null;
+  failureCode: string | null;
+  failureDetail: Record<string, unknown> | null;
+  createdAt: number;
+  updatedAt: number;
+  activatedAt: number | null;
+}
+
+interface SiteManifest {
+  pages: Array<{
+    pageKey: string;
+    locale: string;
+    path: string;
+    designRevisionId: string;
+    access: string;
+    layoutKey: string;
+    layouts: string[];
+  }>;
+  menus: Array<{ menuKey: string; locale: string; revisionId: string; layout: string }>;
+  routes: Array<{ locale: string; path: string; kind: string; targetKey: string }>;
+  assets: Array<{ assetVersionId: string; blobKey: string; digest: string }>;
+  dependencies: Array<{ sourceKey: string; consumer: string }>;
+}
+
+interface StudioRevisionOption {
+  id: string;
+  pageKey: string;
+  locale: string;
+  status: string;
+  createdAt: number;
+}
+
+export default function SiteAdminPage() {
+  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState("");
+  const [liveGeneration, setLiveGeneration] = useState(0);
+  const [liveReleaseId, setLiveReleaseId] = useState<string | null>(null);
+  const [pages, setPages] = useState<SitePage[]>([]);
+  const [releases, setReleases] = useState<SiteRelease[]>([]);
+  const [revisionOptions, setRevisionOptions] = useState<StudioRevisionOption[]>([]);
+  const [selectedRevisions, setSelectedRevisions] = useState<string[]>([]);
+  const [baseGeneration, setBaseGeneration] = useState(0);
+  const [pageForm, setPageForm] = useState({
+    key: "home",
+    access: "public",
+    layoutKey: "default",
+  });
+  const [detailReleaseId, setDetailReleaseId] = useState("");
+  const [detailManifest, setDetailManifest] = useState<SiteManifest | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const loadDetail = useCallback(async (releaseId: string) => {
+    if (!releaseId) {
+      setDetailManifest(null);
+      return;
+    }
+    const response = await fetch(`/api/v1/site/releases/${encodeURIComponent(releaseId)}`, {
+      credentials: "same-origin",
+    });
+    if (!response.ok) {
+      setDetailManifest(null);
+      return;
+    }
+    const data = (await response.json()) as { manifest: SiteManifest | null };
+    setDetailManifest(data.manifest);
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const sessionResponse = await fetch("/api/auth/get-session", {
+        credentials: "same-origin",
+      });
+      const session = (await sessionResponse.json().catch(() => null)) as {
+        user?: { email?: string };
+      } | null;
+      if (!session?.user) {
+        window.location.assign("/sign-in");
+        return;
+      }
+      setEmail(session.user.email ?? "");
+      const [liveResponse, pagesResponse, releasesResponse, designsResponse] = await Promise.all([
+        fetch("/api/v1/site", { credentials: "same-origin" }),
+        fetch("/api/v1/site/pages", { credentials: "same-origin" }),
+        fetch("/api/v1/site/releases", { credentials: "same-origin" }),
+        fetch("/api/v1/designs", { credentials: "same-origin" }),
+      ]);
+      if (!liveResponse.ok || !pagesResponse.ok || !releasesResponse.ok) {
+        setError("You do not have access to publish the site.");
+        return;
+      }
+      const liveData = (await liveResponse.json()) as {
+        generation: number;
+        releaseId: string | null;
+      };
+      const pageData = (await pagesResponse.json()) as { pages: SitePage[] };
+      const releaseData = (await releasesResponse.json()) as {
+        releases: SiteRelease[];
+        live: { releaseId: string | null; generation: number };
+      };
+      setLiveGeneration(liveData.generation);
+      setLiveReleaseId(liveData.releaseId);
+      setPages(pageData.pages);
+      setReleases(releaseData.releases);
+      setBaseGeneration(liveData.generation);
+      if (designsResponse.ok) {
+        const designData = (await designsResponse.json()) as {
+          designs: Array<{ id: string; pageKey: string; locale: string }>;
+        };
+        const options: StudioRevisionOption[] = [];
+        for (const design of designData.designs) {
+          const detailResponse = await fetch(`/api/v1/designs/${encodeURIComponent(design.id)}`, {
+            credentials: "same-origin",
+          });
+          if (!detailResponse.ok) continue;
+          const detail = (await detailResponse.json()) as {
+            revisions: Array<{ id: string; status: string; createdAt: number }>;
+          };
+          for (const revision of detail.revisions) {
+            options.push({
+              id: revision.id,
+              pageKey: design.pageKey,
+              locale: design.locale,
+              status: revision.status,
+              createdAt: revision.createdAt,
+            });
+          }
+        }
+        setRevisionOptions(options.reverse());
+      }
+    } catch {
+      setError("Site data could not be loaded. Check the connection and reload.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function savePage() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/site/pages/${encodeURIComponent(pageForm.key.trim())}`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            access: pageForm.access,
+            layoutKey: pageForm.layoutKey,
+          }),
+        },
+      );
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Page configuration could not be saved.");
+        return;
+      }
+      setMessage(`Page ${pageForm.key} saved (${pageForm.access}, layout ${pageForm.layoutKey}).`);
+      await load();
+    } catch {
+      setError("Page configuration could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function publishRelease() {
+    if (busy) return;
+    if (selectedRevisions.length === 0) {
+      setError("Select at least one released design revision.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/site/releases", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          baseGeneration: Number(baseGeneration),
+          revisionIds: selectedRevisions,
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Site release could not be created.");
+        return;
+      }
+      const data = (await response.json()) as { releaseId: string; state: string };
+      setMessage(
+        data.state === "active"
+          ? `Release ${data.releaseId} promoted to live generation ${liveGeneration + 1}.`
+          : `Release ${data.releaseId} preparation failed (${data.state}); live site unchanged.`,
+      );
+      await load();
+      await loadDetail(data.releaseId);
+      setDetailReleaseId(data.releaseId);
+    } catch {
+      setError("Site release could not be created. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function activateRelease(releaseId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/site/releases/${encodeURIComponent(releaseId)}/activate`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ baseGeneration: Number(baseGeneration) }),
+        },
+      );
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Release could not be activated.");
+        return;
+      }
+      const data = (await response.json()) as { generation: number };
+      setMessage(`Release ${releaseId} activated at generation ${data.generation}.`);
+      await load();
+    } catch {
+      setError("Release could not be activated. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <>
+        <h1>Website releases</h1>
+        <p role="status">Loading website releases…</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>Website releases</h1>
+      <p>
+        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a>
+      </p>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {message ? <p role="status">{message}</p> : null}
+
+      <section aria-labelledby="live-heading">
+        <h2 id="live-heading">Live site</h2>
+        <p>
+          Last live generation: <strong>{liveGeneration}</strong> · release:{" "}
+          {liveReleaseId ?? "none"}
+        </p>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>
+          Refresh site state
+        </button>
+      </section>
+
+      <section aria-labelledby="pages-heading">
+        <h2 id="pages-heading">Page access and layout</h2>
+        <ul>
+          {pages.map((page) => (
+            <li key={page.key}>
+              {page.key}: {page.access}, layout {page.layoutKey} (rev {page.revision})
+            </li>
+          ))}
+        </ul>
+        <div>
+          <label htmlFor="site-page-key">Page key</label>
+          <input
+            id="site-page-key"
+            type="text"
+            value={pageForm.key}
+            onChange={(event) =>
+              setPageForm((current) => ({ ...current, key: event.target.value }))
+            }
+          />
+          <label htmlFor="site-page-access">Access</label>
+          <select
+            id="site-page-access"
+            value={pageForm.access}
+            onChange={(event) =>
+              setPageForm((current) => ({ ...current, access: event.target.value }))
+            }
+          >
+            <option value="public">public</option>
+            <option value="protected">protected</option>
+          </select>
+          <label htmlFor="site-page-layout">Layout</label>
+          <select
+            id="site-page-layout"
+            value={pageForm.layoutKey}
+            onChange={(event) =>
+              setPageForm((current) => ({ ...current, layoutKey: event.target.value }))
+            }
+          >
+            <option value="default">default</option>
+            <option value="default/wide">default/wide</option>
+            <option value="default/wide/full">default/wide/full</option>
+            <option value="minimal">minimal</option>
+          </select>
+          <button type="button" disabled={busy} onClick={() => void savePage()}>
+            Save page configuration
+          </button>
+        </div>
+      </section>
+
+      <section aria-labelledby="release-heading">
+        <h2 id="release-heading">Create release</h2>
+        <p>
+          Select released Studio design revisions to merge into the candidate manifest built from
+          live generation {liveGeneration}.
+        </p>
+        <ul>
+          {revisionOptions.map((option) => (
+            <li key={option.id}>
+              <label htmlFor={`rev-${option.id}`}>
+                <input
+                  id={`rev-${option.id}`}
+                  type="checkbox"
+                  checked={selectedRevisions.includes(option.id)}
+                  onChange={(event) =>
+                    setSelectedRevisions((current) =>
+                      event.target.checked
+                        ? [...current, option.id]
+                        : current.filter((id) => id !== option.id),
+                    )
+                  }
+                />{" "}
+                {option.pageKey} ({option.locale}) · {option.status} · {option.id}
+              </label>
+            </li>
+          ))}
+        </ul>
+        <div>
+          <label htmlFor="site-base-generation">Expected base generation</label>
+          <input
+            id="site-base-generation"
+            type="number"
+            min={0}
+            value={baseGeneration}
+            onChange={(event) => setBaseGeneration(Number(event.target.value))}
+          />
+          <button type="button" disabled={busy} onClick={() => void publishRelease()}>
+            Build and promote release
+          </button>
+        </div>
+      </section>
+
+      <section aria-labelledby="releases-heading">
+        <h2 id="releases-heading">Releases and rollback</h2>
+        <ul className="session-list">
+          {releases.map((release) => (
+            <li key={release.id}>
+              <strong>{release.id}</strong> · {release.state} · gen {release.generation ?? "none"} ·
+              base release {release.baseReleaseId ?? "none"} · digest {release.digest.slice(0, 12)}…
+              {release.failureCode ? <> · failed: {release.failureCode}</> : null}
+              <div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setDetailReleaseId(release.id);
+                    void loadDetail(release.id);
+                  }}
+                >
+                  Show diff / manifest
+                </button>{" "}
+                {release.state !== "failed" ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || release.id === liveReleaseId}
+                    onClick={() => void activateRelease(release.id)}
+                  >
+                    Activate / rollback to this release
+                  </button>
+                ) : null}
+              </div>
+              {detailReleaseId === release.id && detailManifest ? (
+                <div>
+                  <p>
+                    Pages:{" "}
+                    {detailManifest.pages
+                      .map(
+                        (page) =>
+                          `${page.pageKey} (${page.locale}) ${page.path} rev ${page.designRevisionId} [${page.access}, ${page.layouts.join(" > ")}]`,
+                      )
+                      .join(" · ")}
+                  </p>
+                  <p>
+                    Menus: {detailManifest.menus.length} · routes: {detailManifest.routes.length} ·
+                    assets: {detailManifest.assets.length} · dependencies:{" "}
+                    {detailManifest.dependencies.length}
+                  </p>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <p>
+          Failed preparation releases are retained with their failure code/detail and never replace
+          the live site. Rollback activates an older immutable release at the next generation; the
+          latest Studio draft stays untouched.
+        </p>
+      </section>
+    </>
+  );
+}

@@ -133,6 +133,7 @@ import {
   rolePreviewResponseSchema,
   roleUpsertRequestSchema,
   roleUpsertResponseSchema,
+  type SiteManifest,
   scheduleCancelResponseSchema,
   scheduleCreateRequestSchema,
   scheduleListResponseSchema,
@@ -148,6 +149,22 @@ import {
   sessionWarningListResponseSchema,
   sessionWarningSchema,
   setupStatusResponseSchema,
+  siteActivateRequestSchema,
+  siteActivateResponseSchema,
+  siteLiveResponseSchema,
+  siteManifestSchema,
+  sitePageKeySchema,
+  sitePageListResponseSchema,
+  sitePageResponseSchema,
+  sitePageUpdateRequestSchema,
+  sitePreviewRequestSchema,
+  sitePreviewResponseSchema,
+  sitePublicPageResponseSchema,
+  siteReleaseCreateRequestSchema,
+  siteReleaseCreateResponseSchema,
+  siteReleaseDetailResponseSchema,
+  siteReleaseListResponseSchema,
+  siteReleaseSchema,
   translationApproveRequestSchema,
   translationApproveResponseSchema,
   translationQueueResponseSchema,
@@ -176,6 +193,7 @@ import {
   matchesCmsFilter,
   nextScheduleOccurrence,
   normalizeLocalPath,
+  normalizeSitePath,
   parseCalendarDate,
   parseCmsFilter,
   parseHoursTime,
@@ -183,6 +201,7 @@ import {
   projectHoursRange,
   resolveContact,
   resolveLocalizedFields,
+  resolveSiteLayoutChain,
   type ScheduleRule,
   sha256HexBytes,
   validateBusinessHours,
@@ -217,6 +236,8 @@ import {
   type ScopeRecord,
   type SecurityAlertRecord,
   type SessionWarningRecord,
+  type SitePageRecord,
+  type SiteReleaseRecord,
   schemaLevelFor,
   type TimingSpanRecord,
   type TranslationRecord,
@@ -235,6 +256,7 @@ import {
 import { Hono } from "hono";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import type { AppRuntime } from "../runtime";
+import { buildSiteCandidate } from "../site-build";
 
 export const API_BASE_PATH = "/api/v1";
 export const TRACE_HEADER = "x-trace-id";
@@ -670,6 +692,33 @@ function menuRevisionBody(record: MenuRevisionRecord, targets: readonly MenuTarg
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     revision: record.revision,
+  });
+}
+
+function sitePageBody(record: SitePageRecord) {
+  return {
+    key: record.key,
+    access: record.access,
+    layoutKey: record.layoutKey,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+
+function siteReleaseBody(record: SiteReleaseRecord) {
+  return siteReleaseSchema.parse({
+    id: record.id,
+    baseReleaseId: record.baseReleaseId,
+    digest: record.digest,
+    state: record.state,
+    generation: record.generation,
+    effectiveAt: record.effectiveAt,
+    failureCode: record.failureCode,
+    failureDetail: record.failureDetail,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    activatedAt: record.activatedAt,
   });
 }
 
@@ -12298,6 +12347,948 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       return c.json(
         menuPublishResponseSchema.parse({
           revision: menuRevisionBody(result.revision, result.targets),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        const release = live.releaseId ? await tx.site.getRelease(live.releaseId) : null;
+        return { kind: "ok" as const, live, release };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        siteLiveResponseSchema.parse({
+          releaseId: result.live.releaseId,
+          generation: result.live.generation,
+          release: result.release ? siteReleaseBody(result.release) : null,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/pages", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const pages = await tx.site.listPages();
+        return { kind: "ok" as const, pages };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        sitePageListResponseSchema.parse({ pages: result.pages.map(sitePageBody) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/site/pages/:key", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const keyParsed = sitePageKeySchema.safeParse(c.req.param("key"));
+    if (!keyParsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Page key is invalid.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = sitePageUpdateRequestSchema.safeParse(payload);
+    if (
+      !parsed.success ||
+      (parsed.data.access === undefined && parsed.data.layoutKey === undefined)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide access and/or layoutKey.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (
+      parsed.data.layoutKey !== undefined &&
+      resolveSiteLayoutChain(parsed.data.layoutKey) === null
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "layoutKey does not exist in the site layout registry.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = keyParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const page = await tx.site.upsertPage({
+          key,
+          ...(parsed.data.access !== undefined ? { access: parsed.data.access } : {}),
+          ...(parsed.data.layoutKey !== undefined ? { layoutKey: parsed.data.layoutKey } : {}),
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.page.updated",
+          targetKey: `site_page:${key}`,
+          outcome: "success",
+          change: {
+            pageKey: key,
+            access: page.access,
+            layoutKey: page.layoutKey,
+            revision: page.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, page };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(sitePageResponseSchema.parse({ page: sitePageBody(result.page) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/releases", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const releases = await tx.site.listReleases();
+        const live = await tx.site.getLive();
+        return { kind: "ok" as const, releases, live };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        siteReleaseListResponseSchema.parse({
+          releases: result.releases.map(siteReleaseBody),
+          live: { releaseId: result.live.releaseId, generation: result.live.generation },
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/releases/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const releaseId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const release = await tx.site.getRelease(releaseId);
+        if (!release) return { kind: "missing" as const };
+        let manifest = null;
+        if (release.state !== "failed") {
+          const raw = await tx.site.getReleaseManifest(releaseId);
+          if (raw) {
+            const parsedManifest = siteManifestSchema.safeParse(raw);
+            if (parsedManifest.success) manifest = parsedManifest.data;
+          }
+        }
+        return { kind: "ok" as const, release, manifest };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "RELEASE_NOT_FOUND",
+          "That site release does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        siteReleaseDetailResponseSchema.parse({
+          release: siteReleaseBody(result.release),
+          manifest: result.manifest,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/releases", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteReleaseCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide baseGeneration and selected revisionIds.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        if (live.generation !== parsed.data.baseGeneration) {
+          return { kind: "stale" as const, currentGeneration: live.generation };
+        }
+        let liveManifest: SiteManifest | null = null;
+        if (live.releaseId) {
+          const raw = await tx.site.getReleaseManifest(live.releaseId);
+          if (raw) {
+            const liveParsed = siteManifestSchema.safeParse(raw);
+            if (liveParsed.success) liveManifest = liveParsed.data;
+          }
+        }
+        const candidate = await buildSiteCandidate(tx, {
+          revisionIds: parsed.data.revisionIds,
+          liveManifest,
+        });
+        if (!candidate.ok) {
+          const digest = createHash("sha256")
+            .update(
+              JSON.stringify({
+                failure: candidate.failure,
+                revisionIds: parsed.data.revisionIds,
+              }),
+            )
+            .digest("hex");
+          const outcome = await tx.site.createRelease({
+            baseGeneration: parsed.data.baseGeneration,
+            manifest: {},
+            digest,
+            effectiveAt: parsed.data.effectiveAt ?? null,
+            mode: "failed",
+            failureCode: candidate.failure.code,
+            failureDetail: {
+              ...(candidate.failure.detail ?? {}),
+              message: candidate.failure.message,
+            },
+            at,
+          });
+          if (outcome.status === "stale_generation") {
+            return { kind: "stale" as const, currentGeneration: outcome.currentGeneration };
+          }
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "site.release_failed",
+            targetKey: `site_release:${outcome.release.id}`,
+            outcome: "failure",
+            change: {
+              releaseId: outcome.release.id,
+              baseGeneration: parsed.data.baseGeneration,
+              failureCode: candidate.failure.code,
+              revisionCount: parsed.data.revisionIds.length,
+            },
+            trace: traceId,
+            at,
+          });
+          return { kind: "ok" as const, release: outcome.release };
+        }
+        const outcome = await tx.site.createRelease({
+          baseGeneration: parsed.data.baseGeneration,
+          manifest: candidate.manifest as unknown as Record<string, unknown>,
+          digest: candidate.digest,
+          effectiveAt: parsed.data.effectiveAt ?? null,
+          mode: "active",
+          routes: candidate.manifest.routes,
+          dependencies: candidate.manifest.dependencies,
+          at,
+        });
+        if (outcome.status === "stale_generation") {
+          return { kind: "stale" as const, currentGeneration: outcome.currentGeneration };
+        }
+        const release = outcome.release;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.published",
+          targetKey: `site_release:${release.id}`,
+          outcome: "success",
+          change: {
+            releaseId: release.id,
+            generation: release.generation,
+            baseReleaseId: release.baseReleaseId,
+            digest: release.digest,
+            pageCount: candidate.manifest.pages.length,
+            routeCount: candidate.manifest.routes.length,
+            assetCount: candidate.manifest.assets.length,
+            dependencyCount: candidate.manifest.dependencies.length,
+          },
+          trace: traceId,
+          at,
+        });
+        if (release.generation !== null) {
+          await tx.outbox.append({
+            aggregateType: "site",
+            aggregateId: "live",
+            streamSequence: release.generation,
+            eventType: "site.published",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { releaseId: release.id, generation: release.generation },
+            availableAt: at,
+          });
+        }
+        return { kind: "ok" as const, release };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "stale") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_GENERATION",
+          `Site generation is ${result.currentGeneration}; refresh baseGeneration before publishing.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteReleaseCreateResponseSchema.parse({
+          releaseId: result.release.id,
+          state: result.release.state,
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/releases/:id/activate", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteActivateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide baseGeneration.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const releaseId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const liveBefore = await tx.site.getLive();
+        if (liveBefore.generation !== parsed.data.baseGeneration) {
+          return { kind: "stale" as const, currentGeneration: liveBefore.generation };
+        }
+        const outcome = await tx.site.activateRelease({
+          releaseId,
+          baseGeneration: parsed.data.baseGeneration,
+          at,
+        });
+        if (outcome.status === "stale_generation") {
+          return { kind: "stale" as const, currentGeneration: outcome.currentGeneration };
+        }
+        if (outcome.status === "release_missing") return { kind: "missing" as const };
+        if (outcome.status === "release_not_ready") {
+          return { kind: "not_ready" as const, state: outcome.state };
+        }
+        const release = outcome.release;
+        if (liveBefore.releaseId !== release.id) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "site.published",
+            targetKey: `site_release:${release.id}`,
+            outcome: "success",
+            change: {
+              releaseId: release.id,
+              generation: outcome.generation,
+              baseReleaseId: outcome.previousReleaseId,
+              digest: release.digest,
+              rolledBack: true,
+            },
+            trace: traceId,
+            at,
+          });
+          await tx.outbox.append({
+            aggregateType: "site",
+            aggregateId: "live",
+            streamSequence: outcome.generation,
+            eventType: "site.published",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { releaseId: release.id, generation: outcome.generation },
+            availableAt: at,
+          });
+        }
+        return { kind: "ok" as const, release, generation: outcome.generation };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "stale") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_GENERATION",
+          `Site generation is ${result.currentGeneration}; refresh baseGeneration before publishing.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_FOUND",
+          "That site release does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_READY",
+          `Release is ${result.state} and cannot be activated.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteActivateResponseSchema.parse({
+          releaseId: result.release.id,
+          state: "active",
+          generation: result.generation,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/preview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = sitePreviewRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide a revisionId to preview privately.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const designRevision = await tx.studio.getRevision(parsed.data.revisionId);
+        if (!designRevision) {
+          return {
+            kind: "ok" as const,
+            preview: {
+              valid: false,
+              page: null,
+              assets: [],
+              dependencies: [],
+              failureCode: "dependency_missing",
+              message: "That design revision does not exist.",
+            },
+          };
+        }
+        const candidate = await buildSiteCandidate(tx, {
+          revisionIds: [parsed.data.revisionId],
+          liveManifest: null,
+          allowUnreleased: true,
+        });
+        if (!candidate.ok) {
+          return {
+            kind: "ok" as const,
+            preview: {
+              valid: false,
+              page: null,
+              assets: [],
+              dependencies: [],
+              failureCode: candidate.failure.code,
+              message: candidate.failure.message,
+            },
+          };
+        }
+        const page =
+          candidate.manifest.pages.find(
+            (entry) => entry.designRevisionId === parsed.data.revisionId,
+          ) ?? null;
+        return {
+          kind: "ok" as const,
+          preview: {
+            valid: page !== null,
+            page,
+            assets: candidate.manifest.assets,
+            dependencies: candidate.manifest.dependencies,
+            failureCode: page ? null : "path_unresolved",
+            message: page ? null : "Preview page could not be resolved.",
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to preview the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(sitePreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/site/page", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const pathParam = c.req.query("path");
+    const normalizedPath = pathParam !== undefined ? normalizeSitePath(pathParam) : null;
+    if (normalizedPath === null) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "path must be a valid normalized site path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      const result = await runtime.database.transaction(async (tx) => {
+        const live = await tx.site.getLive();
+        if (!live.releaseId) return { kind: "not_found" as const };
+        const release = await tx.site.getRelease(live.releaseId);
+        if (!release || release.state !== "active") return { kind: "not_found" as const };
+        const rawManifest = await tx.site.getReleaseManifest(live.releaseId);
+        if (!rawManifest) return { kind: "not_found" as const };
+        const parsedManifest = siteManifestSchema.safeParse(rawManifest);
+        if (!parsedManifest.success) return { kind: "not_found" as const };
+        const manifest = parsedManifest.data;
+        let localeTag = localeParam;
+        if (localeTag === undefined) {
+          const locales = await tx.localization.listLocales();
+          const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
+          if (!defaultLocale) return { kind: "not_found" as const };
+          localeTag = defaultLocale.tag;
+        }
+        const page = manifest.pages.find(
+          (entry) => entry.locale === localeTag && entry.path === normalizedPath,
+        );
+        if (!page) return { kind: "not_found" as const };
+        if (page.access === "protected") {
+          if (!session) return { kind: "unauthenticated" as const };
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "site.publish",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+        }
+        return {
+          kind: "ok" as const,
+          generation: live.generation,
+          releaseId: live.releaseId,
+          locale: localeTag,
+          page,
+          assets: manifest.assets,
+          menus: manifest.menus.filter((menu) => menu.locale === localeTag),
+        };
+      });
+      if (result.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to this protected page.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "not_found") {
+        const { traceId, body } = errorBody(
+          "SITE_PAGE_NOT_FOUND",
+          "That page is not available in the live site release.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        sitePublicPageResponseSchema.parse({
+          generation: result.generation,
+          releaseId: result.releaseId,
+          locale: result.locale,
+          path: result.page.path,
+          pageKey: result.page.pageKey,
+          access: result.page.access,
+          layoutKey: result.page.layoutKey,
+          layouts: result.page.layouts,
+          tree: result.page.tree,
+          assets: result.assets,
+          menus: result.menus,
         }),
         200,
       );

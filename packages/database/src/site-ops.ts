@@ -1,0 +1,324 @@
+import { newId } from "@sbp/core";
+import { type SQL, sql } from "drizzle-orm";
+import type {
+  DatabaseDialect,
+  SiteActivateOutcome,
+  SiteCreateReleaseOutcome,
+  SiteDependencyRecord,
+  SiteLiveRecord,
+  SitePageRecord,
+  SiteReleaseRecord,
+  SiteRouteRecord,
+} from "./types";
+
+export interface SiteSession {
+  all<T extends Record<string, unknown>>(query: SQL): Promise<T[]>;
+  run(query: SQL): Promise<void>;
+}
+
+function toNumber(value: unknown, field: string): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && value.length > 0 && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  throw new Error(`Expected numeric database value for ${field}`);
+}
+function nullableNumber(value: unknown, field: string): number | null {
+  return value === null || value === undefined ? null : toNumber(value, field);
+}
+function nullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+function toJson<T>(value: unknown): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+}
+function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+  const serialized = JSON.stringify(value);
+  return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+}
+function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
+  return dialect === "postgres" ? sql`${value}` : sql`${value ? 1 : 0}`;
+}
+function mapPage(row: Record<string, unknown>): SitePageRecord {
+  return {
+    key: String(row.key),
+    access: String(row.access) as "public" | "protected",
+    layoutKey: String(row.layout_key),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapRelease(row: Record<string, unknown>): SiteReleaseRecord {
+  const failureDetail = row.failure_detail;
+  return {
+    id: String(row.id),
+    baseReleaseId: nullableString(row.base_release_id),
+    digest: String(row.digest),
+    state: String(row.state) as SiteReleaseRecord["state"],
+    generation: nullableNumber(row.generation, "generation"),
+    effectiveAt: nullableNumber(row.effective_at, "effective_at"),
+    failureCode: nullableString(row.failure_code),
+    failureDetail:
+      failureDetail === null || failureDetail === undefined
+        ? null
+        : toJson<Record<string, unknown>>(failureDetail),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    activatedAt: nullableNumber(row.activated_at, "activated_at"),
+  };
+}
+function mapLive(row: Record<string, unknown>): SiteLiveRecord {
+  return {
+    releaseId: nullableString(row.release_id),
+    generation: toNumber(row.generation, "generation"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+
+const PAGE_COLUMNS = sql`key, access, layout_key, created_at, updated_at, revision`;
+const LIVE_COLUMNS = sql`release_id, generation, updated_at`;
+const RELEASE_COLUMNS = sql`id, base_release_id, digest, state, generation, effective_at, failure_code, failure_detail, created_at, updated_at, activated_at`;
+const ROUTE_COLUMNS = sql`id, release_id, locale, path, kind, target_key, created_at`;
+const DEPENDENCY_COLUMNS = sql`id, release_id, source_key, consumer, created_at`;
+
+export function createSiteOperations(dialect: DatabaseDialect, session: SiteSession) {
+  const getPage = async (key: string): Promise<SitePageRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${PAGE_COLUMNS} FROM site_page WHERE key = ${key} LIMIT 1
+    `);
+    return rows[0] ? mapPage(rows[0]) : null;
+  };
+  const getRelease = async (id: string): Promise<SiteReleaseRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${RELEASE_COLUMNS} FROM site_release WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapRelease(rows[0]) : null;
+  };
+  const readLive = async (lock: boolean): Promise<SiteLiveRecord> => {
+    const lockClause = dialect === "postgres" && lock ? sql` FOR UPDATE` : sql``;
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${LIVE_COLUMNS} FROM site_live WHERE singleton = ${boolValue(dialect, true)} LIMIT 1${lockClause}
+    `);
+    const row = rows[0];
+    if (!row) throw new Error("Site live row is missing");
+    return mapLive(row);
+  };
+
+  return {
+    async listPages(): Promise<readonly SitePageRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PAGE_COLUMNS} FROM site_page ORDER BY key ASC
+      `);
+      return rows.map(mapPage);
+    },
+    getPage,
+    async upsertPage(input: {
+      key: string;
+      access?: "public" | "protected";
+      layoutKey?: string;
+      at: number;
+    }): Promise<SitePageRecord> {
+      const existing = await getPage(input.key);
+      if (existing) {
+        await session.run(sql`
+          UPDATE site_page
+          SET access = ${input.access ?? existing.access},
+              layout_key = ${input.layoutKey ?? existing.layoutKey},
+              updated_at = ${input.at}, revision = revision + 1
+          WHERE key = ${input.key}
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO site_page (key, access, layout_key, created_at, updated_at, revision)
+          VALUES (
+            ${input.key}, ${input.access ?? "public"}, ${input.layoutKey ?? "default"},
+            ${input.at}, ${input.at}, 1
+          )
+        `);
+      }
+      const saved = await getPage(input.key);
+      if (!saved) throw new Error("Site page upsert failed");
+      return saved;
+    },
+    async getLive(): Promise<SiteLiveRecord> {
+      return readLive(false);
+    },
+    getRelease,
+    async getReleaseManifest(id: string): Promise<Record<string, unknown> | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT manifest FROM site_release WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) return null;
+      return toJson<Record<string, unknown>>(rows[0].manifest);
+    },
+    async listReleases(): Promise<readonly SiteReleaseRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${RELEASE_COLUMNS} FROM site_release
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapRelease);
+    },
+    async listRoutes(releaseId: string): Promise<readonly SiteRouteRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ROUTE_COLUMNS} FROM site_route
+        WHERE release_id = ${releaseId}
+        ORDER BY locale ASC, path ASC
+      `);
+      return rows.map((row) => ({
+        id: String(row.id),
+        releaseId: String(row.release_id),
+        locale: String(row.locale),
+        path: String(row.path),
+        kind: String(row.kind) as "page" | "redirect",
+        targetKey: String(row.target_key),
+        createdAt: toNumber(row.created_at, "created_at"),
+      }));
+    },
+    async listDependencies(releaseId: string): Promise<readonly SiteDependencyRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${DEPENDENCY_COLUMNS} FROM site_dependency
+        WHERE release_id = ${releaseId}
+        ORDER BY source_key ASC, consumer ASC
+      `);
+      return rows.map((row) => ({
+        id: String(row.id),
+        releaseId: String(row.release_id),
+        sourceKey: String(row.source_key),
+        consumer: String(row.consumer),
+        createdAt: toNumber(row.created_at, "created_at"),
+      }));
+    },
+    async createRelease(input: {
+      baseGeneration: number;
+      manifest: Record<string, unknown>;
+      digest: string;
+      effectiveAt: number | null;
+      mode: "active" | "failed";
+      failureCode?: string | null;
+      failureDetail?: Record<string, unknown> | null;
+      routes?: readonly {
+        readonly locale: string;
+        readonly path: string;
+        readonly kind: "page" | "redirect";
+        readonly targetKey: string;
+      }[];
+      dependencies?: readonly {
+        readonly sourceKey: string;
+        readonly consumer: string;
+      }[];
+      at: number;
+    }): Promise<SiteCreateReleaseOutcome> {
+      const live = await readLive(true);
+      if (live.generation !== input.baseGeneration) {
+        return { status: "stale_generation", currentGeneration: live.generation };
+      }
+      const id = newId();
+      if (input.mode === "failed") {
+        await session.run(sql`
+          INSERT INTO site_release (
+            id, base_release_id, manifest, digest, state, generation, effective_at,
+            failure_code, failure_detail, created_at, updated_at, activated_at
+          ) VALUES (
+            ${id}, ${live.releaseId}, ${jsonValue(dialect, input.manifest)}, ${input.digest},
+            'failed', NULL, ${input.effectiveAt}, ${input.failureCode ?? "preparation_failed"},
+            ${jsonValue(dialect, input.failureDetail ?? {})}, ${input.at}, ${input.at}, NULL
+          )
+        `);
+        const failed = await getRelease(id);
+        if (!failed) throw new Error("Failed release insert failed");
+        return { status: "ok", release: failed };
+      }
+      const generation = input.baseGeneration + 1;
+      await session.run(sql`
+        INSERT INTO site_release (
+          id, base_release_id, manifest, digest, state, generation, effective_at,
+          failure_code, failure_detail, created_at, updated_at, activated_at
+        ) VALUES (
+          ${id}, ${live.releaseId}, ${jsonValue(dialect, input.manifest)}, ${input.digest},
+          'active', ${generation}, ${input.effectiveAt}, NULL, NULL, ${input.at}, ${input.at},
+          ${input.at}
+        )
+      `);
+      for (const route of input.routes ?? []) {
+        await session.run(sql`
+          INSERT INTO site_route (id, release_id, locale, path, kind, target_key, created_at)
+          VALUES (
+            ${newId()}, ${id}, ${route.locale}, ${route.path}, ${route.kind},
+            ${route.targetKey}, ${input.at}
+          )
+        `);
+      }
+      for (const dependency of input.dependencies ?? []) {
+        await session.run(sql`
+          INSERT INTO site_dependency (id, release_id, source_key, consumer, created_at)
+          VALUES (
+            ${newId()}, ${id}, ${dependency.sourceKey}, ${dependency.consumer}, ${input.at}
+          )
+        `);
+      }
+      await session.run(sql`
+        UPDATE site_release
+        SET state = 'superseded', updated_at = ${input.at}
+        WHERE state = 'active' AND id <> ${id}
+      `);
+      await session.run(sql`
+        UPDATE site_live
+        SET release_id = ${id}, generation = ${generation}, updated_at = ${input.at}
+        WHERE singleton = ${boolValue(dialect, true)}
+      `);
+      const created = await getRelease(id);
+      if (!created) throw new Error("Active release insert failed");
+      return { status: "ok", release: created };
+    },
+    async activateRelease(input: {
+      releaseId: string;
+      baseGeneration: number;
+      at: number;
+    }): Promise<SiteActivateOutcome> {
+      const live = await readLive(true);
+      if (live.generation !== input.baseGeneration) {
+        return { status: "stale_generation", currentGeneration: live.generation };
+      }
+      const release = await getRelease(input.releaseId);
+      if (!release) return { status: "release_missing" };
+      if (release.state === "failed" || release.state === "preparing") {
+        return { status: "release_not_ready", state: release.state };
+      }
+      if (live.releaseId === release.id) {
+        return {
+          status: "ok",
+          release,
+          generation: live.generation,
+          previousReleaseId: live.releaseId,
+        };
+      }
+      const generation = input.baseGeneration + 1;
+      await session.run(sql`
+        UPDATE site_release
+        SET state = 'superseded', updated_at = ${input.at}
+        WHERE state = 'active' AND id <> ${input.releaseId}
+      `);
+      await session.run(sql`
+        UPDATE site_release
+        SET state = 'active', generation = ${generation}, activated_at = ${input.at},
+            updated_at = ${input.at}
+        WHERE id = ${input.releaseId}
+      `);
+      await session.run(sql`
+        UPDATE site_live
+        SET release_id = ${input.releaseId}, generation = ${generation}, updated_at = ${input.at}
+        WHERE singleton = ${boolValue(dialect, true)}
+      `);
+      const activated = await getRelease(input.releaseId);
+      if (!activated) throw new Error("Release activation lost its row");
+      return {
+        status: "ok",
+        release: activated,
+        generation,
+        previousReleaseId: live.releaseId,
+      };
+    },
+  };
+}

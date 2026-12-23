@@ -53,6 +53,9 @@ export default function HomePage() {
           <a href="/admin/navigation">Navigation menus</a>
         </li>
         <li>
+          <a href="/admin/site">Website releases</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
         <li>

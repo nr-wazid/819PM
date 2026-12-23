@@ -603,6 +603,68 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface SitePageRecord {
+  readonly key: string;
+  readonly access: "public" | "protected";
+  readonly layoutKey: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface SiteLiveRecord {
+  readonly releaseId: string | null;
+  readonly generation: number;
+  readonly updatedAt: number;
+}
+
+export interface SiteReleaseRecord {
+  readonly id: string;
+  readonly baseReleaseId: string | null;
+  readonly digest: string;
+  readonly state: "preparing" | "ready" | "active" | "superseded" | "failed";
+  readonly generation: number | null;
+  readonly effectiveAt: number | null;
+  readonly failureCode: string | null;
+  readonly failureDetail: Record<string, unknown> | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly activatedAt: number | null;
+}
+
+export interface SiteRouteRecord {
+  readonly id: string;
+  readonly releaseId: string;
+  readonly locale: string;
+  readonly path: string;
+  readonly kind: "page" | "redirect";
+  readonly targetKey: string;
+  readonly createdAt: number;
+}
+
+export interface SiteDependencyRecord {
+  readonly id: string;
+  readonly releaseId: string;
+  readonly sourceKey: string;
+  readonly consumer: string;
+  readonly createdAt: number;
+}
+
+export type SiteCreateReleaseOutcome =
+  | { readonly status: "stale_generation"; readonly currentGeneration: number }
+  | { readonly status: "ok"; readonly release: SiteReleaseRecord };
+
+export type SiteActivateOutcome =
+  | { readonly status: "stale_generation"; readonly currentGeneration: number }
+  | { readonly status: "release_missing" }
+  | { readonly status: "release_not_ready"; readonly state: string }
+  | {
+      readonly status: "ok";
+      readonly release: SiteReleaseRecord;
+      readonly generation: number;
+      readonly previousReleaseId: string | null;
+    };
+
 export interface MenuRecord {
   readonly id: string;
   readonly key: string;
@@ -1273,6 +1335,47 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly site: {
+    listPages(): Promise<readonly SitePageRecord[]>;
+    getPage(key: string): Promise<SitePageRecord | null>;
+    upsertPage(input: {
+      key: string;
+      access?: "public" | "protected";
+      layoutKey?: string;
+      at: number;
+    }): Promise<SitePageRecord>;
+    getLive(): Promise<SiteLiveRecord>;
+    getRelease(id: string): Promise<SiteReleaseRecord | null>;
+    getReleaseManifest(id: string): Promise<Record<string, unknown> | null>;
+    listReleases(): Promise<readonly SiteReleaseRecord[]>;
+    listRoutes(releaseId: string): Promise<readonly SiteRouteRecord[]>;
+    listDependencies(releaseId: string): Promise<readonly SiteDependencyRecord[]>;
+    createRelease(input: {
+      baseGeneration: number;
+      manifest: Record<string, unknown>;
+      digest: string;
+      effectiveAt: number | null;
+      mode: "active" | "failed";
+      failureCode?: string | null;
+      failureDetail?: Record<string, unknown> | null;
+      routes?: readonly {
+        readonly locale: string;
+        readonly path: string;
+        readonly kind: "page" | "redirect";
+        readonly targetKey: string;
+      }[];
+      dependencies?: readonly {
+        readonly sourceKey: string;
+        readonly consumer: string;
+      }[];
+      at: number;
+    }): Promise<SiteCreateReleaseOutcome>;
+    activateRelease(input: {
+      releaseId: string;
+      baseGeneration: number;
+      at: number;
+    }): Promise<SiteActivateOutcome>;
   };
   readonly navigation: {
     getOrCreateMenu(input: {

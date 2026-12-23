@@ -36,6 +36,7 @@ import { createPrivacyOperations } from "./privacy-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSecurityOperations } from "./security-ops";
+import { createSiteOperations } from "./site-ops";
 import { createStudioOperations } from "./studio-ops";
 import { createTelemetryOperations } from "./telemetry-ops";
 import type {
@@ -1286,6 +1287,7 @@ export function createUnitOfWorkContext(
     cms: createCmsOperations(dialect, session),
     studio: createStudioOperations(dialect, session),
     navigation: createNavigationOperations(dialect, session),
+    site: createSiteOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),

@@ -1,0 +1,207 @@
+import { normalizeLocalPath } from "./localization";
+
+export interface SiteLayoutDefinition {
+  readonly parent: string | null;
+  readonly slots: readonly string[];
+}
+
+export const SITE_LAYOUTS: Readonly<Record<string, SiteLayoutDefinition>> = Object.freeze({
+  default: { parent: null, slots: ["main"] },
+  "default/wide": { parent: "default", slots: ["main", "aside"] },
+  "default/wide/full": { parent: "default/wide", slots: ["main", "aside", "banner"] },
+  minimal: { parent: null, slots: ["main"] },
+});
+
+export const SITE_RESERVED_PREFIXES = [
+  "/api",
+  "/admin",
+  "/live",
+  "/ready",
+  "/metrics",
+  "/setup",
+  "/sign-in",
+  "/sign-up",
+  "/account",
+] as const;
+
+export function resolveSiteLayoutChain(layoutKey: string): string[] | null {
+  if (layoutKey.trim().length === 0) return null;
+  const parts = layoutKey.split("/");
+  const chain: string[] = [];
+  let current = "";
+  for (const part of parts) {
+    if (part.length === 0) return null;
+    current = current.length === 0 ? part : `${current}/${part}`;
+    if (!Object.hasOwn(SITE_LAYOUTS, current)) return null;
+    const definition = SITE_LAYOUTS[current];
+    if (definition && chain.length > 0 && definition.parent !== chain[chain.length - 1]) {
+      return null;
+    }
+    chain.push(current);
+  }
+  const last = chain[chain.length - 1];
+  if (!last) return null;
+  const definition = SITE_LAYOUTS[last];
+  if (definition && definition.parent !== null && chain.length === 1) {
+    return [definition.parent, last];
+  }
+  return chain;
+}
+
+export function normalizeSitePath(input: string): string | null {
+  const normalized = normalizeLocalPath(input);
+  if (normalized === null) return null;
+  return normalized;
+}
+
+export function isReservedSitePath(path: string): boolean {
+  const normalized = normalizeSitePath(path);
+  if (normalized === null) return true;
+  return SITE_RESERVED_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
+}
+
+export interface SiteRouteInput {
+  readonly locale: string;
+  readonly path: string;
+  readonly kind: "page" | "redirect";
+  readonly targetKey: string;
+}
+
+export interface SiteRouteIssue {
+  readonly code: string;
+  readonly locale: string | null;
+  readonly path: string | null;
+  readonly message: string;
+}
+
+export type SiteRouteValidation =
+  | {
+      readonly ok: true;
+      readonly routes: readonly {
+        locale: string;
+        path: string;
+        kind: "page" | "redirect";
+        targetKey: string;
+      }[];
+    }
+  | { readonly ok: false; readonly issues: readonly SiteRouteIssue[] };
+
+export function validateSiteRoutes(routes: readonly SiteRouteInput[]): SiteRouteValidation {
+  const issues: SiteRouteIssue[] = [];
+  const normalized: {
+    locale: string;
+    path: string;
+    kind: "page" | "redirect";
+    targetKey: string;
+  }[] = [];
+  const seen = new Set<string>();
+  const redirectMap = new Map<string, string>();
+  for (const route of routes) {
+    const path = normalizeSitePath(route.path);
+    if (path === null) {
+      issues.push({
+        code: "invalid_path",
+        locale: route.locale,
+        path: route.path,
+        message: `Route path ${route.path} is invalid after normalization.`,
+      });
+      continue;
+    }
+    if (isReservedSitePath(path)) {
+      issues.push({
+        code: "reserved_path",
+        locale: route.locale,
+        path,
+        message: `Route path ${path} is reserved by the platform.`,
+      });
+    }
+    const key = `${route.locale}:${path}`;
+    if (seen.has(key)) {
+      issues.push({
+        code: "route_conflict",
+        locale: route.locale,
+        path,
+        message: `Duplicate route ${path} for locale ${route.locale}.`,
+      });
+      continue;
+    }
+    seen.add(key);
+    normalized.push({ locale: route.locale, path, kind: route.kind, targetKey: route.targetKey });
+    if (route.kind === "redirect") {
+      redirectMap.set(
+        key,
+        route.targetKey.startsWith("/") ? route.targetKey : `/${route.targetKey}`,
+      );
+    }
+  }
+  for (const [startKey, target] of redirectMap) {
+    const chain = [startKey];
+    let current = target;
+    let steps = 0;
+    while (current) {
+      steps += 1;
+      if (steps > 32) {
+        issues.push({
+          code: "route_loop",
+          locale: startKey.split(":")[0] ?? null,
+          path: startKey.split(":")[1] ?? null,
+          message: `Redirect chain from ${startKey} exceeds 32 hops.`,
+        });
+        break;
+      }
+      const normalizedTarget = normalizeSitePath(current);
+      if (normalizedTarget === null) {
+        issues.push({
+          code: "invalid_path",
+          locale: startKey.split(":")[0] ?? null,
+          path: current,
+          message: `Redirect target ${current} is invalid.`,
+        });
+        break;
+      }
+      const locale = startKey.split(":")[0] ?? "";
+      const targetKey = `${locale}:${normalizedTarget}`;
+      if (chain.includes(targetKey)) {
+        const loopStart = chain.indexOf(targetKey);
+        const loop = [
+          ...chain.slice(loopStart).map((entry) => entry.split(":")[1] ?? entry),
+          normalizedTarget,
+        ];
+        issues.push({
+          code: "route_loop",
+          locale,
+          path: startKey.split(":")[1] ?? null,
+          message: `Redirect loop: ${loop.join(" -> ")}.`,
+        });
+        break;
+      }
+      chain.push(targetKey);
+      const next = redirectMap.get(targetKey);
+      if (!next) break;
+      current = next;
+    }
+  }
+  return issues.length > 0 ? { ok: false, issues } : { ok: true, routes: normalized };
+}
+
+export function collectSiteAssetVersionIds(tree: unknown): string[] {
+  const ids = new Set<string>();
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (key === "assetVersionId" && typeof entry === "string" && entry.length > 0) {
+        ids.add(entry);
+      } else if (typeof entry === "object") {
+        visit(entry);
+      }
+    }
+  };
+  visit(tree);
+  return [...ids].sort();
+}

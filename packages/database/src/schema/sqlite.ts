@@ -977,6 +977,97 @@ export const assetUsage = sqliteTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const sitePage = sqliteTable(
+  "site_page",
+  {
+    key: text("key").primaryKey(),
+    access: text("access").$type<"public" | "protected">().notNull(),
+    layoutKey: text("layout_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("site_page_access_check", sql.raw("access in ('public', 'protected')")),
+    check("site_page_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const siteLive = sqliteTable(
+  "site_live",
+  {
+    singleton: integer("singleton", { mode: "boolean" }).primaryKey().notNull().default(true),
+    releaseId: text("release_id"),
+    generation: integer("generation").notNull().default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [
+    check("site_live_singleton_check", sql.raw("singleton = 1")),
+    check("site_live_generation_check", sql.raw("generation >= 0")),
+  ],
+);
+
+export const siteRelease = sqliteTable(
+  "site_release",
+  {
+    id: text("id").primaryKey(),
+    baseReleaseId: text("base_release_id"),
+    manifest: text("manifest", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    digest: text("digest").notNull(),
+    state: text("state")
+      .$type<"preparing" | "ready" | "active" | "superseded" | "failed">()
+      .notNull(),
+    generation: integer("generation"),
+    effectiveAt: integer("effective_at"),
+    failureCode: text("failure_code"),
+    failureDetail: text("failure_detail", { mode: "json" }).$type<Record<string, unknown>>(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    activatedAt: integer("activated_at"),
+  },
+  (table) => [
+    index("site_release_state_idx").on(table.state),
+    check(
+      "site_release_state_check",
+      sql.raw("state in ('preparing', 'ready', 'active', 'superseded', 'failed')"),
+    ),
+    check("site_release_generation_check", sql.raw("generation IS NULL OR generation > 0")),
+  ],
+);
+
+export const siteRoute = sqliteTable(
+  "site_route",
+  {
+    id: text("id").primaryKey(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    locale: text("locale").notNull(),
+    path: text("path").notNull(),
+    kind: text("kind").$type<"page" | "redirect">().notNull(),
+    targetKey: text("target_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("site_route_release_locale_path_uq").on(table.releaseId, table.locale, table.path),
+    check("site_route_kind_check", sql.raw("kind in ('page', 'redirect')")),
+  ],
+);
+
+export const siteDependency = sqliteTable(
+  "site_dependency",
+  {
+    id: text("id").primaryKey(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    sourceKey: text("source_key").notNull(),
+    consumer: text("consumer").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("site_dependency_release_source_idx").on(table.releaseId, table.sourceKey)],
+);
+
 export const menu = sqliteTable(
   "menu",
   {
@@ -1481,6 +1572,11 @@ export const sqliteSchema = {
   menu,
   menuRevision,
   menuTarget,
+  sitePage,
+  siteLive,
+  siteRelease,
+  siteRoute,
+  siteDependency,
   brandRevision,
   fontFace,
   icon,

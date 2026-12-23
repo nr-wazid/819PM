@@ -90,6 +90,9 @@ export const apiErrorCodeSchema = z.enum([
   "DESIGN_ISSUES_BLOCK_RELEASE",
   "MENU_NOT_FOUND",
   "MENU_UNRESOLVED_TARGETS",
+  "SITE_PAGE_NOT_FOUND",
+  "RELEASE_NOT_FOUND",
+  "RELEASE_NOT_READY",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -2267,3 +2270,239 @@ export type MenuRevisionCreateResponse = z.infer<typeof menuRevisionCreateRespon
 
 export const menuPublishResponseSchema = z.object({ revision: menuRevisionSchema }).strict();
 export type MenuPublishResponse = z.infer<typeof menuPublishResponseSchema>;
+
+export const sitePageAccessSchema = z.enum(["public", "protected"]);
+export type SitePageAccess = z.infer<typeof sitePageAccessSchema>;
+
+export const sitePageKeySchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9][a-z0-9/_-]*$/);
+
+export const sitePageSchema = z
+  .object({
+    key: z.string().min(1),
+    access: sitePageAccessSchema,
+    layoutKey: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type SitePage = z.infer<typeof sitePageSchema>;
+
+export const sitePageUpdateRequestSchema = z
+  .object({
+    access: sitePageAccessSchema.optional(),
+    layoutKey: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+
+export const sitePageResponseSchema = z.object({ page: sitePageSchema }).strict();
+export const sitePageListResponseSchema = z.object({ pages: z.array(sitePageSchema) }).strict();
+
+export const siteManifestAssetSchema = z
+  .object({
+    assetVersionId: z.string().min(1),
+    assetId: z.string().min(1),
+    digest: z.string().min(1),
+    blobKey: z.string().min(1),
+    size: z.number().int().nonnegative(),
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    variants: z.array(
+      z
+        .object({
+          recipe: z.string().min(1),
+          blobKey: z.string().min(1),
+          digest: z.string().min(1),
+          size: z.number().int().nonnegative(),
+          contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+          width: z.number().int().positive().nullable(),
+          height: z.number().int().positive().nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type SiteManifestAsset = z.infer<typeof siteManifestAssetSchema>;
+
+export const siteManifestPageSchema = z
+  .object({
+    pageKey: z.string().min(1),
+    locale: localeTagSchema,
+    path: z.string().min(1),
+    designRevisionId: z.string().min(1),
+    access: sitePageAccessSchema,
+    layoutKey: z.string().min(1),
+    layouts: z.array(z.string().min(1)),
+    tree: studioTreeSchema,
+  })
+  .strict();
+export type SiteManifestPage = z.infer<typeof siteManifestPageSchema>;
+
+export const siteManifestMenuSchema = z
+  .object({
+    menuKey: z.string().min(1),
+    locale: localeTagSchema,
+    revisionId: z.string().min(1),
+    layout: navigationLayoutSchema,
+    tree: menuTreeSchema,
+    targets: z.array(
+      z
+        .object({
+          nodeId: z.string().min(1),
+          subject: z.string().min(1),
+          kind: z.enum(["subject", "collection", "external"]),
+          destination: z.string().min(1).nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type SiteManifestMenu = z.infer<typeof siteManifestMenuSchema>;
+
+export const siteManifestRouteSchema = z
+  .object({
+    locale: localeTagSchema,
+    path: z.string().min(1),
+    kind: z.enum(["page", "redirect"]),
+    targetKey: z.string().min(1),
+  })
+  .strict();
+
+export const siteManifestDependencySchema = z
+  .object({
+    sourceKey: z.string().min(1),
+    consumer: z.string().min(1),
+  })
+  .strict();
+export type SiteManifestDependency = z.infer<typeof siteManifestDependencySchema>;
+
+export const siteManifestSchema = z
+  .object({
+    pages: z.array(siteManifestPageSchema),
+    menus: z.array(siteManifestMenuSchema),
+    routes: z.array(siteManifestRouteSchema),
+    assets: z.array(siteManifestAssetSchema),
+    dependencies: z.array(siteManifestDependencySchema),
+  })
+  .strict();
+export type SiteManifest = z.infer<typeof siteManifestSchema>;
+
+export const siteReleaseStateSchema = z.enum([
+  "preparing",
+  "ready",
+  "active",
+  "superseded",
+  "failed",
+]);
+export type SiteReleaseState = z.infer<typeof siteReleaseStateSchema>;
+
+export const siteReleaseSchema = z
+  .object({
+    id: z.string().min(1),
+    baseReleaseId: z.string().min(1).nullable(),
+    digest: z.string().min(1),
+    state: siteReleaseStateSchema,
+    generation: z.number().int().positive().nullable(),
+    effectiveAt: z.number().int().nonnegative().nullable(),
+    failureCode: z.string().min(1).nullable(),
+    failureDetail: z.record(z.string(), z.unknown()).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    activatedAt: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type SiteRelease = z.infer<typeof siteReleaseSchema>;
+
+export const siteReleaseCreateRequestSchema = z
+  .object({
+    baseGeneration: z.number().int().nonnegative(),
+    revisionIds: z.array(z.string().min(1)).min(1).max(50),
+    effectiveAt: z.number().int().positive().optional(),
+  })
+  .strict();
+export type SiteReleaseCreateRequest = z.infer<typeof siteReleaseCreateRequestSchema>;
+
+export const siteReleaseCreateResponseSchema = z
+  .object({
+    releaseId: z.string().min(1),
+    state: siteReleaseStateSchema,
+  })
+  .strict();
+export type SiteReleaseCreateResponse = z.infer<typeof siteReleaseCreateResponseSchema>;
+
+export const siteReleaseDetailResponseSchema = z
+  .object({
+    release: siteReleaseSchema,
+    manifest: siteManifestSchema.nullable(),
+  })
+  .strict();
+export type SiteReleaseDetailResponse = z.infer<typeof siteReleaseDetailResponseSchema>;
+
+export const siteReleaseListResponseSchema = z
+  .object({
+    releases: z.array(siteReleaseSchema),
+    live: z
+      .object({
+        releaseId: z.string().min(1).nullable(),
+        generation: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export type SiteReleaseListResponse = z.infer<typeof siteReleaseListResponseSchema>;
+
+export const siteLiveResponseSchema = z
+  .object({
+    releaseId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+    release: siteReleaseSchema.nullable(),
+  })
+  .strict();
+export type SiteLiveResponse = z.infer<typeof siteLiveResponseSchema>;
+
+export const siteActivateRequestSchema = z
+  .object({ baseGeneration: z.number().int().nonnegative() })
+  .strict();
+
+export const siteActivateResponseSchema = z
+  .object({
+    releaseId: z.string().min(1),
+    state: siteReleaseStateSchema,
+    generation: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const sitePreviewRequestSchema = z.object({ revisionId: z.string().min(1) }).strict();
+
+export const sitePreviewResponseSchema = z
+  .object({
+    valid: z.boolean(),
+    page: siteManifestPageSchema.nullable(),
+    assets: z.array(siteManifestAssetSchema),
+    dependencies: z.array(siteManifestDependencySchema),
+    failureCode: z.string().min(1).nullable(),
+    message: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const sitePublicPageResponseSchema = z
+  .object({
+    generation: z.number().int().nonnegative(),
+    releaseId: z.string().min(1),
+    locale: localeTagSchema,
+    path: z.string().min(1),
+    pageKey: z.string().min(1),
+    access: sitePageAccessSchema,
+    layoutKey: z.string().min(1),
+    layouts: z.array(z.string().min(1)),
+    tree: studioTreeSchema,
+    assets: z.array(siteManifestAssetSchema),
+    menus: z.array(siteManifestMenuSchema),
+  })
+  .strict();
+export type SitePublicPageResponse = z.infer<typeof sitePublicPageResponseSchema>;

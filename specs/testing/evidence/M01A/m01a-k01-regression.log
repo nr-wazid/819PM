@@ -1,0 +1,468 @@
+$ bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke
+$ biome check .
+apps/web/app/brand/page.tsx:92:13 lint/performance/noImgElement ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Don't use <img> element.
+  
+    90 │           </h2>
+    91 │           {brand.logo ? (
+  > 92 │             <img
+       │             ^^^^
+  > 93 │               src={`/api/v1/public/assets/${encodeURIComponent(brand.logo.assetId)}/variants/${encodeURIComponent(brand.logo.recipe)}/content`}
+  > 94 │               alt={brand.logo.alt || brand.logo.title}
+  > 95 │               width={160}
+  > 96 │             />
+       │             ^^
+    97 │           ) : (
+    98 │             <p>No published logo.</p>
+  
+  i Using the <img> can lead to slower LCP and higher bandwidth. Consider using <Image /> from next/image to automatically optimize images.
+  
+
+apps/web/app/media/page.tsx:73:15 lint/performance/noImgElement ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Don't use <img> element.
+  
+    71 │           {asset.variants.map((variant) => (
+    72 │             <figure key={variant.recipe}>
+  > 73 │               <img
+       │               ^^^^
+  > 74 │                 src={`/api/v1/public/assets/${encodeURIComponent(asset.id)}/variants/${encodeURIComponent(variant.recipe)}/content`}
+  > 75 │                 alt={asset.alt || asset.title}
+  > 76 │                 width={variant.width ?? undefined}
+  > 77 │                 height={variant.height ?? undefined}
+  > 78 │               />
+       │               ^^
+    79 │               <figcaption>
+    80 │                 {variant.recipe} · {variant.width ?? "?"}×{variant.height ?? "?"} · {variant.size}{" "}
+  
+  i Using the <img> can lead to slower LCP and higher bandwidth. Consider using <Image /> from next/image to automatically optimize images.
+  
+
+apps/worker/src/integration-webhook.ts:141:9 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    139 │     }
+    140 │     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+  > 141 │     if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    142 │       return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 │     }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    139 139 │       }
+    140 140 │       const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+    141     │ - ····if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        141 │ + ····if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    142 142 │         return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 143 │       }
+  
+
+apps/worker/src/integration-webhook.ts:256:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    254 │     if (!connection) blockedReason = "connection_missing";
+    255 │     else if (connection.state !== "connected") blockedReason = connection.state;
+  > 256 │     else if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    257 │       blockedReason = "subscription_unavailable";
+    258 │     } else if (subscription.secretRef !== preflight.secretRef) {
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    254 254 │       if (!connection) blockedReason = "connection_missing";
+    255 255 │       else if (connection.state !== "connected") blockedReason = connection.state;
+    256     │ - ····else·if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        256 │ + ····else·if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    257 257 │         blockedReason = "subscription_unavailable";
+    258 258 │       } else if (subscription.secretRef !== preflight.secretRef) {
+  
+
+apps/worker/src/media-process.ts:23:16 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    21 │ ): ObjectStorageConfig {
+    22 │   return {
+  > 23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+       │                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     21  21 │   ): ObjectStorageConfig {
+     22  22 │     return {
+     23     │ - ····endpoint:·(env.S3_ENDPOINT·&&·env.S3_ENDPOINT.trim())·||·"http://localhost:9000",
+         23 │ + ····endpoint:·(env.S3_ENDPOINT?.trim())·||·"http://localhost:9000",
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:24:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    22 │   return {
+    23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+  > 24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     22  22 │     return {
+     23  23 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     24     │ - ····region:·(env.S3_REGION·&&·env.S3_REGION.trim())·||·"us-east-1",
+         24 │ + ····region:·(env.S3_REGION?.trim())·||·"us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:25:19 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+  > 25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+       │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+    27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     23  23 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25     │ - ····accessKeyId:·(env.S3_ACCESS_KEY·&&·env.S3_ACCESS_KEY.trim())·||·"rustfsadmin",
+         25 │ + ····accessKeyId:·(env.S3_ACCESS_KEY?.trim())·||·"rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     27  27 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+
+apps/worker/src/media-process.ts:26:23 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  > 26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+       │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+    28 │   };
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26     │ - ····secretAccessKey:·(env.S3_SECRET_KEY·&&·env.S3_SECRET_KEY.trim())·||·"rustfsadmin",
+         26 │ + ····secretAccessKey:·(env.S3_SECRET_KEY?.trim())·||·"rustfsadmin",
+     27  27 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+     28  28 │     };
+  
+
+apps/worker/src/media-process.ts:27:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  > 27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    28 │   };
+    29 │ }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     27     │ - ····bucket:·(env.S3_BUCKET·&&·env.S3_BUCKET.trim())·||·"service-platform",
+         27 │ + ····bucket:·(env.S3_BUCKET?.trim())·||·"service-platform",
+     28  28 │     };
+     29  29 │   }
+  
+
+packages/auth/src/auth.ts:58:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function hookUserId is unused.
+  
+    56 │ }
+    57 │ 
+  > 58 │ function hookUserId(record: unknown): string | null {
+       │          ^^^^^^^^^^
+    59 │   if (record && typeof record === "object" && "userId" in record) {
+    60 │     const userId = (record as { userId?: unknown }).userId;
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend hookUserId with an underscore.
+  
+     56  56 │   }
+     57  57 │   
+     58     │ - function·hookUserId(record:·unknown):·string·|·null·{
+         58 │ + function·_hookUserId(record:·unknown):·string·|·null·{
+     59  59 │     if (record && typeof record === "object" && "userId" in record) {
+     60  60 │       const userId = (record as { userId?: unknown }).userId;
+  
+
+packages/core/tests/cms.test.ts:58:36 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    57 │   it("normalizes unique values and applies typed filters", () => {
+  > 58 │     expect(normalizeCmsUniqueValue(fields[2]!, "  Glow  ")).toBe("glow");
+       │                                    ^^^^^^^^^^
+    59 │     const parsed = parseCmsFilter("price:gte:100");
+    60 │     expect(parsed.ok).toBe(true);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/cms.test.ts:62:38 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    60 │     expect(parsed.ok).toBe(true);
+    61 │     if (!parsed.ok) return;
+  > 62 │     const matched = matchesCmsFilter(fields[1]!, 120, parsed.filter);
+       │                                      ^^^^^^^^^^
+    63 │     expect(matched).toEqual({ ok: true, matched: true });
+    64 │     const notMatched = matchesCmsFilter(fields[1]!, 90, parsed.filter);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/cms.test.ts:64:41 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    62 │     const matched = matchesCmsFilter(fields[1]!, 120, parsed.filter);
+    63 │     expect(matched).toEqual({ ok: true, matched: true });
+  > 64 │     const notMatched = matchesCmsFilter(fields[1]!, 90, parsed.filter);
+       │                                         ^^^^^^^^^^
+    65 │     expect(notMatched).toEqual({ ok: true, matched: false });
+    66 │     expect(CMS_COLLECTION_PRESETS.blog.fields.map((field) => field.key)).toContain("slug");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/database/src/module-ops.ts:8:3 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+     6 │   ModuleChangedRecord,
+     7 │   ModuleFailureRecord,
+   > 8 │   ModuleManifestRecord,
+       │   ^^^^^^^^^^^^^^^^^^^^
+     9 │   ModuleRecord,
+    10 │   ModuleRequirement,
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+      6   6 │     ModuleChangedRecord,
+      7   7 │     ModuleFailureRecord,
+      8     │ - ··ModuleManifestRecord,
+      9   8 │     ModuleRecord,
+     10   9 │     ModuleRequirement,
+  
+
+scripts/m50c-verify.ts:240:18 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    238 │   buffer.writeBigUInt64BE(BigInt(counter));
+    239 │   const digest = createHmac("sha1", base32Decode(secretBase32)).update(buffer).digest();
+  > 240 │   const offset = digest[digest.length - 1]! & 0x0f;
+        │                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    241 │   const code =
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:242:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    240 │   const offset = digest[digest.length - 1]! & 0x0f;
+    241 │   const code =
+  > 242 │     ((digest[offset]! & 0x7f) << 24) |
+        │       ^^^^^^^^^^^^^^^
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:243:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    241 │   const code =
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+  > 243 │     ((digest[offset + 1]! & 0xff) << 16) |
+        │       ^^^^^^^^^^^^^^^^^^^
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+    245 │     (digest[offset + 3]! & 0xff);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:244:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+  > 244 │     ((digest[offset + 2]! & 0xff) << 8) |
+        │       ^^^^^^^^^^^^^^^^^^^
+    245 │     (digest[offset + 3]! & 0xff);
+    246 │   return String(code % 1_000_000).padStart(6, "0");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:245:6 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+  > 245 │     (digest[offset + 3]! & 0xff);
+        │      ^^^^^^^^^^^^^^^^^^^
+    246 │   return String(code % 1_000_000).padStart(6, "0");
+    247 │ }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:358:24 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    356 │     check(secret.length > 0, "totp secret missing from URI");
+    357 │     const backupCodes = enableData.backupCodes;
+  > 358 │     const backupCode = backupCodes[0]!;
+        │                        ^^^^^^^^^^^^^^^
+    359 │ 
+    360 │     const twoFactorRows = await inspector.query<{
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.
+Diagnostics not shown: 37.
+Checked 211 files in 394ms. No fixes applied.
+Found 56 warnings.
+Found 1 info.
+$ tsc -p tsconfig.json --noEmit
+$ vitest run
+
+ RUN  v5.1.2 /home/anton/work/819PM
+
+
+ Test Files  16 passed (16)
+      Tests  59 passed (59)
+   Start at  08:02:19
+   Duration  1.71s (import 69%, transform 18%, tests 9%, worker 4%)
+
+$ bun run --cwd apps/web build
+$ next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 50ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 198ms
+  Running TypeScript ...
+  Finished TypeScript in 1066ms ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/27) ...
+  Generating static pages using 15 workers (6/27) 
+  Generating static pages using 15 workers (13/27) 
+  Generating static pages using 15 workers (20/27) 
+✓ Generating static pages using 15 workers (27/27) in 518ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /account
+├ ○ /account/mfa
+├ ○ /admin/brand
+├ ○ /admin/business
+├ ○ /admin/cms
+├ ○ /admin/health
+├ ○ /admin/jobs
+├ ○ /admin/localization
+├ ○ /admin/media
+├ ○ /admin/modules
+├ ○ /admin/navigation
+├ ○ /admin/roles
+├ ○ /admin/security
+├ ○ /admin/site
+├ ○ /admin/studio
+├ ƒ /api/auth/[...all]
+├ ƒ /api/v1/[[...route]]
+├ ○ /brand
+├ ○ /business
+├ ƒ /live
+├ ○ /localized
+├ ○ /media
+├ ○ /notices
+├ ○ /preferences
+├ ƒ /ready
+├ ○ /reset-password
+├ ○ /setup
+└ ○ /sign-in
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ bun scripts/k01-smoke.ts
+PASS K01-1 production version contract {apiMajor:1}
+PASS K01-1 probes on the single web port
+PASS K01-2 typed JSON 404 with matching trace id
+PASS K01-2 startup failure (missing APP_URL)
+PASS K01-2 startup failure (malformed APP_URL)
+PASS K01-2 startup failure (malformed PORT)
+PASS K01-2 startup error omits supplied values
+K01 smoke checks passed

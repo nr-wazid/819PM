@@ -26,6 +26,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "cms.write",
   "studio.edit",
   "navigation.edit",
+  "site.publish",
 ] as const;
 
 export interface RolePreset {
@@ -64,6 +65,7 @@ export const DELEGABLE_ABILITIES = [
   "cms.write",
   "studio.edit",
   "navigation.edit",
+  "site.publish",
   "contacts.read",
   "appointments.read",
   "appointments.manage",
