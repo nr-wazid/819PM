@@ -27,6 +27,35 @@ interface OrderHistory {
   reason: string;
   at: number;
 }
+interface OrderAssignment {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  reason: string;
+  actorUserId: string;
+  at: number;
+}
+interface OrderFollowUp {
+  id: string;
+  sourceKey: string;
+  title: string;
+  assigneeUserId: string;
+  dueAt: number | null;
+  priority: number;
+  state: string;
+  taskId: string | null;
+  reason: string | null;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+interface OrderDocumentReadiness {
+  ready: boolean;
+  checklistState: string | null;
+  requiredTotal: number;
+  acceptedRequired: number;
+  blockers: Array<{ itemId: string; label: string; state: string; required: boolean }>;
+}
 interface Order {
   id: string;
   sourceKey: string;
@@ -40,6 +69,9 @@ interface Order {
   milestones: OrderMilestone[];
   progressFacts: OrderFact[];
   history: OrderHistory[];
+  assignments: OrderAssignment[];
+  followUps: OrderFollowUp[];
+  documentReadiness: OrderDocumentReadiness;
   portalPreview: { milestones: Array<{ id: string; title: string }>; progressFacts: unknown[] };
 }
 
@@ -67,6 +99,21 @@ export default function OrdersAdminPage() {
     milestoneTitles: "Kickoff",
   });
   const [transitionReasons, setTransitionReasons] = useState<Record<string, string>>({});
+  const [assignmentInputs, setAssignmentInputs] = useState<
+    Record<string, { assigneeUserId: string; reason: string }>
+  >({});
+  const [followUpInputs, setFollowUpInputs] = useState<
+    Record<
+      string,
+      {
+        sourceKey: string;
+        title: string;
+        assigneeUserId: string;
+        dueLocal: string;
+        priority: string;
+      }
+    >
+  >({});
 
   const load = useCallback(async () => {
     const response = await fetch("/api/v1/orders", {
@@ -114,8 +161,11 @@ export default function OrdersAdminPage() {
     };
   }, [load]);
 
-  async function runAction(action: () => Promise<Response>, success: string) {
-    if (busy) return;
+  async function runAction(
+    action: () => Promise<Response>,
+    success: string,
+  ): Promise<Response | null> {
+    if (busy) return null;
     setBusy(true);
     setError("");
     setMessage("");
@@ -123,12 +173,14 @@ export default function OrdersAdminPage() {
       const response = await action();
       if (!response.ok) {
         setError(await errorMessage(response, "The order action failed."));
-        return;
+        return null;
       }
       setMessage(success);
       await load();
+      return response;
     } catch {
       setError("The order action failed. Retry keeps saved state.");
+      return null;
     } finally {
       setBusy(false);
     }
@@ -191,6 +243,89 @@ export default function OrdersAdminPage() {
           },
         ),
       "Milestone completed.",
+    );
+  }
+
+  async function assignOrder(order: Order) {
+    const input = assignmentInputs[order.id];
+    if (!input?.assigneeUserId.trim()) {
+      setError("Enter the user ID that should own this order.");
+      return;
+    }
+    await runAction(
+      () =>
+        fetch(`/api/v1/orders/${encodeURIComponent(order.id)}/assign`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            assigneeUserId: input.assigneeUserId.trim(),
+            ...(input.reason.trim() ? { reason: input.reason.trim() } : {}),
+          }),
+        }),
+      "Order assignment updated.",
+    );
+  }
+
+  async function createFollowUp(order: Order) {
+    const input = followUpInputs[order.id];
+    if (!input?.sourceKey.trim() || !input.title.trim() || !input.assigneeUserId.trim()) {
+      setError("Follow-up needs a unique source key, title and assignee user ID.");
+      return;
+    }
+    const dueAt = input.dueLocal ? Date.parse(input.dueLocal) : null;
+    if (dueAt !== null && !Number.isFinite(dueAt)) {
+      setError("Enter a valid follow-up due date or leave it blank.");
+      return;
+    }
+    const priority = Number(input.priority || "3");
+    if (!Number.isSafeInteger(priority) || priority < 1 || priority > 5) {
+      setError("Follow-up priority must be between 1 and 5.");
+      return;
+    }
+    const response = await runAction(
+      () =>
+        fetch(`/api/v1/orders/${encodeURIComponent(order.id)}/follow-ups`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            sourceKey: input.sourceKey.trim(),
+            title: input.title.trim(),
+            assigneeUserId: input.assigneeUserId.trim(),
+            dueAt,
+            priority,
+          }),
+        }),
+      "Follow-up and linked task created.",
+    );
+    if (response) {
+      setFollowUpInputs((current) => ({
+        ...current,
+        [order.id]: {
+          sourceKey: "",
+          title: "",
+          assigneeUserId: input.assigneeUserId,
+          dueLocal: "",
+          priority: "3",
+        },
+      }));
+    }
+  }
+
+  async function completeFollowUp(order: Order, followUpId: string) {
+    await runAction(
+      () =>
+        fetch(
+          `/api/v1/orders/${encodeURIComponent(order.id)}/follow-ups/${encodeURIComponent(followUpId)}/complete`,
+          {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          },
+        ),
+      "Follow-up completed and linked task closed.",
     );
   }
 
@@ -280,6 +415,211 @@ export default function OrdersAdminPage() {
               {order.checklistId ? ` · checklist ${order.checklistId}` : ""}
             </p>
             <p>Agreement: {JSON.stringify(order.agreement)}</p>
+            <h4>Document readiness</h4>
+            {order.documentReadiness.ready ? (
+              <p>
+                Ready: {order.documentReadiness.acceptedRequired} of{" "}
+                {order.documentReadiness.requiredTotal} required documents accepted
+                {order.documentReadiness.checklistState
+                  ? ` (checklist ${order.documentReadiness.checklistState})`
+                  : ""}
+                .
+              </p>
+            ) : (
+              <div>
+                <p role="alert">
+                  Not ready: {order.documentReadiness.acceptedRequired} of{" "}
+                  {order.documentReadiness.requiredTotal} required documents accepted. Replacing and
+                  accepting a rejected/outstanding document updates this readiness.
+                </p>
+                <ul>
+                  {order.documentReadiness.blockers.map((blocker) => (
+                    <li key={blocker.itemId}>
+                      {blocker.label} — <strong>{blocker.state}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <h4>Staff assignment</h4>
+            <p>Current assignee: {order.assignedUserId}</p>
+            {order.assignments.length > 0 ? (
+              <ul>
+                {order.assignments.map((assignment) => (
+                  <li key={assignment.id}>
+                    {assignment.fromUserId} → {assignment.toUserId}
+                    {assignment.reason ? ` (${assignment.reason})` : ""} by {assignment.actorUserId}{" "}
+                    at {new Date(assignment.at).toLocaleString()}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>No assignment changes recorded yet.</p>
+            )}
+            <label>
+              New assignee user ID
+              <input
+                value={assignmentInputs[order.id]?.assigneeUserId ?? ""}
+                onChange={(event) =>
+                  setAssignmentInputs({
+                    ...assignmentInputs,
+                    [order.id]: {
+                      assigneeUserId: event.target.value,
+                      reason: assignmentInputs[order.id]?.reason ?? "",
+                    },
+                  })
+                }
+              />
+            </label>
+            <label>
+              Assignment reason
+              <input
+                value={assignmentInputs[order.id]?.reason ?? ""}
+                onChange={(event) =>
+                  setAssignmentInputs({
+                    ...assignmentInputs,
+                    [order.id]: {
+                      assigneeUserId: assignmentInputs[order.id]?.assigneeUserId ?? "",
+                      reason: event.target.value,
+                    },
+                  })
+                }
+              />
+            </label>
+            <button type="button" disabled={busy} onClick={() => void assignOrder(order)}>
+              Update assignment
+            </button>
+            <h4>Follow-ups</h4>
+            {order.followUps.length === 0 ? <p>No follow-ups yet.</p> : null}
+            <ul>
+              {order.followUps.map((followUp) => (
+                <li key={followUp.id}>
+                  <strong>{followUp.title}</strong> · {followUp.state} · assignee{" "}
+                  {followUp.assigneeUserId}
+                  {followUp.dueAt
+                    ? ` · due ${new Date(followUp.dueAt).toLocaleString()}`
+                    : " · no due date"}{" "}
+                  · priority {followUp.priority}
+                  {followUp.taskId ? ` · task ${followUp.taskId}` : ""}
+                  {followUp.state === "open" ? (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void completeFollowUp(order, followUp.id)}
+                      >
+                        Complete follow-up
+                      </button>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <fieldset>
+              <legend>Create follow-up for order {order.id}</legend>
+              <label>
+                Follow-up source key
+                <input
+                  value={followUpInputs[order.id]?.sourceKey ?? ""}
+                  onChange={(event) =>
+                    setFollowUpInputs({
+                      ...followUpInputs,
+                      [order.id]: {
+                        sourceKey: event.target.value,
+                        title: followUpInputs[order.id]?.title ?? "",
+                        assigneeUserId:
+                          followUpInputs[order.id]?.assigneeUserId ?? order.assignedUserId,
+                        dueLocal: followUpInputs[order.id]?.dueLocal ?? "",
+                        priority: followUpInputs[order.id]?.priority ?? "3",
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Follow-up title
+                <input
+                  value={followUpInputs[order.id]?.title ?? ""}
+                  onChange={(event) =>
+                    setFollowUpInputs({
+                      ...followUpInputs,
+                      [order.id]: {
+                        sourceKey: followUpInputs[order.id]?.sourceKey ?? "",
+                        title: event.target.value,
+                        assigneeUserId:
+                          followUpInputs[order.id]?.assigneeUserId ?? order.assignedUserId,
+                        dueLocal: followUpInputs[order.id]?.dueLocal ?? "",
+                        priority: followUpInputs[order.id]?.priority ?? "3",
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Follow-up assignee user ID
+                <input
+                  value={followUpInputs[order.id]?.assigneeUserId ?? order.assignedUserId}
+                  onChange={(event) =>
+                    setFollowUpInputs({
+                      ...followUpInputs,
+                      [order.id]: {
+                        sourceKey: followUpInputs[order.id]?.sourceKey ?? "",
+                        title: followUpInputs[order.id]?.title ?? "",
+                        assigneeUserId: event.target.value,
+                        dueLocal: followUpInputs[order.id]?.dueLocal ?? "",
+                        priority: followUpInputs[order.id]?.priority ?? "3",
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Follow-up due date (optional)
+                <input
+                  type="datetime-local"
+                  value={followUpInputs[order.id]?.dueLocal ?? ""}
+                  onChange={(event) =>
+                    setFollowUpInputs({
+                      ...followUpInputs,
+                      [order.id]: {
+                        sourceKey: followUpInputs[order.id]?.sourceKey ?? "",
+                        title: followUpInputs[order.id]?.title ?? "",
+                        assigneeUserId:
+                          followUpInputs[order.id]?.assigneeUserId ?? order.assignedUserId,
+                        dueLocal: event.target.value,
+                        priority: followUpInputs[order.id]?.priority ?? "3",
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Priority (1–5)
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={followUpInputs[order.id]?.priority ?? "3"}
+                  onChange={(event) =>
+                    setFollowUpInputs({
+                      ...followUpInputs,
+                      [order.id]: {
+                        sourceKey: followUpInputs[order.id]?.sourceKey ?? "",
+                        title: followUpInputs[order.id]?.title ?? "",
+                        assigneeUserId:
+                          followUpInputs[order.id]?.assigneeUserId ?? order.assignedUserId,
+                        dueLocal: followUpInputs[order.id]?.dueLocal ?? "",
+                        priority: event.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <button type="button" disabled={busy} onClick={() => void createFollowUp(order)}>
+                Create follow-up
+              </button>
+            </fieldset>
             <h4>Milestones</h4>
             <ul>
               {order.milestones.map((milestone) => (

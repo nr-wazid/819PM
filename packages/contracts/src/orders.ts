@@ -100,6 +100,56 @@ export const portalOrderSchema = z
   .strict();
 export type PortalOrder = z.infer<typeof portalOrderSchema>;
 
+export const orderAssignmentSchema = z
+  .object({
+    id: z.string().min(1),
+    orderId: z.string().min(1),
+    fromUserId: z.string().min(1),
+    toUserId: z.string().min(1),
+    reason: z.string().max(500),
+    actorUserId: z.string().min(1),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+export type OrderAssignmentView = z.infer<typeof orderAssignmentSchema>;
+export const orderFollowUpSchema = z
+  .object({
+    id: z.string().min(1),
+    orderId: z.string().min(1),
+    sourceKey: z.string().min(1),
+    title: z.string().min(1).max(200),
+    assigneeUserId: z.string().min(1),
+    dueAt: z.number().int().nonnegative().nullable(),
+    priority: z.number().int().min(1).max(5),
+    state: z.enum(["open", "done", "cancelled"]),
+    taskId: z.string().min(1).nullable(),
+    reason: z.string().max(500).nullable(),
+    createdByUserId: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type OrderFollowUpView = z.infer<typeof orderFollowUpSchema>;
+export const orderDocumentBlockerSchema = z
+  .object({
+    itemId: z.string().min(1),
+    label: z.string().min(1).max(200),
+    state: z.enum(["requested", "quarantined", "ready_for_review", "accepted", "needs_changes"]),
+    required: z.boolean(),
+  })
+  .strict();
+export const orderDocumentReadinessSchema = z
+  .object({
+    ready: z.boolean(),
+    checklistState: z.enum(["open", "completed", "cancelled"]).nullable(),
+    requiredTotal: z.number().int().nonnegative(),
+    acceptedRequired: z.number().int().nonnegative(),
+    blockers: z.array(orderDocumentBlockerSchema),
+  })
+  .strict();
+export type OrderDocumentReadinessView = z.infer<typeof orderDocumentReadinessSchema>;
+
 export const orderSchema = z
   .object({
     id: z.string().min(1),
@@ -114,6 +164,9 @@ export const orderSchema = z
     milestones: z.array(orderMilestoneSchema),
     progressFacts: z.array(orderProgressFactSchema),
     history: z.array(orderHistorySchema),
+    assignments: z.array(orderAssignmentSchema),
+    followUps: z.array(orderFollowUpSchema),
+    documentReadiness: orderDocumentReadinessSchema,
     portalPreview: portalOrderSchema,
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
@@ -165,3 +218,32 @@ export const orderProgressRequestSchema = z
 export const orderProgressResponseSchema = z.object({ fact: orderProgressFactSchema }).strict();
 export const portalOrdersResponseSchema = z.object({ orders: z.array(portalOrderSchema) }).strict();
 export const portalOrderResponseSchema = z.object({ order: portalOrderSchema }).strict();
+
+export const orderAssignRequestSchema = z
+  .object({
+    assigneeUserId: z.string().min(1).max(120),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type OrderAssignRequest = z.infer<typeof orderAssignRequestSchema>;
+export const orderFollowUpCreateRequestSchema = z
+  .object({
+    sourceKey: z.string().trim().min(1).max(160),
+    title: z.string().trim().min(1).max(200),
+    assigneeUserId: z.string().min(1).max(120),
+    dueAt: z.number().int().nonnegative().nullable().optional(),
+    priority: z.number().int().min(1).max(5).optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type OrderFollowUpCreateRequest = z.infer<typeof orderFollowUpCreateRequestSchema>;
+export const orderFollowUpCompleteRequestSchema = z
+  .object({ reason: z.string().trim().max(500).optional() })
+  .strict();
+export const orderFollowUpMutationResponseSchema = z
+  .object({
+    followUp: orderFollowUpSchema,
+    order: orderSchema,
+    replayed: z.boolean(),
+  })
+  .strict();

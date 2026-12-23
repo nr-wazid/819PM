@@ -1,6 +1,10 @@
 import type { OrderState } from "@sbp/contracts";
 import {
+  orderAssignRequestSchema,
   orderCreateRequestSchema,
+  orderFollowUpCompleteRequestSchema,
+  orderFollowUpCreateRequestSchema,
+  orderFollowUpMutationResponseSchema,
   orderListResponseSchema,
   orderProgressRequestSchema,
   orderProgressResponseSchema,
@@ -13,8 +17,11 @@ import {
 import type { Hono } from "hono";
 import {
   addOrderProgress,
+  assignOrder,
+  completeOrderFollowUp,
   completeOrderMilestone,
   createDirectOrder,
+  createOrderFollowUp,
   getOrder,
   getPortalOrder,
   listOrders,
@@ -114,6 +121,121 @@ export function registerOrderRoutes(app: Hono, deps?: Partial<ApiDependencies>):
           return getOrder(tx, snapshot, session.user.id, c.req.param("id"));
         });
         return c.json(orderResponseSchema.parse({ order }), 200);
+      } catch (error) {
+        if (error instanceof OrderError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/orders/:id/assign", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      orderAssignRequestSchema,
+      "Provide assigneeUserId and an optional reason.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return assignOrder(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(orderResponseSchema.parse({ order: result.order }), 200);
+      } catch (error) {
+        if (error instanceof OrderError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/orders/:id/follow-ups", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      orderFollowUpCreateRequestSchema,
+      "Provide sourceKey, title, assigneeUserId and optional dueAt/priority/reason.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return createOrderFollowUp(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(
+          orderFollowUpMutationResponseSchema.parse(result),
+          result.replayed ? 200 : 201,
+        );
+      } catch (error) {
+        if (error instanceof OrderError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/orders/:id/follow-ups/:followUpId/complete", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      orderFollowUpCompleteRequestSchema,
+      "Provide an optional completion reason.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return completeOrderFollowUp(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            c.req.param("followUpId"),
+            parsed.data.reason,
+            at,
+            traceId,
+          );
+        });
+        return c.json(orderFollowUpMutationResponseSchema.parse(result), 200);
       } catch (error) {
         if (error instanceof OrderError) return sendKnownError(c, traceId, error);
         throw error;

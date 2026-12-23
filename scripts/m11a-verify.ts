@@ -1073,11 +1073,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "SELECT COUNT(*) AS count FROM outbox WHERE event_type = 'assessment.saved'",
     );
     check(
-      Number(schemaRow[0]?.schema_level) === 78 && Number(assessmentEvents[0]?.count) === 2,
-      "schema 78 or assessment event count mismatch",
+      Number(schemaRow[0]?.schema_level) === 79 && Number(assessmentEvents[0]?.count) === 2,
+      "schema 79 or assessment event count mismatch",
     );
     pass(
-      `M11.A-4 ${dialect}: saved submission without marketing consent persisted result, assessment.saved outbox, redacted audit and approved M16 summary; retry stayed idempotent; rubric v2 left v1 result reproducible and new submission used v2; schema 78 verified`,
+      `M11.A-4 ${dialect}: saved submission without marketing consent persisted result, assessment.saved outbox, redacted audit and approved M16 summary; retry stayed idempotent; rubric v2 left v1 result reproducible and new submission used v2; schema 79 verified`,
     );
   } finally {
     await server.stop();

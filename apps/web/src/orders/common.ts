@@ -1,4 +1,6 @@
 import type {
+  OrderAssignmentRecord,
+  OrderFollowUpRecord,
   OrderHistoryKind,
   OrderHistoryRecord,
   OrderMilestoneRecord,
@@ -54,6 +56,35 @@ export function progressFactView(record: OrderProgressFactRecord) {
     createdAt: record.createdAt,
   };
 }
+export function assignmentView(record: OrderAssignmentRecord) {
+  return {
+    id: record.id,
+    orderId: record.orderId,
+    fromUserId: record.fromUserId,
+    toUserId: record.toUserId,
+    reason: record.reason,
+    actorUserId: record.actorUserId,
+    at: record.at,
+  };
+}
+export function followUpView(record: OrderFollowUpRecord) {
+  return {
+    id: record.id,
+    orderId: record.orderId,
+    sourceKey: record.sourceKey,
+    title: record.title,
+    assigneeUserId: record.assigneeUserId,
+    dueAt: record.dueAt,
+    priority: record.priority,
+    state: record.state,
+    taskId: record.taskId,
+    reason: record.reason,
+    createdByUserId: record.createdByUserId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
 export function historyView(record: OrderHistoryRecord) {
   return {
     id: record.id,
@@ -99,11 +130,45 @@ export function buildPortalOrderProjection(
   };
 }
 
+export async function buildDocumentReadiness(tx: UnitOfWorkContext, order: ServiceOrderRecord) {
+  if (order.checklistId === null) {
+    return {
+      ready: true,
+      checklistState: null,
+      requiredTotal: 0,
+      acceptedRequired: 0,
+      blockers: [],
+    };
+  }
+  const checklist = await tx.documents.getChecklist(order.checklistId);
+  const items = checklist ? await tx.documents.listItems(checklist.id) : [];
+  const required = items.filter((item) => item.required);
+  const accepted = required.filter((item) => item.state === "accepted");
+  const blockers = required
+    .filter((item) => item.state !== "accepted")
+    .map((item) => ({
+      itemId: item.id,
+      label: item.label,
+      state: item.state,
+      required: item.required,
+    }));
+  return {
+    ready: checklist !== null && blockers.length === 0,
+    checklistState: checklist?.state ?? null,
+    requiredTotal: required.length,
+    acceptedRequired: accepted.length,
+    blockers,
+  };
+}
+
 export async function buildOrderView(tx: UnitOfWorkContext, order: ServiceOrderRecord) {
   const contact = await tx.crm.getContact(order.contactId);
   const milestones = await tx.orders.listMilestones(order.id);
   const facts = await tx.orders.listProgressFacts(order.id);
   const history = await tx.orders.listHistory(order.id);
+  const assignments = await tx.orders.listAssignments(order.id);
+  const followUps = await tx.orders.listFollowUps(order.id);
+  const documentReadiness = await buildDocumentReadiness(tx, order);
   return {
     id: order.id,
     sourceKey: order.sourceKey,
@@ -117,6 +182,9 @@ export async function buildOrderView(tx: UnitOfWorkContext, order: ServiceOrderR
     milestones: milestones.map(milestoneView),
     progressFacts: facts.map(progressFactView),
     history: history.map(historyView),
+    assignments: assignments.map(assignmentView),
+    followUps: followUps.map(followUpView),
+    documentReadiness,
     portalPreview: buildPortalOrderProjection(order, milestones, facts),
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,

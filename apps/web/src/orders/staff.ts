@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { OrderState } from "@sbp/contracts";
 import type {
   QuoteRecord,
@@ -7,10 +8,12 @@ import type {
 } from "@sbp/database";
 import type { PolicySnapshot } from "@sbp/permissions";
 import { awardOrderCompletion } from "../loyalty";
+import { emitTaskAssignedEvent, scheduleTaskReminder } from "../tasks";
 import {
   appendHistory,
   buildOrderView,
   checklistComplete,
+  followUpView,
   OrderError,
   requireOrdersAbility,
   validateChecklistForOrder,
@@ -434,4 +437,271 @@ export async function getOrder(
   const order = await tx.orders.getOrder(orderId);
   if (!order) throw new OrderError("ORDER_NOT_FOUND", "That service order does not exist.", 404);
   return buildOrderView(tx, order);
+}
+
+export async function assignOrder(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  orderId: string,
+  input: { readonly assigneeUserId: string; readonly reason?: string },
+  at: number,
+  traceId: string,
+) {
+  requireOrdersAbility(snapshot, actorUserId);
+  const order = await tx.orders.getOrderForUpdate(orderId);
+  if (!order) throw new OrderError("ORDER_NOT_FOUND", "That service order does not exist.", 404);
+  if (!(await tx.scopeRecords.userExists(input.assigneeUserId))) {
+    throw new OrderError("INVALID_REQUEST", "assigneeUserId must reference an existing user.", 400);
+  }
+  if (order.assignedUserId === input.assigneeUserId) {
+    return { order: await buildOrderView(tx, order), replayed: true };
+  }
+  const reason = input.reason?.trim() ?? "";
+  const updated = await tx.orders.updateOrderAssignment({
+    id: order.id,
+    assignedUserId: input.assigneeUserId,
+    at,
+  });
+  if (!updated) throw new OrderError("ORDER_NOT_FOUND", "That service order does not exist.", 404);
+  await tx.orders.createAssignment({
+    orderId: order.id,
+    fromUserId: order.assignedUserId,
+    toUserId: input.assigneeUserId,
+    reason,
+    actorUserId,
+    at,
+  });
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "order.assigned",
+    targetKey: `order:${order.id}`,
+    outcome: "success",
+    change: {
+      orderId: order.id,
+      fromUserId: order.assignedUserId,
+      toUserId: input.assigneeUserId,
+      version: updated.version,
+      reasonProvided: reason.length > 0,
+    },
+    trace: traceId,
+    at,
+  });
+  return { order: await buildOrderView(tx, updated), replayed: false };
+}
+
+export async function createOrderFollowUp(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  orderId: string,
+  input: {
+    readonly sourceKey: string;
+    readonly title: string;
+    readonly assigneeUserId: string;
+    readonly dueAt?: number | null;
+    readonly priority?: number;
+    readonly reason?: string;
+  },
+  at: number,
+  traceId: string,
+) {
+  requireOrdersAbility(snapshot, actorUserId);
+  const order = await tx.orders.getOrderForUpdate(orderId);
+  if (!order) throw new OrderError("ORDER_NOT_FOUND", "That service order does not exist.", 404);
+  if (order.state === "cancelled") {
+    throw new OrderError(
+      "ORDER_FOLLOW_UP_STATE_INVALID",
+      "Cancelled orders cannot receive new follow-ups.",
+      409,
+    );
+  }
+  const existing = await tx.orders.getFollowUpBySourceKey(input.sourceKey);
+  if (existing) {
+    if (
+      existing.orderId !== order.id ||
+      existing.title !== input.title ||
+      existing.assigneeUserId !== input.assigneeUserId ||
+      existing.dueAt !== (input.dueAt ?? null) ||
+      existing.priority !== (input.priority ?? 3)
+    ) {
+      throw new OrderError(
+        "ORDER_FOLLOW_UP_SOURCE_CONFLICT",
+        "sourceKey already belongs to a different order follow-up.",
+        409,
+      );
+    }
+    return {
+      followUp: followUpView(existing),
+      order: await buildOrderView(tx, order),
+      replayed: true,
+    };
+  }
+  if (!(await tx.scopeRecords.userExists(input.assigneeUserId))) {
+    throw new OrderError("INVALID_REQUEST", "assigneeUserId must reference an existing user.", 400);
+  }
+  const followUpId = randomUUID();
+  const dueAt = input.dueAt ?? null;
+  const priority = input.priority ?? 3;
+  const taskOutcome = await tx.tasks.createTask({
+    title: input.title,
+    assigneeUserId: input.assigneeUserId,
+    target: order.contactId,
+    dueAt,
+    priority,
+    sourceKey: `order_follow_up:${followUpId}`,
+    actorUserId,
+    reason: input.reason ?? "order_follow_up",
+    at,
+  });
+  if (!taskOutcome.created) {
+    throw new OrderError(
+      "ORDER_FOLLOW_UP_SOURCE_CONFLICT",
+      "A task for this follow-up already exists.",
+      409,
+    );
+  }
+  const task = taskOutcome.task;
+  await scheduleTaskReminder(tx, task, traceId, at);
+  const followUp = await tx.orders.createFollowUp({
+    id: followUpId,
+    orderId: order.id,
+    sourceKey: input.sourceKey,
+    title: input.title,
+    assigneeUserId: input.assigneeUserId,
+    dueAt,
+    priority,
+    taskId: task.id,
+    reason: input.reason ?? null,
+    createdByUserId: actorUserId,
+    at,
+  });
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "task.created",
+    targetKey: `task:${task.id}`,
+    outcome: "success",
+    change: {
+      taskId: task.id,
+      assigneeUserId: task.assigneeUserId,
+      target: task.target,
+      dueAt: task.dueAt,
+      priority: task.priority,
+      state: task.state,
+      sourceKey: task.sourceKey,
+      orderFollowUpId: followUp.id,
+    },
+    trace: traceId,
+    at,
+  });
+  await emitTaskAssignedEvent(tx, task, traceId, at);
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "order.follow_up_created",
+    targetKey: `order:${order.id}`,
+    outcome: "success",
+    change: {
+      orderId: order.id,
+      followUpId: followUp.id,
+      sourceKey: followUp.sourceKey,
+      title: followUp.title,
+      assigneeUserId: followUp.assigneeUserId,
+      dueAt: followUp.dueAt,
+      priority: followUp.priority,
+      taskId: task.id,
+    },
+    trace: traceId,
+    at,
+  });
+  return {
+    followUp: followUpView(followUp),
+    order: await buildOrderView(tx, order),
+    replayed: false,
+  };
+}
+
+export async function completeOrderFollowUp(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  orderId: string,
+  followUpId: string,
+  reason: string | undefined,
+  at: number,
+  traceId: string,
+) {
+  requireOrdersAbility(snapshot, actorUserId);
+  const order = await tx.orders.getOrderForUpdate(orderId);
+  if (!order) throw new OrderError("ORDER_NOT_FOUND", "That service order does not exist.", 404);
+  const existing = await tx.orders.getFollowUp(followUpId);
+  if (!existing || existing.orderId !== order.id) {
+    throw new OrderError("ORDER_FOLLOW_UP_NOT_FOUND", "That order follow-up does not exist.", 404);
+  }
+  if (existing.state === "done") {
+    return {
+      followUp: followUpView(existing),
+      order: await buildOrderView(tx, order),
+      replayed: true,
+    };
+  }
+  if (existing.state === "cancelled") {
+    throw new OrderError(
+      "ORDER_FOLLOW_UP_STATE_INVALID",
+      "Cancelled follow-ups cannot be completed.",
+      409,
+    );
+  }
+  const updated = await tx.orders.updateFollowUpState({
+    id: existing.id,
+    state: "done",
+    at,
+  });
+  if (!updated) {
+    throw new OrderError("ORDER_FOLLOW_UP_NOT_FOUND", "That order follow-up does not exist.", 404);
+  }
+  if (existing.taskId) {
+    const taskOutcome = await tx.tasks.updateState({
+      id: existing.taskId,
+      state: "done",
+      reason: reason?.trim() || "order_follow_up_completed",
+      actorUserId,
+      at,
+    });
+    if (taskOutcome.status === "ok" && taskOutcome.changed) {
+      await tx.audit.append({
+        actorKey: `user:${actorUserId}`,
+        action: "task.state_changed",
+        targetKey: `task:${taskOutcome.task.id}`,
+        outcome: "success",
+        change: {
+          taskId: taskOutcome.task.id,
+          fromState: taskOutcome.previousState,
+          toState: taskOutcome.task.state,
+          version: taskOutcome.task.revision,
+          orderFollowUpId: existing.id,
+        },
+        trace: traceId,
+        at,
+      });
+    }
+  }
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "order.follow_up_completed",
+    targetKey: `order:${order.id}`,
+    outcome: "success",
+    change: {
+      orderId: order.id,
+      followUpId: existing.id,
+      taskId: existing.taskId,
+      reasonProvided: (reason?.trim().length ?? 0) > 0,
+    },
+    trace: traceId,
+    at,
+  });
+  return {
+    followUp: followUpView(updated),
+    order: await buildOrderView(tx, order),
+    replayed: false,
+  };
 }

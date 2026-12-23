@@ -2,6 +2,9 @@ import { newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   DatabaseDialect,
+  OrderAssignmentRecord,
+  OrderFollowUpRecord,
+  OrderFollowUpState,
   OrderHistoryKind,
   OrderHistoryRecord,
   OrderMilestoneRecord,
@@ -47,6 +50,8 @@ const ORDER_COLUMNS = sql`id, source_key, contact_id, assigned_user_id, agreemen
 const MILESTONE_COLUMNS = sql`id, order_id, position, title, due_at, customer_visible, required, completed_at, created_at, updated_at`;
 const FACT_COLUMNS = sql`id, order_id, seq, summary, public, created_at`;
 const HISTORY_COLUMNS = sql`id, order_id, seq, kind, from_state, to_state, reason, actor_user_id, change, at`;
+const ASSIGNMENT_COLUMNS = sql`id, order_id, from_user_id, to_user_id, reason, actor_user_id, at`;
+const FOLLOW_UP_COLUMNS = sql`id, order_id, source_key, title, assignee_user_id, due_at, priority, state, task_id, reason, created_by_user_id, created_at, updated_at, revision`;
 
 function mapOrder(row: Record<string, unknown>): ServiceOrderRecord {
   return {
@@ -84,6 +89,35 @@ function mapFact(row: Record<string, unknown>): OrderProgressFactRecord {
     summary: String(row.summary),
     public: toBoolean(row.public),
     createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function mapAssignment(row: Record<string, unknown>): OrderAssignmentRecord {
+  return {
+    id: String(row.id),
+    orderId: String(row.order_id),
+    fromUserId: String(row.from_user_id),
+    toUserId: String(row.to_user_id),
+    reason: String(row.reason),
+    actorUserId: String(row.actor_user_id),
+    at: toNumber(row.at, "at"),
+  };
+}
+function mapFollowUp(row: Record<string, unknown>): OrderFollowUpRecord {
+  return {
+    id: String(row.id),
+    orderId: String(row.order_id),
+    sourceKey: String(row.source_key),
+    title: String(row.title),
+    assigneeUserId: String(row.assignee_user_id),
+    dueAt: nullableNumber(row.due_at, "due_at"),
+    priority: toNumber(row.priority, "priority"),
+    state: String(row.state) as OrderFollowUpState,
+    taskId: nullableString(row.task_id),
+    reason: nullableString(row.reason),
+    createdByUserId: String(row.created_by_user_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
   };
 }
 function mapHistory(row: Record<string, unknown>): OrderHistoryRecord {
@@ -180,6 +214,114 @@ export function createOrderOperations(dialect: DatabaseDialect, session: OrderSe
         WHERE id = ${input.id}
       `);
       return getOrder(input.id);
+    },
+    async updateOrderAssignment(input: {
+      id: string;
+      assignedUserId: string;
+      at: number;
+    }): Promise<ServiceOrderRecord | null> {
+      const existing = await getOrder(input.id);
+      if (!existing) return null;
+      await session.run(sql`
+        UPDATE service_order
+        SET assigned_user_id = ${input.assignedUserId}, updated_at = ${input.at}, version = version + 1
+        WHERE id = ${input.id}
+      `);
+      return getOrder(input.id);
+    },
+    async createAssignment(input: {
+      id?: string;
+      orderId: string;
+      fromUserId: string;
+      toUserId: string;
+      reason: string;
+      actorUserId: string;
+      at: number;
+    }): Promise<OrderAssignmentRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO order_assignment
+          (id, order_id, from_user_id, to_user_id, reason, actor_user_id, at)
+        VALUES
+          (${id}, ${input.orderId}, ${input.fromUserId}, ${input.toUserId}, ${input.reason}, ${input.actorUserId}, ${input.at})
+      `);
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${ASSIGNMENT_COLUMNS} FROM order_assignment WHERE id = ${id} LIMIT 1`,
+      );
+      if (!rows[0]) throw new Error("Order assignment create failed");
+      return mapAssignment(rows[0]);
+    },
+    async listAssignments(orderId: string): Promise<readonly OrderAssignmentRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ASSIGNMENT_COLUMNS} FROM order_assignment
+        WHERE order_id = ${orderId}
+        ORDER BY at ASC, id ASC
+      `);
+      return rows.map(mapAssignment);
+    },
+    async createFollowUp(input: {
+      id?: string;
+      orderId: string;
+      sourceKey: string;
+      title: string;
+      assigneeUserId: string;
+      dueAt: number | null;
+      priority: number;
+      taskId: string | null;
+      reason: string | null;
+      createdByUserId: string;
+      at: number;
+    }): Promise<OrderFollowUpRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO order_follow_up
+          (id, order_id, source_key, title, assignee_user_id, due_at, priority, state,
+           task_id, reason, created_by_user_id, created_at, updated_at, revision)
+        VALUES
+          (${id}, ${input.orderId}, ${input.sourceKey}, ${input.title}, ${input.assigneeUserId},
+           ${input.dueAt}, ${input.priority}, 'open', ${input.taskId}, ${input.reason},
+           ${input.createdByUserId}, ${input.at}, ${input.at}, 1)
+      `);
+      const created = await session.all<Record<string, unknown>>(
+        sql`SELECT ${FOLLOW_UP_COLUMNS} FROM order_follow_up WHERE id = ${id} LIMIT 1`,
+      );
+      if (!created[0]) throw new Error("Order follow-up create failed");
+      return mapFollowUp(created[0]);
+    },
+    async getFollowUp(id: string): Promise<OrderFollowUpRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${FOLLOW_UP_COLUMNS} FROM order_follow_up WHERE id = ${id} LIMIT 1`,
+      );
+      return rows[0] ? mapFollowUp(rows[0]) : null;
+    },
+    async getFollowUpBySourceKey(sourceKey: string): Promise<OrderFollowUpRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${FOLLOW_UP_COLUMNS} FROM order_follow_up WHERE source_key = ${sourceKey} LIMIT 1`,
+      );
+      return rows[0] ? mapFollowUp(rows[0]) : null;
+    },
+    async listFollowUps(orderId: string): Promise<readonly OrderFollowUpRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${FOLLOW_UP_COLUMNS} FROM order_follow_up
+        WHERE order_id = ${orderId}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapFollowUp);
+    },
+    async updateFollowUpState(input: {
+      id: string;
+      state: OrderFollowUpState;
+      at: number;
+    }): Promise<OrderFollowUpRecord | null> {
+      await session.run(sql`
+        UPDATE order_follow_up
+        SET state = ${input.state}, updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${FOLLOW_UP_COLUMNS} FROM order_follow_up WHERE id = ${input.id} LIMIT 1`,
+      );
+      return rows[0] ? mapFollowUp(rows[0]) : null;
     },
     async touchOrder(input: { id: string; at: number }): Promise<ServiceOrderRecord | null> {
       const existing = await getOrder(input.id);

@@ -3700,6 +3700,43 @@ export const membershipUsage = sqliteTable(
   ],
 );
 
+export const orderAssignment = sqliteTable(
+  "order_assignment",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    fromUserId: text("from_user_id").notNull(),
+    toUserId: text("to_user_id").notNull(),
+    reason: text("reason").notNull(),
+    actorUserId: text("actor_user_id").notNull(),
+    at: integer("at").notNull(),
+  },
+  (table) => [index("order_assignment_order_idx").on(table.orderId)],
+);
+export const orderFollowUp = sqliteTable(
+  "order_follow_up",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    title: text("title").notNull(),
+    assigneeUserId: text("assignee_user_id").notNull(),
+    dueAt: integer("due_at"),
+    priority: integer("priority").notNull().default(3),
+    state: text("state").$type<"open" | "done" | "cancelled">().notNull().default("open"),
+    taskId: text("task_id"),
+    reason: text("reason"),
+    createdByUserId: text("created_by_user_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("order_follow_up_source_key_uq").on(table.sourceKey),
+    index("order_follow_up_order_state_idx").on(table.orderId, table.state),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3798,6 +3835,8 @@ export const sqliteSchema = {
   serviceOrderMilestone,
   orderProgressFact,
   orderHistory,
+  orderAssignment,
+  orderFollowUp,
   payment,
   paymentAttemptRef,
   paymentMovement,

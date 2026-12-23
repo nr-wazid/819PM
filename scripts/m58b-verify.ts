@@ -646,14 +646,14 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 78, "schema level 78 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 79, "schema level 79 not recorded");
     const backupRows = await db.inspector.query<{ count: number | string }>(
       "SELECT COUNT(*) AS count FROM backup WHERE id IN (?, ?, ?)",
       [backupA, backupC, backupD],
     );
     check(Number(backupRows[0]?.count) === 3, "local backups removed by copy rotation");
     pass(
-      `M58.B-5 ${dialect}: durable off-host copy policy scheduled a worker copy of latest backup with verified encryption, retention rotation, schedule tick and preserved local backups; schema 78 recorded`,
+      `M58.B-5 ${dialect}: durable off-host copy policy scheduled a worker copy of latest backup with verified encryption, retention rotation, schedule tick and preserved local backups; schema 79 recorded`,
     );
   } finally {
     await server.stop();

@@ -3230,6 +3230,32 @@ export interface MembershipUsageRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export type OrderFollowUpState = "open" | "done" | "cancelled";
+export interface OrderAssignmentRecord {
+  readonly id: string;
+  readonly orderId: string;
+  readonly fromUserId: string;
+  readonly toUserId: string;
+  readonly reason: string;
+  readonly actorUserId: string;
+  readonly at: number;
+}
+export interface OrderFollowUpRecord {
+  readonly id: string;
+  readonly orderId: string;
+  readonly sourceKey: string;
+  readonly title: string;
+  readonly assigneeUserId: string;
+  readonly dueAt: number | null;
+  readonly priority: number;
+  readonly state: OrderFollowUpState;
+  readonly taskId: string | null;
+  readonly reason: string | null;
+  readonly createdByUserId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5713,6 +5739,42 @@ export interface UnitOfWorkContext {
       checklistId?: string | null;
       at: number;
     }): Promise<ServiceOrderRecord>;
+    updateOrderAssignment(input: {
+      id: string;
+      assignedUserId: string;
+      at: number;
+    }): Promise<ServiceOrderRecord | null>;
+    createAssignment(input: {
+      id?: string;
+      orderId: string;
+      fromUserId: string;
+      toUserId: string;
+      reason: string;
+      actorUserId: string;
+      at: number;
+    }): Promise<OrderAssignmentRecord>;
+    listAssignments(orderId: string): Promise<readonly OrderAssignmentRecord[]>;
+    createFollowUp(input: {
+      id?: string;
+      orderId: string;
+      sourceKey: string;
+      title: string;
+      assigneeUserId: string;
+      dueAt: number | null;
+      priority: number;
+      taskId: string | null;
+      reason: string | null;
+      createdByUserId: string;
+      at: number;
+    }): Promise<OrderFollowUpRecord>;
+    getFollowUp(id: string): Promise<OrderFollowUpRecord | null>;
+    getFollowUpBySourceKey(sourceKey: string): Promise<OrderFollowUpRecord | null>;
+    listFollowUps(orderId: string): Promise<readonly OrderFollowUpRecord[]>;
+    updateFollowUpState(input: {
+      id: string;
+      state: OrderFollowUpState;
+      at: number;
+    }): Promise<OrderFollowUpRecord | null>;
     updateOrderState(input: {
       id: string;
       state?: OrderState;
