@@ -9,6 +9,7 @@ import type {
   DocumentReminderState,
   DocumentRequirementItemRecord,
   DocumentRequirementState,
+  DocumentSignatureRecord,
   DocumentVersionRecord,
   DocumentVersionState,
 } from "./types";
@@ -50,6 +51,7 @@ const ITEM_COLUMNS = sql`id, checklist_id, label, required, allowed_types, state
 const VERSION_COLUMNS = sql`id, item_id, number, filename, content_type, size, blob_key, digest, state, review_reason, reviewed_by_user_id, reviewed_at, uploaded_by, created_at, updated_at, revision`;
 const GRANT_COLUMNS = sql`id, version_id, subject, expires_at, scope, note, revoked_at, created_at, updated_at, revision`;
 const REMINDER_COLUMNS = sql`id, checklist_id, source_key, scheduled_for, state, note, sent_at, created_at, updated_at, revision`;
+const SIGNATURE_COLUMNS = sql`id, version_id, signer_subject, signer_user_id, digest, statement, evidence, signed_at, created_at`;
 
 function mapChecklist(row: Record<string, unknown>): DocumentChecklistRecord {
   return {
@@ -127,6 +129,19 @@ function mapReminder(row: Record<string, unknown>): DocumentReminderRecord {
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapSignature(row: Record<string, unknown>): DocumentSignatureRecord {
+  return {
+    id: String(row.id),
+    versionId: String(row.version_id),
+    signerSubject: String(row.signer_subject),
+    signerUserId: String(row.signer_user_id),
+    digest: String(row.digest),
+    statement: String(row.statement),
+    evidence: toJson<Record<string, unknown>>(row.evidence),
+    signedAt: toNumber(row.signed_at, "signed_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
   };
 }
 export function createDocumentOperations(dialect: DatabaseDialect, session: DocumentSession) {
@@ -459,6 +474,65 @@ export function createDocumentOperations(dialect: DatabaseDialect, session: Docu
         WHERE id = ${input.id}
       `);
       return getGrant(input.id);
+    },
+    async getSignature(
+      versionId: string,
+      signerSubject: string,
+    ): Promise<DocumentSignatureRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SIGNATURE_COLUMNS} FROM document_signature
+        WHERE version_id = ${versionId} AND signer_subject = ${signerSubject}
+        LIMIT 1
+      `);
+      return rows[0] ? mapSignature(rows[0]) : null;
+    },
+    async listSignaturesForVersion(versionId: string): Promise<readonly DocumentSignatureRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SIGNATURE_COLUMNS} FROM document_signature
+        WHERE version_id = ${versionId}
+        ORDER BY signed_at ASC, id ASC
+      `);
+      return rows.map(mapSignature);
+    },
+    async listSignaturesForChecklist(
+      checklistId: string,
+    ): Promise<readonly DocumentSignatureRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT s.id, s.version_id, s.signer_subject, s.signer_user_id, s.digest,
+               s.statement, s.evidence, s.signed_at, s.created_at
+        FROM document_signature s
+        JOIN document_version v ON v.id = s.version_id
+        JOIN document_item i ON i.id = v.item_id
+        WHERE i.checklist_id = ${checklistId}
+        ORDER BY s.signed_at ASC, s.id ASC
+      `);
+      return rows.map(mapSignature);
+    },
+    async createSignature(input: {
+      id?: string;
+      versionId: string;
+      signerSubject: string;
+      signerUserId: string;
+      digest: string;
+      statement: string;
+      evidence: Record<string, unknown>;
+      signedAt: number;
+      at: number;
+    }): Promise<DocumentSignatureRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO document_signature
+          (id, version_id, signer_subject, signer_user_id, digest, statement, evidence, signed_at, created_at)
+        VALUES
+          (${id}, ${input.versionId}, ${input.signerSubject}, ${input.signerUserId},
+           ${input.digest}, ${input.statement}, ${drizzleJson(dialect, input.evidence)},
+           ${input.signedAt}, ${input.at})
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SIGNATURE_COLUMNS} FROM document_signature WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("Document signature create failed");
+      return mapSignature(rows[0]);
     },
   };
 }

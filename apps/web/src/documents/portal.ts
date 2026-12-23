@@ -6,17 +6,27 @@ import {
   sha256HexBytes,
   validateDocumentBytes,
 } from "@sbp/core";
-import type { DocumentVersionRecord, PortalLinkRecord, UnitOfWorkContext } from "@sbp/database";
+import type {
+  DocumentSignatureRecord,
+  DocumentVersionRecord,
+  PortalLinkRecord,
+  UnitOfWorkContext,
+} from "@sbp/database";
 import {
   DocumentError,
   documentGrantView,
+  documentSignatureView,
   documentVersionView,
   readVerifiedDocumentBytes,
 } from "./common";
 
 function portalVersionView(
   version: DocumentVersionRecord,
-  input: { readonly downloadable: boolean },
+  input: {
+    readonly downloadable: boolean;
+    readonly canSign: boolean;
+    readonly signature: DocumentSignatureRecord | null;
+  },
 ) {
   return {
     id: version.id,
@@ -25,12 +35,15 @@ function portalVersionView(
     filename: version.filename,
     contentType: version.contentType,
     size: version.size,
+    digest: version.digest,
     state: version.state,
     reviewReason: version.reviewReason,
     createdAt: version.createdAt,
     updatedAt: version.updatedAt,
     revision: version.revision,
     canDownload: input.downloadable,
+    canSign: input.canSign,
+    signature: input.signature ? documentSignatureView(input.signature) : null,
   };
 }
 
@@ -52,16 +65,23 @@ export async function portalDocumentsView(
         const versionViews = [];
         for (const version of versions) {
           const grants = await tx.documents.listGrantsForVersion(version.id);
+          const subject = `contact:${contact.id}`;
           const activeGrant = grants.some(
             (grant) =>
-              grant.subject === `contact:${contact.id}` &&
+              grant.subject === subject &&
               grant.scope === "download" &&
               grant.revokedAt === null &&
               grant.expiresAt > at,
           );
+          const signature = await tx.documents.getSignature(version.id, subject);
           versionViews.push(
             portalVersionView(version, {
               downloadable: version.state !== "quarantined" && activeGrant,
+              canSign:
+                record.state !== "cancelled" &&
+                signature === null &&
+                (version.state === "ready_for_review" || version.state === "accepted"),
+              signature,
             }),
           );
         }

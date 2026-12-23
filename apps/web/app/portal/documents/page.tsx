@@ -2,15 +2,29 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+interface PortalSignature {
+  id: string;
+  versionId: string;
+  signerSubject: string;
+  signerUserId: string;
+  digest: string;
+  statement: string;
+  evidence: Record<string, unknown>;
+  signedAt: number;
+  createdAt: number;
+}
 interface PortalVersion {
   id: string;
   number: number;
   filename: string;
   contentType: string;
   size: number;
+  digest: string;
   state: string;
   reviewReason: string | null;
   canDownload: boolean;
+  canSign: boolean;
+  signature: PortalSignature | null;
   createdAt: number;
 }
 interface PortalItem {
@@ -47,6 +61,9 @@ interface SharedDocument {
   canDownload: boolean;
 }
 
+const DEFAULT_SIGNATURE_STATEMENT =
+  "I have reviewed this exact document version and intend to sign it.";
+
 async function errorMessage(response: Response, fallback: string): Promise<string> {
   try {
     const body = (await response.json()) as { message?: unknown };
@@ -64,7 +81,9 @@ export default function PortalDocumentsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busyItem, setBusyItem] = useState("");
+  const [signingVersion, setSigningVersion] = useState("");
   const [files, setFiles] = useState<Record<string, File | null>>({});
+  const [signStatements, setSignStatements] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     const response = await fetch("/api/v1/portal/documents", {
@@ -141,6 +160,43 @@ export default function PortalDocumentsPage() {
     }
   }
 
+  async function signVersion(version: PortalVersion) {
+    const statement = (signStatements[version.id] ?? DEFAULT_SIGNATURE_STATEMENT).trim();
+    if (statement.length < 3) {
+      setError("Write a signature statement before signing.");
+      return;
+    }
+    setSigningVersion(version.id);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/portal/document-versions/${encodeURIComponent(version.id)}/signatures`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            versionNumber: version.number,
+            digest: version.digest,
+            intent: "sign_document",
+            statement,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "The document could not be signed."));
+        return;
+      }
+      setMessage("Signature evidence recorded for this exact document version.");
+      await load();
+    } catch {
+      setError("The document could not be signed. Retry keeps your sign-in and statement.");
+    } finally {
+      setSigningVersion("");
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -196,6 +252,49 @@ export default function PortalDocumentsPage() {
                         Download {version.filename}
                       </a>
                     </p>
+                  ) : null}
+                  {version.signature ? (
+                    <div>
+                      <p>
+                        <strong>Signed</strong> by {version.signature.signerSubject} at{" "}
+                        {new Date(version.signature.signedAt).toLocaleString()} · assurance{" "}
+                        {String(version.signature.evidence.assurance ?? "standard")}
+                      </p>
+                      <p>
+                        Statement: {version.signature.statement} · immutable digest{" "}
+                        {version.signature.digest} · evidence digest{" "}
+                        {String(version.signature.evidence.evidenceDigest ?? "not recorded")}
+                      </p>
+                    </div>
+                  ) : null}
+                  {version.canSign ? (
+                    <div>
+                      <p>
+                        Exact immutable version {version.number} ({version.filename}, {version.size}{" "}
+                        bytes) · SHA-256 {version.digest}
+                      </p>
+                      <label>
+                        Signature statement for version {version.number} ({version.filename})
+                        <input
+                          value={signStatements[version.id] ?? DEFAULT_SIGNATURE_STATEMENT}
+                          onChange={(event) =>
+                            setSignStatements({
+                              ...signStatements,
+                              [version.id]: event.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={signingVersion === version.id}
+                        onClick={() => void signVersion(version)}
+                      >
+                        {signingVersion === version.id
+                          ? "Recording signature…"
+                          : `Sign version ${version.number}`}
+                      </button>
+                    </div>
                   ) : null}
                 </div>
               ))}

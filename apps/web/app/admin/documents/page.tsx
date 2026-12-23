@@ -37,6 +37,17 @@ interface DocumentReminder {
   note: string | null;
   sentAt: number | null;
 }
+interface DocumentSignature {
+  id: string;
+  versionId: string;
+  signerSubject: string;
+  signerUserId: string;
+  digest: string;
+  statement: string;
+  evidence: Record<string, unknown>;
+  signedAt: number;
+  createdAt: number;
+}
 interface DocumentChecklist {
   id: string;
   contactId: string;
@@ -47,6 +58,7 @@ interface DocumentChecklist {
   items: DocumentItem[];
   grants: DocumentGrant[];
   reminders: DocumentReminder[];
+  signatures: DocumentSignature[];
   createdAt: number;
   updatedAt: number;
   revision: number;
@@ -294,6 +306,10 @@ export default function DocumentsAdminPage() {
         downloads. Quarantined files never have a public URL.
       </p>
       <p>
+        Signature evidence is bound to one immutable version and digest. A replacement upload is
+        always a new quarantine/review cycle and never inherits an earlier signature.
+      </p>
+      <p>
         <a href="/">Back to home</a> · <a href="/admin/crm">CRM contacts</a> ·{" "}
         <a href="/admin/portal">Portal links</a>
       </p>
@@ -458,6 +474,23 @@ export default function DocumentsAdminPage() {
                           </button>
                         </div>
                       ) : null}
+                      {checklist.signatures
+                        .filter((signature) => signature.versionId === version.id)
+                        .map((signature) => (
+                          <div key={signature.id}>
+                            <p>
+                              <strong>Signed</strong> by {signature.signerSubject} at{" "}
+                              {dateTimeValue(signature.signedAt)} · assurance{" "}
+                              {String(signature.evidence.assurance ?? "standard")} · method{" "}
+                              {String(signature.evidence.method ?? "portal_explicit_intent")}
+                            </p>
+                            <p>
+                              Statement: {signature.statement} · digest {signature.digest} ·
+                              evidence digest{" "}
+                              {String(signature.evidence.evidenceDigest ?? "not recorded")}
+                            </p>
+                          </div>
+                        ))}
                     </div>
                   ))}
                 </li>

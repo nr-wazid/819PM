@@ -5,6 +5,7 @@ import type {
   DocumentFileGrantRecord,
   DocumentReminderRecord,
   DocumentRequirementItemRecord,
+  DocumentSignatureRecord,
   DocumentVersionRecord,
   UnitOfWorkContext,
 } from "@sbp/database";
@@ -67,6 +68,20 @@ export function documentReminderView(reminder: DocumentReminderRecord) {
     createdAt: reminder.createdAt,
     updatedAt: reminder.updatedAt,
     revision: reminder.revision,
+  };
+}
+
+export function documentSignatureView(signature: DocumentSignatureRecord) {
+  return {
+    id: signature.id,
+    versionId: signature.versionId,
+    signerSubject: signature.signerSubject,
+    signerUserId: signature.signerUserId,
+    digest: signature.digest,
+    statement: signature.statement,
+    evidence: signature.evidence,
+    signedAt: signature.signedAt,
+    createdAt: signature.createdAt,
   };
 }
 
@@ -182,6 +197,7 @@ export async function buildDocumentChecklistView(
   }
   const grants = await tx.documents.listGrantsForChecklist(checklist.id);
   const reminders = await tx.documents.listReminders(checklist.id);
+  const signatures = await tx.documents.listSignaturesForChecklist(checklist.id);
   return {
     id: checklist.id,
     contactId: checklist.contactId,
@@ -192,6 +208,7 @@ export async function buildDocumentChecklistView(
     items: itemViews,
     grants: grants.map(documentGrantView),
     reminders: reminders.map(documentReminderView),
+    signatures: signatures.map(documentSignatureView),
     createdAt: checklist.createdAt,
     updatedAt: checklist.updatedAt,
     revision: checklist.revision,

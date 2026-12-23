@@ -9,6 +9,9 @@ import {
   documentReminderCreateRequestSchema,
   documentReminderMutationResponseSchema,
   documentReminderResponseSchema,
+  documentSignatureCreateRequestSchema,
+  documentSignatureCreateResponseSchema,
+  documentSignatureListResponseSchema,
   documentVersionReviewRequestSchema,
   documentVersionReviewResponseSchema,
   portalDocumentsResponseSchema,
@@ -23,6 +26,7 @@ import {
   DocumentError,
   getDocumentChecklist,
   listDocumentChecklists,
+  listDocumentVersionSignatures,
   portalDocumentsView,
   portalSharedDocumentsView,
   readPortalDocumentVersion,
@@ -30,6 +34,7 @@ import {
   reviewDocumentVersion,
   revokeDocumentGrant,
   scheduleDocumentReminder,
+  signPortalDocumentVersion,
   uploadPortalDocumentVersion,
 } from "../../documents";
 import { PortalError, requirePortalAbility, requirePortalLinks } from "../../portal";
@@ -355,6 +360,28 @@ export function registerDocumentRoutes(app: Hono, deps?: Partial<ApiDependencies
     }
   });
 
+  app.get("/document-versions/:id/signatures", async (c) => {
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      try {
+        const signatures = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return listDocumentVersionSignatures(tx, snapshot, session.user.id, c.req.param("id"));
+        });
+        return c.json(documentSignatureListResponseSchema.parse({ signatures }), 200);
+      } catch (error) {
+        if (error instanceof DocumentError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
   app.get("/document-versions/:id/download", async (c) => {
     c.header("Cache-Control", "private, no-store");
     try {
@@ -464,6 +491,58 @@ export function registerDocumentRoutes(app: Hono, deps?: Partial<ApiDependencies
           });
         });
         return c.json(portalDocumentUploadResponseSchema.parse(result), 201);
+      } catch (error) {
+        if (error instanceof PortalError || error instanceof DocumentError) {
+          return sendKnownError(c, traceId, error);
+        }
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/portal/document-versions/:id/signatures", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    const parsed = await readValidatedJson(
+      c,
+      documentSignatureCreateRequestSchema,
+      "Provide versionNumber, explicit intent and a signature statement.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          await requirePortalAbility(tx, session.user.id);
+          const links = await requirePortalLinks(tx, {
+            userId: session.user.id,
+            userEmail: session.user.email,
+          });
+          return signPortalDocumentVersion(tx, {
+            links,
+            userId: session.user.id,
+            versionId: c.req.param("id"),
+            versionNumber: parsed.data.versionNumber,
+            digest: parsed.data.digest,
+            intent: parsed.data.intent,
+            statement: parsed.data.statement,
+            ...(parsed.data.regulated !== undefined ? { regulated: parsed.data.regulated } : {}),
+            regulatedReviewRef: runtime.config.documentSignatureRegulatedReviewRef,
+            storage: storageForRuntimeConfig(runtime.config),
+            at,
+            traceId,
+          });
+        });
+        return c.json(
+          documentSignatureCreateResponseSchema.parse(result),
+          result.replayed ? 200 : 201,
+        );
       } catch (error) {
         if (error instanceof PortalError || error instanceof DocumentError) {
           return sendKnownError(c, traceId, error);

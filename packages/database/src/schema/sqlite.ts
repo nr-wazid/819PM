@@ -3857,6 +3857,25 @@ export const documentReminder = sqliteTable(
   ],
 );
 
+export const documentSignature = sqliteTable(
+  "document_signature",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id").notNull(),
+    signerSubject: text("signer_subject").notNull(),
+    signerUserId: text("signer_user_id").notNull(),
+    digest: text("digest").notNull(),
+    statement: text("statement").notNull(),
+    evidence: text("evidence", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    signedAt: integer("signed_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("document_signature_version_signer_uq").on(table.versionId, table.signerSubject),
+    index("document_signature_version_idx").on(table.versionId),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3949,6 +3968,7 @@ export const sqliteSchema = {
   documentVersion,
   documentFileGrant,
   documentReminder,
+  documentSignature,
   quote,
   quoteRevision,
   quoteDecision,

@@ -830,14 +830,14 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.movements) === 2 &&
         Number(dbState[0]?.refunds) === 2 &&
         Number(dbState[0]?.posted) === 2 &&
-        Number(dbState[0]?.schema_level) === 82 &&
+        Number(dbState[0]?.schema_level) === 83 &&
         !auditText.includes("acct_e2e") &&
         !auditText.includes(providerSecret) &&
         !auditText.includes(checkoutToken),
       `payment DB/redaction invariants mismatch: ${JSON.stringify({ dbState, auditText })}`,
     );
     pass(
-      `M36.A-3 ${dialect}: payment/attempt/movement/refund rows and two posted events verified, audit kept provider account/secret/token out, and schema level 82 recorded`,
+      `M36.A-3 ${dialect}: payment/attempt/movement/refund rows and two posted events verified, audit kept provider account/secret/token out, and schema level 83 recorded`,
     );
   } finally {
     await server.stop();

@@ -1,0 +1,8 @@
+$ bun scripts/m38c-verify.ts
+PASS M38.C-1 sqlite: quarantined, rejected, unauthenticated, non-portal, unrelated-contact, malformed, wrong-version, and unapproved regulated signature attempts were refused without creating signature rows
+PASS M38.C-2 sqlite: standard signature bound signer/time/version/digest with replay and conflict handling; replacement uploads required fresh scan/review and never inherited signatures; regulated mode was rejected without a review reference and recorded regulated evidence when configured
+PASS M38.C-3 sqlite: 2 signatures persisted on distinct versions (3 versions total) with matching digests, signer/time/evidence, redacted signed audit/outbox (stream sequence 1 each), reviewed/scanned counts, and schema level 83
+PASS M38.C-1 postgres: quarantined, rejected, unauthenticated, non-portal, unrelated-contact, malformed, wrong-version, and unapproved regulated signature attempts were refused without creating signature rows
+PASS M38.C-2 postgres: standard signature bound signer/time/version/digest with replay and conflict handling; replacement uploads required fresh scan/review and never inherited signatures; regulated mode was rejected without a review reference and recorded regulated evidence when configured
+PASS M38.C-3 postgres: 2 signatures persisted on distinct versions (3 versions total) with matching digests, signer/time/evidence, redacted signed audit/outbox (stream sequence 1 each), reviewed/scanned counts, and schema level 83
+M38.C checks passed

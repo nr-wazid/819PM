@@ -78,6 +78,26 @@ describe("K01-2 configuration validation", () => {
     );
   });
 
+  it("gates regulated document signatures behind an explicit review reference", () => {
+    expect(loadConfig(baseEnv)).toMatchObject({
+      documentSignatureRegulatedReviewRef: null,
+    });
+    expect(
+      loadConfig({
+        ...baseEnv,
+        DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF: "legal-review-2026-12",
+      }),
+    ).toMatchObject({
+      documentSignatureRegulatedReviewRef: "legal-review-2026-12",
+    });
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF: "bad reference with spaces",
+      }),
+    ).toThrowError(/DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF/);
+  });
+
   it("validates database dialect settings without exposing connection strings", () => {
     expect(() => loadConfig({ ...baseEnv, DB_DIALECT: "mysql" })).toThrowError(/DB_DIALECT/);
     expect(() => loadConfig({ ...baseEnv, DB_DIALECT: "postgres" })).toThrowError(/DATABASE_URL/);

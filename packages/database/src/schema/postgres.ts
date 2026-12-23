@@ -3823,6 +3823,25 @@ export const documentReminder = pgTable(
   ],
 );
 
+export const documentSignature = pgTable(
+  "document_signature",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id").notNull(),
+    signerSubject: text("signer_subject").notNull(),
+    signerUserId: text("signer_user_id").notNull(),
+    digest: text("digest").notNull(),
+    statement: text("statement").notNull(),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull(),
+    signedAt: bigint("signed_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("document_signature_version_signer_uq").on(table.versionId, table.signerSubject),
+    index("document_signature_version_idx").on(table.versionId),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3915,6 +3934,7 @@ export const postgresSchema = {
   documentVersion,
   documentFileGrant,
   documentReminder,
+  documentSignature,
   quote,
   quoteRevision,
   quoteDecision,

@@ -76,6 +76,35 @@ export const documentReminderSchema = z
   })
   .strict();
 export type DocumentReminderView = z.infer<typeof documentReminderSchema>;
+export const documentSignatureSchema = z
+  .object({
+    id: z.string().min(1),
+    versionId: z.string().min(1),
+    signerSubject: z.string().min(1).max(200),
+    signerUserId: z.string().min(1).max(120),
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    statement: z.string().min(1).max(500),
+    evidence: z.record(z.string(), z.unknown()),
+    signedAt: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type DocumentSignatureView = z.infer<typeof documentSignatureSchema>;
+export const documentSignatureCreateRequestSchema = z
+  .object({
+    versionNumber: z.number().int().positive(),
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    intent: z.literal("sign_document"),
+    statement: z.string().trim().min(3).max(500),
+    regulated: z.boolean().optional(),
+  })
+  .strict();
+export const documentSignatureCreateResponseSchema = z
+  .object({ signature: documentSignatureSchema, replayed: z.boolean() })
+  .strict();
+export const documentSignatureListResponseSchema = z
+  .object({ signatures: z.array(documentSignatureSchema) })
+  .strict();
 
 export const documentItemViewSchema = z
   .object({
@@ -104,6 +133,7 @@ export const documentChecklistViewSchema = z
     items: z.array(documentItemViewSchema),
     grants: z.array(documentFileGrantViewSchema),
     reminders: z.array(documentReminderSchema),
+    signatures: z.array(documentSignatureSchema),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
@@ -188,12 +218,15 @@ export const portalDocumentVersionSchema = z
     filename: z.string().min(1).max(200),
     contentType: documentContentTypeSchema,
     size: z.number().int().nonnegative(),
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
     state: documentVersionStateSchema,
     reviewReason: z.string().max(500).nullable(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
     canDownload: z.boolean(),
+    canSign: z.boolean(),
+    signature: documentSignatureSchema.nullable(),
   })
   .strict();
 export const portalDocumentItemSchema = z

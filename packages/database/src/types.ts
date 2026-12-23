@@ -3336,6 +3336,17 @@ export interface PaymentDisputeRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export interface DocumentSignatureRecord {
+  readonly id: string;
+  readonly versionId: string;
+  readonly signerSubject: string;
+  readonly signerUserId: string;
+  readonly digest: string;
+  readonly statement: string;
+  readonly evidence: Record<string, unknown>;
+  readonly signedAt: number;
+  readonly createdAt: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5752,6 +5763,20 @@ export interface UnitOfWorkContext {
       sentAt: number | null;
       at: number;
     }): Promise<DocumentReminderRecord | null>;
+    getSignature(versionId: string, signerSubject: string): Promise<DocumentSignatureRecord | null>;
+    listSignaturesForVersion(versionId: string): Promise<readonly DocumentSignatureRecord[]>;
+    listSignaturesForChecklist(checklistId: string): Promise<readonly DocumentSignatureRecord[]>;
+    createSignature(input: {
+      id?: string;
+      versionId: string;
+      signerSubject: string;
+      signerUserId: string;
+      digest: string;
+      statement: string;
+      evidence: Record<string, unknown>;
+      signedAt: number;
+      at: number;
+    }): Promise<DocumentSignatureRecord>;
     getGrant(id: string): Promise<DocumentFileGrantRecord | null>;
     getGrantForUpdate(id: string): Promise<DocumentFileGrantRecord | null>;
     createGrant(input: {

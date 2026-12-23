@@ -133,6 +133,7 @@ export type {
   DocumentReminderState,
   DocumentRequirementItemRecord,
   DocumentRequirementState,
+  DocumentSignatureRecord,
   DocumentVersionRecord,
   DocumentVersionState,
   EngagementCreativeRecord,

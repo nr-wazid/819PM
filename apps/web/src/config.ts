@@ -21,6 +21,7 @@ export interface AppConfig {
   readonly backupRootDir: string;
   readonly restoreRootDir: string;
   readonly recoveryKeyRef: string;
+  readonly documentSignatureRegulatedReviewRef: string | null;
   readonly backupOffsiteBucket: string;
   readonly backupOffsitePrefix: string;
   readonly backupRetentionKeep: number;
@@ -169,6 +170,20 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       : "env:BACKUP_RECOVERY_KEY";
   if (!/^env:[A-Z][A-Z0-9_]*$/.test(recoveryKeyRef)) {
     issues.push("RECOVERY_KEY_REF must look like env:VARIABLE_NAME.");
+  }
+  let documentSignatureRegulatedReviewRef: string | null = null;
+  if (
+    env.DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF &&
+    env.DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF.trim().length > 0
+  ) {
+    const value = env.DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{2,119}$/.test(value)) {
+      issues.push(
+        "DOCUMENT_SIGNATURE_REGULATED_REVIEW_REF must be 3-120 safe reference characters.",
+      );
+    } else {
+      documentSignatureRegulatedReviewRef = value;
+    }
   }
   const backupOffsiteBucket =
     env.BACKUP_OFFSITE_BUCKET && env.BACKUP_OFFSITE_BUCKET.trim().length > 0
@@ -355,6 +370,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     backupRootDir,
     restoreRootDir,
     recoveryKeyRef,
+    documentSignatureRegulatedReviewRef,
     backupOffsiteBucket,
     backupOffsitePrefix,
     backupRetentionKeep,
