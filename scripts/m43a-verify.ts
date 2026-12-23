@@ -885,7 +885,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       `M43.A ${dialect}: expired short links show explicit 410/status, expiry extension restores redirects and missing links stay 404`,
     );
 
-    // DB/audit/outbox invariants, redaction and schema level 40.
+    // DB/audit/outbox invariants, redaction and schema level 84.
     const totals = await inspector.query<{
       links: number | string;
       qrs: number | string;
