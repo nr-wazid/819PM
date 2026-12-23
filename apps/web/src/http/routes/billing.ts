@@ -1,13 +1,19 @@
 import {
   billingReceiptResponseSchema,
+  invoiceAdjustmentRequestSchema,
+  invoiceAdjustmentResponseSchema,
   invoiceApplicationRequestSchema,
   invoiceApplicationResponseSchema,
   invoiceCreateRequestSchema,
+  invoiceCreditNoteRequestSchema,
   invoiceCreditRequestSchema,
   invoiceCreditResponseSchema,
   invoiceIssueRequestSchema,
   invoiceIssueResponseSchema,
   invoiceListResponseSchema,
+  invoiceReminderCreateRequestSchema,
+  invoiceReminderMutationResponseSchema,
+  invoiceReminderResponseSchema,
   invoiceResponseSchema,
   invoiceVoidRequestSchema,
   portalInvoiceResponseSchema,
@@ -17,7 +23,10 @@ import type { Hono } from "hono";
 import {
   applyInvoiceMovement,
   BillingError,
+  cancelInvoiceReminder,
+  createAdjustment,
   createCredit,
+  createCreditNote,
   createInvoice,
   getInvoice,
   getPortalInvoice,
@@ -26,6 +35,7 @@ import {
   issueInvoice,
   listInvoices,
   listPortalInvoices,
+  scheduleInvoiceReminder,
   voidInvoice,
 } from "../../billing";
 import { PortalError, requirePortalAbility, requirePortalLinks } from "../../portal";
@@ -304,6 +314,157 @@ export function registerBillingRoutes(app: Hono, deps?: Partial<ApiDependencies>
       } catch (error) {
         if (error instanceof BillingError || error instanceof PortalError)
           return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/invoices/:id/credit-notes", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      invoiceCreditNoteRequestSchema,
+      "Provide a positive credit note amount, reason and optional matching payment refund.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return createCreditNote(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(invoiceCreditResponseSchema.parse(result), 201);
+      } catch (error) {
+        if (error instanceof BillingError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/invoices/:id/adjustments", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      invoiceAdjustmentRequestSchema,
+      "Provide sourceKey, a non-zero signed amountMinor and reason.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return createAdjustment(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(
+          invoiceAdjustmentResponseSchema.parse({
+            invoice: result.invoice,
+            adjustment: result.adjustment,
+          }),
+          result.replayed ? 200 : 201,
+        );
+      } catch (error) {
+        if (error instanceof BillingError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/invoices/:id/reminders", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      invoiceReminderCreateRequestSchema,
+      "Provide sourceKey, scheduledFor and optional note.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return scheduleInvoiceReminder(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(
+          invoiceReminderMutationResponseSchema.parse(result),
+          result.replayed ? 200 : 201,
+        );
+      } catch (error) {
+        if (error instanceof BillingError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/invoices/:id/reminders/:reminderId/cancel", async (c) => {
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return cancelInvoiceReminder(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            c.req.param("reminderId"),
+            at,
+            traceId,
+          );
+        });
+        return c.json(invoiceReminderResponseSchema.parse(result), 200);
+      } catch (error) {
+        if (error instanceof BillingError) return sendKnownError(c, traceId, error);
         throw error;
       }
     } catch {

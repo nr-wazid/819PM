@@ -3041,13 +3041,50 @@ export interface BillingReceiptRecord {
   readonly snapshot: Record<string, unknown>;
   readonly createdAt: number;
 }
+export type InvoiceCreditKind = "credit" | "credit_note";
 export interface InvoiceCreditRecord {
   readonly id: string;
   readonly invoiceId: string;
   readonly number: string;
   readonly amountMinor: number;
   readonly reason: string;
+  readonly kind: InvoiceCreditKind;
+  readonly paymentRefundId: string | null;
   readonly createdAt: number;
+}
+export interface BillingRefundRecord {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly applicationId: string;
+  readonly refundId: string;
+  readonly movementId: string;
+  readonly amountMinor: number;
+  readonly currency: string;
+  readonly createdAt: number;
+}
+export interface InvoiceAdjustmentRecord {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly sourceKey: string;
+  readonly number: string;
+  readonly amountMinor: number;
+  readonly reason: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type InvoiceReminderState = "scheduled" | "sent" | "cancelled";
+export interface InvoiceReminderRecord {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly sourceKey: string;
+  readonly scheduledFor: number;
+  readonly state: InvoiceReminderState;
+  readonly note: string | null;
+  readonly sentAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
 }
 export type GiftCardState = "active" | "empty" | "expired" | "revoked";
 export type GiftCardFundingKind = "verified_movement" | "adjustment";
@@ -5954,7 +5991,10 @@ export interface UnitOfWorkContext {
     }): Promise<PaymentRefundRecord | null>;
   };
   readonly billing: {
-    allocateNumber(series: "invoice" | "receipt" | "credit", prefix: string): Promise<string>;
+    allocateNumber(
+      series: "invoice" | "receipt" | "credit" | "credit_note" | "adjustment",
+      prefix: string,
+    ): Promise<string>;
     listInvoices(filter?: {
       contactId?: string;
       state?: InvoiceState;
@@ -6009,8 +6049,51 @@ export interface UnitOfWorkContext {
       number: string;
       amountMinor: number;
       reason: string;
+      kind?: InvoiceCreditKind;
+      paymentRefundId?: string | null;
       at: number;
     }): Promise<InvoiceCreditRecord>;
+    listApplicationsByMovement(movementId: string): Promise<readonly InvoiceApplicationRecord[]>;
+    listRefunds(invoiceId: string): Promise<readonly BillingRefundRecord[]>;
+    getBillingRefund(refundId: string, applicationId: string): Promise<BillingRefundRecord | null>;
+    createBillingRefund(input: {
+      id?: string;
+      invoiceId: string;
+      applicationId: string;
+      refundId: string;
+      movementId: string;
+      amountMinor: number;
+      currency: string;
+      at: number;
+    }): Promise<BillingRefundRecord>;
+    listAdjustments(invoiceId: string): Promise<readonly InvoiceAdjustmentRecord[]>;
+    getAdjustmentBySourceKey(sourceKey: string): Promise<InvoiceAdjustmentRecord | null>;
+    createAdjustment(input: {
+      id?: string;
+      invoiceId: string;
+      sourceKey: string;
+      number: string;
+      amountMinor: number;
+      reason: string;
+      at: number;
+    }): Promise<InvoiceAdjustmentRecord>;
+    listReminders(invoiceId: string): Promise<readonly InvoiceReminderRecord[]>;
+    getReminder(id: string): Promise<InvoiceReminderRecord | null>;
+    getReminderBySourceKey(sourceKey: string): Promise<InvoiceReminderRecord | null>;
+    createReminder(input: {
+      id?: string;
+      invoiceId: string;
+      sourceKey: string;
+      scheduledFor: number;
+      note: string | null;
+      at: number;
+    }): Promise<InvoiceReminderRecord>;
+    updateReminderState(input: {
+      id: string;
+      state: InvoiceReminderState;
+      sentAt: number | null;
+      at: number;
+    }): Promise<InvoiceReminderRecord | null>;
   };
   readonly giftCards: {
     getCard(id: string): Promise<GiftCardRecord | null>;

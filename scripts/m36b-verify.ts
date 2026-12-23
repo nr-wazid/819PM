@@ -1028,7 +1028,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.provider_events) === 1 &&
         Number(dbState[0]?.applied_events) === 1 &&
         Number(dbState[0]?.posted_events) === 8 &&
-        Number(dbState[0]?.schema_level) === 80 &&
+        Number(dbState[0]?.schema_level) === 81 &&
         actionCounts.get("payment.event_deferred") === 1 &&
         actionCounts.get("payment.deferred_event_applied") === 1 &&
         actionCounts.get("payment.refund_settled") === 4 &&
@@ -1042,7 +1042,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M36.B-6 ${dialect}: 5 payments, 8 movements, 4 refunds, 2 disputes, 1 applied deferred provider event and 8 payment.posted events persisted at schema 80 with redacted audit`,
+      `M36.B-6 ${dialect}: 5 payments, 8 movements, 4 refunds, 2 disputes, 1 applied deferred provider event and 8 payment.posted events persisted at schema 81 with redacted audit`,
     );
   } finally {
     await server.stop();

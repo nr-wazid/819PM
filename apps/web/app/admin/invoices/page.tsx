@@ -36,13 +36,45 @@ interface Invoice {
   state: string;
   balanceMinor: number;
   paymentsMinor: number;
+  netPaymentsMinor: number;
+  refundsMinor: number;
   creditsMinor: number;
+  adjustmentsMinor: number;
+  refunds: Array<{
+    id: string;
+    refundId: string;
+    movementId: string;
+    amountMinor: number;
+    createdAt: number;
+  }>;
+  adjustments: Array<{
+    id: string;
+    number: string;
+    amountMinor: number;
+    reason: string;
+    createdAt: number;
+  }>;
+  reminders: Array<{
+    id: string;
+    sourceKey: string;
+    scheduledFor: number;
+    state: string;
+    note: string | null;
+    sentAt: number | null;
+  }>;
   sellerSnapshot: Record<string, unknown> | null;
   recipientSnapshot: Record<string, unknown> | null;
   issuedAt: number | null;
   applications: Array<{ id: string; movementId: string; amountMinor: number }>;
   receipts: Receipt[];
-  credits: Array<{ id: string; number: string; amountMinor: number; reason: string }>;
+  credits: Array<{
+    id: string;
+    number: string;
+    amountMinor: number;
+    reason: string;
+    kind: string;
+    paymentRefundId: string | null;
+  }>;
   revision: number;
 }
 
@@ -114,6 +146,22 @@ export default function InvoicesAdminPage() {
   const [issueTotal, setIssueTotal] = useState("");
   const [movementId, setMovementId] = useState("");
   const [creditForm, setCreditForm] = useState({ amountMinor: "", reason: "" });
+  const [creditNoteForm, setCreditNoteForm] = useState({
+    amountMinor: "",
+    reason: "",
+    paymentId: "",
+    refundRequestKey: "",
+  });
+  const [adjustmentForm, setAdjustmentForm] = useState({
+    sourceKey: "",
+    amountMinor: "",
+    reason: "",
+  });
+  const [reminderForm, setReminderForm] = useState({
+    sourceKey: "",
+    scheduledLocal: "",
+    note: "",
+  });
   const [voidReason, setVoidReason] = useState("");
 
   const load = useCallback(
@@ -268,12 +316,122 @@ export default function InvoicesAdminPage() {
       setIssueTotal(String(body.invoice.totalMinor));
       setMovementId("");
       setCreditForm({ amountMinor: "", reason: "" });
+      setCreditNoteForm({ amountMinor: "", reason: "", paymentId: "", refundRequestKey: "" });
+      setAdjustmentForm({ sourceKey: "", amountMinor: "", reason: "" });
+      setReminderForm({ sourceKey: "", scheduledLocal: "", note: "" });
       setVoidReason("");
     } catch {
       setError("Invoice detail could not be loaded.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function issueCreditNote() {
+    if (!selected) return;
+    const amountMinor = Number(creditNoteForm.amountMinor);
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || !creditNoteForm.reason.trim()) {
+      setFieldError("Credit note needs a positive amount and reason.");
+      return;
+    }
+    const hasPayment = creditNoteForm.paymentId.trim().length > 0;
+    const hasRefundKey = creditNoteForm.refundRequestKey.trim().length > 0;
+    if (hasPayment !== hasRefundKey) {
+      setFieldError("Provide both paymentId and refundRequestKey, or neither.");
+      return;
+    }
+    const ok = await runAction(
+      () =>
+        fetch(`/api/v1/invoices/${encodeURIComponent(selected.id)}/credit-notes`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            amountMinor,
+            reason: creditNoteForm.reason.trim(),
+            ...(hasPayment
+              ? {
+                  paymentId: creditNoteForm.paymentId.trim(),
+                  refundRequestKey: creditNoteForm.refundRequestKey.trim(),
+                }
+              : {}),
+          }),
+        }),
+      "Credit note issued.",
+    );
+    if (ok) setCreditNoteForm({ amountMinor: "", reason: "", paymentId: "", refundRequestKey: "" });
+  }
+
+  async function issueAdjustment() {
+    if (!selected) return;
+    const amountMinor = Number(adjustmentForm.amountMinor);
+    if (
+      !adjustmentForm.sourceKey.trim() ||
+      !Number.isSafeInteger(amountMinor) ||
+      amountMinor === 0 ||
+      !adjustmentForm.reason.trim()
+    ) {
+      setFieldError("Adjustment needs a source key, non-zero whole amount and reason.");
+      return;
+    }
+    const ok = await runAction(
+      () =>
+        fetch(`/api/v1/invoices/${encodeURIComponent(selected.id)}/adjustments`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            sourceKey: adjustmentForm.sourceKey.trim(),
+            amountMinor,
+            reason: adjustmentForm.reason.trim(),
+          }),
+        }),
+      "Adjustment recorded.",
+    );
+    if (ok) setAdjustmentForm({ sourceKey: "", amountMinor: "", reason: "" });
+  }
+
+  async function scheduleReminder() {
+    if (!selected) return;
+    const scheduledFor = reminderForm.scheduledLocal
+      ? Date.parse(reminderForm.scheduledLocal)
+      : Number.NaN;
+    if (!reminderForm.sourceKey.trim() || !Number.isFinite(scheduledFor)) {
+      setFieldError("Reminder needs a source key and scheduled date/time.");
+      return;
+    }
+    const ok = await runAction(
+      () =>
+        fetch(`/api/v1/invoices/${encodeURIComponent(selected.id)}/reminders`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            sourceKey: reminderForm.sourceKey.trim(),
+            scheduledFor,
+            ...(reminderForm.note.trim() ? { note: reminderForm.note.trim() } : {}),
+          }),
+        }),
+      "Due reminder scheduled.",
+    );
+    if (ok) setReminderForm({ sourceKey: "", scheduledLocal: "", note: "" });
+  }
+
+  async function cancelReminder(reminderId: string) {
+    if (!selected) return;
+    await runAction(
+      () =>
+        fetch(
+          `/api/v1/invoices/${encodeURIComponent(selected.id)}/reminders/${encodeURIComponent(reminderId)}/cancel`,
+          {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          },
+        ),
+      "Reminder cancelled.",
+    );
   }
 
   async function openReceipt(receiptId: string) {
@@ -534,10 +692,16 @@ export default function InvoicesAdminPage() {
           <dl>
             <dt>Total</dt>
             <dd>{formatMinor(selected.totalMinor, selected.currency)}</dd>
-            <dt>Payments applied</dt>
+            <dt>Payments applied (gross)</dt>
             <dd>{formatMinor(selected.paymentsMinor, selected.currency)}</dd>
-            <dt>Credits</dt>
+            <dt>Payment refunds recorded</dt>
+            <dd>{formatMinor(selected.refundsMinor, selected.currency)}</dd>
+            <dt>Net payments</dt>
+            <dd>{formatMinor(selected.netPaymentsMinor, selected.currency)}</dd>
+            <dt>Credits and credit notes</dt>
             <dd>{formatMinor(selected.creditsMinor, selected.currency)}</dd>
+            <dt>Adjustments</dt>
+            <dd>{formatMinor(selected.adjustmentsMinor, selected.currency)}</dd>
             <dt>Outstanding balance</dt>
             <dd>
               <strong>{formatMinor(selected.balanceMinor, selected.currency)}</strong>
@@ -729,6 +893,182 @@ export default function InvoicesAdminPage() {
                   Issue credit
                 </button>
               </div>
+              <div>
+                <h3>Issue credit note</h3>
+                <p>
+                  A numbered credit note reduces the balance. Link it to a succeeded M36 payment
+                  refund so refund and credit cancel without phantom debt.
+                </p>
+                <label>
+                  Credit note amount (minor units)
+                  <input
+                    type="number"
+                    min={1}
+                    value={creditNoteForm.amountMinor}
+                    onChange={(event) =>
+                      setCreditNoteForm({ ...creditNoteForm, amountMinor: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Credit note reason
+                  <input
+                    value={creditNoteForm.reason}
+                    onChange={(event) =>
+                      setCreditNoteForm({ ...creditNoteForm, reason: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Refund payment ID (optional)
+                  <input
+                    value={creditNoteForm.paymentId}
+                    onChange={(event) =>
+                      setCreditNoteForm({ ...creditNoteForm, paymentId: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Refund request key (optional)
+                  <input
+                    value={creditNoteForm.refundRequestKey}
+                    onChange={(event) =>
+                      setCreditNoteForm({
+                        ...creditNoteForm,
+                        refundRequestKey: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <button type="button" disabled={busy} onClick={() => void issueCreditNote()}>
+                  Issue credit note
+                </button>
+              </div>
+              <div>
+                <h3>Record adjustment</h3>
+                <p>
+                  Positive adjustments increase the amount due; negative adjustments reduce it and
+                  cannot take the balance below zero. sourceKey is idempotent.
+                </p>
+                <label>
+                  Adjustment source key
+                  <input
+                    value={adjustmentForm.sourceKey}
+                    onChange={(event) =>
+                      setAdjustmentForm({ ...adjustmentForm, sourceKey: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Signed adjustment amount (minor units)
+                  <input
+                    type="number"
+                    value={adjustmentForm.amountMinor}
+                    onChange={(event) =>
+                      setAdjustmentForm({ ...adjustmentForm, amountMinor: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Adjustment reason
+                  <input
+                    value={adjustmentForm.reason}
+                    onChange={(event) =>
+                      setAdjustmentForm({ ...adjustmentForm, reason: event.target.value })
+                    }
+                  />
+                </label>
+                <button type="button" disabled={busy} onClick={() => void issueAdjustment()}>
+                  Record adjustment
+                </button>
+              </div>
+              <div>
+                <h3>Schedule due reminder</h3>
+                <label>
+                  Reminder source key
+                  <input
+                    value={reminderForm.sourceKey}
+                    onChange={(event) =>
+                      setReminderForm({ ...reminderForm, sourceKey: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Scheduled for
+                  <input
+                    type="datetime-local"
+                    value={reminderForm.scheduledLocal}
+                    onChange={(event) =>
+                      setReminderForm({ ...reminderForm, scheduledLocal: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Internal note (optional)
+                  <input
+                    value={reminderForm.note}
+                    onChange={(event) =>
+                      setReminderForm({ ...reminderForm, note: event.target.value })
+                    }
+                  />
+                </label>
+                <button type="button" disabled={busy} onClick={() => void scheduleReminder()}>
+                  Schedule reminder
+                </button>
+                {selected.reminders.length > 0 ? (
+                  <ul>
+                    {selected.reminders.map((reminder) => (
+                      <li key={reminder.id}>
+                        {reminder.sourceKey} · {reminder.state} · scheduled{" "}
+                        {new Date(reminder.scheduledFor).toLocaleString()}
+                        {reminder.sentAt
+                          ? ` · sent ${new Date(reminder.sentAt).toLocaleString()}`
+                          : ""}
+                        {reminder.note ? ` · ${reminder.note}` : ""}{" "}
+                        {reminder.state === "scheduled" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void cancelReminder(reminder.id)}
+                          >
+                            Cancel reminder
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No due reminders scheduled.</p>
+                )}
+              </div>
+              <h3>Correction history</h3>
+              {selected.credits.length === 0 &&
+              selected.refunds.length === 0 &&
+              selected.adjustments.length === 0 ? (
+                <p>No credits, refunds or adjustments recorded.</p>
+              ) : (
+                <ul>
+                  {selected.credits.map((credit) => (
+                    <li key={credit.id}>
+                      {credit.kind === "credit_note" ? "Credit note" : "Credit"} {credit.number} ·{" "}
+                      {formatMinor(credit.amountMinor, selected.currency)} · {credit.reason}
+                      {credit.paymentRefundId ? ` · refund ${credit.paymentRefundId}` : ""}
+                    </li>
+                  ))}
+                  {selected.refunds.map((refund) => (
+                    <li key={refund.id}>
+                      Payment refund recorded · {formatMinor(refund.amountMinor, selected.currency)}{" "}
+                      · refund {refund.refundId}
+                    </li>
+                  ))}
+                  {selected.adjustments.map((adjustment) => (
+                    <li key={adjustment.id}>
+                      Adjustment {adjustment.number} ·{" "}
+                      {formatMinor(adjustment.amountMinor, selected.currency)} · {adjustment.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <h3>Receipts</h3>
               {selected.receipts.length === 0 ? <p>No payments have been applied yet.</p> : null}
               <ul>

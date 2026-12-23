@@ -1,4 +1,5 @@
 import type { PaymentRecord, UnitOfWorkContext } from "@sbp/database";
+import { recordBillingRefundForPaymentRefund } from "../billing";
 import { reverseOrderEarningForRefund } from "../loyalty";
 import { activateMembershipFromPayment } from "../memberships";
 import { computeBalance } from "./core";
@@ -208,6 +209,18 @@ async function applyRefundEvent(
     trace: traceId,
     at,
   });
+  await recordBillingRefundForPaymentRefund(
+    tx,
+    {
+      payment,
+      refundId: refund.id,
+      movementId: movement.id,
+      amountMinor: refund.amountMinor,
+      currency: payment.currency,
+    },
+    at,
+    traceId,
+  );
   await reverseOrderEarningForRefund(
     tx,
     { payment, state, refundId: refund.id, movementId: movement.id },

@@ -1,7 +1,10 @@
 import type { UnitOfWorkContext } from "@sbp/database";
 
 export type BusinessAlertKind =
-  "business.new_lead" | "business.task_due" | "business.appointment_changed";
+  | "business.new_lead"
+  | "business.task_due"
+  | "business.appointment_changed"
+  | "business.invoice_due";
 
 export async function enqueueBusinessAlert(
   tx: UnitOfWorkContext,

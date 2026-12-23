@@ -1,8 +1,11 @@
 import type {
   BillingReceiptRecord,
+  BillingRefundRecord,
+  InvoiceAdjustmentRecord,
   InvoiceApplicationRecord,
   InvoiceCreditRecord,
   InvoiceRecord,
+  InvoiceReminderRecord,
   InvoiceState,
   UnitOfWorkContext,
 } from "@sbp/database";
@@ -59,8 +62,72 @@ export function creditView(record: InvoiceCreditRecord) {
     number: record.number,
     amountMinor: record.amountMinor,
     reason: record.reason,
+    kind: record.kind,
+    paymentRefundId: record.paymentRefundId,
     createdAt: record.createdAt,
   };
+}
+export function billingRefundView(record: BillingRefundRecord) {
+  return {
+    id: record.id,
+    invoiceId: record.invoiceId,
+    applicationId: record.applicationId,
+    refundId: record.refundId,
+    movementId: record.movementId,
+    amountMinor: record.amountMinor,
+    currency: record.currency,
+    createdAt: record.createdAt,
+  };
+}
+export function adjustmentView(record: InvoiceAdjustmentRecord) {
+  return {
+    id: record.id,
+    invoiceId: record.invoiceId,
+    sourceKey: record.sourceKey,
+    number: record.number,
+    amountMinor: record.amountMinor,
+    reason: record.reason,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+export function reminderView(record: InvoiceReminderRecord) {
+  return {
+    id: record.id,
+    invoiceId: record.invoiceId,
+    sourceKey: record.sourceKey,
+    scheduledFor: record.scheduledFor,
+    state: record.state,
+    note: record.note,
+    sentAt: record.sentAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+export function invoiceStateForBalance(
+  invoice: InvoiceRecord,
+  balance: {
+    readonly balanceMinor: number;
+    readonly netPaymentsMinor: number;
+    readonly creditsMinor: number;
+  },
+): InvoiceState {
+  if (invoice.state === "draft" || invoice.state === "void") return invoice.state;
+  if (balance.balanceMinor === 0) {
+    return balance.creditsMinor > 0 ? "credited" : "paid";
+  }
+  if (
+    balance.netPaymentsMinor > 0 ||
+    balance.creditsMinor > 0 ||
+    invoice.state === "paid" ||
+    invoice.state === "credited" ||
+    invoice.state === "partial"
+  ) {
+    return "partial";
+  }
+  return "issued";
 }
 export function effectiveInvoiceState(
   invoice: InvoiceRecord,
@@ -77,14 +144,33 @@ export async function computeInvoiceBalance(tx: UnitOfWorkContext, invoice: Invo
   const applications = await tx.billing.listApplications(invoice.id);
   const receipts = await tx.billing.listReceipts(invoice.id);
   const credits = await tx.billing.listCredits(invoice.id);
+  const refunds = await tx.billing.listRefunds(invoice.id);
+  const adjustments = await tx.billing.listAdjustments(invoice.id);
   const paymentsMinor = applications.reduce((sum, a) => sum + a.amountMinor, 0);
+  const refundsMinor = refunds.reduce((sum, r) => sum + r.amountMinor, 0);
+  const netPaymentsMinor = Math.max(0, paymentsMinor - refundsMinor);
   const creditsMinor = credits.reduce((sum, c) => sum + c.amountMinor, 0);
-  const balanceMinor = Math.max(0, invoice.totalMinor - paymentsMinor - creditsMinor);
-  return { applications, receipts, credits, paymentsMinor, creditsMinor, balanceMinor };
+  const adjustmentsMinor = adjustments.reduce((sum, a) => sum + a.amountMinor, 0);
+  const effectiveTotal = Math.max(0, invoice.totalMinor + adjustmentsMinor);
+  const balanceMinor = Math.max(0, effectiveTotal - netPaymentsMinor - creditsMinor);
+  return {
+    applications,
+    receipts,
+    credits,
+    refunds,
+    adjustments,
+    paymentsMinor,
+    netPaymentsMinor,
+    refundsMinor,
+    creditsMinor,
+    adjustmentsMinor,
+    balanceMinor,
+  };
 }
 export async function buildInvoiceView(tx: UnitOfWorkContext, invoice: InvoiceRecord, now: number) {
   const contact = await tx.crm.getContact(invoice.contactId);
   const balance = await computeInvoiceBalance(tx, invoice);
+  const reminders = await tx.billing.listReminders(invoice.id);
   return {
     id: invoice.id,
     sourceKey: invoice.sourceKey,
@@ -103,13 +189,19 @@ export async function buildInvoiceView(tx: UnitOfWorkContext, invoice: InvoiceRe
     state: effectiveInvoiceState(invoice, balance.balanceMinor, now),
     balanceMinor: balance.balanceMinor,
     paymentsMinor: balance.paymentsMinor,
+    netPaymentsMinor: balance.netPaymentsMinor,
+    refundsMinor: balance.refundsMinor,
     creditsMinor: balance.creditsMinor,
+    adjustmentsMinor: balance.adjustmentsMinor,
     sellerSnapshot: invoice.sellerSnapshot,
     recipientSnapshot: invoice.recipientSnapshot,
     issuedAt: invoice.issuedAt,
     applications: balance.applications.map(applicationView),
     receipts: balance.receipts.map(receiptView),
     credits: balance.credits.map(creditView),
+    refunds: balance.refunds.map(billingRefundView),
+    adjustments: balance.adjustments.map(adjustmentView),
+    reminders: reminders.map(reminderView),
     createdAt: invoice.createdAt,
     updatedAt: invoice.updatedAt,
     revision: invoice.revision,
@@ -135,9 +227,15 @@ export function buildPortalInvoiceView(
     state: effectiveInvoiceState(invoice, balance.balanceMinor, now),
     balanceMinor: balance.balanceMinor,
     paymentsMinor: balance.paymentsMinor,
+    netPaymentsMinor: balance.netPaymentsMinor,
+    refundsMinor: balance.refundsMinor,
     creditsMinor: balance.creditsMinor,
+    adjustmentsMinor: balance.adjustmentsMinor,
     sellerSnapshot: invoice.sellerSnapshot,
     issuedAt: invoice.issuedAt,
+    credits: balance.credits.map(creditView),
+    refunds: balance.refunds.map(billingRefundView),
+    adjustments: balance.adjustments.map(adjustmentView),
     receipts: balance.receipts.map(receiptView),
     updatedAt: invoice.updatedAt,
   };

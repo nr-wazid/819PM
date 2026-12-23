@@ -778,9 +778,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 80, "schema 80 mismatch");
+    check(Number(schemaRow[0]?.schema_level) === 81, "schema 81 mismatch");
     pass(
-      `M56.B ${dialect}: new lead, due task and appointment change alerts fanned out only to entitled staff, emitted one notice.created each, targets/severities verified and replay/worker reruns kept counts stable; schema 80 verified`,
+      `M56.B ${dialect}: new lead, due task and appointment change alerts fanned out only to entitled staff, emitted one notice.created each, targets/severities verified and replay/worker reruns kept counts stable; schema 81 verified`,
     );
   } finally {
     await server.stop();

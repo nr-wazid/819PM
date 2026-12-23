@@ -682,6 +682,141 @@ async function finalizeNoticeEvent(input: {
   });
 }
 
+async function finalizeInvoiceReminder(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  maxAttempts: number;
+  logger: Logger;
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize invoice reminder",
+      );
+      return "lease_lost" as const;
+    }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
+    const invoiceId = typeof locked.payload.invoiceId === "string" ? locked.payload.invoiceId : "";
+    const reminderId =
+      typeof locked.payload.reminderId === "string" ? locked.payload.reminderId : "";
+    let outcome = "stale";
+    if (invoiceId.length > 0 && reminderId.length > 0) {
+      const reminder = await tx.billing.getReminder(reminderId);
+      const invoice = await tx.billing.getInvoice(invoiceId);
+      if (!reminder || reminder.invoiceId !== invoiceId || reminder.state !== "scheduled") {
+        outcome = "stale";
+      } else if (reminder.scheduledFor > input.now) {
+        outcome = "not_due";
+      } else if (
+        !invoice ||
+        invoice.state === "draft" ||
+        invoice.state === "void" ||
+        invoice.state === "paid" ||
+        invoice.state === "credited"
+      ) {
+        await tx.billing.updateReminderState({
+          id: reminder.id,
+          state: "cancelled",
+          sentAt: null,
+          at: input.now,
+        });
+        await tx.audit.append({
+          actorKey: `worker:${input.workerId}`,
+          action: "invoice.reminder_cancelled",
+          targetKey: `invoice:${invoiceId}`,
+          outcome: "success",
+          change: { invoiceId, reminderId, reason: "no_balance_due" },
+          trace: locked.trace,
+          at: input.now,
+        });
+        outcome = "ineligible";
+      } else {
+        await tx.notifications.fanOut({
+          sourceKey: `business.invoice_due:${invoice.id}:${reminder.id}`,
+          kind: "business.invoice_due",
+          target: `/admin/invoices?invoice=${invoice.id}`,
+          severity: "warning",
+          at: input.now,
+          trace: locked.trace,
+        });
+        await tx.billing.updateReminderState({
+          id: reminder.id,
+          state: "sent",
+          sentAt: input.now,
+          at: input.now,
+        });
+        await tx.audit.append({
+          actorKey: `worker:${input.workerId}`,
+          action: "invoice.reminder_sent",
+          targetKey: `invoice:${invoice.id}`,
+          outcome: "success",
+          change: {
+            invoiceId: invoice.id,
+            reminderId: reminder.id,
+            scheduledFor: reminder.scheduledFor,
+            state: "sent",
+          },
+          trace: locked.trace,
+          at: input.now,
+        });
+        outcome = "sent";
+      }
+    }
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Invoice reminder job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "ok",
+    });
+    input.logger.info(
+      {
+        event: "invoice.reminder",
+        trace: locked.trace,
+        jobId: locked.id,
+        invoiceId,
+        reminderId,
+        outcome,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "invoice reminder processed",
+    );
+    return "completed" as const;
+  });
+}
+
 async function finalizeTaskReminder(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -1504,6 +1639,25 @@ export async function runDueJobsOnce(
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
+
+    if (claimed.job.kind === "invoice.remind") {
+      const status = await finalizeInvoiceReminder({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
       else leaseLost += 1;
       continue;

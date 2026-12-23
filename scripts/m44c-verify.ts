@@ -925,7 +925,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 80, "schema level 80 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 81, "schema level 81 not recorded");
     pass(
       `M44.C ${dialect}: both release manifests persisted frozen brand revisions/logo snapshots; brand rows/audit/outbox redacted and schemas 47 verified`,
     );

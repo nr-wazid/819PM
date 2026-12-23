@@ -3418,6 +3418,8 @@ export const invoiceCredit = sqliteTable(
     number: text("number").notNull(),
     amountMinor: integer("amount_minor").notNull(),
     reason: text("reason").notNull(),
+    kind: text("kind").$type<"credit" | "credit_note">().notNull().default("credit"),
+    paymentRefundId: text("payment_refund_id"),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [uniqueIndex("invoice_credit_number_uq").on(table.number)],
@@ -3778,6 +3780,63 @@ export const paymentDispute = sqliteTable(
   ],
 );
 
+export const billingRefund = sqliteTable(
+  "billing_refund",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    applicationId: text("application_id").notNull(),
+    refundId: text("refund_id").notNull(),
+    movementId: text("movement_id").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("billing_refund_refund_application_uq").on(table.refundId, table.applicationId),
+    index("billing_refund_invoice_idx").on(table.invoiceId),
+    index("billing_refund_application_idx").on(table.applicationId),
+  ],
+);
+export const invoiceAdjustment = sqliteTable(
+  "invoice_adjustment",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    number: text("number").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("invoice_adjustment_source_key_uq").on(table.sourceKey),
+    uniqueIndex("invoice_adjustment_number_uq").on(table.number),
+    index("invoice_adjustment_invoice_idx").on(table.invoiceId),
+  ],
+);
+export const invoiceReminder = sqliteTable(
+  "invoice_reminder",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    scheduledFor: integer("scheduled_for").notNull(),
+    state: text("state").$type<"scheduled" | "sent" | "cancelled">().notNull().default("scheduled"),
+    note: text("note"),
+    sentAt: integer("sent_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("invoice_reminder_source_key_uq").on(table.sourceKey),
+    index("invoice_reminder_invoice_state_idx").on(table.invoiceId, table.state),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3889,6 +3948,9 @@ export const sqliteSchema = {
   invoiceApplication,
   billingReceipt,
   invoiceCredit,
+  billingRefund,
+  invoiceAdjustment,
+  invoiceReminder,
   giftCard,
   giftCardEntry,
   giftCardHold,

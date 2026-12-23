@@ -1,13 +1,16 @@
 import type { InvoiceState, UnitOfWorkContext } from "@sbp/database";
 import type { PolicySnapshot } from "@sbp/permissions";
 import {
+  adjustmentView,
   applicationView,
   BillingError,
   buildInvoiceView,
   captureSnapshots,
   computeInvoiceBalance,
   creditView,
+  invoiceStateForBalance,
   receiptView,
+  reminderView,
   requireBillingAbility,
 } from "./core";
 
@@ -248,7 +251,11 @@ export async function applyInvoiceMovement(
   });
   const receiptNumber = await tx.billing.allocateNumber("receipt", "RCT");
   const paymentsAfter = balance.paymentsMinor + applied;
-  const balanceAfter = Math.max(0, invoice.totalMinor - paymentsAfter - balance.creditsMinor);
+  const netPaymentsAfter = Math.max(0, paymentsAfter - balance.refundsMinor);
+  const balanceAfter = Math.max(
+    0,
+    invoice.totalMinor + balance.adjustmentsMinor - netPaymentsAfter - balance.creditsMinor,
+  );
   const receiptSnapshot = {
     receiptNumber,
     invoiceId: invoice.id,
@@ -274,7 +281,11 @@ export async function applyInvoiceMovement(
     snapshot: receiptSnapshot,
     at,
   });
-  const finalState = balanceAfter === 0 ? "paid" : "partial";
+  const finalState = invoiceStateForBalance(invoice, {
+    balanceMinor: balanceAfter,
+    netPaymentsMinor: netPaymentsAfter,
+    creditsMinor: balance.creditsMinor,
+  });
   const updated = await tx.billing.updateInvoice({ id: invoice.id, state: finalState, at });
   if (!updated) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
   await tx.audit.append({
@@ -340,7 +351,13 @@ export async function voidInvoice(
     return { invoice: await buildInvoiceView(tx, invoice, at), replayed: true };
   }
   const balance = await computeInvoiceBalance(tx, invoice);
-  if (balance.paymentsMinor > 0 || balance.creditsMinor > 0 || balance.balanceMinor <= 0) {
+  if (
+    balance.paymentsMinor > 0 ||
+    balance.creditsMinor > 0 ||
+    balance.refundsMinor > 0 ||
+    balance.adjustments.length > 0 ||
+    balance.balanceMinor <= 0
+  ) {
     throw new BillingError(
       "INVOICE_NOT_VOIDABLE",
       "Invoices with payments or credits must be corrected with explicit credits, not voided.",
@@ -398,8 +415,16 @@ export async function createCredit(
     reason: input.reason,
     at,
   });
-  const balanceAfter = balance.balanceMinor - input.amountMinor;
-  const state = balanceAfter === 0 ? "credited" : "partial";
+  const creditsAfter = balance.creditsMinor + input.amountMinor;
+  const balanceAfter = Math.max(
+    0,
+    invoice.totalMinor + balance.adjustmentsMinor - balance.netPaymentsMinor - creditsAfter,
+  );
+  const state = invoiceStateForBalance(invoice, {
+    balanceMinor: balanceAfter,
+    netPaymentsMinor: balance.netPaymentsMinor,
+    creditsMinor: creditsAfter,
+  });
   const updated = await tx.billing.updateInvoice({ id: invoice.id, state, at });
   if (!updated) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
   await tx.audit.append({
@@ -462,4 +487,344 @@ export async function getReceipt(
   const receipt = await tx.billing.getReceipt(receiptId);
   if (!receipt) throw new BillingError("RECEIPT_NOT_FOUND", "That receipt does not exist.", 404);
   return receiptView(receipt);
+}
+
+export async function createCreditNote(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  invoiceId: string,
+  input: {
+    readonly amountMinor: number;
+    readonly reason: string;
+    readonly paymentId?: string;
+    readonly refundRequestKey?: string;
+  },
+  at: number,
+  traceId: string,
+) {
+  requireBillingAbility(snapshot, actorUserId);
+  const invoice = await tx.billing.getInvoiceForUpdate(invoiceId);
+  if (!invoice) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
+  if (invoice.state === "draft" || invoice.state === "void") {
+    throw new BillingError(
+      "INVOICE_NOT_ISSUED",
+      "Issue the invoice before adding credit notes.",
+      409,
+    );
+  }
+  let refundId: string | null = null;
+  if (input.paymentId && input.refundRequestKey) {
+    const payment = await tx.payments.getPayment(input.paymentId);
+    const refund = await tx.payments.getRefundByRequestKey(input.paymentId, input.refundRequestKey);
+    if (
+      !payment ||
+      !refund ||
+      payment.currency !== invoice.currency ||
+      refund.state !== "succeeded" ||
+      refund.amountMinor !== input.amountMinor
+    ) {
+      throw new BillingError(
+        "INVOICE_REFUND_CREDIT_MISMATCH",
+        "The credit note must match a succeeded refund in the invoice currency.",
+        409,
+      );
+    }
+    const credits = await tx.billing.listCredits(invoice.id);
+    if (credits.some((credit) => credit.paymentRefundId === refund.id)) {
+      throw new BillingError(
+        "INVOICE_REFUND_ALREADY_CREDITED",
+        "That payment refund already has a matching credit note.",
+        409,
+      );
+    }
+    refundId = refund.id;
+  }
+  const balance = await computeInvoiceBalance(tx, invoice);
+  if (input.amountMinor > balance.balanceMinor) {
+    throw new BillingError(
+      "INVOICE_CREDIT_EXCEEDS_BALANCE",
+      "Credit note exceeds the outstanding balance.",
+      409,
+    );
+  }
+  const number = await tx.billing.allocateNumber("credit_note", "CN");
+  const credit = await tx.billing.createCredit({
+    invoiceId: invoice.id,
+    number,
+    amountMinor: input.amountMinor,
+    reason: input.reason,
+    kind: "credit_note",
+    paymentRefundId: refundId,
+    at,
+  });
+  const creditsAfter = balance.creditsMinor + input.amountMinor;
+  const balanceAfter = Math.max(
+    0,
+    invoice.totalMinor + balance.adjustmentsMinor - balance.netPaymentsMinor - creditsAfter,
+  );
+  const state = invoiceStateForBalance(invoice, {
+    balanceMinor: balanceAfter,
+    netPaymentsMinor: balance.netPaymentsMinor,
+    creditsMinor: creditsAfter,
+  });
+  const updated = await tx.billing.updateInvoice({ id: invoice.id, state, at });
+  if (!updated) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "invoice.credit_note_issued",
+    targetKey: `invoice:${invoice.id}`,
+    outcome: "success",
+    change: {
+      invoiceId: invoice.id,
+      creditId: credit.id,
+      number,
+      amountMinor: credit.amountMinor,
+      reason: credit.reason,
+      refundId,
+      balanceAfterMinor: balanceAfter,
+      state,
+    },
+    trace: traceId,
+    at,
+  });
+  return { invoice: await buildInvoiceView(tx, updated, at), credit: creditView(credit) };
+}
+
+export async function createAdjustment(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  invoiceId: string,
+  input: { readonly sourceKey: string; readonly amountMinor: number; readonly reason: string },
+  at: number,
+  traceId: string,
+) {
+  requireBillingAbility(snapshot, actorUserId);
+  const invoice = await tx.billing.getInvoiceForUpdate(invoiceId);
+  if (!invoice) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
+  if (invoice.state === "draft" || invoice.state === "void") {
+    throw new BillingError(
+      "INVOICE_NOT_ISSUED",
+      "Issue the invoice before adding adjustments.",
+      409,
+    );
+  }
+  const existing = await tx.billing.getAdjustmentBySourceKey(input.sourceKey);
+  if (existing) {
+    if (
+      existing.invoiceId !== invoice.id ||
+      existing.amountMinor !== input.amountMinor ||
+      existing.reason !== input.reason
+    ) {
+      throw new BillingError(
+        "INVOICE_ADJUSTMENT_SOURCE_CONFLICT",
+        "sourceKey already belongs to a different invoice adjustment.",
+        409,
+      );
+    }
+    return {
+      invoice: await buildInvoiceView(tx, invoice, at),
+      adjustment: adjustmentView(existing),
+      replayed: true,
+    };
+  }
+  const balance = await computeInvoiceBalance(tx, invoice);
+  if (input.amountMinor < 0 && -input.amountMinor > balance.balanceMinor) {
+    throw new BillingError(
+      "INVOICE_ADJUSTMENT_EXCEEDS_BALANCE",
+      "A negative adjustment cannot reduce the balance below zero.",
+      409,
+    );
+  }
+  const number = await tx.billing.allocateNumber("adjustment", "ADJ");
+  const adjustment = await tx.billing.createAdjustment({
+    invoiceId: invoice.id,
+    sourceKey: input.sourceKey,
+    number,
+    amountMinor: input.amountMinor,
+    reason: input.reason,
+    at,
+  });
+  const adjustmentsMinorAfter = balance.adjustmentsMinor + input.amountMinor;
+  const effectiveTotal = Math.max(0, invoice.totalMinor + adjustmentsMinorAfter);
+  const balanceAfter = Math.max(
+    0,
+    effectiveTotal - balance.netPaymentsMinor - balance.creditsMinor,
+  );
+  const state = invoiceStateForBalance(invoice, {
+    balanceMinor: balanceAfter,
+    netPaymentsMinor: balance.netPaymentsMinor,
+    creditsMinor: balance.creditsMinor,
+  });
+  const updated = await tx.billing.updateInvoice({ id: invoice.id, state, at });
+  if (!updated) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "invoice.adjusted",
+    targetKey: `invoice:${invoice.id}`,
+    outcome: "success",
+    change: {
+      invoiceId: invoice.id,
+      adjustmentId: adjustment.id,
+      number,
+      amountMinor: adjustment.amountMinor,
+      reason: adjustment.reason,
+      adjustmentsMinor: adjustmentsMinorAfter,
+      balanceAfterMinor: balanceAfter,
+      state,
+    },
+    trace: traceId,
+    at,
+  });
+  return {
+    invoice: await buildInvoiceView(tx, updated, at),
+    adjustment: adjustmentView(adjustment),
+    replayed: false,
+  };
+}
+
+export async function scheduleInvoiceReminder(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  invoiceId: string,
+  input: { readonly sourceKey: string; readonly scheduledFor: number; readonly note?: string },
+  at: number,
+  traceId: string,
+) {
+  requireBillingAbility(snapshot, actorUserId);
+  const invoice = await tx.billing.getInvoiceForUpdate(invoiceId);
+  if (!invoice) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
+  if (invoice.state === "draft" || invoice.state === "void") {
+    throw new BillingError(
+      "INVOICE_NOT_ISSUED",
+      "Issue the invoice before scheduling a reminder.",
+      409,
+    );
+  }
+  const balance = await computeInvoiceBalance(tx, invoice);
+  if (balance.balanceMinor <= 0) {
+    throw new BillingError(
+      "INVOICE_NO_BALANCE_DUE",
+      "Paid or fully credited invoices cannot receive due reminders.",
+      409,
+    );
+  }
+  if (input.scheduledFor < at) {
+    throw new BillingError(
+      "INVOICE_REMINDER_STATE_INVALID",
+      "Reminder scheduledFor must not be in the past.",
+      400,
+    );
+  }
+  const note = input.note?.trim() ? input.note.trim() : null;
+  const existing = await tx.billing.getReminderBySourceKey(input.sourceKey);
+  if (existing) {
+    if (
+      existing.invoiceId !== invoice.id ||
+      existing.scheduledFor !== input.scheduledFor ||
+      existing.note !== note
+    ) {
+      throw new BillingError(
+        "INVOICE_REMINDER_SOURCE_CONFLICT",
+        "sourceKey already belongs to a different invoice reminder.",
+        409,
+      );
+    }
+    return {
+      invoice: await buildInvoiceView(tx, invoice, at),
+      reminder: reminderView(existing),
+      replayed: true,
+    };
+  }
+  const reminder = await tx.billing.createReminder({
+    invoiceId: invoice.id,
+    sourceKey: input.sourceKey,
+    scheduledFor: input.scheduledFor,
+    note,
+    at,
+  });
+  await tx.jobs.enqueue({
+    kind: "invoice.remind",
+    dedupeKey: `invoice.remind:${reminder.id}`,
+    dueAt: reminder.scheduledFor,
+    payload: { invoiceId: invoice.id, reminderId: reminder.id },
+    trace: traceId,
+    now: at,
+  });
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "invoice.reminder_scheduled",
+    targetKey: `invoice:${invoice.id}`,
+    outcome: "success",
+    change: {
+      invoiceId: invoice.id,
+      reminderId: reminder.id,
+      scheduledFor: reminder.scheduledFor,
+      state: reminder.state,
+    },
+    trace: traceId,
+    at,
+  });
+  return {
+    invoice: await buildInvoiceView(tx, invoice, at),
+    reminder: reminderView(reminder),
+    replayed: false,
+  };
+}
+
+export async function cancelInvoiceReminder(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  invoiceId: string,
+  reminderId: string,
+  at: number,
+  traceId: string,
+) {
+  requireBillingAbility(snapshot, actorUserId);
+  const invoice = await tx.billing.getInvoiceForUpdate(invoiceId);
+  if (!invoice) throw new BillingError("INVOICE_NOT_FOUND", "That invoice does not exist.", 404);
+  const reminder = await tx.billing.getReminder(reminderId);
+  if (!reminder || reminder.invoiceId !== invoice.id) {
+    throw new BillingError(
+      "INVOICE_REMINDER_NOT_FOUND",
+      "That invoice reminder does not exist.",
+      404,
+    );
+  }
+  if (reminder.state === "sent") {
+    throw new BillingError(
+      "INVOICE_REMINDER_STATE_INVALID",
+      "Sent reminders cannot be cancelled.",
+      409,
+    );
+  }
+  if (reminder.state === "cancelled") {
+    return { reminder: reminderView(reminder), replayed: true };
+  }
+  const updated = await tx.billing.updateReminderState({
+    id: reminder.id,
+    state: "cancelled",
+    sentAt: null,
+    at,
+  });
+  if (!updated) {
+    throw new BillingError(
+      "INVOICE_REMINDER_NOT_FOUND",
+      "That invoice reminder does not exist.",
+      404,
+    );
+  }
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "invoice.reminder_cancelled",
+    targetKey: `invoice:${invoice.id}`,
+    outcome: "success",
+    change: { invoiceId: invoice.id, reminderId: reminder.id, state: "cancelled" },
+    trace: traceId,
+    at,
+  });
+  return { reminder: reminderView(updated), replayed: false };
 }

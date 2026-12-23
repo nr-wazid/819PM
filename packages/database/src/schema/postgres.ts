@@ -3384,6 +3384,8 @@ export const invoiceCredit = pgTable(
     number: text("number").notNull(),
     amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
     reason: text("reason").notNull(),
+    kind: text("kind").$type<"credit" | "credit_note">().notNull().default("credit"),
+    paymentRefundId: text("payment_refund_id"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [uniqueIndex("invoice_credit_number_uq").on(table.number)],
@@ -3744,6 +3746,63 @@ export const paymentDispute = pgTable(
   ],
 );
 
+export const billingRefund = pgTable(
+  "billing_refund",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    applicationId: text("application_id").notNull(),
+    refundId: text("refund_id").notNull(),
+    movementId: text("movement_id").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    currency: text("currency").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("billing_refund_refund_application_uq").on(table.refundId, table.applicationId),
+    index("billing_refund_invoice_idx").on(table.invoiceId),
+    index("billing_refund_application_idx").on(table.applicationId),
+  ],
+);
+export const invoiceAdjustment = pgTable(
+  "invoice_adjustment",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    number: text("number").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("invoice_adjustment_source_key_uq").on(table.sourceKey),
+    uniqueIndex("invoice_adjustment_number_uq").on(table.number),
+    index("invoice_adjustment_invoice_idx").on(table.invoiceId),
+  ],
+);
+export const invoiceReminder = pgTable(
+  "invoice_reminder",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    scheduledFor: bigint("scheduled_for", { mode: "number" }).notNull(),
+    state: text("state").$type<"scheduled" | "sent" | "cancelled">().notNull().default("scheduled"),
+    note: text("note"),
+    sentAt: bigint("sent_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("invoice_reminder_source_key_uq").on(table.sourceKey),
+    index("invoice_reminder_invoice_state_idx").on(table.invoiceId, table.state),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3855,6 +3914,9 @@ export const postgresSchema = {
   invoiceApplication,
   billingReceipt,
   invoiceCredit,
+  billingRefund,
+  invoiceAdjustment,
+  invoiceReminder,
   giftCard,
   giftCardEntry,
   giftCardHold,

@@ -1,0 +1,9 @@
+PASS M35.B-1 sqlite: staff assignment moved the order from the owner to the delivery user with one version increment/assignment history row, replayed without another change, and rejected an unknown user
+PASS M35.B-2 sqlite: a follow-up created one linked M39 task and reminder job, replayed idempotently, rejected source conflicts, and completion closed both follow-up and task exactly once
+PASS M35.B-3 sqlite: order readiness moved requested -> ready_for_review -> needs_changes -> ready_for_review -> ready with zero blockers only after the replacement document was accepted
+PASS M35.B-4 sqlite: 1 assignment, 1 follow-up, 1 linked task/reminder, 2 document versions and 1 accepted item completed the checklist at schema 81 with no customer email in follow-up audit
+PASS M35.B-1 postgres: staff assignment moved the order from the owner to the delivery user with one version increment/assignment history row, replayed without another change, and rejected an unknown user
+PASS M35.B-2 postgres: a follow-up created one linked M39 task and reminder job, replayed idempotently, rejected source conflicts, and completion closed both follow-up and task exactly once
+PASS M35.B-3 postgres: order readiness moved requested -> ready_for_review -> needs_changes -> ready_for_review -> ready with zero blockers only after the replacement document was accepted
+PASS M35.B-4 postgres: 1 assignment, 1 follow-up, 1 linked task/reminder, 2 document versions and 1 accepted item completed the checklist at schema 81 with no customer email in follow-up audit
+M35.B checks passed

@@ -33,9 +33,27 @@ interface PortalInvoice {
   state: string;
   balanceMinor: number;
   paymentsMinor: number;
+  netPaymentsMinor: number;
+  refundsMinor: number;
   creditsMinor: number;
+  adjustmentsMinor: number;
   sellerSnapshot: Record<string, unknown> | null;
   issuedAt: number | null;
+  credits: Array<{
+    id: string;
+    number: string;
+    amountMinor: number;
+    reason: string;
+    kind: string;
+  }>;
+  refunds: Array<{ id: string; amountMinor: number; createdAt: number }>;
+  adjustments: Array<{
+    id: string;
+    number: string;
+    amountMinor: number;
+    reason: string;
+    createdAt: number;
+  }>;
   receipts: Receipt[];
   updatedAt: number;
 }
@@ -191,9 +209,11 @@ export default function PortalInvoicesPage() {
           <dl>
             <dt>Total</dt>
             <dd>{formatMinor(invoice.totalMinor, invoice.currency)}</dd>
-            <dt>Payments received</dt>
-            <dd>{formatMinor(invoice.paymentsMinor, invoice.currency)}</dd>
-            <dt>Credits</dt>
+            <dt>Payments received (net of refunds)</dt>
+            <dd>{formatMinor(invoice.netPaymentsMinor, invoice.currency)}</dd>
+            <dt>Payment refunds recorded</dt>
+            <dd>{formatMinor(invoice.refundsMinor, invoice.currency)}</dd>
+            <dt>Credits and credit notes</dt>
             <dd>{formatMinor(invoice.creditsMinor, invoice.currency)}</dd>
             <dt>Balance due</dt>
             <dd>
@@ -227,6 +247,32 @@ export default function PortalInvoicesPage() {
               <pre>{JSON.stringify(invoice.sellerSnapshot, null, 2)}</pre>
             </details>
           ) : null}
+          <h3>Corrections and adjustments</h3>
+          {invoice.credits.length === 0 &&
+          invoice.refunds.length === 0 &&
+          invoice.adjustments.length === 0 ? (
+            <p>No credits, refunds or adjustments recorded.</p>
+          ) : (
+            <ul>
+              {invoice.credits.map((credit) => (
+                <li key={credit.id}>
+                  {credit.kind === "credit_note" ? "Credit note" : "Credit"} {credit.number} ·{" "}
+                  {formatMinor(credit.amountMinor, invoice.currency)} · {credit.reason}
+                </li>
+              ))}
+              {invoice.refunds.map((refund) => (
+                <li key={refund.id}>
+                  Payment refund · {formatMinor(refund.amountMinor, invoice.currency)}
+                </li>
+              ))}
+              {invoice.adjustments.map((adjustment) => (
+                <li key={adjustment.id}>
+                  Adjustment {adjustment.number} ·{" "}
+                  {formatMinor(adjustment.amountMinor, invoice.currency)} · {adjustment.reason}
+                </li>
+              ))}
+            </ul>
+          )}
           <h3>Receipts</h3>
           {invoice.receipts.length === 0 ? (
             <p>

@@ -788,7 +788,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 80, "schema level 80 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 81, "schema level 81 not recorded");
 
     await server.stop();
     server = await startServer(serverEnv, port);
@@ -809,7 +809,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "M06.B link findings, destinations and scan results did not persist after restart",
     );
     pass(
-      `M06.B ${dialect}: link findings, referring pages, cleared destinations and schema 80 persisted after restart`,
+      `M06.B ${dialect}: link findings, referring pages, cleared destinations and schema 81 persisted after restart`,
     );
   } finally {
     if (server) await server.stop();
