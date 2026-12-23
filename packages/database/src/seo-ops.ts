@@ -6,6 +6,9 @@ import type {
   SeoLinkFindingRecord,
   SeoLinkResult,
   SeoMetaRecord,
+  SeoPreviewProviderKind,
+  SeoPreviewProviderRecord,
+  SeoPreviewProviderState,
   SeoScanRecord,
   SeoScanResult,
 } from "./types";
@@ -50,6 +53,7 @@ const META_COLUMNS = sql`subject, locale, title, description, canonical, social_
 const SCAN_COLUMNS = sql`id, scan_id, release_id, url, checked_at, result, detail, created_at`;
 const ORIGIN_COLUMNS = sql`origin, created_at, created_by_user_id`;
 const LINK_FINDING_COLUMNS = sql`id, scan_id, release_id, source_url, source_page_key, source_kind, node_ids, link_kind, target, resolved_path, result, detail, checked_at, created_at`;
+const PREVIEW_PROVIDER_COLUMNS = sql`key, kind, label, state, revision, created_at, updated_at, updated_by_user_id`;
 
 function mapMeta(row: Record<string, unknown>): SeoMetaRecord {
   return {
@@ -88,6 +92,18 @@ function mapOrigin(row: Record<string, unknown>): SeoApprovedOriginRecord {
     origin: String(row.origin),
     createdAt: toNumber(row.created_at, "created_at"),
     createdByUserId: nullableString(row.created_by_user_id),
+  };
+}
+function mapPreviewProvider(row: Record<string, unknown>): SeoPreviewProviderRecord {
+  return {
+    key: String(row.key),
+    kind: String(row.kind) as SeoPreviewProviderKind,
+    label: String(row.label),
+    state: String(row.state) as SeoPreviewProviderState,
+    revision: toNumber(row.revision, "revision"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    updatedByUserId: nullableString(row.updated_by_user_id),
   };
 }
 function mapLinkFinding(row: Record<string, unknown>): SeoLinkFindingRecord {
@@ -304,6 +320,50 @@ export function createSeoOperations(dialect: DatabaseDialect, session: SeoSessio
         ORDER BY source_url ASC, target ASC, id ASC
       `);
       return rows.map(mapLinkFinding);
+    },
+    async listPreviewProviders(): Promise<readonly SeoPreviewProviderRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PREVIEW_PROVIDER_COLUMNS} FROM seo_preview_provider ORDER BY key ASC
+      `);
+      return rows.map(mapPreviewProvider);
+    },
+    async upsertPreviewProvider(input: {
+      key: string;
+      kind: SeoPreviewProviderKind;
+      label: string;
+      state: SeoPreviewProviderState;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SeoPreviewProviderRecord> {
+      const existingRows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PREVIEW_PROVIDER_COLUMNS} FROM seo_preview_provider
+        WHERE key = ${input.key} LIMIT 1
+      `);
+      if (existingRows[0]) {
+        await session.run(sql`
+          UPDATE seo_preview_provider
+          SET kind = ${input.kind}, label = ${input.label}, state = ${input.state},
+              revision = revision + 1, updated_at = ${input.at},
+              updated_by_user_id = ${input.updatedByUserId}
+          WHERE key = ${input.key}
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO seo_preview_provider (
+            key, kind, label, state, revision, created_at, updated_at, updated_by_user_id
+          ) VALUES (
+            ${input.key}, ${input.kind}, ${input.label}, ${input.state}, 1,
+            ${input.at}, ${input.at}, ${input.updatedByUserId}
+          )
+        `);
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PREVIEW_PROVIDER_COLUMNS} FROM seo_preview_provider
+        WHERE key = ${input.key} LIMIT 1
+      `);
+      const saved = rows[0];
+      if (!saved) throw new Error("SEO preview provider upsert failed");
+      return mapPreviewProvider(saved);
     },
   };
 }

@@ -149,6 +149,7 @@ export const apiErrorCodeSchema = z.enum([
   "MENU_NOT_FOUND",
   "MENU_UNRESOLVED_TARGETS",
   "SITE_PAGE_NOT_FOUND",
+  "SEO_PROVIDER_NOT_FOUND",
   "RELEASE_NOT_FOUND",
   "RELEASE_NOT_READY",
   "TEMPLATE_KEY_CONFLICT",
@@ -3331,6 +3332,146 @@ export const seoLinksResponseSchema = z
   })
   .strict();
 export type SeoLinksResponse = z.infer<typeof seoLinksResponseSchema>;
+
+export const seoPreviewProviderKeySchema = z.enum(["google", "bing", "facebook", "x"]);
+export type SeoPreviewProviderKey = z.infer<typeof seoPreviewProviderKeySchema>;
+
+export const seoPreviewProviderKindSchema = z.enum(["search", "social"]);
+export type SeoPreviewProviderKind = z.infer<typeof seoPreviewProviderKindSchema>;
+
+export const seoPreviewProviderStateSchema = z.enum(["connected", "revoked"]);
+export type SeoPreviewProviderState = z.infer<typeof seoPreviewProviderStateSchema>;
+
+export const seoPreviewProviderSchema = z
+  .object({
+    key: seoPreviewProviderKeySchema,
+    kind: seoPreviewProviderKindSchema,
+    label: z.string().min(1).max(120),
+    state: seoPreviewProviderStateSchema,
+    revision: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type SeoPreviewProvider = z.infer<typeof seoPreviewProviderSchema>;
+
+export const seoPreviewProviderListResponseSchema = z
+  .object({
+    providers: z.array(seoPreviewProviderSchema),
+  })
+  .strict();
+export type SeoPreviewProviderListResponse = z.infer<typeof seoPreviewProviderListResponseSchema>;
+
+export const seoPreviewProviderUpdateRequestSchema = z
+  .object({
+    state: seoPreviewProviderStateSchema,
+  })
+  .strict();
+export type SeoPreviewProviderUpdateRequest = z.infer<typeof seoPreviewProviderUpdateRequestSchema>;
+
+export const seoPreviewProviderResponseSchema = z
+  .object({
+    provider: seoPreviewProviderSchema,
+  })
+  .strict();
+export type SeoPreviewProviderResponse = z.infer<typeof seoPreviewProviderResponseSchema>;
+
+export const seoSocialImagePreviewSchema = z
+  .object({
+    status: z.enum(["ready", "missing", "invalid", "unavailable", "stale"]),
+    assetId: z.string().min(1).nullable(),
+    assetVersionId: z.string().min(1).nullable(),
+    url: z.string().min(1).max(1000).nullable(),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    contentType: z.string().min(1).max(100).nullable(),
+    alt: z.string().max(500).nullable(),
+    issues: z.array(seoIssueSchema),
+  })
+  .strict();
+export type SeoSocialImagePreview = z.infer<typeof seoSocialImagePreviewSchema>;
+
+export const seoSearchPreviewSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000),
+    url: z.string().min(1).max(1000),
+    displayUrl: z.string().min(1).max(500),
+    siteName: z.string().max(200).nullable(),
+    truncatedTitle: z.boolean(),
+    truncatedDescription: z.boolean(),
+  })
+  .strict();
+export type SeoSearchPreview = z.infer<typeof seoSearchPreviewSchema>;
+
+export const seoSocialCardPreviewSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000),
+    url: z.string().min(1).max(1000),
+    siteName: z.string().max(200).nullable(),
+    card: z.enum(["summary", "summary_large_image"]),
+    imageUrl: z.string().min(1).max(1000).nullable(),
+    imageAlt: z.string().max(500).nullable(),
+    truncatedTitle: z.boolean(),
+    truncatedDescription: z.boolean(),
+  })
+  .strict();
+export type SeoSocialCardPreview = z.infer<typeof seoSocialCardPreviewSchema>;
+
+export const seoProviderPreviewSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000),
+    url: z.string().min(1).max(1000),
+    imageUrl: z.string().min(1).max(1000).nullable(),
+    imageAlt: z.string().max(500).nullable(),
+    card: z.enum(["summary", "summary_large_image"]).nullable(),
+    richResult: z.boolean(),
+    truncatedTitle: z.boolean(),
+    truncatedDescription: z.boolean(),
+    maxTitle: z.number().int().positive(),
+    maxDescription: z.number().int().positive(),
+  })
+  .strict();
+export type SeoProviderPreview = z.infer<typeof seoProviderPreviewSchema>;
+
+export const seoProviderPreviewResultSchema = z
+  .object({
+    key: seoPreviewProviderKeySchema,
+    kind: seoPreviewProviderKindSchema,
+    label: z.string().min(1).max(120),
+    state: seoPreviewProviderStateSchema,
+    revision: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative().nullable(),
+    preview: seoProviderPreviewSchema.nullable(),
+    reason: z.enum(["provider_revoked"]).nullable(),
+  })
+  .strict();
+export type SeoProviderPreviewResult = z.infer<typeof seoProviderPreviewResultSchema>;
+
+export const seoPreviewsResponseSchema = z
+  .object({
+    subject: seoSubjectSchema,
+    locale: localeTagSchema,
+    releaseId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+    resolved: seoResolvedMetaSchema,
+    socialImage: seoSocialImagePreviewSchema,
+    local: z
+      .object({
+        search: seoSearchPreviewSchema,
+        social: seoSocialCardPreviewSchema,
+      })
+      .strict(),
+    providers: z.array(seoProviderPreviewResultSchema),
+    diagnostics: z
+      .object({
+        issues: z.array(seoIssueSchema),
+      })
+      .strict(),
+  })
+  .strict();
+export type SeoPreviewsResponse = z.infer<typeof seoPreviewsResponseSchema>;
 
 export const searchScopeSchema = z.enum(["public", "staff"]);
 export type SearchScope = z.infer<typeof searchScopeSchema>;

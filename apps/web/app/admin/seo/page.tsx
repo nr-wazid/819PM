@@ -94,6 +94,75 @@ interface DestinationsState {
   maxExternalChecks: number;
 }
 
+interface PreviewProvider {
+  key: "google" | "bing" | "facebook" | "x";
+  kind: "search" | "social";
+  label: string;
+  state: "connected" | "revoked";
+  revision: number;
+  updatedAt: number | null;
+}
+
+interface ProviderPreviewResult extends PreviewProvider {
+  preview: {
+    title: string;
+    description: string;
+    url: string;
+    imageUrl: string | null;
+    imageAlt: string | null;
+    card: "summary" | "summary_large_image" | null;
+    richResult: boolean;
+    truncatedTitle: boolean;
+    truncatedDescription: boolean;
+    maxTitle: number;
+    maxDescription: number;
+  } | null;
+  reason: "provider_revoked" | null;
+}
+
+interface Previews {
+  subject: string;
+  locale: string;
+  releaseId: string | null;
+  generation: number;
+  resolved: SeoEntry;
+  socialImage: {
+    status: "ready" | "missing" | "invalid" | "unavailable" | "stale";
+    assetId: string | null;
+    assetVersionId: string | null;
+    url: string | null;
+    width: number | null;
+    height: number | null;
+    contentType: string | null;
+    alt: string | null;
+    issues: SeoIssue[];
+  };
+  local: {
+    search: {
+      title: string;
+      description: string;
+      url: string;
+      displayUrl: string;
+      siteName: string | null;
+      truncatedTitle: boolean;
+      truncatedDescription: boolean;
+    };
+    social: {
+      title: string;
+      description: string;
+      url: string;
+      siteName: string | null;
+      card: "summary" | "summary_large_image";
+      imageUrl: string | null;
+      imageAlt: string | null;
+      truncatedTitle: boolean;
+      truncatedDescription: boolean;
+    };
+  };
+  providers: ProviderPreviewResult[];
+  diagnostics: { issues: SeoIssue[] };
+}
+
 function safeTargetHref(target: string): string | null {
   return target.startsWith("/") || /^https?:\/\//i.test(target) ? target : null;
 }
@@ -129,21 +198,39 @@ export default function SeoAdminPage() {
   const [destinations, setDestinations] = useState<DestinationsState | null>(null);
   const [originsText, setOriginsText] = useState("");
   const [links, setLinks] = useState<LinksReport | null>(null);
+  const [providers, setProviders] = useState<PreviewProvider[]>([]);
+  const [previews, setPreviews] = useState<Previews | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const applyEntry = useCallback((entry: SeoEntry) => {
-    setSelectedKey(entryKey(entry));
-    setSubject(entry.subject);
-    setLocale(entry.locale);
-    setTitle(entry.title);
-    setDescription(entry.description);
-    setCanonical(entry.canonical ?? "");
-    setIndexable(entry.indexable);
-    setSchemaText(JSON.stringify(entry.schema, null, 2));
-    setIssues(entry.issues);
+  const loadPreviews = useCallback(async (targetSubject: string, targetLocale: string) => {
+    const params = new URLSearchParams({ subject: targetSubject, locale: targetLocale });
+    const response = await fetch(`/api/v1/seo/previews?${params.toString()}`, {
+      credentials: "same-origin",
+    });
+    if (!response.ok) {
+      setPreviews(null);
+      return;
+    }
+    setPreviews((await response.json()) as Previews);
   }, []);
+
+  const applyEntry = useCallback(
+    (entry: SeoEntry) => {
+      setSelectedKey(entryKey(entry));
+      setSubject(entry.subject);
+      setLocale(entry.locale);
+      setTitle(entry.title);
+      setDescription(entry.description);
+      setCanonical(entry.canonical ?? "");
+      setIndexable(entry.indexable);
+      setSchemaText(JSON.stringify(entry.schema, null, 2));
+      setIssues(entry.issues);
+      void loadPreviews(entry.subject, entry.locale);
+    },
+    [loadPreviews],
+  );
 
   const loadOverview = useCallback(
     async (preferred?: { subject: string; locale: string }) => {
@@ -202,6 +289,13 @@ export default function SeoAdminPage() {
     setLinks((await response.json()) as LinksReport);
   }, []);
 
+  const loadProviders = useCallback(async () => {
+    const response = await fetch("/api/v1/seo/providers", { credentials: "same-origin" });
+    if (!response.ok) return;
+    const data = (await response.json()) as { providers: PreviewProvider[] };
+    setProviders(data.providers);
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const sessionResponse = await fetch("/api/auth/get-session", {
@@ -215,13 +309,19 @@ export default function SeoAdminPage() {
         return;
       }
       setEmail(session.user.email ?? "");
-      await Promise.all([loadOverview(), loadDiagnostics(), loadDestinations(), loadLinks()]);
+      await Promise.all([
+        loadOverview(),
+        loadDiagnostics(),
+        loadDestinations(),
+        loadLinks(),
+        loadProviders(),
+      ]);
     } catch {
       setError("SEO data could not be loaded. Check the connection and reload.");
     } finally {
       setLoading(false);
     }
-  }, [loadOverview, loadDiagnostics, loadDestinations, loadLinks]);
+  }, [loadOverview, loadDiagnostics, loadDestinations, loadLinks, loadProviders]);
 
   useEffect(() => {
     void load();
@@ -307,6 +407,38 @@ export default function SeoAdminPage() {
     }
   }
 
+  async function setProviderState(key: PreviewProvider["key"], state: PreviewProvider["state"]) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/seo/providers/${encodeURIComponent(key)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ state }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Preview provider could not be updated.");
+        return;
+      }
+      const saved = (await response.json()) as { provider: PreviewProvider };
+      setProviders((current) =>
+        current.map((provider) =>
+          provider.key === saved.provider.key ? saved.provider : provider,
+        ),
+      );
+      setMessage(`Preview provider ${saved.provider.label} is ${saved.provider.state}.`);
+      await loadPreviews(subject, locale);
+    } catch {
+      setError("Preview provider could not be updated. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveOrigins() {
     if (busy) return;
     const origins = originsText
@@ -353,7 +485,9 @@ export default function SeoAdminPage() {
     <>
       <h1>Search and link previews</h1>
       {loading ? (
-        <p role="status">Loading SEO metadata, bounded external destinations and link findings…</p>
+        <p role="status">
+          Loading SEO metadata, previews, bounded external destinations and link findings…
+        </p>
       ) : (
         <>
           <p>
@@ -509,6 +643,137 @@ export default function SeoAdminPage() {
               Sitemap: <a href="/api/v1/public/seo/sitemap.xml">/api/v1/public/seo/sitemap.xml</a> ·
               Robots: <a href="/api/v1/public/seo/robots.txt">/api/v1/public/seo/robots.txt</a>
             </p>
+            {previews ? (
+              <div>
+                <h3>Local preview diagnostics</h3>
+                <p>
+                  Social image: <strong>{previews.socialImage.status}</strong>
+                  {previews.socialImage.url ? " · " : ""}
+                  {previews.socialImage.url ? (
+                    <a href={previews.socialImage.url}>{previews.socialImage.url}</a>
+                  ) : null}
+                  {previews.socialImage.width && previews.socialImage.height
+                    ? ` (${previews.socialImage.width}×${previews.socialImage.height})`
+                    : ""}
+                </p>
+                {previews.socialImage.issues.length > 0 ? (
+                  <ul>
+                    {previews.socialImage.issues.map((issue) => (
+                      <li key={`${issue.code}-${issue.message}`}>
+                        [{issue.severity}] {issue.code}: {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <h3>Search snippet preview</h3>
+                <p>
+                  <small>{previews.local.search.displayUrl}</small>
+                </p>
+                <p>
+                  <strong>{previews.local.search.title}</strong>
+                </p>
+                <p>{previews.local.search.description || "No meta description yet."}</p>
+                <h3>Social card preview</h3>
+                <p>
+                  Card: <strong>{previews.local.social.card}</strong>
+                </p>
+                <p>
+                  <strong>{previews.local.social.title}</strong>
+                </p>
+                <p>{previews.local.social.description || "No meta description yet."}</p>
+                {previews.local.social.imageUrl ? (
+                  <p>
+                    Image:{" "}
+                    <a href={previews.local.social.imageUrl}>{previews.local.social.imageUrl}</a>
+                    {previews.local.social.imageAlt
+                      ? ` (alt: ${previews.local.social.imageAlt})`
+                      : ""}
+                  </p>
+                ) : (
+                  <p>No ready social image; card uses summary without an image.</p>
+                )}
+                <h3>Local diagnostics</h3>
+                {previews.diagnostics.issues.length > 0 ? (
+                  <ul>
+                    {previews.diagnostics.issues.map((issue) => (
+                      <li key={`${issue.code}-${issue.field ?? ""}-${issue.message}`}>
+                        [{issue.severity}] {issue.code}: {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No preview diagnostics.</p>
+                )}
+              </div>
+            ) : (
+              <p>Preview data is not available for this subject and locale.</p>
+            )}
+          </section>
+
+          <section aria-labelledby="providers-heading">
+            <h2 id="providers-heading">Search and social preview providers</h2>
+            <p>
+              Local search/social previews and diagnostics stay available when an integration
+              provider is revoked; revoked providers are excluded from integration previews.
+            </p>
+            <ul>
+              {providers.map((provider) => {
+                const result = previews?.providers.find((entry) => entry.key === provider.key);
+                return (
+                  <li key={provider.key}>
+                    <strong>{provider.label}</strong> ({provider.kind}) · {provider.state} · rev{" "}
+                    {provider.revision}{" "}
+                    {provider.state === "connected" ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => void setProviderState(provider.key, "revoked")}
+                      >
+                        Revoke {provider.label}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void setProviderState(provider.key, "connected")}
+                      >
+                        Connect {provider.label}
+                      </button>
+                    )}
+                    {result ? (
+                      <div>
+                        {result.preview ? (
+                          <>
+                            <p>
+                              Title ({result.preview.maxTitle}): {result.preview.title}
+                              {result.preview.truncatedTitle ? " (truncated)" : ""}
+                            </p>
+                            <p>
+                              Description: {result.preview.description}
+                              {result.preview.truncatedDescription ? " (truncated)" : ""}
+                            </p>
+                            <p>
+                              URL: {result.preview.url}
+                              {result.preview.richResult ? " · rich result" : ""}
+                              {result.preview.card ? ` · card ${result.preview.card}` : ""}
+                            </p>
+                            {result.preview.imageUrl ? (
+                              <p>
+                                Image:{" "}
+                                <a href={result.preview.imageUrl}>{result.preview.imageUrl}</a>
+                              </p>
+                            ) : null}
+                          </>
+                        ) : (
+                          <p>Provider revoked: {result.reason ?? "provider_revoked"}</p>
+                        )}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
           </section>
 
           <section aria-labelledby="destinations-heading">

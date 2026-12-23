@@ -286,6 +286,10 @@ import {
   seoDiagnosticsResponseSchema,
   seoLinksResponseSchema,
   seoMetaOverviewResponseSchema,
+  seoPreviewProviderListResponseSchema,
+  seoPreviewProviderResponseSchema,
+  seoPreviewProviderUpdateRequestSchema,
+  seoPreviewsResponseSchema,
   seoMetaUpdateRequestSchema,
   seoMetaUpdateResponseSchema,
   seoPublicPageSchema,
@@ -391,6 +395,9 @@ import {
 import {
   adaptMenuTree,
   adaptStudioTree,
+  buildSeoLocalSearchPreview,
+  buildSeoLocalSocialPreview,
+  buildSeoProviderPreview,
   buildShortLinkDestination,
   buildShortLinkPath,
   CMS_COLLECTION_PRESETS,
@@ -400,6 +407,7 @@ import {
   formatLocalizedDateTime,
   formatLocalizedMoney,
   formatLocalizedNumber,
+  getSeoPreviewProvider,
   hashSitePassword,
   inspectMediaUpload,
   isDynamicSitePath,
@@ -431,6 +439,7 @@ import {
   resolveLocalizedFields,
   resolveSiteLayoutChain,
   SEO_MAX_EXTERNAL_CHECKS,
+  SEO_PREVIEW_PROVIDERS,
   type ScheduleRule,
   sha256HexBytes,
   shortLinkStatus,
@@ -21943,6 +21952,491 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(seoLinksResponseSchema.parse(result.links), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/seo/providers", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const stored = new Map(
+          (await tx.seo.listPreviewProviders()).map((provider) => [provider.key, provider]),
+        );
+        const providers = SEO_PREVIEW_PROVIDERS.map((definition) => {
+          const saved = stored.get(definition.key);
+          return {
+            key: definition.key,
+            kind: definition.kind,
+            label: definition.label,
+            state: saved?.state ?? ("connected" as const),
+            revision: saved?.revision ?? 0,
+            updatedAt: saved?.updatedAt ?? null,
+          };
+        });
+        return { kind: "ok" as const, providers };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage SEO preview providers.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        seoPreviewProviderListResponseSchema.parse({ providers: result.providers }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/seo/providers/:key", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = seoPreviewProviderUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provider state must be connected or revoked.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const definition = getSeoPreviewProvider(key);
+      if (!definition) {
+        const { traceId, body } = errorBody(
+          "SEO_PROVIDER_NOT_FOUND",
+          "That SEO preview provider does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const saved = await tx.seo.upsertPreviewProvider({
+          key: definition.key,
+          kind: definition.kind,
+          label: definition.label,
+          state: parsed.data.state,
+          updatedByUserId: session.user.id,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "seo.provider.updated",
+          targetKey: `seo_provider:${definition.key}`,
+          outcome: "success",
+          change: {
+            providerKey: definition.key,
+            kind: definition.kind,
+            state: saved.state,
+            revision: saved.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "seo_provider",
+          aggregateId: definition.key,
+          streamSequence: saved.revision,
+          eventType: "seo.provider.changed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            providerKey: definition.key,
+            kind: definition.kind,
+            state: saved.state,
+            revision: saved.revision,
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          provider: {
+            key: definition.key,
+            kind: definition.kind,
+            label: definition.label,
+            state: saved.state,
+            revision: saved.revision,
+            updatedAt: saved.updatedAt,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage SEO preview providers.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(seoPreviewProviderResponseSchema.parse({ provider: result.provider }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/seo/previews", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const subjectRaw = c.req.query("subject") ?? "";
+      const localeRaw = c.req.query("locale") ?? "";
+      const providerParam = c.req.query("provider");
+      const subjectParsed = seoSubjectSchema.safeParse(subjectRaw);
+      const localeParsed = localeTagSchema.safeParse(localeRaw);
+      if (!subjectParsed.success || !localeParsed.success) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Provide a valid subject and locale for SEO previews.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const selectedDefinition =
+        providerParam === undefined ? null : getSeoPreviewProvider(providerParam);
+      if (providerParam !== undefined && !selectedDefinition) {
+        const { traceId, body } = errorBody(
+          "SEO_PROVIDER_NOT_FOUND",
+          "That SEO preview provider does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const subject = subjectParsed.data;
+      const locale = localeParsed.data;
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const localeConfig = locales.find((entry) => entry.tag === locale);
+        if (!localeConfig) return { kind: "locale_missing" as const };
+        if (!localeConfig.enabled) return { kind: "locale_disabled" as const };
+        const ctx = await loadSeoContext(tx, runtime.config.appUrl);
+        const resolved = await resolveSeoEntry(tx, ctx, { subject, locale });
+        const business = await tx.business.getBusiness();
+        const siteName = business?.name ?? null;
+        const socialImage: {
+          status: "ready" | "missing" | "invalid" | "unavailable" | "stale";
+          assetId: string | null;
+          assetVersionId: string | null;
+          url: string | null;
+          width: number | null;
+          height: number | null;
+          contentType: string | null;
+          alt: string | null;
+          issues: {
+            code: string;
+            severity: "warning" | "error";
+            field: string | null;
+            message: string;
+          }[];
+        } = {
+          status: "missing",
+          assetId: null,
+          assetVersionId: resolved.socialImageAssetVersionId,
+          url: null,
+          width: null,
+          height: null,
+          contentType: null,
+          alt: null,
+          issues: [],
+        };
+        if (resolved.socialImageAssetVersionId === null) {
+          socialImage.issues.push({
+            code: "social_image_missing",
+            severity: "warning",
+            field: "socialImageAssetVersionId",
+            message: "No social image is selected; social cards use a summary without an image.",
+          });
+        } else {
+          const version = await tx.media.getVersion(resolved.socialImageAssetVersionId);
+          if (!version) {
+            socialImage.status = "invalid";
+            socialImage.issues.push({
+              code: "social_image_invalid",
+              severity: "error",
+              field: "socialImageAssetVersionId",
+              message: "The selected social image asset version does not exist.",
+            });
+          } else {
+            socialImage.assetId = version.assetId;
+            const asset = await tx.media.getAsset(version.assetId);
+            const blob = await tx.media.getBlob(version.blobId);
+            if (!asset) {
+              socialImage.status = "invalid";
+              socialImage.issues.push({
+                code: "social_image_invalid",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image asset does not exist.",
+              });
+            } else if (!blob) {
+              socialImage.status = "unavailable";
+              socialImage.issues.push({
+                code: "social_image_unavailable",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image blob is missing.",
+              });
+            } else if (asset.kind !== "image") {
+              socialImage.status = "unavailable";
+              socialImage.issues.push({
+                code: "social_image_not_image",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image asset is not an image.",
+              });
+            } else if (asset.state !== "ready") {
+              socialImage.status = "unavailable";
+              socialImage.issues.push({
+                code: "social_image_not_ready",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image asset is not ready.",
+              });
+            } else if (asset.visibility !== "public") {
+              socialImage.status = "unavailable";
+              socialImage.issues.push({
+                code: "social_image_not_public",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image asset is not public.",
+              });
+            } else if (blob.state !== "clean") {
+              socialImage.status = "unavailable";
+              socialImage.issues.push({
+                code: "social_image_unprocessed",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image asset did not pass processing.",
+              });
+            } else if (asset.currentVersionId !== version.id) {
+              socialImage.status = "stale";
+              socialImage.issues.push({
+                code: "social_image_not_current",
+                severity: "error",
+                field: "socialImageAssetVersionId",
+                message: "The selected social image version is not the current public version.",
+              });
+            } else {
+              socialImage.status = "ready";
+              socialImage.url = `${ctx.baseUrl}/api/v1/public/assets/${encodeURIComponent(asset.id)}/content`;
+              socialImage.width = blob.width;
+              socialImage.height = blob.height;
+              socialImage.contentType = blob.contentType;
+              socialImage.alt = asset.alt.length > 0 ? asset.alt : asset.title;
+            }
+          }
+        }
+        const canonical = resolved.canonical ?? `${ctx.baseUrl}/`;
+        const previewInput = {
+          title: resolved.title,
+          description: resolved.description,
+          canonical,
+          siteName,
+          imageUrl: socialImage.status === "ready" ? socialImage.url : null,
+          imageAlt: socialImage.status === "ready" ? socialImage.alt : null,
+          hasRichResult: typeof resolved.schema["@type"] === "string",
+        };
+        const storedProviders = new Map(
+          (await tx.seo.listPreviewProviders()).map((provider) => [provider.key, provider]),
+        );
+        const definitions = selectedDefinition
+          ? [selectedDefinition]
+          : [...SEO_PREVIEW_PROVIDERS];
+        const providers = definitions.map((definition) => {
+          const saved = storedProviders.get(definition.key);
+          const state = saved?.state ?? ("connected" as const);
+          const base = {
+            key: definition.key,
+            kind: definition.kind,
+            label: definition.label,
+            state,
+            revision: saved?.revision ?? 0,
+            updatedAt: saved?.updatedAt ?? null,
+          };
+          if (state === "revoked") {
+            return {
+              ...base,
+              preview: null,
+              reason: "provider_revoked" as const,
+            };
+          }
+          return {
+            ...base,
+            preview: buildSeoProviderPreview(definition, previewInput),
+            reason: null,
+          };
+        });
+        const issueSeen = new Set<string>();
+        const diagnosticsIssues = [...resolved.issues, ...socialImage.issues]
+          .filter((issue) => {
+            const key = `${issue.code}:${issue.field ?? ""}:${issue.message}`;
+            if (issueSeen.has(key)) return false;
+            issueSeen.add(key);
+            return true;
+          })
+          .sort((a, b) => {
+            const severity = (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1);
+            return severity !== 0
+              ? severity
+              : `${a.code}:${a.field ?? ""}`.localeCompare(`${b.code}:${b.field ?? ""}`);
+          });
+        return {
+          kind: "ok" as const,
+          previews: {
+            subject,
+            locale,
+            releaseId: ctx.liveReleaseId,
+            generation: ctx.liveGeneration,
+            resolved,
+            socialImage,
+            local: {
+              search: buildSeoLocalSearchPreview(previewInput),
+              social: buildSeoLocalSocialPreview(previewInput),
+            },
+            providers,
+            diagnostics: { issues: diagnosticsIssues },
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to preview SEO metadata.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      return c.json(seoPreviewsResponseSchema.parse(result.previews), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

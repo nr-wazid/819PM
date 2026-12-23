@@ -1459,6 +1459,25 @@ export const seoLinkFinding = pgTable(
   ],
 );
 
+export const seoPreviewProvider = pgTable(
+  "seo_preview_provider",
+  {
+    key: text("key").primaryKey(),
+    kind: text("kind").$type<"search" | "social">().notNull(),
+    label: text("label").notNull(),
+    state: text("state").$type<"connected" | "revoked">().notNull(),
+    revision: integer("revision").notNull().default(1),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+  },
+  () => [
+    check("seo_preview_provider_kind_check", sql.raw("kind in ('search', 'social')")),
+    check("seo_preview_provider_state_check", sql.raw("state in ('connected', 'revoked')")),
+    check("seo_preview_provider_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const crmContact = pgTable(
   "crm_contact",
   {

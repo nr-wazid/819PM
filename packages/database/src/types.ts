@@ -1169,6 +1169,20 @@ export interface SeoApprovedOriginRecord {
   readonly createdByUserId: string | null;
 }
 
+export type SeoPreviewProviderKind = "search" | "social";
+export type SeoPreviewProviderState = "connected" | "revoked";
+
+export interface SeoPreviewProviderRecord {
+  readonly key: string;
+  readonly kind: SeoPreviewProviderKind;
+  readonly label: string;
+  readonly state: SeoPreviewProviderState;
+  readonly revision: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly updatedByUserId: string | null;
+}
+
 export interface SeoLinkFindingRecord {
   readonly id: string;
   readonly scanId: string;
@@ -2346,6 +2360,15 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<readonly SeoLinkFindingRecord[]>;
     listLinkFindings(scanId: string): Promise<readonly SeoLinkFindingRecord[]>;
+    listPreviewProviders(): Promise<readonly SeoPreviewProviderRecord[]>;
+    upsertPreviewProvider(input: {
+      key: string;
+      kind: SeoPreviewProviderKind;
+      label: string;
+      state: SeoPreviewProviderState;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SeoPreviewProviderRecord>;
   };
   readonly siteAdmin: {
     listCookieCategories(): Promise<readonly SiteCookieCategoryRecord[]>;
