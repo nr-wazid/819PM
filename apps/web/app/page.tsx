@@ -26,6 +26,12 @@ export default function HomePage() {
           <a href="/admin/health">System health</a>
         </li>
         <li>
+          <a href="/admin/localization">Localization and translations</a>
+        </li>
+        <li>
+          <a href="/localized">Localized content</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
         <li>

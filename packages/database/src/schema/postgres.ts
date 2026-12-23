@@ -821,6 +821,79 @@ export const businessException = pgTable(
   (table) => [uniqueIndex("business_exception_location_day_uq").on(table.locationId, table.day)],
 );
 
+export const localeConfig = pgTable(
+  "locale_config",
+  {
+    tag: text("tag").primaryKey(),
+    fallback: text("fallback"),
+    enabled: boolean("enabled").notNull().default(true),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("locale_config_revision_check", sql.raw("revision > 0")),
+    check("locale_config_fallback_check", sql.raw("fallback IS NULL OR fallback <> tag")),
+  ],
+);
+
+export const translationSource = pgTable(
+  "translation_source",
+  {
+    subjectKey: text("subject_key").primaryKey(),
+    version: integer("version").notNull().default(1),
+    fields: jsonb("fields").$type<Record<string, unknown>>().notNull(),
+    requiredFields: jsonb("required_fields").$type<string[]>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("translation_source_version_check", sql.raw("version > 0")),
+    check("translation_source_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const translation = pgTable(
+  "translation",
+  {
+    id: text("id").primaryKey(),
+    subjectKey: text("subject_key").notNull(),
+    locale: text("locale").notNull(),
+    fieldKey: text("field_key").notNull(),
+    sourceVersion: integer("source_version").notNull(),
+    value: jsonb("value").$type<unknown>().notNull(),
+    state: text("state").$type<"draft" | "approved" | "stale">().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("translation_subject_locale_field_uq").on(
+      table.subjectKey,
+      table.locale,
+      table.fieldKey,
+    ),
+    check("translation_state_check", sql.raw("state in ('draft', 'approved', 'stale')")),
+    check("translation_source_version_check", sql.raw("source_version > 0")),
+    check("translation_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const localPath = pgTable(
+  "local_path",
+  {
+    id: text("id").primaryKey(),
+    locale: text("locale").notNull(),
+    path: text("path").notNull(),
+    subjectKey: text("subject_key").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("local_path_locale_path_uq").on(table.locale, table.path)],
+);
+
 export const moduleManifest = pgTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -908,6 +981,10 @@ export const postgresSchema = {
   department,
   businessHours,
   businessException,
+  localeConfig,
+  translationSource,
+  translation,
+  localPath,
   securityAlert,
   sessionWarning,
   connection,

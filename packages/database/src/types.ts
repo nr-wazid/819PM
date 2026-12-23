@@ -603,6 +603,83 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface LocaleConfigRecord {
+  readonly tag: string;
+  readonly fallback: string | null;
+  readonly enabled: boolean;
+  readonly isDefault: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface TranslationSourceRecord {
+  readonly subject: string;
+  readonly version: number;
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly requiredFields: readonly string[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export type TranslationState = "draft" | "approved" | "stale";
+
+export interface TranslationRecord {
+  readonly id: string;
+  readonly subject: string;
+  readonly locale: string;
+  readonly fieldKey: string;
+  readonly sourceVersion: number;
+  readonly value: unknown;
+  readonly state: TranslationState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface LocalPathRecord {
+  readonly id: string;
+  readonly locale: string;
+  readonly path: string;
+  readonly subject: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export type LocaleUpsertOutcome =
+  | { readonly status: "ok"; readonly locale: LocaleConfigRecord }
+  | { readonly status: "fallback_missing"; readonly fallback: string }
+  | { readonly status: "fallback_cycle"; readonly path: string }
+  | { readonly status: "default_required" };
+
+export type TranslationSaveOutcome =
+  | {
+      readonly status: "ok";
+      readonly state: TranslationState;
+      readonly conflict: boolean;
+      readonly currentSourceVersion: number;
+      readonly path: string | null;
+    }
+  | { readonly status: "source_missing" }
+  | { readonly status: "source_conflict"; readonly currentSourceVersion: number }
+  | { readonly status: "locale_missing" }
+  | { readonly status: "locale_disabled" }
+  | { readonly status: "path_invalid" }
+  | { readonly status: "path_conflict"; readonly path: string; readonly subject: string };
+
+export type TranslationApproveOutcome =
+  | { readonly status: "ok"; readonly sourceVersion: number; readonly fieldCount: number }
+  | { readonly status: "source_missing" }
+  | { readonly status: "locale_missing" }
+  | { readonly status: "locale_disabled" }
+  | {
+      readonly status: "source_conflict";
+      readonly currentSourceVersion: number;
+      readonly fields: readonly string[];
+    }
+  | { readonly status: "required_missing"; readonly missingRequired: readonly string[] };
+
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -614,6 +691,7 @@ export interface UnitOfWorkContext {
   };
   readonly outbox: {
     append(input: OutboxInput): Promise<OutboxRecord>;
+    nextStreamSequence(aggregateType: string, aggregateId: string): Promise<number>;
   };
   readonly jobs: {
     enqueue(input: EnqueueJobInput): Promise<EnqueueJobResult>;
@@ -823,6 +901,42 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly localization: {
+    listLocales(): Promise<readonly LocaleConfigRecord[]>;
+    getLocale(tag: string): Promise<LocaleConfigRecord | null>;
+    upsertLocale(input: {
+      tag: string;
+      fallback?: string | null;
+      enabled?: boolean;
+      default?: boolean;
+      at: number;
+    }): Promise<LocaleUpsertOutcome>;
+    listSources(): Promise<readonly TranslationSourceRecord[]>;
+    getSource(subject: string): Promise<TranslationSourceRecord | null>;
+    saveSource(input: {
+      subject: string;
+      fields: Record<string, unknown>;
+      requiredFields: readonly string[];
+      at: number;
+    }): Promise<TranslationSourceRecord>;
+    listTranslations(subject?: string): Promise<readonly TranslationRecord[]>;
+    getLocalPath(locale: string, path: string): Promise<LocalPathRecord | null>;
+    getLocalPathForSubject(subject: string, locale: string): Promise<LocalPathRecord | null>;
+    saveTranslation(input: {
+      subject: string;
+      locale: string;
+      sourceVersion: number;
+      fields: Record<string, unknown>;
+      path?: string;
+      at: number;
+    }): Promise<TranslationSaveOutcome>;
+    approveTranslation(input: {
+      subject: string;
+      locale: string;
+      sourceVersion: number;
+      at: number;
+    }): Promise<TranslationApproveOutcome>;
   };
   readonly telemetry: {
     recordSpan(input: TimingSpanInput): Promise<TimingSpanRecord>;

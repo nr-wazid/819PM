@@ -48,6 +48,11 @@ import {
   jobListResponseSchema,
   jobRetryRequestSchema,
   jobRetryResponseSchema,
+  localeListResponseSchema,
+  localeResponseSchema,
+  localeTagSchema,
+  localeUpdateRequestSchema,
+  localizationResolveResponseSchema,
   locationCreateRequestSchema,
   locationDepartmentsResponseSchema,
   locationResponseSchema,
@@ -74,6 +79,7 @@ import {
   providerProbeResponseSchema,
   publicBusinessResponseSchema,
   publicHoursPreviewResponseSchema,
+  publicLocaleListResponseSchema,
   publicLocationHoursResponseSchema,
   roleListResponseSchema,
   rolePreviewResponseSchema,
@@ -92,16 +98,27 @@ import {
   sessionWarningListResponseSchema,
   sessionWarningSchema,
   setupStatusResponseSchema,
+  translationApproveRequestSchema,
+  translationApproveResponseSchema,
+  translationQueueResponseSchema,
+  translationSaveResponseSchema,
+  translationSourceListResponseSchema,
+  translationSourceResponseSchema,
+  translationSourceUpsertRequestSchema,
+  translationSubjectSchema,
+  translationUpsertRequestSchema,
 } from "@sbp/contracts";
 import {
   isValidTimeZone,
   localCalendarNow,
   nextScheduleOccurrence,
+  normalizeLocalPath,
   parseCalendarDate,
   parseHoursTime,
   previewBusinessHours,
   projectHoursRange,
   resolveContact,
+  resolveLocalizedFields,
   type ScheduleRule,
   validateBusinessHours,
 } from "@sbp/core";
@@ -110,6 +127,7 @@ import {
   type BusinessRecord,
   type ConnectionRecord,
   type DepartmentRecord,
+  type LocaleConfigRecord,
   type LocationRecord,
   type OutboundSubscriptionRecord,
   type ScheduleRecord,
@@ -118,6 +136,8 @@ import {
   type SessionWarningRecord,
   schemaLevelFor,
   type TimingSpanRecord,
+  type TranslationRecord,
+  type TranslationSourceRecord,
   type UnitOfWorkContext,
 } from "@sbp/database";
 import {
@@ -336,6 +356,130 @@ function publicLocationBody(
       contactChannels(record.contact),
     ),
     active: record.active,
+  };
+}
+
+function localeBody(record: LocaleConfigRecord) {
+  return {
+    tag: record.tag,
+    fallback: record.fallback,
+    enabled: record.enabled,
+    default: record.isDefault,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+
+function translationSourceBody(record: TranslationSourceRecord) {
+  return {
+    subject: record.subject,
+    version: record.version,
+    fields: record.fields,
+    requiredFields: [...record.requiredFields],
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+
+function hasUsableLocalizedValue(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  return true;
+}
+
+function buildTranslationQueue(
+  locales: readonly LocaleConfigRecord[],
+  sources: readonly TranslationSourceRecord[],
+  translations: readonly TranslationRecord[],
+  paths: ReadonlyMap<string, string>,
+) {
+  const defaultLocale = locales.find((locale) => locale.isDefault)?.tag ?? locales[0]?.tag ?? "en";
+  return {
+    subjects: sources.map((source) => {
+      const fieldKeys = Object.keys(source.fields);
+      const required = new Set(source.requiredFields);
+      const rowsForSubject = translations.filter(
+        (translation) => translation.subject === source.subject,
+      );
+      return {
+        subject: source.subject,
+        version: source.version,
+        requiredFields: [...source.requiredFields],
+        fields: fieldKeys.map((key) => ({
+          key,
+          required: required.has(key),
+          value: source.fields[key],
+        })),
+        locales: locales.map((locale) => {
+          const rows = rowsForSubject.filter((translation) => translation.locale === locale.tag);
+          const localizedPath = paths.get(`${source.subject}:${locale.tag}`) ?? null;
+          if (locale.tag === defaultLocale) {
+            return {
+              locale: locale.tag,
+              enabled: locale.enabled,
+              state: "approved",
+              conflict: false,
+              sourceVersion: source.version,
+              path: localizedPath,
+              values: { ...source.fields },
+              counts: {
+                missing: 0,
+                draft: 0,
+                stale: 0,
+                approved: fieldKeys.length,
+              },
+              staleFields: [],
+              missingRequired: [],
+            };
+          }
+          const byField = new Map(rows.map((row) => [row.fieldKey, row]));
+          const counts = { missing: 0, draft: 0, stale: 0, approved: 0 };
+          const staleFields: string[] = [];
+          const missingRequired: string[] = [];
+          const values: Record<string, unknown> = {};
+          for (const row of rows) values[row.fieldKey] = row.value;
+          for (const key of fieldKeys) {
+            const row = byField.get(key);
+            if (!row || !hasUsableLocalizedValue(row.value)) {
+              counts.missing += 1;
+              if (required.has(key)) missingRequired.push(key);
+              continue;
+            }
+            if (row.sourceVersion !== source.version || row.state === "stale") {
+              counts.stale += 1;
+              staleFields.push(key);
+              if (required.has(key)) missingRequired.push(key);
+            } else if (row.state === "draft") {
+              counts.draft += 1;
+            } else {
+              counts.approved += 1;
+            }
+          }
+          const state =
+            counts.stale > 0
+              ? "stale"
+              : counts.draft > 0
+                ? "draft"
+                : counts.approved > 0 && missingRequired.length === 0
+                  ? "approved"
+                  : "missing";
+          return {
+            locale: locale.tag,
+            enabled: locale.enabled,
+            state,
+            conflict: staleFields.length > 0,
+            sourceVersion: rows[0]?.sourceVersion ?? null,
+            path: localizedPath,
+            values,
+            counts,
+            staleFields,
+            missingRequired,
+          };
+        }),
+      };
+    }),
   };
 }
 
@@ -6651,6 +6795,1061 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(
         hoursUpdateResponseSchema.parse({ version: result.version, conflicts: [] }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/locales", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const defaultLocale = locales.find((locale) => locale.isDefault)?.tag ?? null;
+        return { kind: "ok" as const, locales, defaultLocale };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.defaultLocale === null) {
+        const { traceId, body } = errorBody(
+          "INTERNAL_ERROR",
+          "The request could not be completed.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 500);
+      }
+      return c.json(
+        localeListResponseSchema.parse({
+          locales: result.locales.map(localeBody),
+          defaultLocale: result.defaultLocale,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/locales/:tag", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const tagParsed = localeTagSchema.safeParse(c.req.param("tag"));
+    if (!tagParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Use a lowercase BCP-47-like locale tag such as en or fr-CA.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = localeUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check locale fallback, enabled and default fields.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const tag = tagParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.localization.upsertLocale({
+          tag,
+          ...(parsed.data.fallback !== undefined ? { fallback: parsed.data.fallback } : {}),
+          ...(parsed.data.enabled !== undefined ? { enabled: parsed.data.enabled } : {}),
+          ...(parsed.data.default !== undefined ? { default: parsed.data.default } : {}),
+          at,
+        });
+        if (outcome.status === "fallback_missing") {
+          return { kind: "fallback_missing" as const, fallback: outcome.fallback };
+        }
+        if (outcome.status === "fallback_cycle") {
+          return { kind: "fallback_cycle" as const, path: outcome.path };
+        }
+        if (outcome.status === "default_required") return { kind: "default_required" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "locale.updated",
+          targetKey: `locale:${tag}`,
+          outcome: "success",
+          change: {
+            tag,
+            fallback: outcome.locale.fallback,
+            enabled: outcome.locale.enabled,
+            default: outcome.locale.isDefault,
+            revision: outcome.locale.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, locale: outcome.locale };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "fallback_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FALLBACK_MISSING",
+          `Fallback locale ${result.fallback} does not exist.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "fallback_cycle") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FALLBACK_CYCLE",
+          `Fallback would create a cycle: ${result.path}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "default_required") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEFAULT_LOCALE_REQUIRED",
+          "The default locale must stay enabled and a default locale is required.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(localeResponseSchema.parse({ locale: localeBody(result.locale) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/translation-sources", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const sources = await tx.localization.listSources();
+        return { kind: "ok" as const, sources };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        translationSourceListResponseSchema.parse({
+          sources: result.sources.map(translationSourceBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/translation-sources/:subject", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const subjectParsed = translationSubjectSchema.safeParse(c.req.param("subject"));
+    if (!subjectParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Subject must be a stable identifier.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = translationSourceUpsertRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check source fields and requiredFields.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const fieldKeys = Object.keys(parsed.data.fields);
+    const requiredFields = parsed.data.requiredFields ?? [];
+    if (
+      fieldKeys.length === 0 ||
+      requiredFields.some((field) => !fieldKeys.includes(field)) ||
+      new Set(requiredFields).size !== requiredFields.length
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide at least one field and list only existing unique field keys as required.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const subject = subjectParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const saved = await tx.localization.saveSource({
+          subject,
+          fields: parsed.data.fields,
+          requiredFields,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "translation.source_updated",
+          targetKey: `subject:${subject}`,
+          outcome: "success",
+          change: {
+            subject,
+            version: saved.version,
+            fieldCount: Object.keys(saved.fields).length,
+            requiredCount: saved.requiredFields.length,
+            revision: saved.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, source: saved };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        translationSourceResponseSchema.parse({
+          source: translationSourceBody(result.source),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/translations/queue", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const sources = await tx.localization.listSources();
+        const translations = await tx.localization.listTranslations();
+        const paths = new Map<string, string>();
+        for (const source of sources) {
+          for (const locale of locales) {
+            const pathRecord = await tx.localization.getLocalPathForSubject(
+              source.subject,
+              locale.tag,
+            );
+            if (pathRecord) paths.set(`${source.subject}:${locale.tag}`, pathRecord.path);
+          }
+        }
+        return {
+          kind: "ok" as const,
+          queue: buildTranslationQueue(locales, sources, translations, paths),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(translationQueueResponseSchema.parse(result.queue), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/translations/:subject/:locale", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const subjectParsed = translationSubjectSchema.safeParse(c.req.param("subject"));
+    const localeParsed = localeTagSchema.safeParse(c.req.param("locale"));
+    if (!subjectParsed.success || !localeParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Use a valid subject and lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = translationUpsertRequestSchema.safeParse(payload);
+    if (
+      !parsed.success ||
+      (Object.keys(parsed.data.fields).length === 0 && parsed.data.path === undefined)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide translation fields or a localized path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const subject = subjectParsed.data;
+      const locale = localeParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.localization.saveTranslation({
+          subject,
+          locale,
+          sourceVersion: parsed.data.sourceVersion,
+          fields: parsed.data.fields,
+          ...(parsed.data.path !== undefined ? { path: parsed.data.path } : {}),
+          at,
+        });
+        if (outcome.status === "source_missing") return { kind: "source_missing" as const };
+        if (outcome.status === "source_conflict") {
+          return {
+            kind: "source_conflict" as const,
+            currentSourceVersion: outcome.currentSourceVersion,
+          };
+        }
+        if (outcome.status === "locale_missing") return { kind: "locale_missing" as const };
+        if (outcome.status === "locale_disabled") return { kind: "locale_disabled" as const };
+        if (outcome.status === "path_invalid") return { kind: "path_invalid" as const };
+        if (outcome.status === "path_conflict") {
+          return {
+            kind: "path_conflict" as const,
+            path: outcome.path,
+            subject: outcome.subject,
+          };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "translation.saved",
+          targetKey: `translation:${subject}:${locale}`,
+          outcome: "success",
+          change: {
+            subject,
+            locale,
+            sourceVersion: parsed.data.sourceVersion,
+            currentSourceVersion: outcome.currentSourceVersion,
+            state: outcome.state,
+            conflict: outcome.conflict,
+            fieldCount: Object.keys(parsed.data.fields).length,
+            path: outcome.path,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence(
+          "translation",
+          `${subject}:${locale}`,
+        );
+        await tx.outbox.append({
+          aggregateType: "translation",
+          aggregateId: `${subject}:${locale}`,
+          streamSequence,
+          eventType: "translation.saved",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            subject,
+            locale,
+            sourceVersion: parsed.data.sourceVersion,
+            state: outcome.state,
+          },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, outcome };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "source_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBJECT_NOT_FOUND",
+          "That translation subject does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "source_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SOURCE_CONFLICT",
+          `The source is at version ${result.currentSourceVersion}; refresh before saving.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "path_invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Localized path is invalid after normalization.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "path_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PATH_CONFLICT",
+          `Path ${result.path} already belongs to subject ${result.subject}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        translationSaveResponseSchema.parse({
+          state: result.outcome.state,
+          conflict: result.outcome.conflict,
+          currentSourceVersion: result.outcome.currentSourceVersion,
+          path: result.outcome.path,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/translations/:subject/:locale/approve", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const subjectParsed = translationSubjectSchema.safeParse(c.req.param("subject"));
+    const localeParsed = localeTagSchema.safeParse(c.req.param("locale"));
+    if (!subjectParsed.success || !localeParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Use a valid subject and lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = translationApproveRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide sourceVersion as a positive integer.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const subject = subjectParsed.data;
+      const locale = localeParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "locales.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.localization.approveTranslation({
+          subject,
+          locale,
+          sourceVersion: parsed.data.sourceVersion,
+          at,
+        });
+        if (outcome.status === "source_missing") return { kind: "source_missing" as const };
+        if (outcome.status === "locale_missing") return { kind: "locale_missing" as const };
+        if (outcome.status === "locale_disabled") return { kind: "locale_disabled" as const };
+        if (outcome.status === "source_conflict") {
+          return {
+            kind: "source_conflict" as const,
+            currentSourceVersion: outcome.currentSourceVersion,
+            fields: outcome.fields,
+          };
+        }
+        if (outcome.status === "required_missing") {
+          return { kind: "required_missing" as const, missingRequired: outcome.missingRequired };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "translation.approved",
+          targetKey: `translation:${subject}:${locale}`,
+          outcome: "success",
+          change: {
+            subject,
+            locale,
+            sourceVersion: outcome.sourceVersion,
+            fieldCount: outcome.fieldCount,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, outcome };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit localization.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "source_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBJECT_NOT_FOUND",
+          "That translation subject does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "source_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SOURCE_CONFLICT",
+          `The source advanced to version ${result.currentSourceVersion}; resave the draft against the current source.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "required_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REQUIRED_TRANSLATION_MISSING",
+          `Required legal copy is missing or stale: ${result.missingRequired.join(", ")}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        translationApproveResponseSchema.parse({
+          state: "approved",
+          sourceVersion: result.outcome.sourceVersion,
+          fieldCount: result.outcome.fieldCount,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/locales", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const locales = await tx.localization.listLocales();
+        return { locales };
+      });
+      const enabled = result.locales.filter((locale) => locale.enabled);
+      const defaultRecord =
+        enabled.find((locale) => locale.isDefault) ?? result.locales.find((l) => l.isDefault);
+      if (!defaultRecord) {
+        const { traceId, body } = errorBody(
+          "INTERNAL_ERROR",
+          "The request could not be completed.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 500);
+      }
+      return c.json(
+        publicLocaleListResponseSchema.parse({
+          locales: enabled.map((locale) => ({
+            tag: locale.tag,
+            fallback: locale.fallback,
+            default: locale.isDefault,
+          })),
+          defaultLocale: defaultRecord.tag,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/localization/resolve", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const localeQuery = c.req.query("locale");
+    const subjectQuery = c.req.query("subject");
+    const pathQuery = c.req.query("path");
+    if (localeQuery !== undefined && !localeTagSchema.safeParse(localeQuery).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (subjectQuery !== undefined && !translationSubjectSchema.safeParse(subjectQuery).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "subject must be a stable identifier.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let normalizedPath: string | null = null;
+    if (pathQuery !== undefined) {
+      normalizedPath = normalizeLocalPath(pathQuery);
+      if (normalizedPath === null) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "path is invalid after normalization.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+    }
+    if (subjectQuery === undefined && normalizedPath === null) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide a subject or path.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const locales = await tx.localization.listLocales();
+        const defaultRecord = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
+        if (!defaultRecord) return { kind: "locale_missing" as const };
+        const requestedLocale = localeQuery ?? defaultRecord.tag;
+        const requestedConfig = locales.find((locale) => locale.tag === requestedLocale);
+        if (!requestedConfig) return { kind: "locale_missing" as const };
+        if (!requestedConfig.enabled) return { kind: "locale_disabled" as const };
+        let subject = subjectQuery;
+        if (subject === undefined) {
+          if (normalizedPath === null) return { kind: "subject_missing" as const };
+          const pathRow = await tx.localization.getLocalPath(requestedLocale, normalizedPath);
+          if (!pathRow) return { kind: "subject_missing" as const };
+          subject = pathRow.subject;
+        }
+        if (subject === undefined) return { kind: "subject_missing" as const };
+        const source = await tx.localization.getSource(subject);
+        if (!source) return { kind: "subject_missing" as const };
+        const translations = await tx.localization.listTranslations(subject);
+        const resolution = resolveLocalizedFields({
+          source: {
+            version: source.version,
+            fields: source.fields,
+            requiredFields: source.requiredFields,
+          },
+          translations: translations.map((translation) => ({
+            locale: translation.locale,
+            field: translation.fieldKey,
+            value: translation.value,
+            sourceVersion: translation.sourceVersion,
+            state: translation.state,
+          })),
+          locales: locales.map((locale) => ({ tag: locale.tag, fallback: locale.fallback })),
+          requestedLocale,
+          defaultLocale: defaultRecord.tag,
+        });
+        if (!resolution.ok) {
+          return {
+            kind: "required_missing" as const,
+            missingRequired: resolution.missingRequired,
+          };
+        }
+        const pathRecord = await tx.localization.getLocalPathForSubject(subject, requestedLocale);
+        return {
+          kind: "ok" as const,
+          subject,
+          requestedLocale,
+          defaultLocale: defaultRecord.tag,
+          path: pathRecord?.path ?? null,
+          sourceVersion: source.version,
+          resolution,
+        };
+      });
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "subject_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBJECT_NOT_FOUND",
+          "No localized subject matches the selected locale and path.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "required_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REQUIRED_TRANSLATION_MISSING",
+          `Required legal copy is missing or stale: ${result.missingRequired.join(", ")}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      return c.json(
+        localizationResolveResponseSchema.parse({
+          subject: result.subject,
+          locale: result.requestedLocale,
+          requestedLocale: result.requestedLocale,
+          defaultLocale: result.defaultLocale,
+          path: result.path,
+          fields: result.resolution.fields,
+          fallbackFields: result.resolution.fallbackFields,
+          usedFallback: result.resolution.usedFallback,
+          sourceVersion: result.sourceVersion,
+        }),
         200,
       );
     } catch {

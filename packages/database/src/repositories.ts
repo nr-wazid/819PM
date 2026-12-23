@@ -24,6 +24,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { createBusinessOperations } from "./business-ops";
 import { createIntegrationOperations } from "./integrations-ops";
+import { createLocalizationOperations } from "./localization-ops";
 import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
@@ -719,6 +720,13 @@ export function createUnitOfWorkContext(
         `);
         return record;
       },
+      async nextStreamSequence(aggregateType: string, aggregateId: string): Promise<number> {
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT COALESCE(MAX(stream_sequence), 0) AS seq FROM outbox
+          WHERE aggregate_type = ${aggregateType} AND aggregate_id = ${aggregateId}
+        `);
+        return toNumber(rows[0]?.seq ?? 0, "seq") + 1;
+      },
     },
 
     jobs: {
@@ -1267,6 +1275,7 @@ export function createUnitOfWorkContext(
     policy,
     integrations: createIntegrationOperations(dialect, session),
     business: createBusinessOperations(dialect, session),
+    localization: createLocalizationOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),

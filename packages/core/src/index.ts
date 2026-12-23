@@ -35,6 +35,16 @@ export {
   type OperatingState,
 } from "./installation";
 export {
+  detectFallbackCycle,
+  type LocaleFallbackNode,
+  type LocalizationResolution,
+  type LocalizationSourceFields,
+  type LocalizationTranslationRow,
+  normalizeLocalPath,
+  resolveFallbackChain,
+  resolveLocalizedFields,
+} from "./localization";
+export {
   isValidTimeZone,
   nextScheduleOccurrence,
   SCHEDULE_CATCH_UP_POLICIES,

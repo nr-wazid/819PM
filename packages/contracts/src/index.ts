@@ -58,6 +58,15 @@ export const apiErrorCodeSchema = z.enum([
   "JOB_NOT_CANCELLABLE",
   "LOCATION_NOT_FOUND",
   "LOCATION_ARCHIVED",
+  "LOCALE_NOT_FOUND",
+  "LOCALE_DISABLED",
+  "FALLBACK_CYCLE",
+  "FALLBACK_MISSING",
+  "DEFAULT_LOCALE_REQUIRED",
+  "REQUIRED_TRANSLATION_MISSING",
+  "SOURCE_CONFLICT",
+  "PATH_CONFLICT",
+  "SUBJECT_NOT_FOUND",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -1311,3 +1320,225 @@ export const providerProbeResponseSchema = z
   .strict();
 
 export type ProviderProbeResponse = z.infer<typeof providerProbeResponseSchema>;
+
+export const localeTagSchema = z
+  .string()
+  .min(2)
+  .max(35)
+  .regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/);
+
+export const translationSubjectSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
+
+export const localeUpdateRequestSchema = z
+  .object({
+    fallback: localeTagSchema.nullable().optional(),
+    enabled: z.boolean().optional(),
+    default: z.boolean().optional(),
+  })
+  .strict();
+
+export type LocaleUpdateRequest = z.infer<typeof localeUpdateRequestSchema>;
+
+export const localeConfigSchema = z
+  .object({
+    tag: localeTagSchema,
+    fallback: localeTagSchema.nullable(),
+    enabled: z.boolean(),
+    default: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type LocaleConfig = z.infer<typeof localeConfigSchema>;
+
+export const localeResponseSchema = z
+  .object({
+    locale: localeConfigSchema,
+  })
+  .strict();
+
+export type LocaleResponse = z.infer<typeof localeResponseSchema>;
+
+export const localeListResponseSchema = z
+  .object({
+    locales: z.array(localeConfigSchema),
+    defaultLocale: localeTagSchema,
+  })
+  .strict();
+
+export type LocaleListResponse = z.infer<typeof localeListResponseSchema>;
+
+export const publicLocaleSchema = z
+  .object({
+    tag: localeTagSchema,
+    fallback: localeTagSchema.nullable(),
+    default: z.boolean(),
+  })
+  .strict();
+
+export const publicLocaleListResponseSchema = z
+  .object({
+    locales: z.array(publicLocaleSchema),
+    defaultLocale: localeTagSchema,
+  })
+  .strict();
+
+export type PublicLocaleListResponse = z.infer<typeof publicLocaleListResponseSchema>;
+
+export const translationSourceUpsertRequestSchema = z
+  .object({
+    fields: z.record(z.string().min(1).max(80), z.unknown()),
+    requiredFields: z.array(z.string().min(1).max(80)).max(50).optional(),
+  })
+  .strict();
+
+export type TranslationSourceUpsertRequest = z.infer<typeof translationSourceUpsertRequestSchema>;
+
+export const translationSourceSchema = z
+  .object({
+    subject: translationSubjectSchema,
+    version: z.number().int().positive(),
+    fields: z.record(z.string(), z.unknown()),
+    requiredFields: z.array(z.string().min(1).max(80)),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type TranslationSource = z.infer<typeof translationSourceSchema>;
+
+export const translationSourceResponseSchema = z
+  .object({
+    source: translationSourceSchema,
+  })
+  .strict();
+
+export type TranslationSourceResponse = z.infer<typeof translationSourceResponseSchema>;
+
+export const translationSourceListResponseSchema = z
+  .object({
+    sources: z.array(translationSourceSchema),
+  })
+  .strict();
+
+export type TranslationSourceListResponse = z.infer<typeof translationSourceListResponseSchema>;
+
+export const translationStateSchema = z.enum(["draft", "approved", "stale"]);
+export type TranslationState = z.infer<typeof translationStateSchema>;
+
+export const translationUpsertRequestSchema = z
+  .object({
+    sourceVersion: z.number().int().positive(),
+    fields: z.record(z.string().min(1).max(80), z.unknown()),
+    path: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+export type TranslationUpsertRequest = z.infer<typeof translationUpsertRequestSchema>;
+
+export const translationSaveResponseSchema = z
+  .object({
+    state: translationStateSchema,
+    conflict: z.boolean(),
+    currentSourceVersion: z.number().int().positive(),
+    path: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export type TranslationSaveResponse = z.infer<typeof translationSaveResponseSchema>;
+
+export const translationApproveRequestSchema = z
+  .object({
+    sourceVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export type TranslationApproveRequest = z.infer<typeof translationApproveRequestSchema>;
+
+export const translationApproveResponseSchema = z
+  .object({
+    state: z.literal("approved"),
+    sourceVersion: z.number().int().positive(),
+    fieldCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type TranslationApproveResponse = z.infer<typeof translationApproveResponseSchema>;
+
+export const translationQueueLocaleSchema = z
+  .object({
+    locale: localeTagSchema,
+    enabled: z.boolean(),
+    state: z.enum(["missing", "draft", "approved", "stale"]),
+    conflict: z.boolean(),
+    sourceVersion: z.number().int().positive().nullable(),
+    path: z.string().min(1).nullable(),
+    values: z.record(z.string(), z.unknown()),
+    counts: z
+      .object({
+        missing: z.number().int().nonnegative(),
+        draft: z.number().int().nonnegative(),
+        stale: z.number().int().nonnegative(),
+        approved: z.number().int().nonnegative(),
+      })
+      .strict(),
+    staleFields: z.array(z.string()),
+    missingRequired: z.array(z.string()),
+  })
+  .strict();
+
+export const translationQueueSubjectSchema = z
+  .object({
+    subject: translationSubjectSchema,
+    version: z.number().int().positive(),
+    requiredFields: z.array(z.string()),
+    fields: z.array(
+      z
+        .object({
+          key: z.string().min(1),
+          required: z.boolean(),
+          value: z.unknown(),
+        })
+        .strict(),
+    ),
+    locales: z.array(translationQueueLocaleSchema),
+  })
+  .strict();
+
+export const translationQueueResponseSchema = z
+  .object({
+    subjects: z.array(translationQueueSubjectSchema),
+  })
+  .strict();
+
+export type TranslationQueueResponse = z.infer<typeof translationQueueResponseSchema>;
+
+export const localizationResolveResponseSchema = z
+  .object({
+    subject: translationSubjectSchema,
+    locale: localeTagSchema,
+    requestedLocale: localeTagSchema,
+    defaultLocale: localeTagSchema,
+    path: z.string().min(1).nullable(),
+    fields: z.record(z.string(), z.unknown()),
+    fallbackFields: z.array(
+      z
+        .object({
+          field: z.string().min(1),
+          fromLocale: localeTagSchema,
+        })
+        .strict(),
+    ),
+    usedFallback: z.boolean(),
+    sourceVersion: z.number().int().positive(),
+  })
+  .strict();
+
+export type LocalizationResolveResponse = z.infer<typeof localizationResolveResponseSchema>;
