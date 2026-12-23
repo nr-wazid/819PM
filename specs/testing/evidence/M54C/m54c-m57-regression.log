@@ -1,0 +1,7 @@
+PASS M57-1 sqlite: stopped worker aged due job, opened scheduled_work incident, public ready status unchanged
+PASS M57-3 sqlite: worker recovery closed same incident with duration 273ms
+PASS M57-2 sqlite: optional email outage left /ready status ready and stale probe read unknown/stale
+PASS M57-1 postgres: stopped worker aged due job, opened scheduled_work incident, public ready status unchanged
+PASS M57-3 postgres: worker recovery closed same incident with duration 440ms
+PASS M57-2 postgres: optional email outage left /ready status ready and stale probe read unknown/stale
+M57 checks passed

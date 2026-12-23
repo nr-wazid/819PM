@@ -1,0 +1,3 @@
+PASS M08.B sqlite: en/fr/ar formatting preserved minor amount USD 12.34 and instant iso/epoch; visitor vs branch zones differed; RTL ar, zero-decimal JPY and branch default zone verified; invalid currency/zone/number/instant/locale rejected
+PASS M08.B postgres: en/fr/ar formatting preserved minor amount USD 12.34 and instant iso/epoch; visitor vs branch zones differed; RTL ar, zero-decimal JPY and branch default zone verified; invalid currency/zone/number/instant/locale rejected
+M08.B checks passed

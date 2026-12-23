@@ -253,6 +253,13 @@
       "when": 1798000351029,
       "tag": "0035_site_access_errors",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798001433184,
+      "tag": "0036_module_sources",
+      "breakpoints": true
     }
   ]
 }

@@ -20,7 +20,11 @@ import {
   outboundDeliveryDispositionSchema,
   outboundDeliveryEnqueueResponseSchema,
   outboundDeliveryRequestSchema,
+  type ThirdPartyCapability,
+  type ThirdPartyModuleIssue,
+  type ThirdPartyModuleManifest,
 } from "@sbp/contracts";
+import type { ExtensionRecord } from "@sbp/database";
 import { z } from "zod";
 
 export const DEVELOPER_CONTRACT_VERSION = "1.0.0";
@@ -360,14 +364,28 @@ export function evaluateExtensionCandidate(input: {
   });
   const routeCount = manifest.routes?.length ?? 0;
   const jobCount = manifest.jobs?.length ?? 0;
-  if (input.trust === "untrusted" && (routeCount > 0 || jobCount > 0)) {
+  const actionCount = manifest.actions?.length ?? 0;
+  const searchCount = manifest.searchRegistrations?.length ?? 0;
+  if (
+    input.trust === "untrusted" &&
+    (routeCount > 0 || jobCount > 0 || actionCount > 0 || searchCount > 0)
+  ) {
+    const field =
+      routeCount > 0
+        ? "manifest.routes"
+        : jobCount > 0
+          ? "manifest.jobs"
+          : actionCount > 0
+            ? "manifest.actions"
+            : "manifest.searchRegistrations";
     issues.push({
       code: "untrusted_executable_claims",
-      field: routeCount > 0 ? "manifest.routes" : "manifest.jobs",
-      message: "Untrusted extensions remain declarative and cannot declare routes or jobs.",
+      field,
+      message:
+        "Untrusted extensions remain declarative and cannot declare routes, jobs, actions or search registrations.",
     });
   }
-  const declarative = routeCount === 0 && jobCount === 0;
+  const declarative = routeCount === 0 && jobCount === 0 && actionCount === 0 && searchCount === 0;
   return extensionPreviewResponseSchema.parse({
     compatible: issues.length === 0,
     issues,
@@ -428,6 +446,143 @@ export function extensionListToResponse(
   return extensionListResponseSchema.parse({
     extensions: extensions.map((extension) => extensionToResponse(extension).extension),
   });
+}
+
+const THIRD_PARTY_CAPABILITY_FIELDS = Object.freeze({
+  route: "routes",
+  action: "actions",
+  search: "searchRegistrations",
+  job: "jobs",
+} as const);
+
+export function thirdPartyModuleCapabilities(
+  manifest: ThirdPartyModuleManifest,
+): ThirdPartyCapability[] {
+  const capabilities: ThirdPartyCapability[] = [];
+  for (const kind of ["route", "action", "search", "job"] as const) {
+    const field = THIRD_PARTY_CAPABILITY_FIELDS[kind];
+    for (const key of manifest.provides[field] ?? []) {
+      capabilities.push({ kind, key });
+    }
+  }
+  return capabilities;
+}
+
+export function validateExtensionModuleManifest(
+  extension: ExtensionRecord | null,
+  manifest: ThirdPartyModuleManifest,
+): {
+  readonly valid: boolean;
+  readonly issues: ThirdPartyModuleIssue[];
+  readonly capabilities: ThirdPartyCapability[];
+} {
+  const issues: ThirdPartyModuleIssue[] = [];
+  const capabilities = thirdPartyModuleCapabilities(manifest);
+  if (!extension) {
+    issues.push({
+      code: "extension_missing",
+      kind: null,
+      key: null,
+      field: "extensionKey",
+      message: "An installed extension manifest is required before module activation.",
+    });
+    return { valid: false, issues, capabilities };
+  }
+  if (extension.key !== manifest.key) {
+    issues.push({
+      code: "extension_key_mismatch",
+      kind: null,
+      key: manifest.key,
+      field: "manifest.key",
+      message: `Module key ${manifest.key} does not match extension ${extension.key}.`,
+    });
+  }
+  if (extension.version !== manifest.version) {
+    issues.push({
+      code: "extension_version_mismatch",
+      kind: null,
+      key: manifest.version,
+      field: "manifest.version",
+      message: `Module version ${manifest.version} does not match installed extension version ${extension.version}.`,
+    });
+  }
+  const parsed = extensionManifestSchema.safeParse(extension.manifest);
+  if (!parsed.success) {
+    issues.push({
+      code: "invalid_extension_manifest",
+      kind: null,
+      key: null,
+      field: "extension.manifest",
+      message: "Installed extension manifest failed schema validation.",
+    });
+    return { valid: false, issues, capabilities };
+  }
+  const extensionManifest = parsed.data;
+  if (extension.trust !== "trusted" && capabilities.length > 0) {
+    issues.push({
+      code: "untrusted_extension_capabilities",
+      kind: null,
+      key: extension.key,
+      field: "trust",
+      message: "Untrusted extensions remain declarative and cannot activate module capabilities.",
+    });
+  }
+  const declared: Record<"route" | "action" | "search" | "job", Set<string>> = {
+    route: new Set(extensionManifest.routes ?? []),
+    action: new Set(extensionManifest.actions ?? []),
+    search: new Set(extensionManifest.searchRegistrations ?? []),
+    job: new Set(extensionManifest.jobs ?? []),
+  };
+  for (const kind of ["route", "action", "search", "job"] as const) {
+    const field = THIRD_PARTY_CAPABILITY_FIELDS[kind];
+    const list = manifest.provides[field] ?? [];
+    const seen = new Set<string>();
+    list.forEach((key, index) => {
+      const issueField = `manifest.provides.${field}[${index}]`;
+      if (seen.has(key)) {
+        issues.push({
+          code: "duplicate_capability",
+          kind,
+          key,
+          field: issueField,
+          message: `Module ${kind} capability ${key} is declared more than once.`,
+        });
+      }
+      seen.add(key);
+      if (!declared[kind].has(key)) {
+        issues.push({
+          code: "undeclared_capability",
+          kind,
+          key,
+          field: issueField,
+          message: `Module ${kind} capability ${key} is not declared by extension ${extension.key}.`,
+        });
+      }
+    });
+  }
+  const seenRequires = new Set<string>();
+  for (const [index, requirement] of manifest.requires.entries()) {
+    if (requirement.key === manifest.key) {
+      issues.push({
+        code: "self_requirement",
+        kind: null,
+        key: requirement.key,
+        field: `manifest.requires[${index}]`,
+        message: "A module cannot require itself.",
+      });
+    }
+    if (seenRequires.has(requirement.key)) {
+      issues.push({
+        code: "duplicate_requirement",
+        kind: null,
+        key: requirement.key,
+        field: `manifest.requires[${index}]`,
+        message: `Requirement ${requirement.key} is duplicated.`,
+      });
+    }
+    seenRequires.add(requirement.key);
+  }
+  return { valid: issues.length === 0, issues, capabilities };
 }
 
 const SENSITIVE_TRACE_KEY =

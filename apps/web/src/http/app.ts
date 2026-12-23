@@ -265,6 +265,10 @@ import {
   templatePreviewResponseSchema,
   templateVersionCreateRequestSchema,
   templateVersionResponseSchema,
+  thirdPartyModuleManifestSchema,
+  thirdPartyModuleRegistrationRequestSchema,
+  thirdPartyModuleResponseSchema,
+  thirdPartyModuleValidationResponseSchema,
   translationApproveRequestSchema,
   translationApproveResponseSchema,
   translationQueueResponseSchema,
@@ -390,6 +394,7 @@ import {
   extensionListToResponse,
   extensionToResponse,
   redactTraceRecord,
+  validateExtensionModuleManifest,
 } from "../developer";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
@@ -3120,6 +3125,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           dependants,
           blockedBy,
           liveActions,
+          source: record.source,
+          extensionKey: record.extensionKey,
         };
       });
       return c.json(
@@ -3131,6 +3138,248 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/modules/third-party/validate", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = thirdPartyModuleRegistrationRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide extensionKey and a third-party module manifest with declared capabilities.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "modules.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const extension = await tx.developer.getExtension(parsed.data.extensionKey);
+        const validation = validateExtensionModuleManifest(extension, parsed.data.manifest);
+        return { kind: "ok" as const, validation };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage modules.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        thirdPartyModuleValidationResponseSchema.parse({
+          valid: result.validation.valid,
+          extensionKey: parsed.data.extensionKey,
+          issues: result.validation.issues,
+          capabilities: result.validation.capabilities,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/modules/third-party", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = thirdPartyModuleRegistrationRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide extensionKey and a third-party module manifest with declared capabilities.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "modules.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const extension = await tx.developer.getExtension(parsed.data.extensionKey);
+        const validation = validateExtensionModuleManifest(extension, parsed.data.manifest);
+        if (!validation.valid) {
+          return { kind: "invalid" as const, validation };
+        }
+        const existing = await tx.modules.list();
+        if (existing.some((record) => record.key === parsed.data.manifest.key)) {
+          return { kind: "exists" as const };
+        }
+        const saved = await tx.modules.registerManifest({
+          key: parsed.data.manifest.key,
+          version: parsed.data.manifest.version,
+          requires: parsed.data.manifest.requires,
+          provides: parsed.data.manifest.provides,
+          configSchema: parsed.data.manifest.configSchema ?? {},
+          extensionKey: parsed.data.extensionKey,
+          at,
+        });
+        if (!saved) return { kind: "exists" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "module.manifest_registered",
+          targetKey: `module:${saved.key}`,
+          outcome: "success",
+          change: {
+            key: saved.key,
+            version: saved.version,
+            extensionKey: parsed.data.extensionKey,
+            requiresCount: parsed.data.manifest.requires.length,
+            capabilityCount: validation.capabilities.length,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "module",
+          aggregateId: saved.key,
+          streamSequence: 1,
+          eventType: "module.manifest_registered",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            key: saved.key,
+            version: saved.version,
+            extensionKey: parsed.data.extensionKey,
+            capabilityCount: validation.capabilities.length,
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          response: {
+            module: {
+              key: saved.key,
+              version: saved.version,
+              state: saved.activation.state,
+              generation: saved.activation.generation,
+              requires: parsed.data.manifest.requires,
+              provides: parsed.data.manifest.provides,
+              capabilities: validation.capabilities,
+            },
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage modules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "exists") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MODULE_ALREADY_EXISTS",
+          "A module with that key already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid") {
+        const issues = result.validation.issues;
+        const code = issues.some((issue) => issue.code === "extension_missing")
+          ? "EXTENSION_NOT_FOUND"
+          : issues.some((issue) => issue.code === "undeclared_capability")
+            ? "UNDECLARED_CAPABILITY"
+            : "EXTENSION_INCOMPATIBLE";
+        const message = issues
+          .map((issue) => issue.message)
+          .join("; ")
+          .slice(0, 500);
+        const { traceId: errorTrace, body } = errorBody(code, message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, code === "EXTENSION_NOT_FOUND" ? 404 : 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(thirdPartyModuleResponseSchema.parse(result.response), 201);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -3196,6 +3445,47 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           expectedGeneration: parsed.data.generation,
           at,
           livePublishedActions,
+          validateModule: async (record) => {
+            if (record.source !== "third-party") return { ok: true as const };
+            const extensionKey = record.extensionKey ?? record.key;
+            const extension = await tx.developer.getExtension(extensionKey);
+            const manifestParsed = thirdPartyModuleManifestSchema.safeParse({
+              key: record.key,
+              version: record.version,
+              requires: record.requires.map((req) => ({ key: req.key, version: req.version })),
+              provides: record.provides,
+              ...(Object.keys(record.configSchema).length > 0
+                ? { configSchema: record.configSchema }
+                : {}),
+            });
+            if (!manifestParsed.success) {
+              return {
+                ok: false as const,
+                code: "UNDECLARED_CAPABILITY",
+                message: "Third-party module manifest failed M60 validation.",
+                issues: [],
+              };
+            }
+            const validation = validateExtensionModuleManifest(extension, manifestParsed.data);
+            if (validation.valid) return { ok: true as const };
+            const undeclared = validation.issues.filter(
+              (issue) => issue.code === "undeclared_capability",
+            );
+            const code = !extension
+              ? "EXTENSION_NOT_FOUND"
+              : undeclared.length > 0
+                ? "UNDECLARED_CAPABILITY"
+                : "EXTENSION_INCOMPATIBLE";
+            return {
+              ok: false as const,
+              code,
+              message: validation.issues
+                .map((issue) => issue.message)
+                .join("; ")
+                .slice(0, 500),
+              issues: validation.issues.map((issue) => ({ ...issue })),
+            };
+          },
         });
         if (outcome.status !== "ok") return { kind: "outcome" as const, outcome };
         for (const changed of outcome.changed) {
@@ -3284,6 +3574,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             "MODULE_IN_USE",
             `Published actions prevent disabling ${key}: ${listed}${extra}.`.slice(0, 500),
             409,
+          );
+        }
+        if (outcome.status === "validation_failed") {
+          return respond(
+            outcome.code,
+            outcome.message,
+            outcome.code === "EXTENSION_NOT_FOUND" ? 404 : 409,
           );
         }
         if (outcome.status === "route_conflict")

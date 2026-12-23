@@ -45,6 +45,11 @@ function mapRecord(row: Record<string, unknown>): ModuleRecord {
     requires: Array.isArray(requires) ? requires : [],
     provides: toJson<Record<string, unknown>>(row.provides),
     configSchema: toJson<Record<string, unknown>>(row.config_schema),
+    source: String(row.source) === "third-party" ? "third-party" : "builtin",
+    extensionKey:
+      row.extension_key === null || row.extension_key === undefined
+        ? null
+        : String(row.extension_key),
     activation: {
       key: String(row.key),
       state: String(row.state) as ModuleState,
@@ -85,6 +90,7 @@ export function createModuleOperations(dialect: DatabaseDialect, session: Module
     const lockClause = dialect === "postgres" && lock ? sql` FOR UPDATE` : sql``;
     const rows = await session.all<Record<string, unknown>>(sql`
       SELECT m.key, m.version, m.requires, m.provides, m.config_schema,
+             m.source, m.extension_key,
              a.state, a.config, a.generation, a.updated_at, a.revision
       FROM manifest m
       JOIN activation a ON a.key = m.key
@@ -118,6 +124,34 @@ export function createModuleOperations(dialect: DatabaseDialect, session: Module
     },
     async registeredSearch(): Promise<readonly string[]> {
       return computeSearchRegistrations(await readAll(false));
+    },
+
+    async registerManifest(input: {
+      key: string;
+      version: string;
+      requires: readonly ModuleRequirement[];
+      provides: Readonly<Record<string, unknown>>;
+      configSchema: Readonly<Record<string, unknown>>;
+      extensionKey: string;
+      at: number;
+    }): Promise<ModuleRecord | null> {
+      const existing = await readAll(true);
+      if (existing.some((record) => record.key === input.key)) return null;
+      await session.run(sql`
+        INSERT INTO manifest (
+          key, version, requires, provides, config_schema, source, extension_key
+        ) VALUES (
+          ${input.key}, ${input.version}, ${jsonValue(dialect, input.requires)},
+          ${jsonValue(dialect, input.provides)}, ${jsonValue(dialect, input.configSchema)},
+          'third-party', ${input.extensionKey}
+        )
+      `);
+      await session.run(sql`
+        INSERT INTO activation (key, state, config, generation, updated_at, revision)
+        VALUES (${input.key}, 'inactive', ${jsonValue(dialect, {})}, 1, ${input.at}, 1)
+      `);
+      const records = await readAll(false);
+      return records.find((record) => record.key === input.key) ?? null;
     },
 
     async applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome> {
@@ -207,6 +241,22 @@ export function createModuleOperations(dialect: DatabaseDialect, session: Module
               return { status: "route_conflict", route, module: owner };
             }
             plannedRoutes.set(route, modKey);
+          }
+        }
+
+        if (input.validateModule) {
+          for (const modKey of order) {
+            const record = byKey.get(modKey);
+            if (!record) continue;
+            const validation = await input.validateModule(record);
+            if (!validation.ok) {
+              return {
+                status: "validation_failed",
+                code: validation.code,
+                message: validation.message,
+                issues: validation.issues ?? [],
+              };
+            }
           }
         }
 

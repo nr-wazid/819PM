@@ -132,6 +132,8 @@ export interface ModuleManifestRecord {
   readonly requires: readonly ModuleRequirement[];
   readonly provides: Readonly<Record<string, unknown>>;
   readonly configSchema: Readonly<Record<string, unknown>>;
+  readonly source: "builtin" | "third-party";
+  readonly extensionKey: string | null;
 }
 
 export interface ModuleActivationRecord {
@@ -171,6 +173,15 @@ export interface ModuleTransitionInput {
   readonly expectedGeneration: number;
   readonly at: number;
   readonly livePublishedActions?: readonly SitePublishedActionRecord[];
+  readonly validateModule?: (manifest: ModuleManifestRecord) => Promise<
+    | { readonly ok: true }
+    | {
+        readonly ok: false;
+        readonly code: string;
+        readonly message: string;
+        readonly issues?: readonly Record<string, unknown>[];
+      }
+  >;
 }
 
 export type ModuleTransitionOutcome =
@@ -195,6 +206,12 @@ export type ModuleTransitionOutcome =
   | { readonly status: "dependency_cycle"; readonly path: string }
   | { readonly status: "dependants_active"; readonly blockers: readonly string[] }
   | { readonly status: "live_actions"; readonly actions: readonly ModuleLiveActionBlocker[] }
+  | {
+      readonly status: "validation_failed";
+      readonly code: string;
+      readonly message: string;
+      readonly issues: readonly Record<string, unknown>[];
+    }
   | { readonly status: "route_conflict"; readonly route: string; readonly module: string }
   | { readonly status: "invalid_transition"; readonly message: string };
 
@@ -2372,6 +2389,15 @@ export interface UnitOfWorkContext {
     getActivation(key: string): Promise<ModuleActivationRecord | null>;
     registeredRoutes(): Promise<readonly string[]>;
     registeredSearch(): Promise<readonly string[]>;
+    registerManifest(input: {
+      key: string;
+      version: string;
+      requires: readonly ModuleRequirement[];
+      provides: Readonly<Record<string, unknown>>;
+      configSchema: Readonly<Record<string, unknown>>;
+      extensionKey: string;
+      at: number;
+    }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
   };

@@ -2085,22 +2085,36 @@ export const localPath = sqliteTable(
   (table) => [uniqueIndex("local_path_locale_path_uq").on(table.locale, table.path)],
 );
 
-export const moduleManifest = sqliteTable("manifest", {
-  key: text("key").primaryKey(),
-  version: text("version").notNull(),
-  requires: text("requires", { mode: "json" })
-    .$type<{ key: string; version: string }[]>()
-    .notNull()
-    .default(sql`'[]'`),
-  provides: text("provides", { mode: "json" })
-    .$type<Record<string, unknown>>()
-    .notNull()
-    .default(sql`'{}'`),
-  configSchema: text("config_schema", { mode: "json" })
-    .$type<Record<string, unknown>>()
-    .notNull()
-    .default(sql`'{}'`),
-});
+export const moduleManifest = sqliteTable(
+  "manifest",
+  {
+    key: text("key").primaryKey(),
+    version: text("version").notNull(),
+    requires: text("requires", { mode: "json" })
+      .$type<{ key: string; version: string }[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    provides: text("provides", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    configSchema: text("config_schema", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    source: text("source").notNull().default("builtin"),
+    extensionKey: text("extension_key"),
+  },
+  () => [
+    check("module_manifest_source_check", sql.raw("source in ('builtin', 'third-party')")),
+    check(
+      "module_manifest_extension_check",
+      sql.raw(
+        "(source = 'builtin' and extension_key is null) or (source = 'third-party' and extension_key is not null)",
+      ),
+    ),
+  ],
+);
 
 export const moduleActivation = sqliteTable(
   "activation",

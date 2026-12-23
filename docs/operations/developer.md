@@ -38,3 +38,9 @@ Unknown traces return `404 TRACE_NOT_FOUND`. Webhook delivery enqueue records th
 ## UI
 
 `/admin/developer` (linked from `/` and `/account`) shows the contract-versioned explorer with marked examples, a trace inspector, installed extensions and a manifest preview/confirm-install flow with explicit intent + generated idempotency key. SSR/API/DB checks are local; browser interaction, full M60.B scoped-key/subscription/retry management, M60.C SDK/component publication and independent verification remain open.
+
+## Extension capabilities and M60 validation (M54.C)
+
+Extension manifests may declare optional `actions` and `searchRegistrations` in addition to `routes` and `jobs` (validated identifiers). Trusted extensions use those declarations as an explicit capability allowlist for M54 third-party modules. Untrusted extensions may not declare executable routes, jobs, actions or search registrations (`EXTENSION_INCOMPATIBLE` at install).
+
+Shared `validateExtensionModuleManifest(extension, manifest)` in `apps/web/src/developer.ts` checks extension presence, key/version equality with the installed extension, manifest schema validity, trusted-only module capabilities, duplicate capabilities/requirements, self-requires, and that every module-provided route/action/search registration/job is explicitly declared by the extension. M54 uses this for `POST /api/v1/modules/third-party/validate`, `POST /api/v1/modules/third-party` and activation validation (including dependencies auto-activated in the same transition).

@@ -2085,19 +2085,36 @@ export const localPath = pgTable(
   (table) => [uniqueIndex("local_path_locale_path_uq").on(table.locale, table.path)],
 );
 
-export const moduleManifest = pgTable("manifest", {
-  key: text("key").primaryKey(),
-  version: text("version").notNull(),
-  requires: jsonb("requires")
-    .$type<{ key: string; version: string }[]>()
-    .notNull()
-    .default(sql`'[]'::jsonb`),
-  provides: jsonb("provides").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
-  configSchema: jsonb("config_schema")
-    .$type<Record<string, unknown>>()
-    .notNull()
-    .default(sql`'{}'::jsonb`),
-});
+export const moduleManifest = pgTable(
+  "manifest",
+  {
+    key: text("key").primaryKey(),
+    version: text("version").notNull(),
+    requires: jsonb("requires")
+      .$type<{ key: string; version: string }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    provides: jsonb("provides")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    configSchema: jsonb("config_schema")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    source: text("source").notNull().default("builtin"),
+    extensionKey: text("extension_key"),
+  },
+  () => [
+    check("module_manifest_source_check", sql.raw("source in ('builtin', 'third-party')")),
+    check(
+      "module_manifest_extension_check",
+      sql.raw(
+        "(source = 'builtin' and extension_key is null) or (source = 'third-party' and extension_key is not null)",
+      ),
+    ),
+  ],
+);
 
 export const moduleActivation = pgTable(
   "activation",

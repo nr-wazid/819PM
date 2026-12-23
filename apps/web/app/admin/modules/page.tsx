@@ -25,6 +25,8 @@ interface ModuleSummary {
   dependants: string[];
   blockedBy: string[];
   liveActions: ModuleLiveAction[];
+  source: "builtin" | "third-party";
+  extensionKey: string | null;
 }
 
 interface ModuleListResponse {
@@ -180,7 +182,9 @@ export default function ModulesPage() {
           {modules.map((module) => (
             <li key={module.key}>
               <strong>{module.key}</strong> v{module.version} —{" "}
-              <strong>{module.activation.state}</strong> · generation {module.activation.generation}
+              <strong>{module.activation.state}</strong> · generation {module.activation.generation}{" "}
+              · source {module.source}
+              {module.extensionKey ? ` (${module.extensionKey})` : ""}
               <div>Dependencies: {module.dependencies.join(", ") || "none"}</div>
               <div>Dependants: {module.dependants.join(", ") || "none"}</div>
               {module.blockedBy.length > 0 ? (

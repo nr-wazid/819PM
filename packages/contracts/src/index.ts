@@ -51,6 +51,9 @@ export const apiErrorCodeSchema = z.enum([
   "DEPENDENCY_CYCLE",
   "DEPENDANTS_ACTIVE",
   "MODULE_IN_USE",
+  "MODULE_ALREADY_EXISTS",
+  "UNDECLARED_CAPABILITY",
+  "EXTENSION_NOT_FOUND",
   "IDEMPOTENCY_CONFLICT",
   "DEVELOPER_CLIENT_NOT_FOUND",
   "DEVELOPER_CLIENT_NAME_CONFLICT",
@@ -489,6 +492,8 @@ export const moduleSummarySchema = z
     dependants: z.array(z.string()),
     blockedBy: z.array(z.string()),
     liveActions: z.array(moduleLiveActionSchema),
+    source: z.enum(["builtin", "third-party"]),
+    extensionKey: z.string().min(1).nullable(),
   })
   .strict();
 
@@ -3983,6 +3988,24 @@ export const extensionManifestSchema = z
     permissions: z.array(z.string().trim().min(1).max(80)).max(30),
     routes: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
     jobs: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+    actions: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^[a-z0-9][a-z0-9_.:-]*$/),
+      )
+      .max(20)
+      .optional(),
+    searchRegistrations: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^[a-z0-9][a-z0-9_.:-]*$/),
+      )
+      .max(20)
+      .optional(),
   })
   .strict();
 export type ExtensionManifest = z.infer<typeof extensionManifestSchema>;
@@ -4313,3 +4336,105 @@ export const siteRefreshResponseSchema = z
   })
   .strict();
 export type SiteRefreshResponse = z.infer<typeof siteRefreshResponseSchema>;
+
+export const thirdPartyCapabilityKindSchema = z.enum(["route", "action", "search", "job"]);
+export type ThirdPartyCapabilityKind = z.infer<typeof thirdPartyCapabilityKindSchema>;
+
+export const thirdPartyCapabilitySchema = z
+  .object({
+    kind: thirdPartyCapabilityKindSchema,
+    key: z.string().min(1),
+  })
+  .strict();
+export type ThirdPartyCapability = z.infer<typeof thirdPartyCapabilitySchema>;
+
+export const thirdPartyModuleProvidesSchema = z
+  .object({
+    routes: z
+      .array(z.string().regex(/^\/[a-z0-9][a-z0-9/_:.-]*$/))
+      .max(50)
+      .optional(),
+    actions: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+    searchRegistrations: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+    jobs: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+  })
+  .strict();
+export type ThirdPartyModuleProvides = z.infer<typeof thirdPartyModuleProvidesSchema>;
+
+export const thirdPartyModuleManifestSchema = z
+  .object({
+    key: z
+      .string()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9_-]*$/),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    requires: z.array(moduleRequirementSchema).max(30),
+    provides: thirdPartyModuleProvidesSchema,
+    configSchema: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type ThirdPartyModuleManifest = z.infer<typeof thirdPartyModuleManifestSchema>;
+
+export const thirdPartyModuleRegistrationRequestSchema = z
+  .object({
+    extensionKey: z
+      .string()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9_-]*$/),
+    manifest: thirdPartyModuleManifestSchema,
+  })
+  .strict();
+export type ThirdPartyModuleRegistrationRequest = z.infer<
+  typeof thirdPartyModuleRegistrationRequestSchema
+>;
+
+export const thirdPartyModuleIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    kind: thirdPartyCapabilityKindSchema.nullable(),
+    key: z.string().nullable(),
+    field: z.string().nullable(),
+    message: z.string().min(1).max(500),
+  })
+  .strict();
+export type ThirdPartyModuleIssue = z.infer<typeof thirdPartyModuleIssueSchema>;
+
+export const thirdPartyModuleValidationResponseSchema = z
+  .object({
+    valid: z.boolean(),
+    extensionKey: z.string().min(1),
+    issues: z.array(thirdPartyModuleIssueSchema),
+    capabilities: z.array(thirdPartyCapabilitySchema),
+  })
+  .strict();
+export type ThirdPartyModuleValidationResponse = z.infer<
+  typeof thirdPartyModuleValidationResponseSchema
+>;
+
+export const thirdPartyModuleResponseSchema = z
+  .object({
+    module: z
+      .object({
+        key: z.string().min(1),
+        version: z.string().min(1),
+        state: z.enum(["inactive", "active", "failed"]),
+        generation: z.number().int().positive(),
+        requires: z.array(moduleRequirementSchema),
+        provides: thirdPartyModuleProvidesSchema,
+        capabilities: z.array(thirdPartyCapabilitySchema),
+      })
+      .strict(),
+  })
+  .strict();
+export type ThirdPartyModuleResponse = z.infer<typeof thirdPartyModuleResponseSchema>;
