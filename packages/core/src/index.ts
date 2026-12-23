@@ -114,6 +114,20 @@ export {
   type ScheduleRule,
 } from "./schedule";
 export {
+  buildPublicSearchProjection,
+  buildSearchSnippet,
+  buildStaffSearchProjection,
+  matchedSearchTerms,
+  SEARCH_STAFF_DESTINATIONS,
+  type SearchProjectionSource,
+  type SearchStaffDestination,
+  type SearchTreeDocument,
+  scoreSearchProjection,
+  studioRootTitle,
+  studioTreeSearchText,
+  tokenizeSearchQuery,
+} from "./search";
+export {
   decryptSecret,
   type EncryptedSecret,
   encryptSecret,

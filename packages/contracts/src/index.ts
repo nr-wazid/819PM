@@ -2725,3 +2725,68 @@ export const seoDiagnosticsResponseSchema = z
   })
   .strict();
 export type SeoDiagnosticsResponse = z.infer<typeof seoDiagnosticsResponseSchema>;
+
+export const searchScopeSchema = z.enum(["public", "staff"]);
+export type SearchScope = z.infer<typeof searchScopeSchema>;
+
+export const searchItemSchema = z
+  .object({
+    subject: z.string().min(1).max(160),
+    audience: searchScopeSchema,
+    locale: localeTagSchema,
+    path: z.string().min(1).max(500),
+    title: z.string().min(1).max(300),
+    snippet: z.string().max(500),
+    matchedTerms: z.array(z.string().min(1).max(80)).max(20),
+  })
+  .strict();
+export type SearchItem = z.infer<typeof searchItemSchema>;
+
+export const searchAlternativeSchema = z
+  .object({
+    label: z.string().min(1).max(200),
+    path: z.string().min(1).max(500),
+    kind: z.enum(["page", "destination"]),
+  })
+  .strict();
+
+export const searchResponseSchema = z
+  .object({
+    items: z.array(searchItemSchema),
+    next: z.string().min(1).nullable(),
+    suggestions: z.array(z.string().min(1).max(200)),
+    alternatives: z.array(searchAlternativeSchema),
+  })
+  .strict();
+export type SearchResponse = z.infer<typeof searchResponseSchema>;
+
+export const searchReindexRequestSchema = z
+  .object({ audience: z.enum(["public", "staff", "all"]).optional() })
+  .strict();
+
+export const searchReindexResponseSchema = z
+  .object({
+    jobId: z.string().min(1),
+    audience: z.enum(["public", "staff", "all"]),
+    queued: z.literal(true),
+  })
+  .strict();
+
+export const searchRefreshRequestSchema = z
+  .object({
+    audience: z.enum(["public", "staff"]).optional(),
+    subject: z.string().min(1).max(160),
+    locale: localeTagSchema,
+  })
+  .strict();
+
+export const searchRefreshResponseSchema = z.object({ jobId: z.string().min(1) }).strict();
+
+export const searchClickRequestSchema = z
+  .object({
+    termKey: z.string().regex(/^t:[0-9a-f]{16}$/),
+    scope: searchScopeSchema,
+  })
+  .strict();
+
+export const searchClickResponseSchema = z.object({ recorded: z.literal(true) }).strict();

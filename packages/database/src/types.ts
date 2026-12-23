@@ -603,6 +603,23 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type SearchAudience = "public" | "staff";
+
+export interface SearchIndexStateRecord {
+  readonly audience: SearchAudience;
+  readonly activeGeneration: number;
+  readonly updatedAt: number;
+}
+
+export interface SearchRowRecord {
+  readonly audience: SearchAudience;
+  readonly subject: string;
+  readonly locale: string;
+  readonly generation: number;
+  readonly projection: Record<string, unknown>;
+  readonly updatedAt: number;
+}
+
 export type SeoScanResult =
   "ok" | "broken_internal" | "redirected" | "private" | "expired" | "unreachable";
 
@@ -1371,6 +1388,47 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly search: {
+    getIndexState(audience: SearchAudience): Promise<SearchIndexStateRecord>;
+    ensureActiveGeneration(input: { audience: SearchAudience; at: number }): Promise<number>;
+    listRows(input: {
+      audience: SearchAudience;
+      generation: number;
+      locale: string;
+    }): Promise<readonly SearchRowRecord[]>;
+    replaceGeneration(input: {
+      audience: SearchAudience;
+      generation: number;
+      rows: readonly {
+        readonly subject: string;
+        readonly locale: string;
+        readonly projection: Record<string, unknown>;
+      }[];
+      at: number;
+    }): Promise<{ previousGeneration: number; activeGeneration: number }>;
+    upsertRow(input: {
+      audience: SearchAudience;
+      subject: string;
+      locale: string;
+      generation: number;
+      projection: Record<string, unknown>;
+      at: number;
+    }): Promise<void>;
+    deleteRow(input: {
+      audience: SearchAudience;
+      subject: string;
+      locale: string;
+      generation: number;
+    }): Promise<void>;
+    incrementMetric(input: {
+      day: string;
+      termKey: string;
+      scope: SearchAudience;
+      resultsDelta: number;
+      clicksDelta: number;
+      at: number;
+    }): Promise<void>;
   };
   readonly seo: {
     getMeta(subject: string, locale: string): Promise<SeoMetaRecord | null>;

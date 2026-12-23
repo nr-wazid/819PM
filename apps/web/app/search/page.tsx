@@ -1,0 +1,239 @@
+"use client";
+
+import { type ReactNode, useState } from "react";
+
+interface SearchItem {
+  subject: string;
+  audience: "public" | "staff";
+  locale: string;
+  path: string;
+  title: string;
+  snippet: string;
+  matchedTerms: string[];
+}
+
+interface SearchAlternative {
+  label: string;
+  path: string;
+  kind: "page" | "destination";
+}
+
+interface SearchResult {
+  items: SearchItem[];
+  next: string | null;
+  suggestions: string[];
+  alternatives: SearchAlternative[];
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function HighlightedText({ text, terms }: { text: string; terms: readonly string[] }) {
+  const valid = terms.filter((term) => term.length > 0);
+  if (valid.length === 0) return <>{text}</>;
+  const pattern = new RegExp(`(${valid.map(escapeRegExp).join("|")})`, "gi");
+  const parts = text.split(pattern);
+  const seen = new Map<string, number>();
+  const nodes: ReactNode[] = [];
+  for (const part of parts) {
+    const occurrence = (seen.get(part) ?? 0) + 1;
+    seen.set(part, occurrence);
+    const key = `part-${part}-${occurrence}`;
+    nodes.push(
+      valid.some((term) => term.toLowerCase() === part.toLowerCase()) ? (
+        <mark key={key}>{part}</mark>
+      ) : (
+        <span key={key}>{part}</span>
+      ),
+    );
+  }
+  return <>{nodes}</>;
+}
+
+export default function SearchPage() {
+  const [queryText, setQueryText] = useState("");
+  const [locale, setLocale] = useState("en");
+  const [scope, setScope] = useState<"public" | "staff">("public");
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [submittedTerms, setSubmittedTerms] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function runSearch(cursor?: string) {
+    if (busy) return;
+    if (queryText.trim().length === 0) {
+      setError("Enter a search term.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({
+        q: queryText.trim(),
+        locale: locale.trim(),
+        scope,
+        limit: "10",
+      });
+      if (cursor) params.set("cursor", cursor);
+      const response = await fetch(`/api/v1/search?${params.toString()}`, {
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Search could not be completed.");
+        return;
+      }
+      const data = (await response.json()) as SearchResult;
+      const terms = queryText
+        .trim()
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter((term) => term.length > 0);
+      setSubmittedTerms(terms);
+      if (cursor) {
+        setResult((current) =>
+          current ? { ...data, items: [...current.items, ...data.items] } : data,
+        );
+      } else {
+        setResult(data);
+      }
+    } catch {
+      setError("Search could not be completed. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function clearSearch() {
+    setQueryText("");
+    setResult(null);
+    setSubmittedTerms([]);
+    setError("");
+  }
+
+  const activeTerms = result
+    ? [...new Set([...submittedTerms, ...result.items.flatMap((item) => item.matchedTerms)])]
+    : [];
+
+  return (
+    <>
+      <h1>Search</h1>
+      <p>
+        Scoped filters, highlighted accessible snippets and zero-result alternatives.{" "}
+        <a href="/">Back to home</a> · <a href="/account">Account</a>
+      </p>
+      <p>
+        Edits and publications are indexed in the background; recently published changes may take a
+        moment to appear in search results.
+      </p>
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void runSearch();
+        }}
+      >
+        <label htmlFor="search-q">Search term</label>
+        <input
+          id="search-q"
+          type="search"
+          value={queryText}
+          onChange={(event) => setQueryText(event.target.value)}
+        />
+        <label htmlFor="search-locale">Locale</label>
+        <input
+          id="search-locale"
+          type="text"
+          value={locale}
+          onChange={(event) => setLocale(event.target.value)}
+        />
+        <label htmlFor="search-scope">Scope</label>
+        <select
+          id="search-scope"
+          value={scope}
+          onChange={(event) => setScope(event.target.value === "staff" ? "staff" : "public")}
+        >
+          <option value="public">Public published pages</option>
+          <option value="staff">Staff administration destinations</option>
+        </select>{" "}
+        <button type="submit" disabled={busy}>
+          Search
+        </button>{" "}
+        <button type="button" className="secondary" onClick={clearSearch}>
+          Clear
+        </button>
+      </form>
+
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {result ? (
+        <section aria-labelledby="results-heading">
+          <h2 id="results-heading">Results</h2>
+          {result.items.length === 0 ? (
+            <div role="status">
+              <p>
+                No results found for “{queryText}” in {scope} scope ({locale}).
+              </p>
+              {result.suggestions.length > 0 ? (
+                <div>
+                  <p>Try one of these permitted suggestions:</p>
+                  <ul>
+                    {result.suggestions.map((suggestion) => (
+                      <li key={suggestion}>{suggestion}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {result.alternatives.length > 0 ? (
+                <div>
+                  <p>Available alternatives:</p>
+                  <ul>
+                    {result.alternatives.map((alternative) => (
+                      <li key={`${alternative.kind}-${alternative.path}`}>
+                        <a href={alternative.path}>{alternative.label}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <ul>
+              {result.items.map((item) => (
+                <li key={`${item.audience}-${item.locale}-${item.subject}-${item.path}`}>
+                  <article>
+                    <h3>
+                      <a href={item.path}>
+                        <HighlightedText text={item.title} terms={activeTerms} />
+                      </a>
+                    </h3>
+                    <p>
+                      {item.path} · {item.locale} · {item.audience}
+                    </p>
+                    <p>
+                      <HighlightedText text={item.snippet} terms={activeTerms} />
+                    </p>
+                  </article>
+                </li>
+              ))}
+            </ul>
+          )}
+          {result.next ? (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void runSearch(result.next ?? undefined)}
+            >
+              Load more results
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+    </>
+  );
+}
