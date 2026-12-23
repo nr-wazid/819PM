@@ -3,7 +3,9 @@ import { type SQL, sql } from "drizzle-orm";
 import type {
   BusinessRecord,
   DatabaseDialect,
+  DepartmentCreateOutcome,
   DepartmentRecord,
+  DepartmentUpdateOutcome,
   LocationHoursConfig,
   LocationRecord,
 } from "./types";
@@ -49,6 +51,7 @@ function mapLocation(row: Record<string, unknown>): LocationRecord {
     name: String(row.name),
     address: toJson<Record<string, unknown>>(row.address),
     zone: String(row.zone),
+    contact: toJson<Record<string, unknown>>(row.contact),
     active: Boolean(row.active),
     hoursVersion: toNumber(row.hours_version, "hours_version"),
     createdAt: toNumber(row.created_at, "created_at"),
@@ -56,7 +59,23 @@ function mapLocation(row: Record<string, unknown>): LocationRecord {
     revision: toNumber(row.revision, "revision"),
   };
 }
-const LOCATION_COLUMNS = sql`id, name, address, zone, active, hours_version, created_at, updated_at, revision`;
+function mapDepartment(row: Record<string, unknown>): DepartmentRecord {
+  return {
+    id: String(row.id),
+    locationId: String(row.location_id),
+    name: String(row.name),
+    contact: toJson<Record<string, unknown>>(row.contact),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function isUniqueViolation(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /unique constraint failed|duplicate key|UNIQUE constraint/i.test(message);
+}
+const LOCATION_COLUMNS = sql`id, name, address, zone, contact, active, hours_version, created_at, updated_at, revision`;
+const DEPARTMENT_COLUMNS = sql`id, location_id, name, contact, created_at, updated_at, revision`;
 
 export function createBusinessOperations(dialect: DatabaseDialect, session: BusinessSession) {
   const getBusiness = async (): Promise<BusinessRecord | null> => {
@@ -71,6 +90,12 @@ export function createBusinessOperations(dialect: DatabaseDialect, session: Busi
       SELECT ${LOCATION_COLUMNS} FROM location WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapLocation(rows[0]) : null;
+  };
+  const getDepartment = async (id: string): Promise<DepartmentRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${DEPARTMENT_COLUMNS} FROM department WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapDepartment(rows[0]) : null;
   };
   return {
     getBusiness,
@@ -115,14 +140,16 @@ export function createBusinessOperations(dialect: DatabaseDialect, session: Busi
       name: string;
       address: Record<string, unknown>;
       zone: string;
+      contact?: Record<string, unknown>;
       active?: boolean;
       at: number;
     }): Promise<LocationRecord> {
       const id = input.id ?? newId();
       await session.run(sql`
-        INSERT INTO location (id, name, address, zone, active, hours_version, created_at, updated_at, revision)
+        INSERT INTO location (id, name, address, zone, contact, active, hours_version, created_at, updated_at, revision)
         VALUES (
           ${id}, ${input.name}, ${jsonValue(dialect, input.address)}, ${input.zone},
+          ${jsonValue(dialect, input.contact ?? {})},
           ${boolValue(dialect, input.active ?? true)}, 0, ${input.at}, ${input.at}, 1
         )
       `);
@@ -135,6 +162,7 @@ export function createBusinessOperations(dialect: DatabaseDialect, session: Busi
       input: {
         name?: string;
         address?: Record<string, unknown>;
+        contact?: Record<string, unknown>;
         active?: boolean;
         at: number;
       },
@@ -145,6 +173,7 @@ export function createBusinessOperations(dialect: DatabaseDialect, session: Busi
         UPDATE location
         SET name = ${input.name ?? existing.name},
             address = ${jsonValue(dialect, input.address ?? existing.address)},
+            contact = ${jsonValue(dialect, input.contact ?? existing.contact)},
             active = ${boolValue(dialect, input.active ?? existing.active)},
             updated_at = ${input.at}, revision = revision + 1
         WHERE id = ${id}
@@ -153,16 +182,82 @@ export function createBusinessOperations(dialect: DatabaseDialect, session: Busi
     },
     async listDepartments(locationId: string): Promise<readonly DepartmentRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
-        SELECT id, location_id, name, created_at FROM department
+        SELECT ${DEPARTMENT_COLUMNS} FROM department
         WHERE location_id = ${locationId}
         ORDER BY name ASC, id ASC
       `);
-      return rows.map((row) => ({
-        id: String(row.id),
-        locationId: String(row.location_id),
-        name: String(row.name),
-        createdAt: toNumber(row.created_at, "created_at"),
-      }));
+      return rows.map(mapDepartment);
+    },
+    getDepartment,
+    async createDepartment(input: {
+      locationId: string;
+      name: string;
+      contact?: Record<string, unknown>;
+      at: number;
+    }): Promise<DepartmentCreateOutcome> {
+      const location = await getLocation(input.locationId);
+      if (!location) return { status: "location_missing" };
+      if (!location.active) return { status: "location_archived" };
+      const duplicate = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM department
+        WHERE location_id = ${input.locationId} AND name = ${input.name}
+        LIMIT 1
+      `);
+      if (duplicate.length > 0) return { status: "name_conflict" };
+      const id = newId();
+      try {
+        await session.run(sql`
+          INSERT INTO department (id, location_id, name, contact, created_at, updated_at, revision)
+          VALUES (
+            ${id}, ${input.locationId}, ${input.name},
+            ${jsonValue(dialect, input.contact ?? {})}, ${input.at}, ${input.at}, 1
+          )
+        `);
+      } catch (error) {
+        if (isUniqueViolation(error)) return { status: "name_conflict" };
+        throw error;
+      }
+      const created = await getDepartment(id);
+      if (!created) throw new Error("Department insert failed");
+      return { status: "ok", department: created };
+    },
+    async updateDepartment(
+      id: string,
+      input: {
+        name?: string;
+        contact?: Record<string, unknown>;
+        at: number;
+      },
+    ): Promise<DepartmentUpdateOutcome> {
+      const existing = await getDepartment(id);
+      if (!existing) return { status: "not_found" };
+      const location = await getLocation(existing.locationId);
+      if (!location) return { status: "not_found" };
+      if (!location.active) return { status: "location_archived" };
+      const nextName = input.name ?? existing.name;
+      if (nextName !== existing.name) {
+        const duplicate = await session.all<Record<string, unknown>>(sql`
+          SELECT id FROM department
+          WHERE location_id = ${existing.locationId} AND name = ${nextName} AND id <> ${id}
+          LIMIT 1
+        `);
+        if (duplicate.length > 0) return { status: "name_conflict" };
+      }
+      try {
+        await session.run(sql`
+          UPDATE department
+          SET name = ${nextName},
+              contact = ${jsonValue(dialect, input.contact ?? existing.contact)},
+              updated_at = ${input.at}, revision = revision + 1
+          WHERE id = ${id}
+        `);
+      } catch (error) {
+        if (isUniqueViolation(error)) return { status: "name_conflict" };
+        throw error;
+      }
+      const updated = await getDepartment(id);
+      if (!updated) throw new Error("Department update lost its row");
+      return { status: "ok", department: updated };
     },
     async getHoursConfig(locationId: string): Promise<LocationHoursConfig | null> {
       const location = await getLocation(locationId);

@@ -565,6 +565,7 @@ export interface LocationRecord {
   readonly name: string;
   readonly address: Record<string, unknown>;
   readonly zone: string;
+  readonly contact: Record<string, unknown>;
   readonly active: boolean;
   readonly hoursVersion: number;
   readonly createdAt: number;
@@ -576,8 +577,23 @@ export interface DepartmentRecord {
   readonly id: string;
   readonly locationId: string;
   readonly name: string;
+  readonly contact: Record<string, unknown>;
   readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
 }
+
+export type DepartmentCreateOutcome =
+  | { readonly status: "ok"; readonly department: DepartmentRecord }
+  | { readonly status: "location_missing" }
+  | { readonly status: "location_archived" }
+  | { readonly status: "name_conflict" };
+
+export type DepartmentUpdateOutcome =
+  | { readonly status: "ok"; readonly department: DepartmentRecord }
+  | { readonly status: "not_found" }
+  | { readonly status: "location_archived" }
+  | { readonly status: "name_conflict" };
 
 export interface LocationHoursConfig {
   readonly location: LocationRecord;
@@ -769,6 +785,7 @@ export interface UnitOfWorkContext {
       name: string;
       address: Record<string, unknown>;
       zone: string;
+      contact?: Record<string, unknown>;
       active?: boolean;
       at: number;
     }): Promise<LocationRecord>;
@@ -777,11 +794,27 @@ export interface UnitOfWorkContext {
       input: {
         name?: string;
         address?: Record<string, unknown>;
+        contact?: Record<string, unknown>;
         active?: boolean;
         at: number;
       },
     ): Promise<LocationRecord | null>;
     listDepartments(locationId: string): Promise<readonly DepartmentRecord[]>;
+    getDepartment(id: string): Promise<DepartmentRecord | null>;
+    createDepartment(input: {
+      locationId: string;
+      name: string;
+      contact?: Record<string, unknown>;
+      at: number;
+    }): Promise<DepartmentCreateOutcome>;
+    updateDepartment(
+      id: string,
+      input: {
+        name?: string;
+        contact?: Record<string, unknown>;
+        at: number;
+      },
+    ): Promise<DepartmentUpdateOutcome>;
     getHoursConfig(locationId: string): Promise<LocationHoursConfig | null>;
     saveHours(input: {
       locationId: string;

@@ -749,6 +749,10 @@ export const location = sqliteTable(
     name: text("name").notNull(),
     address: text("address", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
     zone: text("zone").notNull(),
+    contact: text("contact", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     hoursVersion: integer("hours_version").notNull().default(0),
     createdAt: integer("created_at").notNull(),
@@ -770,7 +774,13 @@ export const department = sqliteTable(
       .notNull()
       .references(() => location.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    contact: text("contact", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull().default(0),
+    revision: integer("revision").notNull().default(1),
   },
   (table) => [uniqueIndex("department_location_name_uq").on(table.locationId, table.name)],
 );

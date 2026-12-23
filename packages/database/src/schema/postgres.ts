@@ -759,6 +759,7 @@ export const location = pgTable(
     name: text("name").notNull(),
     address: jsonb("address").$type<Record<string, unknown>>().notNull(),
     zone: text("zone").notNull(),
+    contact: jsonb("contact").$type<Record<string, unknown>>().notNull().default({}),
     active: boolean("active").notNull().default(true),
     hoursVersion: integer("hours_version").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
@@ -780,7 +781,10 @@ export const department = pgTable(
       .notNull()
       .references(() => location.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    contact: jsonb("contact").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull().default(0),
+    revision: integer("revision").notNull().default(1),
   },
   (table) => [uniqueIndex("department_location_name_uq").on(table.locationId, table.name)],
 );

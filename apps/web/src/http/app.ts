@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ClaimError } from "@sbp/auth";
+import type { BusinessContact } from "@sbp/contracts";
 import {
   acknowledgeSecurityAlertRequestSchema,
   acknowledgeSecurityAlertResponseSchema,
@@ -24,6 +25,10 @@ import {
   connectionListResponseSchema,
   connectionSummarySchema,
   connectionTestResponseSchema,
+  departmentCreateRequestSchema,
+  departmentResponseSchema,
+  departmentSchema,
+  departmentUpdateRequestSchema,
   diagnosticsExportResponseSchema,
   exportRequestSchema,
   exportResponseSchema,
@@ -44,6 +49,7 @@ import {
   jobRetryRequestSchema,
   jobRetryResponseSchema,
   locationCreateRequestSchema,
+  locationDepartmentsResponseSchema,
   locationResponseSchema,
   locationSchema,
   locationUpdateRequestSchema,
@@ -95,6 +101,7 @@ import {
   parseHoursTime,
   previewBusinessHours,
   projectHoursRange,
+  resolveContact,
   type ScheduleRule,
   validateBusinessHours,
 } from "@sbp/core";
@@ -102,6 +109,7 @@ import {
   type ApiCredentialRecord,
   type BusinessRecord,
   type ConnectionRecord,
+  type DepartmentRecord,
   type LocationRecord,
   type OutboundSubscriptionRecord,
   type ScheduleRecord,
@@ -270,12 +278,21 @@ function businessBody(record: BusinessRecord) {
   });
 }
 
-function locationBody(record: LocationRecord) {
+function contactChannels(value: Record<string, unknown> | null | undefined): BusinessContact {
+  return (value ?? {}) as BusinessContact;
+}
+
+function locationBody(record: LocationRecord, businessContact?: Record<string, unknown> | null) {
   return locationSchema.parse({
     id: record.id,
     name: record.name,
     address: record.address,
     zone: record.zone,
+    contact: record.contact,
+    effectiveContact: resolveContact(
+      contactChannels(businessContact),
+      contactChannels(record.contact),
+    ),
     active: record.active,
     hoursVersion: record.hoursVersion,
     createdAt: record.createdAt,
@@ -284,12 +301,40 @@ function locationBody(record: LocationRecord) {
   });
 }
 
-function publicLocationBody(record: LocationRecord) {
+function departmentBody(
+  record: DepartmentRecord,
+  businessContact: Record<string, unknown> | null,
+  locationContact: Record<string, unknown>,
+) {
+  return departmentSchema.parse({
+    id: record.id,
+    locationId: record.locationId,
+    name: record.name,
+    contact: record.contact,
+    effectiveContact: resolveContact(
+      contactChannels(businessContact),
+      contactChannels(locationContact),
+      contactChannels(record.contact),
+    ),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function publicLocationBody(
+  record: LocationRecord,
+  businessContact?: Record<string, unknown> | null,
+) {
   return {
     id: record.id,
     name: record.name,
     address: record.address,
     zone: record.zone,
+    effectiveContact: resolveContact(
+      contactChannels(businessContact),
+      contactChannels(record.contact),
+    ),
     active: record.active,
   };
 }
@@ -5679,7 +5724,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       return c.json(
         businessProfileResponseSchema.parse({
           business: result.business ? businessBody(result.business) : null,
-          locations: result.locations.map(locationBody),
+          locations: result.locations.map((location) =>
+            locationBody(location, result.business?.contact),
+          ),
         }),
         200,
       );
@@ -5782,7 +5829,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       return c.json(
         businessProfileResponseSchema.parse({
           business: businessBody(result.business),
-          locations: result.locations.map(locationBody),
+          locations: result.locations.map((location) =>
+            locationBody(location, result.business.contact),
+          ),
         }),
         200,
       );
@@ -5861,6 +5910,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           name: parsed.data.name,
           address: parsed.data.address,
           zone: parsed.data.zone,
+          contact: parsed.data.contact ?? {},
           active: true,
           at,
         });
@@ -5873,7 +5923,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           trace: traceId,
           at,
         });
-        return { kind: "ok" as const, location: created };
+        const business = await tx.business.getBusiness();
+        return {
+          kind: "ok" as const,
+          location: created,
+          businessContact: business?.contact ?? null,
+        };
       });
       if (result.kind === "forbidden") {
         const { traceId: errorTrace, body } = errorBody(
@@ -5885,7 +5940,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       c.header(TRACE_HEADER, traceId);
-      return c.json(locationResponseSchema.parse({ location: locationBody(result.location) }), 201);
+      return c.json(
+        locationResponseSchema.parse({
+          location: locationBody(result.location, result.businessContact),
+        }),
+        201,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -5924,11 +5984,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       !parsed.success ||
       (parsed.data.name === undefined &&
         parsed.data.address === undefined &&
+        parsed.data.contact === undefined &&
         parsed.data.active === undefined)
     ) {
       const { traceId, body } = errorBody(
         "INVALID_REQUEST",
-        "Check location name, address or active flag.",
+        "Check location name, address, contact override or active flag.",
         false,
       );
       c.header(TRACE_HEADER, traceId);
@@ -5958,6 +6019,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const updated = await tx.business.updateLocation(id, {
           ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
           ...(parsed.data.address !== undefined ? { address: parsed.data.address } : {}),
+          ...(parsed.data.contact !== undefined ? { contact: parsed.data.contact } : {}),
           ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
           at,
         });
@@ -5965,6 +6027,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const fieldsChanged = [
           ...(parsed.data.name !== undefined ? ["name"] : []),
           ...(parsed.data.address !== undefined ? ["address"] : []),
+          ...(parsed.data.contact !== undefined ? ["contact"] : []),
           ...(parsed.data.active !== undefined ? ["active"] : []),
         ];
         await tx.audit.append({
@@ -5976,7 +6039,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           trace: traceId,
           at,
         });
-        return { kind: "ok" as const, location: updated };
+        const business = await tx.business.getBusiness();
+        return {
+          kind: "ok" as const,
+          location: updated,
+          businessContact: business?.contact ?? null,
+        };
       });
       if (result.kind === "forbidden") {
         const { traceId: errorTrace, body } = errorBody(
@@ -5997,7 +6065,378 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 404);
       }
       c.header(TRACE_HEADER, traceId);
-      return c.json(locationResponseSchema.parse({ location: locationBody(result.location) }), 200);
+      return c.json(
+        locationResponseSchema.parse({
+          location: locationBody(result.location, result.businessContact),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/locations/:id/departments", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const location = await tx.business.getLocation(id);
+        if (!location) return { kind: "missing" as const };
+        const business = await tx.business.getBusiness();
+        const departments = await tx.business.listDepartments(id);
+        return {
+          kind: "ok" as const,
+          location,
+          businessContact: business?.contact ?? null,
+          departments,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        locationDepartmentsResponseSchema.parse({
+          location: locationBody(result.location, result.businessContact),
+          departments: result.departments.map((department) =>
+            departmentBody(department, result.businessContact, result.location.contact),
+          ),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/locations/:id/departments", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = departmentCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check department name and contact override channels.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.business.createDepartment({
+          locationId: id,
+          name: parsed.data.name,
+          contact: parsed.data.contact ?? {},
+          at,
+        });
+        if (outcome.status === "location_missing") return { kind: "missing" as const };
+        if (outcome.status === "location_archived") return { kind: "archived" as const };
+        if (outcome.status === "name_conflict") return { kind: "conflict" as const };
+        const location = await tx.business.getLocation(id);
+        if (!location) return { kind: "missing" as const };
+        const business = await tx.business.getBusiness();
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "department.created",
+          targetKey: `department:${outcome.department.id}`,
+          outcome: "success",
+          change: {
+            departmentId: outcome.department.id,
+            locationId: id,
+            channelCount: Object.keys(outcome.department.contact).length,
+            revision: outcome.department.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          department: outcome.department,
+          location,
+          businessContact: business?.contact ?? null,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "archived") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCATION_ARCHIVED",
+          "That location is archived; re-enable it before editing departments.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEPARTMENT_NAME_CONFLICT",
+          "A department with that name already exists at this location.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        departmentResponseSchema.parse({
+          department: departmentBody(
+            result.department,
+            result.businessContact,
+            result.location.contact,
+          ),
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/departments/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = departmentUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success || (parsed.data.name === undefined && parsed.data.contact === undefined)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check department name or contact override channels.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.business.getDepartment(id);
+        if (!existing) return { kind: "not_found" as const };
+        const outcome = await tx.business.updateDepartment(id, {
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.contact !== undefined ? { contact: parsed.data.contact } : {}),
+          at,
+        });
+        if (outcome.status === "not_found") return { kind: "not_found" as const };
+        if (outcome.status === "location_archived") return { kind: "archived" as const };
+        if (outcome.status === "name_conflict") return { kind: "conflict" as const };
+        const location = await tx.business.getLocation(outcome.department.locationId);
+        if (!location) return { kind: "not_found" as const };
+        const business = await tx.business.getBusiness();
+        const fieldsChanged = [
+          ...(parsed.data.name !== undefined ? ["name"] : []),
+          ...(parsed.data.contact !== undefined ? ["contact"] : []),
+        ];
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "department.updated",
+          targetKey: `department:${id}`,
+          outcome: "success",
+          change: {
+            departmentId: id,
+            locationId: location.id,
+            fieldsChanged,
+            channelCount: Object.keys(outcome.department.contact).length,
+            revision: outcome.department.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          department: outcome.department,
+          location,
+          businessContact: business?.contact ?? null,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "not_found") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEPARTMENT_NOT_FOUND",
+          "That department does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "archived") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCATION_ARCHIVED",
+          "That location is archived; re-enable it before editing departments.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEPARTMENT_NAME_CONFLICT",
+          "A department with that name already exists at this location.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        departmentResponseSchema.parse({
+          department: departmentBody(
+            result.department,
+            result.businessContact,
+            result.location.contact,
+          ),
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -6038,7 +6477,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!decision.allowed) return { kind: "forbidden" as const };
         const config = await tx.business.getHoursConfig(id);
         if (!config) return { kind: "missing" as const };
-        return { kind: "ok" as const, config };
+        const business = await tx.business.getBusiness();
+        return { kind: "ok" as const, config, businessContact: business?.contact ?? null };
       });
       if (result.kind === "forbidden") {
         const { traceId, body } = errorBody(
@@ -6060,7 +6500,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       return c.json(
         hoursConfigResponseSchema.parse({
-          location: locationBody(result.config.location),
+          location: locationBody(result.config.location, result.businessContact),
           zone: result.config.zone,
           version: result.config.version,
           week: result.config.week,
@@ -6239,7 +6679,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const result = await runtime.database.transaction(async (tx) => {
         const business = await tx.business.getBusiness();
         const locations = await tx.business.listLocations();
-        return { business, locations };
+        const active = locations.filter((location) => location.active);
+        const departmentsByLocation = new Map<string, readonly DepartmentRecord[]>();
+        for (const location of active) {
+          departmentsByLocation.set(location.id, await tx.business.listDepartments(location.id));
+        }
+        return { business, locations: active, departmentsByLocation };
       });
       return c.json(
         publicBusinessResponseSchema.parse({
@@ -6251,7 +6696,20 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
                 contact: result.business.contact,
               }
             : null,
-          locations: result.locations.filter((location) => location.active).map(publicLocationBody),
+          locations: result.locations.map((location) => ({
+            ...publicLocationBody(location, result.business?.contact),
+            departments: (result.departmentsByLocation.get(location.id) ?? []).map(
+              (department) => ({
+                id: department.id,
+                name: department.name,
+                effectiveContact: resolveContact(
+                  contactChannels(result.business?.contact),
+                  contactChannels(location.contact),
+                  contactChannels(department.contact),
+                ),
+              }),
+            ),
+          })),
         }),
         200,
       );
@@ -6312,8 +6770,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           config.version > 0 ||
           config.week.some((day) => day.intervals.length > 0) ||
           config.exceptions.length > 0;
+        const business = await tx.business.getBusiness();
         return {
           config,
+          businessContact: business?.contact ?? null,
           configured,
           days: projectHoursRange({
             from,
@@ -6334,7 +6794,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       return c.json(
         publicLocationHoursResponseSchema.parse({
-          location: publicLocationBody(result.config.location),
+          location: publicLocationBody(result.config.location, result.businessContact),
           version: result.config.version,
           zone: result.config.zone,
           configured: result.configured,

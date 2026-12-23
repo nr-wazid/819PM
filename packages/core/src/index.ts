@@ -1,3 +1,4 @@
+export { type ContactChannels, resolveContact } from "./business-contact";
 export {
   addCalendarDays,
   type BusinessHoursErrorCode,

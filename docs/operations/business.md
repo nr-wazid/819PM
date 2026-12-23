@@ -1,4 +1,4 @@
-# Business profile, locations and hours (M13.A)
+# Business profile, locations, hours, departments and contacts (M13.A/B)
 
 `business.edit` is an owner bootstrap ability (the owner role now has 8 explicit rules; delegated roles may be granted `business.edit` through `POST /api/v1/roles`).
 
@@ -26,6 +26,18 @@
   - `status: "not_configured"` with reason `hours_not_configured` when the location has never had hours saved.
 - Admin page `/admin/business` (linked from `/account`) edits the business profile, creates/archives locations, edits weekly hours with copy-day, adds date exceptions, and runs public previews; `/business` shows the public profile, address/directions/contact channels and seven-day published hours.
 
+## Departments and scoped contact overrides (M13.B)
+
+- **Contact channel precedence:** business `contact` is the base; each location may store a partial contact override `contact` (`{email?, phone?, website?}`) and each department may store another. Effective contact resolves channel-by-channel with precedence **department > location > business**, falling back for any channel not overridden (shared `resolveContact` in `@sbp/core`). Sending `contact: {}` clears a scope's overrides; omitting `contact` leaves existing overrides unchanged.
+- `POST /api/v1/locations` and `PUT /api/v1/locations/{id}` accept optional `contact` overrides using the same validated channel schema (invalid email/phone/website → `400 INVALID_REQUEST`). Location responses include both raw `contact` and resolved `effectiveContact`. `GET/PUT /api/v1/business` locations also expose both fields.
+- **Departments API** (requires session + `business.edit` at `installation`):
+  - `GET /api/v1/locations/{id}/departments` returns `{location, departments}` where each department has `{id, locationId, name, contact, effectiveContact, createdAt, updatedAt, revision}`. Works for archived locations so historical records stay readable (`location.active: false`).
+  - `POST /api/v1/locations/{id}/departments` body `{name, contact?}` creates a department (name trimmed, unique per location). Duplicate name returns `409 DEPARTMENT_NAME_CONFLICT`; missing location `404 LOCATION_NOT_FOUND`; archived location `409 LOCATION_ARCHIVED`.
+  - `PUT /api/v1/departments/{id}` body `{name?, contact?}` updates the name and/or replaces the override (`contact: {}` clears it). Returns `404 DEPARTMENT_NOT_FOUND` when missing, `409 DEPARTMENT_NAME_CONFLICT` on collision, `409 LOCATION_ARCHIVED` when its location is archived.
+- **Audit privacy:** `department.created` and `department.updated` audit rows store only ids, `fieldsChanged`, `channelCount` and `revision` (never email/phone/website values or address text); `location.updated` lists `contact` in `fieldsChanged` without values.
+- **Public projection:** `GET /api/v1/public/business` exposes only active locations with their `effectiveContact` and active department list (`{id, name, effectiveContact}`). Archived branches are excluded from the public listing, while `GET /api/v1/public/locations/{id}/hours` remains readable for history with `active: false` and its resolved contact.
+- `/admin/business` shows location effective contact, an override form, department list/create/edit controls (disabled while archived with an explanation), and `/business` displays effective location and department contacts.
+
 ## Limits
 
-Departments (M13.B), scoped contact overrides, appointment conflict detection (M17/M13.C), bound CMS section updates and Playwright browser interaction evidence remain open. The hours editor currently uses `HH:MM-HH:MM` text intervals per day rather than a visual time picker.
+Appointment conflict detection (M17/M13.C), bound CMS section updates, department deletion (departments are never hard-deleted; archived branches retain history) and Playwright browser interaction evidence remain open. The hours editor currently uses `HH:MM-HH:MM` text intervals per day rather than a visual time picker.

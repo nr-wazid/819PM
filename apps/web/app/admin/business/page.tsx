@@ -2,11 +2,17 @@
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 
+interface Contact {
+  email?: string;
+  phone?: string;
+  website?: string;
+}
+
 interface Business {
   name: string;
   locale: string;
   currency: string;
-  contact: { email?: string; phone?: string; website?: string };
+  contact: Contact;
 }
 
 interface Location {
@@ -22,8 +28,40 @@ interface Location {
     directions?: string;
   };
   zone: string;
+  contact: Contact;
+  effectiveContact: Contact;
   active: boolean;
   hoursVersion: number;
+}
+
+interface Department {
+  id: string;
+  locationId: string;
+  name: string;
+  contact: Contact;
+  effectiveContact: Contact;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
+function buildContact(email: string, phone: string, website: string): Contact {
+  const contact: Contact = {};
+  const trimmedEmail = email.trim();
+  const trimmedPhone = phone.trim();
+  const trimmedWebsite = website.trim();
+  if (trimmedEmail) contact.email = trimmedEmail;
+  if (trimmedPhone) contact.phone = trimmedPhone;
+  if (trimmedWebsite) contact.website = trimmedWebsite;
+  return contact;
+}
+
+function formatContact(contact: Contact): string {
+  const parts: string[] = [];
+  if (contact.email) parts.push(contact.email);
+  if (contact.phone) parts.push(contact.phone);
+  if (contact.website) parts.push(contact.website);
+  return parts.length > 0 ? parts.join(" · ") : "none";
 }
 
 interface Interval {
@@ -89,6 +127,21 @@ export default function BusinessAdminPage() {
   const [previewDate, setPreviewDate] = useState("");
   const [previewTime, setPreviewTime] = useState("10:00");
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [locationContact, setLocationContact] = useState({ email: "", phone: "", website: "" });
+  const [newDepartment, setNewDepartment] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    website: "",
+  });
+  const [editingDepartment, setEditingDepartment] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    website: string;
+  } | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -150,6 +203,41 @@ export default function BusinessAdminPage() {
       setError("Location hours could not be loaded.");
     }
   }, []);
+
+  const loadDepartments = useCallback(async (locationId: string) => {
+    if (!locationId) {
+      setDepartments([]);
+      return;
+    }
+    try {
+      const response = await fetch(
+        `/api/v1/locations/${encodeURIComponent(locationId)}/departments`,
+        { credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setDepartments([]);
+        return;
+      }
+      const data = (await response.json()) as { departments: Department[] };
+      setDepartments(data.departments);
+    } catch {
+      setDepartments([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    const selectedLocation = locations.find((location) => location.id === selectedId) ?? null;
+    setLocationContact({
+      email: selectedLocation?.contact.email ?? "",
+      phone: selectedLocation?.contact.phone ?? "",
+      website: selectedLocation?.contact.website ?? "",
+    });
+    setEditingDepartment(null);
+  }, [selectedId, locations]);
+
+  useEffect(() => {
+    if (selectedId) void loadDepartments(selectedId);
+  }, [selectedId, loadDepartments]);
 
   useEffect(() => {
     void load();
@@ -223,6 +311,11 @@ export default function BusinessAdminPage() {
           name: String(form.get("name") ?? ""),
           zone: String(form.get("zone") ?? ""),
           address,
+          contact: buildContact(
+            String(form.get("contactEmail") ?? ""),
+            String(form.get("contactPhone") ?? ""),
+            String(form.get("contactWebsite") ?? ""),
+          ),
         }),
       });
       if (!response.ok) {
@@ -348,6 +441,127 @@ export default function BusinessAdminPage() {
     }
   }
 
+  async function saveLocationContact(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !selectedId) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/locations/${encodeURIComponent(selectedId)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          contact: buildContact(
+            locationContact.email,
+            locationContact.phone,
+            locationContact.website,
+          ),
+        }),
+      });
+      if (!response.ok) {
+        setError(
+          "Location contact overrides could not be saved. Check the channels and try again.",
+        );
+        return;
+      }
+      const updated = ((await response.json()) as { location: Location }).location;
+      setLocations((current) =>
+        current.map((candidate) => (candidate.id === updated.id ? updated : candidate)),
+      );
+      setMessage("Location contact overrides saved.");
+    } catch {
+      setError(
+        "Location contact overrides could not be saved. Check the connection and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addDepartment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !selectedId) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/locations/${encodeURIComponent(selectedId)}/departments`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            name: newDepartment.name,
+            contact: buildContact(newDepartment.email, newDepartment.phone, newDepartment.website),
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(
+          "Department could not be created. Check the name (unique per location) and channels.",
+        );
+        return;
+      }
+      const created = ((await response.json()) as { department: Department }).department;
+      setDepartments((current) =>
+        [...current, created].sort((left, right) => left.name.localeCompare(right.name)),
+      );
+      setNewDepartment({ name: "", email: "", phone: "", website: "" });
+      setMessage(`Department ${created.name} created.`);
+    } catch {
+      setError("Department could not be created. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDepartmentEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !editingDepartment) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/departments/${encodeURIComponent(editingDepartment.id)}`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            name: editingDepartment.name,
+            contact: buildContact(
+              editingDepartment.email,
+              editingDepartment.phone,
+              editingDepartment.website,
+            ),
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(
+          "Department could not be updated. Check the name (unique per location) and channels.",
+        );
+        return;
+      }
+      const updated = ((await response.json()) as { department: Department }).department;
+      setDepartments((current) =>
+        current
+          .map((candidate) => (candidate.id === updated.id ? updated : candidate))
+          .sort((left, right) => left.name.localeCompare(right.name)),
+      );
+      setEditingDepartment(null);
+      setMessage(`Department ${updated.name} updated.`);
+    } catch {
+      setError("Department could not be updated. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -454,6 +668,7 @@ export default function BusinessAdminPage() {
               {location.address.directions ? (
                 <div>Directions: {location.address.directions}</div>
               ) : null}
+              <div>Effective contact: {formatContact(location.effectiveContact)}</div>
               <button
                 type="button"
                 className="secondary"
@@ -507,6 +722,18 @@ export default function BusinessAdminPage() {
             <input id="location-directions" name="directions" type="text" />
           </div>
           <div>
+            <label htmlFor="location-contact-email">Contact email override (optional)</label>
+            <input id="location-contact-email" name="contactEmail" type="email" />
+          </div>
+          <div>
+            <label htmlFor="location-contact-phone">Contact phone override (optional)</label>
+            <input id="location-contact-phone" name="contactPhone" type="tel" />
+          </div>
+          <div>
+            <label htmlFor="location-contact-website">Website override (optional)</label>
+            <input id="location-contact-website" name="contactWebsite" type="url" />
+          </div>
+          <div>
             <label htmlFor="location-zone">Named time zone (IANA)</label>
             <input id="location-zone" name="zone" type="text" defaultValue="UTC" required />
           </div>
@@ -515,6 +742,222 @@ export default function BusinessAdminPage() {
           </button>
         </form>
       </section>
+
+      {selected ? (
+        <section aria-labelledby="location-contact-heading">
+          <h2 id="location-contact-heading">Contact and departments for {selected.name}</h2>
+          {!selected.active ? (
+            <p>
+              This location is archived. Historical contact overrides and departments remain
+              readable; re-enable the location to edit them.
+            </p>
+          ) : null}
+          <h3>Location contact overrides</h3>
+          <p>
+            Leave a channel blank to inherit the business contact. Effective contact:{" "}
+            {formatContact(selected.effectiveContact)}
+          </p>
+          <form onSubmit={saveLocationContact} aria-busy={busy}>
+            <div>
+              <label htmlFor="override-email">Location override email (optional)</label>
+              <input
+                id="override-email"
+                type="email"
+                value={locationContact.email}
+                disabled={!selected.active}
+                onChange={(event) =>
+                  setLocationContact((current) => ({ ...current, email: event.target.value }))
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="override-phone">Location override phone (optional)</label>
+              <input
+                id="override-phone"
+                type="tel"
+                value={locationContact.phone}
+                disabled={!selected.active}
+                onChange={(event) =>
+                  setLocationContact((current) => ({ ...current, phone: event.target.value }))
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="override-website">Location override website (optional)</label>
+              <input
+                id="override-website"
+                type="url"
+                value={locationContact.website}
+                disabled={!selected.active}
+                onChange={(event) =>
+                  setLocationContact((current) => ({ ...current, website: event.target.value }))
+                }
+              />
+            </div>
+            <button type="submit" disabled={busy || !selected.active}>
+              Save location contact overrides
+            </button>
+          </form>
+
+          <h3>Departments</h3>
+          {departments.length === 0 ? <p>No departments recorded for this location.</p> : null}
+          <ul className="session-list">
+            {departments.map((department) => (
+              <li key={department.id}>
+                <strong>{department.name}</strong> · effective contact:{" "}
+                {formatContact(department.effectiveContact)}
+                <div>Override channels: {formatContact(department.contact)}</div>
+                {selected.active ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      setEditingDepartment({
+                        id: department.id,
+                        name: department.name,
+                        email: department.contact.email ?? "",
+                        phone: department.contact.phone ?? "",
+                        website: department.contact.website ?? "",
+                      })
+                    }
+                  >
+                    Edit department
+                  </button>
+                ) : null}
+                {editingDepartment?.id === department.id ? (
+                  <form onSubmit={saveDepartmentEdit} aria-busy={busy}>
+                    <div>
+                      <label htmlFor={`edit-department-name-${department.id}`}>
+                        Department name
+                      </label>
+                      <input
+                        id={`edit-department-name-${department.id}`}
+                        type="text"
+                        value={editingDepartment.name}
+                        onChange={(event) =>
+                          setEditingDepartment((current) =>
+                            current ? { ...current, name: event.target.value } : current,
+                          )
+                        }
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`edit-department-email-${department.id}`}>
+                        Override email (optional)
+                      </label>
+                      <input
+                        id={`edit-department-email-${department.id}`}
+                        type="email"
+                        value={editingDepartment.email}
+                        onChange={(event) =>
+                          setEditingDepartment((current) =>
+                            current ? { ...current, email: event.target.value } : current,
+                          )
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`edit-department-phone-${department.id}`}>
+                        Override phone (optional)
+                      </label>
+                      <input
+                        id={`edit-department-phone-${department.id}`}
+                        type="tel"
+                        value={editingDepartment.phone}
+                        onChange={(event) =>
+                          setEditingDepartment((current) =>
+                            current ? { ...current, phone: event.target.value } : current,
+                          )
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`edit-department-website-${department.id}`}>
+                        Override website (optional)
+                      </label>
+                      <input
+                        id={`edit-department-website-${department.id}`}
+                        type="url"
+                        value={editingDepartment.website}
+                        onChange={(event) =>
+                          setEditingDepartment((current) =>
+                            current ? { ...current, website: event.target.value } : current,
+                          )
+                        }
+                      />
+                    </div>
+                    <button type="submit" disabled={busy}>
+                      Save department
+                    </button>{" "}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setEditingDepartment(null)}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {selected.active ? (
+            <form onSubmit={addDepartment} aria-busy={busy}>
+              <h3>Add a department</h3>
+              <div>
+                <label htmlFor="new-department-name">Department name</label>
+                <input
+                  id="new-department-name"
+                  type="text"
+                  value={newDepartment.name}
+                  onChange={(event) =>
+                    setNewDepartment((current) => ({ ...current, name: event.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="new-department-email">Override email (optional)</label>
+                <input
+                  id="new-department-email"
+                  type="email"
+                  value={newDepartment.email}
+                  onChange={(event) =>
+                    setNewDepartment((current) => ({ ...current, email: event.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label htmlFor="new-department-phone">Override phone (optional)</label>
+                <input
+                  id="new-department-phone"
+                  type="tel"
+                  value={newDepartment.phone}
+                  onChange={(event) =>
+                    setNewDepartment((current) => ({ ...current, phone: event.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label htmlFor="new-department-website">Override website (optional)</label>
+                <input
+                  id="new-department-website"
+                  type="url"
+                  value={newDepartment.website}
+                  onChange={(event) =>
+                    setNewDepartment((current) => ({ ...current, website: event.target.value }))
+                  }
+                />
+              </div>
+              <button type="submit" disabled={busy}>
+                Add department
+              </button>
+            </form>
+          ) : null}
+        </section>
+      ) : null}
 
       {selected ? (
         <section aria-labelledby="hours-heading">

@@ -57,6 +57,9 @@ export const apiErrorCodeSchema = z.enum([
   "JOB_NOT_RETRYABLE",
   "JOB_NOT_CANCELLABLE",
   "LOCATION_NOT_FOUND",
+  "LOCATION_ARCHIVED",
+  "DEPARTMENT_NOT_FOUND",
+  "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
   "SCHEDULE_NOT_FOUND",
   "SCHEDULE_EXISTS",
@@ -1019,6 +1022,7 @@ export const locationCreateRequestSchema = z
     name: z.string().min(1).max(160),
     address: locationAddressSchema,
     zone: z.string().min(1).max(80),
+    contact: businessContactSchema.optional(),
   })
   .strict();
 
@@ -1028,6 +1032,7 @@ export const locationUpdateRequestSchema = z
   .object({
     name: z.string().min(1).max(160).optional(),
     address: locationAddressSchema.optional(),
+    contact: businessContactSchema.optional(),
     active: z.boolean().optional(),
   })
   .strict();
@@ -1040,6 +1045,8 @@ export const locationSchema = z
     name: z.string().min(1),
     address: locationAddressSchema,
     zone: z.string().min(1),
+    contact: businessContactSchema,
+    effectiveContact: businessContactSchema,
     active: z.boolean(),
     hoursVersion: z.number().int().nonnegative(),
     createdAt: z.number().int().nonnegative(),
@@ -1066,6 +1073,56 @@ export const locationResponseSchema = z
   .strict();
 
 export type LocationResponse = z.infer<typeof locationResponseSchema>;
+
+export const departmentCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    contact: businessContactSchema.optional(),
+  })
+  .strict();
+
+export type DepartmentCreateRequest = z.infer<typeof departmentCreateRequestSchema>;
+
+export const departmentUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    contact: businessContactSchema.optional(),
+  })
+  .strict();
+
+export type DepartmentUpdateRequest = z.infer<typeof departmentUpdateRequestSchema>;
+
+export const departmentSchema = z
+  .object({
+    id: z.string().min(1),
+    locationId: z.string().min(1),
+    name: z.string().min(1),
+    contact: businessContactSchema,
+    effectiveContact: businessContactSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type Department = z.infer<typeof departmentSchema>;
+
+export const departmentResponseSchema = z
+  .object({
+    department: departmentSchema,
+  })
+  .strict();
+
+export type DepartmentResponse = z.infer<typeof departmentResponseSchema>;
+
+export const locationDepartmentsResponseSchema = z
+  .object({
+    location: locationSchema,
+    departments: z.array(departmentSchema),
+  })
+  .strict();
+
+export type LocationDepartmentsResponse = z.infer<typeof locationDepartmentsResponseSchema>;
 
 export const hoursTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const projectedHoursTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/);
@@ -1156,7 +1213,17 @@ export const publicBusinessResponseSchema = z
           name: z.string().min(1),
           address: locationAddressSchema,
           zone: z.string().min(1),
+          effectiveContact: businessContactSchema,
           active: z.boolean(),
+          departments: z.array(
+            z
+              .object({
+                id: z.string().min(1),
+                name: z.string().min(1),
+                effectiveContact: businessContactSchema,
+              })
+              .strict(),
+          ),
         })
         .strict(),
     ),
@@ -1171,6 +1238,7 @@ export const publicLocationHoursResponseSchema = z
         name: z.string().min(1),
         address: locationAddressSchema,
         zone: z.string().min(1),
+        effectiveContact: businessContactSchema,
         active: z.boolean(),
       })
       .strict(),

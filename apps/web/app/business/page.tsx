@@ -2,12 +2,35 @@
 
 import { useEffect, useState } from "react";
 
+interface Contact {
+  email?: string;
+  phone?: string;
+  website?: string;
+}
+
+function ContactLine({ contact }: { contact: Contact }) {
+  if (!contact.email && !contact.phone && !contact.website) return <span>No contact channels</span>;
+  return (
+    <span>
+      {contact.email ? (
+        <>
+          Email: <a href={`mailto:${contact.email}`}>{contact.email}</a>
+        </>
+      ) : null}
+      {contact.email && (contact.phone || contact.website) ? " · " : null}
+      {contact.phone ? <>Phone: {contact.phone}</> : null}
+      {contact.phone && contact.website ? " · " : null}
+      {contact.website ? <a href={contact.website}>Website</a> : null}
+    </span>
+  );
+}
+
 interface PublicBusiness {
   business: {
     name: string;
     locale: string;
     currency: string;
-    contact: { email?: string; phone?: string; website?: string };
+    contact: Contact;
   } | null;
   locations: Array<{
     id: string;
@@ -22,7 +45,13 @@ interface PublicBusiness {
       directions?: string;
     };
     zone: string;
+    effectiveContact: Contact;
     active: boolean;
+    departments: Array<{
+      id: string;
+      name: string;
+      effectiveContact: Contact;
+    }>;
   }>;
 }
 
@@ -132,6 +161,21 @@ export default function PublicBusinessPage() {
                 </div>
                 {location.address.directions ? (
                   <div>Directions: {location.address.directions}</div>
+                ) : null}
+                <div>
+                  Contact: <ContactLine contact={location.effectiveContact} />
+                </div>
+                {location.departments.length > 0 ? (
+                  <div>
+                    Departments:
+                    <ul>
+                      {location.departments.map((department) => (
+                        <li key={department.id}>
+                          {department.name}: <ContactLine contact={department.effectiveContact} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : null}
                 {locationHours ? (
                   locationHours.configured ? (
