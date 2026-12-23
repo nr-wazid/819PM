@@ -3077,6 +3077,74 @@ export const documentFileGrant = pgTable(
   ],
 );
 
+export const quote = pgTable(
+  "quote",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    currency: text("currency").notNull(),
+    status: text("status")
+      .$type<"draft" | "sent" | "accepted" | "declined">()
+      .notNull()
+      .default("draft"),
+    currentRevisionId: text("current_revision_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("quote_status_check", sql.raw("status in ('draft', 'sent', 'accepted', 'declined')")),
+    check("quote_revision_check", sql.raw("revision > 0")),
+  ],
+);
+export const quoteRevision = pgTable(
+  "quote_revision",
+  {
+    id: text("id").primaryKey(),
+    quoteId: text("quote_id").notNull(),
+    number: integer("number").notNull(),
+    lines: jsonb("lines").$type<Record<string, unknown>[]>().notNull(),
+    currency: text("currency").notNull(),
+    totalMinor: bigint("total_minor", { mode: "number" }).notNull(),
+    validUntil: bigint("valid_until", { mode: "number" }).notNull(),
+    terms: text("terms").notNull(),
+    state: text("state")
+      .$type<"draft" | "sent" | "superseded" | "accepted" | "declined">()
+      .notNull()
+      .default("draft"),
+    contentDigest: text("content_digest").notNull(),
+    sentAt: bigint("sent_at", { mode: "number" }),
+    approvalTokenHash: text("approval_token_hash"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    check("quote_revision_number_check", sql.raw("number > 0")),
+    check("quote_revision_total_check", sql.raw("total_minor >= 0")),
+    check("quote_revision_valid_until_check", sql.raw("valid_until >= 0")),
+    check(
+      "quote_revision_state_check",
+      sql.raw("state in ('draft', 'sent', 'superseded', 'accepted', 'declined')"),
+    ),
+    check("quote_revision_revision_check", sql.raw("revision > 0")),
+    uniqueIndex("quote_revision_quote_number_uq").on(table.quoteId, table.number),
+  ],
+);
+export const quoteDecision = pgTable(
+  "quote_decision",
+  {
+    revisionId: text("revision_id").primaryKey(),
+    quoteId: text("quote_id").notNull(),
+    actorKey: text("actor_key").notNull(),
+    outcome: text("outcome").$type<"accepted" | "declined">().notNull(),
+    evidenceId: text("evidence_id"),
+    revisionDigest: text("revision_digest").notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+  },
+  () => [check("quote_decision_outcome_check", sql.raw("outcome in ('accepted', 'declined')"))],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3168,6 +3236,9 @@ export const postgresSchema = {
   documentItem,
   documentVersion,
   documentFileGrant,
+  quote,
+  quoteRevision,
+  quoteDecision,
   setup,
   setupCheck,
   preset,

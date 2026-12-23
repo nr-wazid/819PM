@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export * from "./documents";
+export * from "./quotes";
 
 export const API_MAJOR = 1 as const;
 
@@ -352,6 +353,19 @@ export const apiErrorCodeSchema = z.enum([
   "DOCUMENT_OBJECT_MISSING",
   "DOCUMENT_OBJECT_INVALID",
   "DOCUMENT_STORAGE_FAILED",
+  "QUOTE_NOT_FOUND",
+  "QUOTE_REVISION_NOT_FOUND",
+  "QUOTE_SERVICE_NOT_FOUND",
+  "QUOTE_CURRENCY_MISMATCH",
+  "QUOTE_REVISION_NOT_DRAFT",
+  "QUOTE_EXPIRED",
+  "QUOTE_SUPERSEDED",
+  "QUOTE_NOT_SENT",
+  "QUOTE_ALREADY_DECIDED",
+  "QUOTE_AMENDMENT_REQUIRED",
+  "QUOTE_FORBIDDEN",
+  "QUOTE_EVIDENCE_INVALID",
+  "QUOTE_APPROVAL_LINK_INVALID",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

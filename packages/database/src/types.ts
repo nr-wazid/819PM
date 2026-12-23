@@ -2867,6 +2867,45 @@ export interface DocumentFileGrantRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export type QuoteStatus = "draft" | "sent" | "accepted" | "declined";
+export type QuoteRevisionState = "draft" | "sent" | "superseded" | "accepted" | "declined";
+export type QuoteDecisionOutcome = "accepted" | "declined";
+export interface QuoteRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly currency: string;
+  readonly status: QuoteStatus;
+  readonly currentRevisionId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface QuoteRevisionRecord {
+  readonly id: string;
+  readonly quoteId: string;
+  readonly number: number;
+  readonly lines: readonly Readonly<Record<string, unknown>>[];
+  readonly currency: string;
+  readonly totalMinor: number;
+  readonly validUntil: number;
+  readonly terms: string;
+  readonly state: QuoteRevisionState;
+  readonly contentDigest: string;
+  readonly sentAt: number | null;
+  readonly approvalTokenHash: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface QuoteDecisionRecord {
+  readonly revisionId: string;
+  readonly quoteId: string;
+  readonly actorKey: string;
+  readonly outcome: QuoteDecisionOutcome;
+  readonly evidenceId: string | null;
+  readonly revisionDigest: string;
+  readonly at: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5279,6 +5318,57 @@ export interface UnitOfWorkContext {
       revokedAt: number;
       at: number;
     }): Promise<DocumentFileGrantRecord | null>;
+  };
+  readonly quotes: {
+    listQuotes(filter?: { contactId?: string }): Promise<readonly QuoteRecord[]>;
+    getQuote(id: string): Promise<QuoteRecord | null>;
+    getQuoteForUpdate(id: string): Promise<QuoteRecord | null>;
+    createQuote(input: {
+      id?: string;
+      contactId: string;
+      currency: string;
+      at: number;
+    }): Promise<QuoteRecord>;
+    updateQuote(input: {
+      id: string;
+      status?: QuoteStatus;
+      currentRevisionId?: string | null;
+      at: number;
+    }): Promise<QuoteRecord | null>;
+    listRevisions(quoteId: string): Promise<readonly QuoteRevisionRecord[]>;
+    getRevision(id: string): Promise<QuoteRevisionRecord | null>;
+    getRevisionForUpdate(id: string): Promise<QuoteRevisionRecord | null>;
+    createRevision(input: {
+      id?: string;
+      quoteId: string;
+      number: number;
+      lines: readonly Record<string, unknown>[];
+      currency: string;
+      totalMinor: number;
+      validUntil: number;
+      terms: string;
+      contentDigest: string;
+      at: number;
+    }): Promise<QuoteRevisionRecord>;
+    updateRevisionState(input: {
+      id: string;
+      state: QuoteRevisionState;
+      sentAt?: number | null;
+      approvalTokenHash?: string | null;
+      at: number;
+    }): Promise<QuoteRevisionRecord | null>;
+    supersedeSentRevisions(quoteId: string, keepRevisionId: string, at: number): Promise<number>;
+    createDecision(input: {
+      revisionId: string;
+      quoteId: string;
+      actorKey: string;
+      outcome: QuoteDecisionOutcome;
+      evidenceId: string | null;
+      revisionDigest: string;
+      at: number;
+    }): Promise<QuoteDecisionRecord>;
+    getDecision(revisionId: string): Promise<QuoteDecisionRecord | null>;
+    listDecisions(quoteId: string): Promise<readonly QuoteDecisionRecord[]>;
   };
   readonly backup: {
     createBackup(input: {

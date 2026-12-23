@@ -50,6 +50,7 @@ import { createPortalOperations } from "./portal-ops";
 import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import { createQueueOperations } from "./queue-ops";
+import { createQuoteOperations } from "./quote-ops";
 import { createResourceOperations } from "./resource-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
@@ -1454,6 +1455,7 @@ export function createUnitOfWorkContext(
     offers: createOfferOperations(dialect, session),
     funnels: createFunnelOperations(dialect, session),
     experiments: createExperimentOperations(dialect, session),
+    quotes: createQuoteOperations(dialect, session),
     backup: createBackupOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };

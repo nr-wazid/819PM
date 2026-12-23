@@ -3109,6 +3109,74 @@ export const documentFileGrant = sqliteTable(
   ],
 );
 
+export const quote = sqliteTable(
+  "quote",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    currency: text("currency").notNull(),
+    status: text("status")
+      .$type<"draft" | "sent" | "accepted" | "declined">()
+      .notNull()
+      .default("draft"),
+    currentRevisionId: text("current_revision_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("quote_status_check", sql.raw("status in ('draft', 'sent', 'accepted', 'declined')")),
+    check("quote_revision_check", sql.raw("revision > 0")),
+  ],
+);
+export const quoteRevision = sqliteTable(
+  "quote_revision",
+  {
+    id: text("id").primaryKey(),
+    quoteId: text("quote_id").notNull(),
+    number: integer("number").notNull(),
+    lines: text("lines", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    currency: text("currency").notNull(),
+    totalMinor: integer("total_minor").notNull(),
+    validUntil: integer("valid_until").notNull(),
+    terms: text("terms").notNull(),
+    state: text("state")
+      .$type<"draft" | "sent" | "superseded" | "accepted" | "declined">()
+      .notNull()
+      .default("draft"),
+    contentDigest: text("content_digest").notNull(),
+    sentAt: integer("sent_at"),
+    approvalTokenHash: text("approval_token_hash"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    check("quote_revision_number_check", sql.raw("number > 0")),
+    check("quote_revision_total_check", sql.raw("total_minor >= 0")),
+    check("quote_revision_valid_until_check", sql.raw("valid_until >= 0")),
+    check(
+      "quote_revision_state_check",
+      sql.raw("state in ('draft', 'sent', 'superseded', 'accepted', 'declined')"),
+    ),
+    check("quote_revision_revision_check", sql.raw("revision > 0")),
+    uniqueIndex("quote_revision_quote_number_uq").on(table.quoteId, table.number),
+  ],
+);
+export const quoteDecision = sqliteTable(
+  "quote_decision",
+  {
+    revisionId: text("revision_id").primaryKey(),
+    quoteId: text("quote_id").notNull(),
+    actorKey: text("actor_key").notNull(),
+    outcome: text("outcome").$type<"accepted" | "declined">().notNull(),
+    evidenceId: text("evidence_id"),
+    revisionDigest: text("revision_digest").notNull(),
+    at: integer("at").notNull(),
+  },
+  () => [check("quote_decision_outcome_check", sql.raw("outcome in ('accepted', 'declined')"))],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3200,6 +3268,9 @@ export const sqliteSchema = {
   documentItem,
   documentVersion,
   documentFileGrant,
+  quote,
+  quoteRevision,
+  quoteDecision,
   setup,
   setupCheck,
   preset,

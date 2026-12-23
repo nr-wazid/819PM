@@ -884,11 +884,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(cancelledCount[0]?.count) === 1 &&
         Number(dbCounts[0]?.versions) === 1 &&
         Number(dbCounts[0]?.reviewed) === 1 &&
-        Number(dbCounts[0]?.schema_level) === 70,
+        Number(dbCounts[0]?.schema_level) === 71,
       `E2E DB invariants mismatch: ${JSON.stringify({ dbCounts, cancelledCount })}`,
     );
     pass(
-      `E2E J5-doc ${dialect}: portal upload stayed private and quarantined until worker scan, staff accepted it, customer download matched exact bytes, another customer got 404 and revoked grant blocked the next read; DB/schema 70 verified`,
+      `E2E J5-doc ${dialect}: portal upload stayed private and quarantined until worker scan, staff accepted it, customer download matched exact bytes, another customer got 404 and revoked grant blocked the next read; DB/schema 71 verified`,
     );
   } finally {
     await server.stop();
