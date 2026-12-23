@@ -211,6 +211,13 @@
       "when": 1797994811903,
       "tag": "0029_help",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797995426235,
+      "tag": "0030_catalog",
+      "breakpoints": true
     }
   ]
 }

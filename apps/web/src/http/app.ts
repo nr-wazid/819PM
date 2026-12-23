@@ -32,6 +32,24 @@ import {
   businessProfileResponseSchema,
   businessSchema,
   businessUpdateRequestSchema,
+  catalogCategoryCreateRequestSchema,
+  catalogCategoryListResponseSchema,
+  catalogCategoryResponseSchema,
+  catalogCategoryUpdateRequestSchema,
+  catalogExtraCreateRequestSchema,
+  catalogExtraResponseSchema,
+  catalogOfferingHistoryResponseSchema,
+  catalogOfferingSnapshotResponseSchema,
+  catalogOfferingUpsertRequestSchema,
+  catalogOfferingUpsertResponseSchema,
+  catalogPackageLineCreateRequestSchema,
+  catalogPackageLineResponseSchema,
+  catalogPublicResponseSchema,
+  catalogServiceCreateRequestSchema,
+  catalogServiceDetailResponseSchema,
+  catalogServiceListResponseSchema,
+  catalogServiceResponseSchema,
+  catalogServiceUpdateRequestSchema,
   claimOwnerRequestSchema,
   claimOwnerResponseSchema,
   cmsBindingCreateRequestSchema,
@@ -301,6 +319,17 @@ import {
   type PolicyResourceContext,
 } from "@sbp/permissions";
 import { Hono } from "hono";
+import {
+  buildAdminServiceDetail,
+  buildPublicCatalog,
+  catalogCategoryToContract,
+  catalogOfferingToContract,
+  catalogPackageLineToContract,
+  catalogServiceToContract,
+  detectPackageCycle,
+  validateOfferingPrice,
+  validateServiceSchedule,
+} from "../catalog";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
@@ -12915,6 +12944,1377 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/catalog/categories", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const categories = await tx.catalog.listCategories();
+        return {
+          kind: "ok" as const,
+          categories: categories.map(catalogCategoryToContract),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        catalogCategoryListResponseSchema.parse({ categories: result.categories }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/catalog/categories", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogCategoryCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide a category name and optional parentId/position.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (parsed.data.parentId) {
+          const parent = await tx.catalog.getCategory(parsed.data.parentId);
+          if (!parent) return { kind: "parent_missing" as const };
+        }
+        const existing = await tx.catalog.listCategories();
+        const position =
+          parsed.data.position ??
+          existing.reduce((max, entry) => Math.max(max, entry.position), -1) + 1;
+        const created = await tx.catalog.createCategory({
+          name: parsed.data.name,
+          parentId: parsed.data.parentId ?? null,
+          position,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "catalog.category.created",
+          targetKey: `catalog_category:${created.id}`,
+          outcome: "success",
+          change: {
+            categoryId: created.id,
+            position: created.position,
+            parentSet: created.parentId !== null,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          category: catalogCategoryToContract(created),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "parent_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_CATEGORY_NOT_FOUND",
+          "Parent category does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogCategoryResponseSchema.parse({ category: result.category }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/catalog/categories/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogCategoryUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide category name, parentId or position to update.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.catalog.getCategory(id);
+        if (!existing) return { kind: "missing" as const };
+        if (parsed.data.parentId !== undefined && parsed.data.parentId !== null) {
+          if (parsed.data.parentId === id) return { kind: "cycle" as const };
+          let cursor: string | null = parsed.data.parentId;
+          let steps = 0;
+          while (cursor !== null && steps < 100) {
+            if (cursor === id) return { kind: "cycle" as const };
+            const parent = await tx.catalog.getCategory(cursor);
+            if (!parent) return { kind: "parent_missing" as const };
+            cursor = parent.parentId;
+            steps += 1;
+          }
+        }
+        const updated = await tx.catalog.updateCategory(id, {
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.parentId !== undefined ? { parentId: parsed.data.parentId } : {}),
+          ...(parsed.data.position !== undefined ? { position: parsed.data.position } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "catalog.category.updated",
+          targetKey: `catalog_category:${id}`,
+          outcome: "success",
+          change: {
+            categoryId: id,
+            position: updated.position,
+            parentSet: updated.parentId !== null,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          category: catalogCategoryToContract(updated),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing" || result.kind === "parent_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_CATEGORY_NOT_FOUND",
+          "That category does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "cycle") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Category parent would create a cycle.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogCategoryResponseSchema.parse({ category: result.category }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/catalog/services", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const services = await tx.catalog.listServices();
+        const activeLocations = (await tx.business.listLocations()).filter(
+          (location) => location.active,
+        );
+        const rows = [];
+        for (const service of services) {
+          const offerings = (await tx.catalog.listOfferings(service.id)).map(
+            catalogOfferingToContract,
+          );
+          const missingLocations =
+            service.active && service.bookable
+              ? activeLocations
+                  .filter(
+                    (location) =>
+                      !offerings.some(
+                        (offering) => offering.locationId === location.id && offering.visible,
+                      ),
+                  )
+                  .map((location) => location.id)
+              : [];
+          rows.push({
+            service: catalogServiceToContract(service),
+            offerings,
+            missingLocations,
+          });
+        }
+        return { kind: "ok" as const, services: rows };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(catalogServiceListResponseSchema.parse({ services: result.services }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/catalog/services", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogServiceCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide categoryId, title, kind, pricing and bookable.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const scheduleError = validateServiceSchedule({
+      bookable: parsed.data.bookable,
+      durationMin: parsed.data.durationMin ?? null,
+    });
+    if (scheduleError) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", scheduleError, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const category = await tx.catalog.getCategory(parsed.data.categoryId);
+        if (!category) return { kind: "category_missing" as const };
+        const created = await tx.catalog.createService({
+          categoryId: parsed.data.categoryId,
+          title: parsed.data.title,
+          kind: parsed.data.kind,
+          pricing: parsed.data.pricing,
+          durationMin: parsed.data.durationMin ?? null,
+          beforeMin: parsed.data.beforeMin ?? 0,
+          afterMin: parsed.data.afterMin ?? 0,
+          bookable: parsed.data.bookable,
+          active: parsed.data.active ?? true,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "catalog.service.created",
+          targetKey: `catalog_service:${created.id}`,
+          outcome: "success",
+          change: {
+            serviceId: created.id,
+            categoryId: created.categoryId,
+            kind: created.kind,
+            pricing: created.pricing,
+            bookable: created.bookable,
+            durationSet: created.durationMin !== null,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          service: catalogServiceToContract(created),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "category_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_CATEGORY_NOT_FOUND",
+          "That category does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogServiceResponseSchema.parse({ service: result.service }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/catalog/services/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const service = await tx.catalog.getService(id);
+        if (!service) return { kind: "missing" as const };
+        return {
+          kind: "ok" as const,
+          detail: await buildAdminServiceDetail(tx, service),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CATALOG_SERVICE_NOT_FOUND",
+          "That catalog service does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(catalogServiceDetailResponseSchema.parse(result.detail), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/catalog/services/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogServiceUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide service fields to update.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.catalog.getService(id);
+        if (!existing) return { kind: "missing" as const };
+        if (parsed.data.categoryId !== undefined) {
+          const category = await tx.catalog.getCategory(parsed.data.categoryId);
+          if (!category) return { kind: "category_missing" as const };
+        }
+        const nextBookable = parsed.data.bookable ?? existing.bookable;
+        const nextDuration =
+          parsed.data.durationMin === undefined ? existing.durationMin : parsed.data.durationMin;
+        const scheduleError = validateServiceSchedule({
+          bookable: nextBookable,
+          durationMin: nextDuration,
+        });
+        if (scheduleError) return { kind: "invalid", message: scheduleError };
+        const updated = await tx.catalog.updateService(id, {
+          ...(parsed.data.categoryId !== undefined ? { categoryId: parsed.data.categoryId } : {}),
+          ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+          ...(parsed.data.kind !== undefined ? { kind: parsed.data.kind } : {}),
+          ...(parsed.data.pricing !== undefined ? { pricing: parsed.data.pricing } : {}),
+          ...(parsed.data.durationMin !== undefined
+            ? { durationMin: parsed.data.durationMin }
+            : {}),
+          ...(parsed.data.beforeMin !== undefined ? { beforeMin: parsed.data.beforeMin } : {}),
+          ...(parsed.data.afterMin !== undefined ? { afterMin: parsed.data.afterMin } : {}),
+          ...(parsed.data.bookable !== undefined ? { bookable: parsed.data.bookable } : {}),
+          ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "catalog.service.updated",
+          targetKey: `catalog_service:${id}`,
+          outcome: "success",
+          change: {
+            serviceId: id,
+            kind: updated.kind,
+            pricing: updated.pricing,
+            bookable: updated.bookable,
+            active: updated.active,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          service: catalogServiceToContract(updated),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_SERVICE_NOT_FOUND",
+          "That catalog service does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "category_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_CATEGORY_NOT_FOUND",
+          "That category does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogServiceResponseSchema.parse({ service: result.service }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/catalog/services/:id/offerings/:location", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogOfferingUpsertRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide currency, visible and optional amount.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const serviceId = c.req.param("id");
+      const locationId = c.req.param("location");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const service = await tx.catalog.getService(serviceId);
+        if (!service) return { kind: "service_missing" as const };
+        const location = await tx.business.getLocation(locationId);
+        if (!location) return { kind: "location_missing" as const };
+        const checked = validateOfferingPrice(service.pricing, parsed.data.amount);
+        if (!checked.ok) return { kind: "invalid", message: checked.message };
+        const saved = await tx.catalog.saveOffering({
+          serviceId,
+          locationId,
+          amount: checked.amount,
+          currency: parsed.data.currency,
+          visible: parsed.data.visible,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "offering.changed",
+          targetKey: `catalog_offering:${serviceId}:${locationId}`,
+          outcome: "success",
+          change: {
+            serviceId,
+            locationId,
+            version: saved.version,
+            visible: saved.visible,
+            currency: saved.currency,
+            pricing: service.pricing,
+            amountSet: saved.amount !== null,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "catalog_offering",
+          aggregateId: `${serviceId}:${locationId}`,
+          streamSequence: saved.version,
+          eventType: "offering.changed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            serviceId,
+            locationId,
+            version: saved.version,
+          },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, version: saved.version };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "service_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_SERVICE_NOT_FOUND",
+          "That catalog service does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "location_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogOfferingUpsertResponseSchema.parse({ version: result.version }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/catalog/services/:id/offerings/:location/history", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const serviceId = c.req.param("id");
+      const locationId = c.req.param("location");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const service = await tx.catalog.getService(serviceId);
+        if (!service) return { kind: "missing" as const };
+        const entries = await tx.catalog.listOfferingHistory(serviceId, locationId);
+        return {
+          kind: "ok" as const,
+          entries: entries.map((entry) => ({
+            serviceId: entry.serviceId,
+            locationId: entry.locationId,
+            version: entry.version,
+            amount: entry.amount,
+            currency: entry.currency,
+            visible: entry.visible,
+            recordedAt: entry.recordedAt,
+          })),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CATALOG_SERVICE_NOT_FOUND",
+          "That catalog service does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(catalogOfferingHistoryResponseSchema.parse({ entries: result.entries }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/catalog/services/:id/offerings/:location/versions/:version", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const version = Number(c.req.param("version"));
+    if (!Number.isInteger(version) || version < 1) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "version must be a positive integer.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const serviceId = c.req.param("id");
+      const locationId = c.req.param("location");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const snapshotEntry = await tx.catalog.getOfferingSnapshot(serviceId, locationId, version);
+        if (!snapshotEntry) return { kind: "missing" as const };
+        return {
+          kind: "ok" as const,
+          snapshot: {
+            serviceId: snapshotEntry.serviceId,
+            locationId: snapshotEntry.locationId,
+            version: snapshotEntry.version,
+            amount: snapshotEntry.amount,
+            currency: snapshotEntry.currency,
+            visible: snapshotEntry.visible,
+            recordedAt: snapshotEntry.recordedAt,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CATALOG_OFFERING_NOT_FOUND",
+          "That offering snapshot does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        catalogOfferingSnapshotResponseSchema.parse({ snapshot: result.snapshot }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/catalog/services/:id/package-lines", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogPackageLineCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide itemServiceId and optional units.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const packageServiceId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const packageService = await tx.catalog.getService(packageServiceId);
+        if (!packageService) return { kind: "missing" as const };
+        if (packageService.kind !== "package") return { kind: "not_package" as const };
+        const itemService = await tx.catalog.getService(parsed.data.itemServiceId);
+        if (!itemService) return { kind: "item_missing" as const };
+        const allLines = await tx.catalog.listPackageLines();
+        const cycle = detectPackageCycle(allLines, {
+          packageServiceId,
+          itemServiceId: parsed.data.itemServiceId,
+        });
+        if (cycle) {
+          const serviceById = new Map<string, string>([
+            [packageService.id, packageService.title],
+            [itemService.id, itemService.title],
+          ]);
+          const titles: string[] = [];
+          for (const id of cycle) {
+            let title = serviceById.get(id);
+            if (title === undefined) {
+              const entry = await tx.catalog.getService(id);
+              title = entry?.title ?? id;
+              serviceById.set(id, title);
+            }
+            titles.push(title);
+          }
+          return { kind: "cycle" as const, path: titles.join(" -> ") };
+        }
+        const created = await tx.catalog.createPackageLine({
+          packageServiceId,
+          itemServiceId: parsed.data.itemServiceId,
+          units: parsed.data.units ?? 1,
+          at,
+        });
+        if (created.status === "exists") return { kind: "exists" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "catalog.package_line.created",
+          targetKey: `catalog_service:${packageServiceId}`,
+          outcome: "success",
+          change: {
+            packageServiceId,
+            itemServiceId: parsed.data.itemServiceId,
+            units: created.line.units,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          line: catalogPackageLineToContract(created.line),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing" || result.kind === "item_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_SERVICE_NOT_FOUND",
+          "That catalog service does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_package") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Package lines can only be added to a package-kind service.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "cycle") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_PACKAGE_CYCLE",
+          `Package cycle rejected: ${result.path}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "exists") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "That package line already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogPackageLineResponseSchema.parse({ line: result.line }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/catalog/services/:id/extras", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogExtraCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide extra name, price, minutes and limit.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const serviceId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "catalog.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const service = await tx.catalog.getService(serviceId);
+        if (!service) return { kind: "missing" as const };
+        const created = await tx.catalog.createExtra({
+          serviceId,
+          name: parsed.data.name,
+          price: parsed.data.price,
+          minutes: parsed.data.minutes,
+          limit: parsed.data.limit,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "catalog.extra.created",
+          targetKey: `catalog_service:${serviceId}`,
+          outcome: "success",
+          change: {
+            extraId: created.id,
+            serviceId,
+            price: created.price,
+            minutes: created.minutes,
+            limit: created.limit,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          extra: {
+            id: created.id,
+            serviceId: created.serviceId,
+            name: created.name,
+            price: created.price,
+            minutes: created.minutes,
+            limit: created.limit,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage the catalog.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CATALOG_SERVICE_NOT_FOUND",
+          "That catalog service does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(catalogExtraResponseSchema.parse({ extra: result.extra }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/catalog", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const locationId = (c.req.query("location") ?? "").trim();
+    if (locationId.length === 0) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "location query parameter is required.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const locales = await tx.localization.listLocales();
+        const locale =
+          localeParam ?? locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? "en";
+        if (localeParam !== undefined && !locales.some((entry) => entry.tag === localeParam)) {
+          return { kind: "invalid_locale" as const };
+        }
+        const catalog = await buildPublicCatalog(tx, {
+          locationId,
+          locale,
+          generatedAt: at,
+        });
+        if (!catalog) return { kind: "missing" as const };
+        return { kind: "ok" as const, catalog };
+      });
+      if (result.kind === "invalid_locale") {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That active location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(catalogPublicResponseSchema.parse(result.catalog), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

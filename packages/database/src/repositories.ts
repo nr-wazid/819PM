@@ -24,6 +24,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { createBrandOperations } from "./brand-ops";
 import { createBusinessOperations } from "./business-ops";
+import { createCatalogOperations } from "./catalog-ops";
 import { createCmsOperations } from "./cms-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
@@ -1313,6 +1314,7 @@ export function createUnitOfWorkContext(
     search: createSearchOperations(dialect, session),
     setup: createSetupOperations(dialect, session),
     help: createHelpOperations(dialect, session),
+    catalog: createCatalogOperations(dialect, session),
     presets: createPresetOperations(dialect, session),
     templates: createTemplateOperations(dialect, session),
     site: createSiteOperations(dialect, session),

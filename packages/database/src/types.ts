@@ -603,6 +603,72 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type CatalogKind = "menu_item" | "service" | "package";
+export type CatalogPricing = "fixed" | "starting" | "free" | "quote";
+
+export interface CatalogCategoryRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly parentId: string | null;
+  readonly position: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CatalogServiceRecord {
+  readonly id: string;
+  readonly categoryId: string;
+  readonly title: string;
+  readonly kind: CatalogKind;
+  readonly pricing: CatalogPricing;
+  readonly durationMin: number | null;
+  readonly beforeMin: number;
+  readonly afterMin: number;
+  readonly bookable: boolean;
+  readonly active: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CatalogOfferingRecord {
+  readonly serviceId: string;
+  readonly locationId: string;
+  readonly amount: number | null;
+  readonly currency: string;
+  readonly visible: boolean;
+  readonly version: number;
+  readonly updatedAt: number;
+}
+
+export interface CatalogOfferingHistoryRecord {
+  readonly serviceId: string;
+  readonly locationId: string;
+  readonly version: number;
+  readonly amount: number | null;
+  readonly currency: string;
+  readonly visible: boolean;
+  readonly recordedAt: number;
+}
+
+export interface CatalogPackageLineRecord {
+  readonly packageServiceId: string;
+  readonly itemServiceId: string;
+  readonly units: number;
+  readonly createdAt: number;
+}
+
+export interface CatalogExtraRecord {
+  readonly id: string;
+  readonly serviceId: string;
+  readonly name: string;
+  readonly price: number;
+  readonly minutes: number;
+  readonly limit: number;
+  readonly createdAt: number;
+}
+
 export interface HelpArticleRecord {
   readonly key: string;
   readonly locale: string;
@@ -1497,6 +1563,89 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly catalog: {
+    listCategories(): Promise<readonly CatalogCategoryRecord[]>;
+    getCategory(id: string): Promise<CatalogCategoryRecord | null>;
+    createCategory(input: {
+      name: string;
+      parentId: string | null;
+      position: number;
+      at: number;
+    }): Promise<CatalogCategoryRecord>;
+    updateCategory(
+      id: string,
+      input: {
+        name?: string;
+        parentId?: string | null;
+        position?: number;
+        at: number;
+      },
+    ): Promise<CatalogCategoryRecord | null>;
+    listServices(): Promise<readonly CatalogServiceRecord[]>;
+    getService(id: string): Promise<CatalogServiceRecord | null>;
+    createService(input: {
+      categoryId: string;
+      title: string;
+      kind: CatalogKind;
+      pricing: CatalogPricing;
+      durationMin: number | null;
+      beforeMin: number;
+      afterMin: number;
+      bookable: boolean;
+      active: boolean;
+      at: number;
+    }): Promise<CatalogServiceRecord>;
+    updateService(
+      id: string,
+      input: {
+        categoryId?: string;
+        title?: string;
+        kind?: CatalogKind;
+        pricing?: CatalogPricing;
+        durationMin?: number | null;
+        beforeMin?: number;
+        afterMin?: number;
+        bookable?: boolean;
+        active?: boolean;
+        at: number;
+      },
+    ): Promise<CatalogServiceRecord | null>;
+    listOfferings(serviceId: string): Promise<readonly CatalogOfferingRecord[]>;
+    getOffering(serviceId: string, locationId: string): Promise<CatalogOfferingRecord | null>;
+    saveOffering(input: {
+      serviceId: string;
+      locationId: string;
+      amount: number | null;
+      currency: string;
+      visible: boolean;
+      at: number;
+    }): Promise<CatalogOfferingRecord>;
+    listOfferingHistory(
+      serviceId: string,
+      locationId: string,
+    ): Promise<readonly CatalogOfferingHistoryRecord[]>;
+    getOfferingSnapshot(
+      serviceId: string,
+      locationId: string,
+      version: number,
+    ): Promise<CatalogOfferingHistoryRecord | null>;
+    listPackageLines(packageServiceId?: string): Promise<readonly CatalogPackageLineRecord[]>;
+    createPackageLine(input: {
+      packageServiceId: string;
+      itemServiceId: string;
+      units: number;
+      at: number;
+    }): Promise<{ status: "ok"; line: CatalogPackageLineRecord } | { status: "exists" }>;
+    listExtras(serviceId: string): Promise<readonly CatalogExtraRecord[]>;
+    createExtra(input: {
+      serviceId: string;
+      name: string;
+      price: number;
+      minutes: number;
+      limit: number;
+      at: number;
+    }): Promise<CatalogExtraRecord>;
   };
   readonly help: {
     listArticles(): Promise<readonly HelpArticleRecord[]>;

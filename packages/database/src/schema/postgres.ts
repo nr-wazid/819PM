@@ -1419,6 +1419,132 @@ export const helpProgress = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.guideKey] })],
 );
 
+export const catalogCategory = pgTable(
+  "catalog_category",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    parentId: text("parent_id"),
+    position: integer("position").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("catalog_category_position_check", sql.raw("position >= 0")),
+    check("catalog_category_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const catalogService = pgTable(
+  "catalog_service",
+  {
+    id: text("id").primaryKey(),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => catalogCategory.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    kind: text("kind").$type<"menu_item" | "service" | "package">().notNull(),
+    pricing: text("pricing").$type<"fixed" | "starting" | "free" | "quote">().notNull(),
+    durationMin: integer("duration_min"),
+    beforeMin: integer("before_min").notNull().default(0),
+    afterMin: integer("after_min").notNull().default(0),
+    bookable: boolean("bookable").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("catalog_service_category_idx").on(table.categoryId),
+    check("catalog_service_kind_check", sql.raw("kind in ('menu_item', 'service', 'package')")),
+    check(
+      "catalog_service_pricing_check",
+      sql.raw("pricing in ('fixed', 'starting', 'free', 'quote')"),
+    ),
+    check("catalog_service_duration_check", sql.raw("duration_min IS NULL OR duration_min > 0")),
+    check("catalog_service_before_check", sql.raw("before_min >= 0")),
+    check("catalog_service_after_check", sql.raw("after_min >= 0")),
+    check("catalog_service_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const catalogOffering = pgTable(
+  "catalog_offering",
+  {
+    serviceId: text("service_id")
+      .notNull()
+      .references(() => catalogService.id, { onDelete: "cascade" }),
+    locationId: text("location_id").notNull(),
+    amount: integer("amount"),
+    currency: text("currency").notNull(),
+    visible: boolean("visible").notNull().default(true),
+    version: integer("version").notNull().default(1),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.locationId] }),
+    check("catalog_offering_amount_check", sql.raw("amount IS NULL OR amount >= 0")),
+    check("catalog_offering_version_check", sql.raw("version > 0")),
+  ],
+);
+
+export const catalogOfferingHistory = pgTable(
+  "catalog_offering_history",
+  {
+    serviceId: text("service_id").notNull(),
+    locationId: text("location_id").notNull(),
+    version: integer("version").notNull(),
+    amount: integer("amount"),
+    currency: text("currency").notNull(),
+    visible: boolean("visible").notNull(),
+    recordedAt: bigint("recorded_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.serviceId, table.locationId, table.version] }),
+    check("catalog_offering_history_version_check", sql.raw("version > 0")),
+  ],
+);
+
+export const catalogPackageLine = pgTable(
+  "catalog_package_line",
+  {
+    packageServiceId: text("package_service_id")
+      .notNull()
+      .references(() => catalogService.id, { onDelete: "cascade" }),
+    itemServiceId: text("item_service_id")
+      .notNull()
+      .references(() => catalogService.id, { onDelete: "cascade" }),
+    units: integer("units").notNull().default(1),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.packageServiceId, table.itemServiceId] }),
+    check("catalog_package_line_units_check", sql.raw("units > 0")),
+    check("catalog_package_line_self_check", sql.raw("package_service_id <> item_service_id")),
+  ],
+);
+
+export const catalogExtra = pgTable(
+  "catalog_extra",
+  {
+    id: text("id").primaryKey(),
+    serviceId: text("service_id")
+      .notNull()
+      .references(() => catalogService.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    price: integer("price").notNull(),
+    minutes: integer("minutes").notNull(),
+    maxQuantity: integer("max_quantity").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  () => [
+    check("catalog_extra_price_check", sql.raw("price >= 0")),
+    check("catalog_extra_minutes_check", sql.raw("minutes > 0")),
+    check("catalog_extra_limit_check", sql.raw("max_quantity > 0")),
+  ],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1917,6 +2043,12 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  catalogCategory,
+  catalogService,
+  catalogOffering,
+  catalogOfferingHistory,
+  catalogPackageLine,
+  catalogExtra,
   helpArticle,
   helpWalkthrough,
   helpProgress,
