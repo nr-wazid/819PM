@@ -51,3 +51,8 @@ Failed handlers finish the attempt with `error`, append a failure audit row, and
 ## Webhook delivery worker requirements (M49.B / M55.B)
 
 The worker also processes `integration.webhook` jobs (signed outbound subscriptions) and materializes recurring `job_schedule` records on each poll. Set `BETTER_AUTH_SECRET` in the worker environment to the same value as the web server so outbound subscription signing secrets can be decrypted; if the secret is missing/undecryptable, the delivery is recorded as `blocked` rather than sent. The worker never logs or stores provider response bodies or signing secrets.
+
+
+## External queue wake adapters (M55.C)
+
+`apps/worker/src/queue-adapters.ts` provides BullMQ (Redis) and Cloudflare Queues (Miniflare local emulator) wake adapters, and `queue-suite.ts` provides the shared duplicate-delivery/crashed-lease test suite. The DB job table stays authoritative: wake payloads carry only `{jobId, trace}` and consumers call the same `runDueJobsOnce`/finalization path with lease/fence checks. Set `M55C_REDIS_URL` (default `redis://127.0.0.1:6379`) for verification. Deployed Cloudflare Queues credentials/remote qualification remain open.

@@ -9,6 +9,9 @@
     "@sbp/core": "workspace:*",
     "@sbp/database": "workspace:*",
     "@sbp/permissions": "workspace:*",
+    "bullmq": "6.9.0",
+    "ioredis": "6.2.0",
+    "miniflare": "5.20261217.1",
     "pino": "10.4.0"
   }
 }
