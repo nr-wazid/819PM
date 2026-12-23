@@ -1,0 +1,11 @@
+PASS M03-1 sqlite: Treatments collection created drafts, reopened draft, typed price filter and cursor paging worked without migration
+PASS M03-2 sqlite: concurrent equal unique slugs yielded exactly one entry/claim and one 409 UNIQUE_VALUE_CONFLICT
+PASS M03-3 sqlite: renaming field preserved field id, bindings and draft data; delete listed consumers and schema versions stayed data-only
+PASS M03.A sqlite: CMS audit/outbox traces match, entry values stay out of audit and fields/claims persisted
+PASS M03.A sqlite: collections, schema v2, stable field bindings, draft data and typed filters persisted after reload
+PASS M03-1 postgres: Treatments collection created drafts, reopened draft, typed price filter and cursor paging worked without migration
+PASS M03-2 postgres: concurrent equal unique slugs yielded exactly one entry/claim and one 409 UNIQUE_VALUE_CONFLICT
+PASS M03-3 postgres: renaming field preserved field id, bindings and draft data; delete listed consumers and schema versions stayed data-only
+PASS M03.A postgres: CMS audit/outbox traces match, entry values stay out of audit and fields/claims persisted
+PASS M03.A postgres: collections, schema v2, stable field bindings, draft data and typed filters persisted after reload
+M03.A checks passed

@@ -50,6 +50,7 @@ export const apiErrorCodeSchema = z.enum([
   "DEPENDENCY_VERSION",
   "DEPENDENCY_CYCLE",
   "DEPENDANTS_ACTIVE",
+  "MODULE_IN_USE",
   "STALE_GENERATION",
   "ROUTE_CONFLICT",
   "MODULE_DISABLED",
@@ -453,6 +454,21 @@ export const moduleActivationSchema = z
   })
   .strict();
 
+export const moduleLiveActionSchema = z
+  .object({
+    action: z.string().min(1),
+    nodeId: z.string().min(1).nullable(),
+    pageKey: z.string().min(1),
+    locale: z
+      .string()
+      .min(2)
+      .max(35)
+      .regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/),
+    path: z.string().min(1),
+    releaseId: z.string().min(1),
+  })
+  .strict();
+
 export const moduleSummarySchema = z
   .object({
     key: z.string().min(1),
@@ -464,6 +480,7 @@ export const moduleSummarySchema = z
     dependencies: z.array(z.string()),
     dependants: z.array(z.string()),
     blockedBy: z.array(z.string()),
+    liveActions: z.array(moduleLiveActionSchema),
   })
   .strict();
 
@@ -471,6 +488,7 @@ export const moduleListResponseSchema = z
   .object({
     modules: z.array(moduleSummarySchema),
     registeredRoutes: z.array(z.string().min(1)),
+    registeredSearch: z.array(z.string().min(1)),
     policyRevision: z.number().int().nonnegative(),
   })
   .strict();

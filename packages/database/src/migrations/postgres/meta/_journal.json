@@ -225,6 +225,13 @@
       "when": 1797996652097,
       "tag": "0031_site_admin_cookies",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797997403374,
+      "tag": "0032_module_bindings",
+      "breakpoints": true
     }
   ]
 }

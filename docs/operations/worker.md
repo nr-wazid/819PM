@@ -56,3 +56,7 @@ The worker also processes `integration.webhook` jobs (signed outbound subscripti
 ## External queue wake adapters (M55.C)
 
 `apps/worker/src/queue-adapters.ts` provides BullMQ (Redis) and Cloudflare Queues (Miniflare local emulator) wake adapters, and `queue-suite.ts` provides the shared duplicate-delivery/crashed-lease test suite. The DB job table stays authoritative: wake payloads carry only `{jobId, trace}` and consumers call the same `runDueJobsOnce`/finalization path with lease/fence checks. Set `M55C_REDIS_URL` (default `redis://127.0.0.1:6379`) for verification. Deployed Cloudflare Queues credentials/remote qualification remain open.
+
+## Module-bound jobs and stale worker cutoff (M54.B)
+
+Jobs may carry `requiredModule` (durable `job.module_key`/`job.module_generation`). Pending jobs whose module is not active are skipped by `claimNextDue` and keep their attempt count. A claimed job records the active module generation; before completing a module-owned handler (currently `export`), the worker rechecks the activation. If the module became inactive or its generation changed (for example after a disable/re-enable replacement), the worker releases the lease back to pending (`job_attempt.result = 'module_paused'`, fence advanced) and audits `job.module_paused` with IDs/generations only. The summary exposes a `paused` count. Re-enabled modules let a fresh worker claim and complete the job at the new generation; expired attempts and lease fences continue to enforce stale-lease rejection.

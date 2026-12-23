@@ -1,4 +1,4 @@
-import { newId } from "@sbp/core";
+import { collectSiteActionReferences, newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   DatabaseDialect,
@@ -8,6 +8,7 @@ import type {
   SiteLiveRecord,
   SitePageRecord,
   SitePolicyRecord,
+  SitePublishedActionRecord,
   SiteReleaseRecord,
   SiteRouteRecord,
 } from "./types";
@@ -120,6 +121,13 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
     `);
     return rows[0] ? mapRelease(rows[0]) : null;
   };
+  const readReleaseManifest = async (id: string): Promise<Record<string, unknown> | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT manifest FROM site_release WHERE id = ${id} LIMIT 1
+    `);
+    if (!rows[0]) return null;
+    return toJson<Record<string, unknown>>(rows[0].manifest);
+  };
   const readLive = async (lock: boolean): Promise<SiteLiveRecord> => {
     const lockClause = dialect === "postgres" && lock ? sql` FOR UPDATE` : sql``;
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -171,11 +179,7 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
     },
     getRelease,
     async getReleaseManifest(id: string): Promise<Record<string, unknown> | null> {
-      const rows = await session.all<Record<string, unknown>>(sql`
-        SELECT manifest FROM site_release WHERE id = ${id} LIMIT 1
-      `);
-      if (!rows[0]) return null;
-      return toJson<Record<string, unknown>>(rows[0].manifest);
+      return readReleaseManifest(id);
     },
     async listReleases(): Promise<readonly SiteReleaseRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
@@ -213,6 +217,42 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
         consumer: String(row.consumer),
         createdAt: toNumber(row.created_at, "created_at"),
       }));
+    },
+    async listLivePublishedActions(): Promise<readonly SitePublishedActionRecord[]> {
+      const live = await readLive(true);
+      if (!live.releaseId) return [];
+      const release = await getRelease(live.releaseId);
+      if (!release || release.state !== "active") return [];
+      const manifest = await readReleaseManifest(live.releaseId);
+      if (!manifest || !Array.isArray(manifest.pages)) return [];
+      const actions: SitePublishedActionRecord[] = [];
+      for (const rawPage of manifest.pages) {
+        if (rawPage === null || typeof rawPage !== "object" || Array.isArray(rawPage)) continue;
+        const page = rawPage as Record<string, unknown>;
+        if (
+          typeof page.pageKey !== "string" ||
+          typeof page.locale !== "string" ||
+          typeof page.path !== "string"
+        ) {
+          continue;
+        }
+        for (const ref of collectSiteActionReferences(page.tree)) {
+          actions.push({
+            action: ref.action,
+            nodeId: ref.nodeId,
+            pageKey: page.pageKey,
+            locale: page.locale,
+            path: page.path,
+            releaseId: release.id,
+          });
+        }
+      }
+      actions.sort((a, b) =>
+        `${a.locale}:${a.path}:${a.action}:${a.nodeId ?? ""}`.localeCompare(
+          `${b.locale}:${b.path}:${b.action}:${b.nodeId ?? ""}`,
+        ),
+      );
+      return actions;
     },
     async createRelease(input: {
       baseGeneration: number;

@@ -33,6 +33,8 @@ export interface JobRecord {
   readonly timeoutMs: number | null;
   readonly concurrencyKey: string | null;
   readonly concurrencyLimit: number | null;
+  readonly moduleKey: string | null;
+  readonly moduleGeneration: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly revision: number;
@@ -49,6 +51,7 @@ export interface EnqueueJobInput {
   readonly timeoutMs?: number | null;
   readonly concurrencyKey?: string | null;
   readonly concurrencyLimit?: number | null;
+  readonly requiredModule?: string | null;
 }
 
 export type JobCancelOutcome =
@@ -151,11 +154,23 @@ export interface ModuleChangedRecord {
   readonly changed: boolean;
 }
 
+export interface SitePublishedActionRecord {
+  readonly action: string;
+  readonly nodeId: string | null;
+  readonly pageKey: string;
+  readonly locale: string;
+  readonly path: string;
+  readonly releaseId: string;
+}
+
+export interface ModuleLiveActionBlocker extends SitePublishedActionRecord {}
+
 export interface ModuleTransitionInput {
   readonly key: string;
   readonly target: "active" | "inactive";
   readonly expectedGeneration: number;
   readonly at: number;
+  readonly livePublishedActions?: readonly SitePublishedActionRecord[];
 }
 
 export type ModuleTransitionOutcome =
@@ -179,6 +194,7 @@ export type ModuleTransitionOutcome =
     }
   | { readonly status: "dependency_cycle"; readonly path: string }
   | { readonly status: "dependants_active"; readonly blockers: readonly string[] }
+  | { readonly status: "live_actions"; readonly actions: readonly ModuleLiveActionBlocker[] }
   | { readonly status: "route_conflict"; readonly route: string; readonly module: string }
   | { readonly status: "invalid_transition"; readonly message: string };
 
@@ -1398,6 +1414,7 @@ export interface UnitOfWorkContext {
     lockLeased(input: { jobId: string; fence: number; now: number }): Promise<JobRecord | null>;
     complete(input: { jobId: string; fence: number; now: number }): Promise<boolean>;
     fail(input: { jobId: string; fence: number; now: number; retryAt?: number }): Promise<boolean>;
+    pauseForModule(input: { jobId: string; fence: number; now: number }): Promise<boolean>;
     oldestDue(now: number): Promise<{ id: string; kind: string; dueAt: number } | null>;
     list(input?: { state?: JobState; limit?: number }): Promise<readonly JobWithAttempts[]>;
     retry(input: { jobId: string; expectedAttempt: number; at: number }): Promise<JobRetryOutcome>;
@@ -1904,6 +1921,7 @@ export interface UnitOfWorkContext {
     listReleases(): Promise<readonly SiteReleaseRecord[]>;
     listRoutes(releaseId: string): Promise<readonly SiteRouteRecord[]>;
     listDependencies(releaseId: string): Promise<readonly SiteDependencyRecord[]>;
+    listLivePublishedActions(): Promise<readonly SitePublishedActionRecord[]>;
     createRelease(input: {
       baseGeneration: number;
       manifest: Record<string, unknown>;
@@ -2213,6 +2231,7 @@ export interface UnitOfWorkContext {
     list(): Promise<readonly ModuleRecord[]>;
     getActivation(key: string): Promise<ModuleActivationRecord | null>;
     registeredRoutes(): Promise<readonly string[]>;
+    registeredSearch(): Promise<readonly string[]>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
   };

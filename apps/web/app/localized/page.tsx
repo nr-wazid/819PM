@@ -186,7 +186,7 @@ export default function LocalizedContentPage() {
             <p>
               Fallback used for:{" "}
               {content.fallbackFields
-                .map((entry) => `$entry.fieldfrom $entry.fromLocale`)
+                .map((entry) => `${entry.field} from ${entry.fromLocale}`)
                 .join(", ")}
             </p>
           ) : null}

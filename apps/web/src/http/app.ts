@@ -276,6 +276,8 @@ import {
   localizedLongTextSample,
   MEDIA_THUMBNAIL_RECIPE,
   matchesCmsFilter,
+  moduleActionMatches,
+  moduleProvidedActions,
   newId,
   nextScheduleOccurrence,
   normalizeLocalPath,
@@ -2700,6 +2702,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           payload: { userId: session.user.id, scopeKey: parsed.data.scopeKey },
           trace: traceId,
           now,
+          requiredModule: "exports",
         });
         return { status: "enqueued" as const, job: enqueued.job };
       });
@@ -2897,7 +2900,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!decision.allowed) return null;
         const records = await tx.modules.list();
         const routes = await tx.modules.registeredRoutes();
-        return { records, routes, policyRevision: snapshot.revision };
+        const registeredSearch = await tx.modules.registeredSearch();
+        const liveActions = await tx.site.listLivePublishedActions();
+        return {
+          records,
+          routes,
+          registeredSearch,
+          liveActions,
+          policyRevision: snapshot.revision,
+        };
       });
       if (!result) {
         const { traceId, body } = errorBody(
@@ -2931,6 +2942,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const blockedBy = dependants.filter(
           (depKey) => byKey.get(depKey)?.activation.state === "active",
         );
+        const providedActions = moduleProvidedActions(record.provides);
+        const liveActions = result.liveActions.filter((entry) =>
+          providedActions.some((actionKey) =>
+            moduleActionMatches(record.key, actionKey, entry.action),
+          ),
+        );
         return {
           key: record.key,
           version: record.version,
@@ -2946,12 +2963,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           dependencies: record.requires.map((req) => req.key),
           dependants,
           blockedBy,
+          liveActions,
         };
       });
       return c.json(
         moduleListResponseSchema.parse({
           modules,
           registeredRoutes: result.routes,
+          registeredSearch: result.registeredSearch,
           policyRevision: result.policyRevision,
         }),
         200,
@@ -3014,11 +3033,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
+        const livePublishedActions = await tx.site.listLivePublishedActions();
         const outcome = await tx.modules.applyTransition({
           key,
           target: parsed.data.target,
           expectedGeneration: parsed.data.generation,
           at,
+          livePublishedActions,
         });
         if (outcome.status !== "ok") return { kind: "outcome" as const, outcome };
         for (const changed of outcome.changed) {
@@ -3097,6 +3118,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             `Active dependants prevent disabling ${key}: ${outcome.blockers.join(", ")}.`,
             409,
           );
+        if (outcome.status === "live_actions") {
+          const listed = outcome.actions
+            .slice(0, 3)
+            .map((entry) => `${entry.action} on ${entry.pageKey} (${entry.path})`)
+            .join(", ");
+          const extra = outcome.actions.length > 3 ? ` and ${outcome.actions.length - 3} more` : "";
+          return respond(
+            "MODULE_IN_USE",
+            `Published actions prevent disabling ${key}: ${listed}${extra}.`.slice(0, 500),
+            409,
+          );
+        }
         if (outcome.status === "route_conflict")
           return respond(
             "ROUTE_CONFLICT",

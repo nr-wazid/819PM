@@ -189,13 +189,19 @@ function mapJob(row: Record<string, unknown>): JobRecord {
       row.concurrency_limit === null || row.concurrency_limit === undefined
         ? null
         : toNumber(row.concurrency_limit, "concurrency_limit"),
+    moduleKey:
+      row.module_key === null || row.module_key === undefined ? null : String(row.module_key),
+    moduleGeneration:
+      row.module_generation === null || row.module_generation === undefined
+        ? null
+        : toNumber(row.module_generation, "module_generation"),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
   };
 }
 
-const JOB_COLUMNS = sql`id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt, payload, trace, timeout_ms, concurrency_key, concurrency_limit, created_at, updated_at, revision`;
+const JOB_COLUMNS = sql`id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt, payload, trace, timeout_ms, concurrency_key, concurrency_limit, module_key, module_generation, created_at, updated_at, revision`;
 
 function mapIncident(row: Record<string, unknown>): IncidentRecord {
   return {
@@ -784,18 +790,25 @@ export function createUnitOfWorkContext(
           throw new Error("concurrencyKey must be non-empty");
         }
         if (concurrencyLimit !== null) validateInteger(concurrencyLimit, "concurrencyLimit", 1);
+        const requiredModule =
+          input.requiredModule === undefined || input.requiredModule === null
+            ? null
+            : input.requiredModule;
+        if (requiredModule !== null && requiredModule.trim().length === 0) {
+          throw new Error("requiredModule must be non-empty");
+        }
         const jobId = newId();
         if (dialect === "postgres") {
           await session.run(sql`
             INSERT INTO job (
               id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt,
               payload, trace, timeout_ms, concurrency_key, concurrency_limit,
-              created_at, updated_at, revision
+              module_key, module_generation, created_at, updated_at, revision
             ) VALUES (
               ${jobId}, ${input.kind}, ${input.dedupeKey}, ${input.dueAt}, ${priority},
               'pending', NULL, 0, 0, ${jsonValue(dialect, input.payload)}, ${input.trace},
               ${timeoutMs}, ${concurrencyKey}, ${concurrencyLimit},
-              ${input.now}, ${input.now}, 1
+              ${requiredModule}, NULL, ${input.now}, ${input.now}, 1
             ) ON CONFLICT (dedupe_key) DO NOTHING
           `);
         } else {
@@ -803,12 +816,12 @@ export function createUnitOfWorkContext(
             INSERT OR IGNORE INTO job (
               id, kind, dedupe_key, due_at, priority, state, lease_until, fence, attempt,
               payload, trace, timeout_ms, concurrency_key, concurrency_limit,
-              created_at, updated_at, revision
+              module_key, module_generation, created_at, updated_at, revision
             ) VALUES (
               ${jobId}, ${input.kind}, ${input.dedupeKey}, ${input.dueAt}, ${priority},
               'pending', NULL, 0, 0, ${jsonValue(dialect, input.payload)}, ${input.trace},
               ${timeoutMs}, ${concurrencyKey}, ${concurrencyLimit},
-              ${input.now}, ${input.now}, 1
+              ${requiredModule}, NULL, ${input.now}, ${input.now}, 1
             )
           `);
         }
@@ -845,6 +858,13 @@ export function createUnitOfWorkContext(
               OR (state = 'leased' AND lease_until <= ${input.now})
             )
             AND (
+              module_key IS NULL OR EXISTS (
+                SELECT 1 FROM activation AS module_activation
+                WHERE module_activation.key = job.module_key
+                  AND module_activation.state = 'active'
+              )
+            )
+            AND (
               concurrency_key IS NULL OR concurrency_limit IS NULL
               OR (
                 SELECT COUNT(*) FROM job AS j2
@@ -866,10 +886,22 @@ export function createUnitOfWorkContext(
         const fence = current.fence + 1;
         const attemptNumber = current.attempt + 1;
         const leaseUntil = input.now + input.leaseMs;
+        let moduleGeneration: number | null = null;
+        if (current.moduleKey !== null) {
+          const activations = await session.all<Record<string, unknown>>(sql`
+            SELECT generation FROM activation
+            WHERE key = ${current.moduleKey} AND state = 'active'
+            LIMIT 1
+          `);
+          const activation = activations[0];
+          if (!activation) return null;
+          moduleGeneration = toNumber(activation.generation, "generation");
+        }
         await session.run(sql`
           UPDATE job
           SET state = 'leased', lease_until = ${leaseUntil}, fence = ${fence},
-              attempt = ${attemptNumber}, updated_at = ${input.now}, revision = revision + 1
+              attempt = ${attemptNumber}, module_generation = ${moduleGeneration},
+              updated_at = ${input.now}, revision = revision + 1
           WHERE id = ${current.id} AND fence = ${current.fence} AND state = ${current.state}
         `);
         await session.run(sql`
@@ -884,6 +916,7 @@ export function createUnitOfWorkContext(
             leaseUntil,
             fence,
             attempt: attemptNumber,
+            moduleGeneration,
             updatedAt: input.now,
             revision: current.revision + 1,
           },
@@ -929,6 +962,19 @@ export function createUnitOfWorkContext(
           UPDATE job
           SET state = ${nextState}, due_at = ${dueExpression}, lease_until = NULL,
               updated_at = ${input.now}, revision = revision + 1
+          WHERE id = ${input.jobId} AND state = 'leased' AND fence = ${input.fence}
+            AND lease_until IS NOT NULL AND lease_until >= ${input.now}
+          RETURNING id
+        `);
+        return rows.length === 1;
+      },
+
+      async pauseForModule(input): Promise<boolean> {
+        validateInteger(input.now, "now");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          UPDATE job
+          SET state = 'pending', due_at = ${input.now}, lease_until = NULL,
+              fence = fence + 1, updated_at = ${input.now}, revision = revision + 1
           WHERE id = ${input.jobId} AND state = 'leased' AND fence = ${input.fence}
             AND lease_until IS NOT NULL AND lease_until >= ${input.now}
           RETURNING id

@@ -101,6 +101,7 @@ try {
           completed: summary.completed,
           retried: summary.retried,
           failed: summary.failed,
+          paused: summary.paused,
           leaseLost: summary.leaseLost,
         },
         "worker poll finished",

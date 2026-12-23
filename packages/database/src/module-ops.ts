@@ -1,4 +1,9 @@
-import { newId } from "@sbp/core";
+import {
+  moduleActionMatches,
+  moduleProvidedActions,
+  moduleProvidedSearchRegistrations,
+  newId,
+} from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   DatabaseDialect,
@@ -65,6 +70,15 @@ function computeRoutes(records: readonly ModuleRecord[]): string[] {
   }
   return [...routes].sort();
 }
+function computeSearchRegistrations(records: readonly ModuleRecord[]): string[] {
+  const entries = new Set<string>();
+  for (const record of records) {
+    if (record.activation.state === "active") {
+      for (const entry of moduleProvidedSearchRegistrations(record.provides)) entries.add(entry);
+    }
+  }
+  return [...entries].sort();
+}
 
 export function createModuleOperations(dialect: DatabaseDialect, session: ModuleSession) {
   async function readAll(lock: boolean): Promise<ModuleRecord[]> {
@@ -101,6 +115,9 @@ export function createModuleOperations(dialect: DatabaseDialect, session: Module
     },
     async registeredRoutes(): Promise<readonly string[]> {
       return computeRoutes(await readAll(false));
+    },
+    async registeredSearch(): Promise<readonly string[]> {
+      return computeSearchRegistrations(await readAll(false));
     },
 
     async applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome> {
@@ -241,6 +258,20 @@ export function createModuleOperations(dialect: DatabaseDialect, session: Module
         };
       }
       if (isCore) return { status: "core_module" };
+
+      const providedActions = moduleProvidedActions(primary.provides);
+      const liveActionBlockers = (input.livePublishedActions ?? [])
+        .filter((entry) =>
+          providedActions.some((actionKey) =>
+            moduleActionMatches(primary.key, actionKey, entry.action),
+          ),
+        )
+        .sort((a, b) =>
+          `${a.locale}:${a.path}:${a.action}`.localeCompare(`${b.locale}:${b.path}:${b.action}`),
+        );
+      if (liveActionBlockers.length > 0) {
+        return { status: "live_actions", actions: liveActionBlockers };
+      }
 
       const requiresTransitively = (startKey: string, targetKey: string): boolean => {
         const seen = new Set<string>();

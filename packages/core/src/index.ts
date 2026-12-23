@@ -94,6 +94,13 @@ export {
   sha256HexBytes,
 } from "./media";
 export {
+  collectSiteActionReferences,
+  moduleActionMatches,
+  moduleProvidedActions,
+  moduleProvidedSearchRegistrations,
+  type SiteActionReference,
+} from "./modules";
+export {
   adaptMenuTree,
   flattenMenuTree,
   type MenuAdaptResult,

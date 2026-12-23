@@ -26,7 +26,7 @@ export interface WorkerRunOptions {
 export interface WorkerJobResult {
   readonly jobId: string;
   readonly trace: string;
-  readonly status: "completed" | "retried" | "failed" | "lease_lost";
+  readonly status: "completed" | "retried" | "failed" | "lease_lost" | "paused";
   readonly probeId?: string;
 }
 
@@ -38,6 +38,7 @@ export interface WorkerRunSummary {
   readonly completed: number;
   readonly retried: number;
   readonly failed: number;
+  readonly paused: number;
   readonly leaseLost: number;
   readonly results: readonly WorkerJobResult[];
 }
@@ -124,6 +125,69 @@ async function abortTimedOutAttempt(input: {
     retry ? "job timed out and is retried later" : "job timed out and exhausted attempts",
   );
   return retry ? "retried" : "failed";
+}
+
+async function pauseIfModuleChanged(input: {
+  tx: TransactionContext;
+  locked: JobRecord;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  logger: Logger;
+}): Promise<boolean> {
+  if (input.locked.moduleKey === null) return false;
+  const activation = await input.tx.modules.getActivation(input.locked.moduleKey);
+  if (
+    activation &&
+    activation.state === "active" &&
+    input.locked.moduleGeneration !== null &&
+    activation.generation === input.locked.moduleGeneration
+  ) {
+    return false;
+  }
+  const paused = await input.tx.jobs.pauseForModule({
+    jobId: input.locked.id,
+    fence: input.claimed.job.fence,
+    now: input.now,
+  });
+  if (!paused) throw new Error("Job lease changed while pausing for module change");
+  await input.tx.attempts.finish({
+    jobId: input.locked.id,
+    number: input.claimed.attemptNumber,
+    now: input.now,
+    result: "module_paused",
+  });
+  await input.tx.audit.append({
+    actorKey: `worker:${input.workerId}`,
+    action: "job.module_paused",
+    targetKey: `job:${input.locked.id}`,
+    outcome: "success",
+    change: {
+      jobId: input.locked.id,
+      moduleKey: input.locked.moduleKey,
+      claimedGeneration: input.locked.moduleGeneration,
+      currentGeneration: activation?.generation ?? null,
+      moduleState: activation?.state ?? "missing",
+      mode: input.mode,
+    },
+    trace: input.locked.trace,
+    at: input.now,
+  });
+  input.logger.warn(
+    {
+      event: "job.module_paused",
+      trace: input.locked.trace,
+      jobId: input.locked.id,
+      moduleKey: input.locked.moduleKey,
+      claimedGeneration: input.locked.moduleGeneration,
+      currentGeneration: activation?.generation ?? null,
+      workerId: input.workerId,
+      mode: input.mode,
+    },
+    "stale worker stopped after module generation change",
+  );
+  return true;
 }
 
 export async function finalizeHealthSuccess(
@@ -220,7 +284,7 @@ export async function finalizeHealthSuccess(
   });
 }
 
-async function finalizeExportJob(input: {
+export async function finalizeExportJob(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
   workerId: string;
@@ -228,7 +292,7 @@ async function finalizeExportJob(input: {
   now: number;
   maxAttempts: number;
   logger: Logger;
-}): Promise<"completed" | "failed" | "retried" | "lease_lost"> {
+}): Promise<"completed" | "failed" | "retried" | "lease_lost" | "paused"> {
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -260,6 +324,19 @@ async function finalizeExportJob(input: {
       logger: input.logger,
     });
     if (timedOut) return timedOut;
+    if (
+      await pauseIfModuleChanged({
+        tx,
+        locked,
+        claimed: input.claimed,
+        workerId: input.workerId,
+        mode: input.mode,
+        now: input.now,
+        logger: input.logger,
+      })
+    ) {
+      return "paused" as const;
+    }
     const snapshot = await tx.policy.getSnapshot();
     const userId = typeof locked.payload.userId === "string" ? locked.payload.userId : "";
     const scopeKey = typeof locked.payload.scopeKey === "string" ? locked.payload.scopeKey : "";
@@ -842,6 +919,7 @@ export async function runDueJobsOnce(
   let completed = 0;
   let retried = 0;
   let failed = 0;
+  let paused = 0;
   let leaseLost = 0;
   const results: WorkerJobResult[] = [];
 
@@ -856,7 +934,13 @@ export async function runDueJobsOnce(
           startedAt: claimed.job.updatedAt,
           durationMs: Math.max(0, finishedAt - claimed.job.updatedAt),
           outcome:
-            status === "completed" ? "success" : status === "lease_lost" ? "lost" : "failure",
+            status === "completed"
+              ? "success"
+              : status === "lease_lost"
+                ? "lost"
+                : status === "paused"
+                  ? "skipped"
+                  : "failure",
           attributes: {
             jobId: claimed.job.id,
             attempt: claimed.attemptNumber,
@@ -1080,6 +1164,7 @@ export async function runDueJobsOnce(
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
+      else if (status === "paused") paused += 1;
       else leaseLost += 1;
       continue;
     }
@@ -1156,6 +1241,7 @@ export async function runDueJobsOnce(
     completed,
     retried,
     failed,
+    paused,
     leaseLost,
     results,
   };

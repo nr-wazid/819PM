@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+interface ModuleLiveAction {
+  action: string;
+  nodeId: string | null;
+  pageKey: string;
+  locale: string;
+  path: string;
+  releaseId: string;
+}
+
 interface ModuleSummary {
   key: string;
   version: string;
@@ -15,11 +24,13 @@ interface ModuleSummary {
   dependencies: string[];
   dependants: string[];
   blockedBy: string[];
+  liveActions: ModuleLiveAction[];
 }
 
 interface ModuleListResponse {
   modules: ModuleSummary[];
   registeredRoutes: string[];
+  registeredSearch: string[];
   policyRevision: number;
 }
 
@@ -35,6 +46,7 @@ export default function ModulesPage() {
   const [email, setEmail] = useState("");
   const [modules, setModules] = useState<ModuleSummary[]>([]);
   const [routes, setRoutes] = useState<string[]>([]);
+  const [search, setSearch] = useState<string[]>([]);
   const [policyRevision, setPolicyRevision] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -53,6 +65,7 @@ export default function ModulesPage() {
     const data = (await response.json()) as ModuleListResponse;
     setModules(data.modules);
     setRoutes(data.registeredRoutes);
+    setSearch(data.registeredSearch);
     setPolicyRevision(data.policyRevision);
   }, []);
 
@@ -153,6 +166,14 @@ export default function ModulesPage() {
           ))}
         </ul>
       </section>
+      <section aria-labelledby="registered-search-heading">
+        <h2 id="registered-search-heading">Registered search</h2>
+        <ul>
+          {search.map((entry) => (
+            <li key={entry}>{entry}</li>
+          ))}
+        </ul>
+      </section>
       <section aria-labelledby="modules-heading">
         <h2 id="modules-heading">Installed modules</h2>
         <ul className="session-list">
@@ -166,6 +187,20 @@ export default function ModulesPage() {
                 <div>Active dependants blocking disable: {module.blockedBy.join(", ")}</div>
               ) : null}
               <div>Routes: {routesOf(module).join(", ") || "none"}</div>
+              <div>
+                Search registrations:
+                {Array.isArray(module.provides.searchRegistrations)
+                  ? ` ${(module.provides.searchRegistrations as string[]).join(", ")}`
+                  : " none"}
+              </div>
+              {module.liveActions.length > 0 ? (
+                <div>
+                  Published actions:{" "}
+                  {module.liveActions
+                    .map((action) => `${action.action} (${action.pageKey} ${action.path})`)
+                    .join(", ")}
+                </div>
+              ) : null}
               <div>Config: {JSON.stringify(module.activation.config)}</div>
               {module.activation.state === "active" ? (
                 <button

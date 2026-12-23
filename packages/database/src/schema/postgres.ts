@@ -129,6 +129,8 @@ export const job = pgTable(
     timeoutMs: integer("timeout_ms"),
     concurrencyKey: text("concurrency_key"),
     concurrencyLimit: integer("concurrency_limit"),
+    moduleKey: text("module_key"),
+    moduleGeneration: integer("module_generation"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
     revision: integer("revision").notNull().default(1),
@@ -142,6 +144,14 @@ export const job = pgTable(
     check("job_fence_check", sql.raw("fence >= 0")),
     check("job_attempt_check", sql.raw("attempt >= 0")),
     check("job_revision_check", sql.raw("revision > 0")),
+    check(
+      "job_module_binding_check",
+      sql.raw("(module_key is null and module_generation is null) or (module_key is not null)"),
+    ),
+    check(
+      "job_module_generation_check",
+      sql.raw("module_generation is null or module_generation > 0"),
+    ),
   ],
 );
 
