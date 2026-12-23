@@ -1,4 +1,5 @@
 import {
+  type AssessmentResult,
   type Form,
   type FormAction,
   type FormField,
@@ -8,6 +9,7 @@ import {
   formSubmissionReceiptSchema,
   formVersionSchema,
 } from "@sbp/contracts";
+import type { InteractiveEvaluationResult } from "@sbp/core";
 import {
   type FormConditions,
   type FormDefinition,
@@ -22,9 +24,16 @@ import type {
   FormRecord,
   FormSubmissionRecord,
   FormVersionRecord,
+  InstrumentRecord,
   UnitOfWorkContext,
 } from "@sbp/database";
 import { processCrmIntake } from "./crm";
+import {
+  evaluateInstrumentRecord,
+  findActiveInstrument,
+  instrumentToContract,
+  recordAssessmentResult,
+} from "./interactive";
 
 export class FormSubmissionError extends Error {
   readonly code: string;
@@ -343,6 +352,7 @@ export async function submitForm(
   readonly status: "received" | "duplicate";
   readonly versionId: string;
   readonly httpStatus: 200 | 201;
+  readonly assessment?: AssessmentResult;
 }> {
   const { formKey, request, idempotencyKey, requestHash, rateKey, actorKey, traceId, at } = input;
   const form = await tx.forms.getFormByKey(formKey);
@@ -419,6 +429,29 @@ export async function submitForm(
       429,
     );
   }
+  const activeInstrument = await findActiveInstrument(tx, version.id);
+  let pendingAssessment: {
+    readonly instrument: InstrumentRecord;
+    readonly result: InteractiveEvaluationResult;
+  } | null = null;
+  if (activeInstrument) {
+    const instrumentContract = instrumentToContract(activeInstrument);
+    if (instrumentContract.outputs.saveOnSubmission !== false) {
+      const evaluation = evaluateInstrumentRecord({
+        record: activeInstrument,
+        formVersion: versionRecord,
+        answers: validation.cleanAnswers,
+      });
+      if (!evaluation.ok) {
+        throw new FormSubmissionError(
+          "ASSESSMENT_INVALID_VALUES",
+          `Check assessment inputs: ${evaluation.message}`,
+          400,
+        );
+      }
+      pendingAssessment = { instrument: activeInstrument, result: evaluation.result };
+    }
+  }
   const submissionId = newId();
   const contactInfo = deriveChannels(version.fields, validation.cleanAnswers);
   const subjectKey = contactInfo.subjectKey ?? `visitor:${submissionId}`;
@@ -458,6 +491,18 @@ export async function submitForm(
     traceId,
     at,
   });
+  let assessment: AssessmentResult | undefined;
+  if (pendingAssessment) {
+    assessment = await recordAssessmentResult(tx, {
+      instrument: pendingAssessment.instrument,
+      result: pendingAssessment.result,
+      submissionId,
+      contactId: executed.contactId,
+      actorKey,
+      traceId,
+      at,
+    });
+  }
   await tx.audit.append({
     actorKey,
     action: "form.submission_received",
@@ -476,6 +521,7 @@ export async function submitForm(
       activityId: executed.activityId,
       consentCount: consents.length,
       hiddenFieldCount: validation.hiddenFieldIds.length,
+      assessmentResultId: assessment?.id ?? null,
     },
     trace: traceId,
     at,
@@ -491,7 +537,13 @@ export async function submitForm(
     payload: { submissionId, versionId: version.id },
     availableAt: at,
   });
-  return { submissionId, status: "received", versionId: version.id, httpStatus: 201 };
+  return {
+    submissionId,
+    status: "received",
+    versionId: version.id,
+    httpStatus: 201,
+    ...(assessment ? { assessment } : {}),
+  };
 }
 
 export function formSubmissionReceipt(result: {

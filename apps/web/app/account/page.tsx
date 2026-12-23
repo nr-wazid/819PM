@@ -221,6 +221,7 @@ export default function AccountPage() {
           <a href="/admin/tasks">Tasks</a> · <a href="/admin/bookings">Bookings</a> ·{" "}
           <a href="/admin/queue">Queue</a> · <a href="/admin/portal">Portal links</a> ·{" "}
           <a href="/portal">Customer portal</a> · <a href="/admin/forms">Forms</a> ·{" "}
+          <a href="/admin/interactive">Interactive questionnaires</a> ·{" "}
           <a href="/admin/resources">Resources and roster</a> ·{" "}
           <a href="/admin/links">Tracking links</a> ·{" "}
           <a href="/admin/backups">Backup and recovery</a>

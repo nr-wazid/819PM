@@ -670,11 +670,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       Number(guideAudit[0]?.count) === 0 &&
         Number(guideOutbox[0]?.count) === 0 &&
         Number(guideRows[0]?.count) === 2 &&
-        Number(schemaRow[0]?.schema_level) === 60,
+        Number(schemaRow[0]?.schema_level) === 61,
       `help route audit DB invariants mismatch: audit=${JSON.stringify(guideAudit)} outbox=${JSON.stringify(guideOutbox)} schema=${JSON.stringify(schemaRow)}`,
     );
     pass(
-      `M61.C ${dialect}: disabled website module removed module-gated docs and routes (including /admin/site), no help reads wrote audit/outbox, every documented route appeared in the audit, and schema 60 verified`,
+      `M61.C ${dialect}: disabled website module removed module-gated docs and routes (including /admin/site), no help reads wrote audit/outbox, every documented route appeared in the audit, and schema 61 verified`,
     );
 
     // Restart persistence after re-enable.

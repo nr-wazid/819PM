@@ -31,6 +31,33 @@ interface PublicForm {
   fields: FormField[];
   steps: FormStep[];
   conditions: Record<string, FormCondition>;
+  instrument?: {
+    id: string;
+    key: string;
+    version: number;
+    name: string;
+    kind: string;
+    scale: number | null;
+    saveOnSubmission: boolean;
+  };
+}
+interface EvaluationResult {
+  instrumentKey: string;
+  instrumentVersion: number;
+  band: { key: string; label: string; summary: string };
+  score: number | null;
+  scoreFormatted: string | null;
+  scoreUnit: string;
+  scale: number | null;
+  reasons: Array<{ key: string; label: string; value: number; formatted: string; unit: string }>;
+  assumptions: string[];
+  nextStep: string;
+  indicative: boolean;
+  routeToHuman: boolean;
+}
+interface SavedAssessment extends EvaluationResult {
+  id: string;
+  submissionId: string | null;
 }
 
 function isVisible(fieldId: string, form: PublicForm, answers: Record<string, unknown>): boolean {
@@ -74,8 +101,10 @@ export default function PublicFormPage() {
   const [consents, setConsents] = useState({ marketing: false });
   const [busy, setBusy] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
-  const [submissionKey] = useState(() => crypto.randomUUID());
+  const [submissionKey, setSubmissionKey] = useState(() => crypto.randomUUID());
   const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [previewResult, setPreviewResult] = useState<EvaluationResult | null>(null);
+  const [savedAssessment, setSavedAssessment] = useState<SavedAssessment | null>(null);
   const [trap, setTrap] = useState("");
 
   useEffect(() => {
@@ -116,6 +145,49 @@ export default function PublicFormPage() {
   );
   const currentStep = visibleSteps[stepIndex] ?? visibleSteps[0];
 
+  async function previewResultForForm() {
+    if (busy || !form?.instrument) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/public/instruments/${encodeURIComponent(form.instrument.key)}/evaluate`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ version: form.instrument.version, answers }),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as
+        | (EvaluationResult & { message?: string })
+        | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Result preview could not be calculated. Check your answers.");
+        return;
+      }
+      setPreviewResult(data);
+      setMessage("Indicative preview calculated. It has not been saved.");
+    } catch {
+      setError("Result preview could not be calculated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function restart() {
+    setAnswers({});
+    setConsents({ marketing: false });
+    setStepIndex(0);
+    setPreviewResult(null);
+    setSavedAssessment(null);
+    setReceiptId(null);
+    setSubmissionKey(crypto.randomUUID());
+    setTrap("");
+    setError("");
+    setMessage("");
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !form || !currentStep || stepIndex < visibleSteps.length - 1) return;
@@ -150,6 +222,7 @@ export default function PublicFormPage() {
         message?: string;
         submissionId?: string | null;
         status?: string;
+        assessment?: SavedAssessment;
       } | null;
       if (response.status === 409) {
         setError(
@@ -165,7 +238,12 @@ export default function PublicFormPage() {
         return;
       }
       setReceiptId(data?.submissionId ?? null);
-      setMessage("Submission received. A confirmation has been queued for the team.");
+      setSavedAssessment(data?.assessment ?? null);
+      setMessage(
+        data?.assessment
+          ? "Submission received and assessment saved. A confirmation has been queued for the team."
+          : "Submission received. A confirmation has been queued for the team.",
+      );
     } catch {
       setError(
         "The connection failed. Keep this page open and retry; the submission is idempotent.",
@@ -196,6 +274,50 @@ export default function PublicFormPage() {
       </>
     );
   }
+  const showResult = savedAssessment ?? previewResult;
+  const renderResult = (result: EvaluationResult, heading: string) => (
+    <section>
+      <h2>{heading}</h2>
+      <p>
+        <strong>{result.band.label}</strong>: {result.band.summary}
+      </p>
+      {result.scoreFormatted !== null ? (
+        <p>
+          Score: {result.scoreFormatted} {result.scoreUnit}
+          {result.scale !== null ? ` (scale 1–${result.scale})` : ""}.{" "}
+          {result.indicative
+            ? "This is an indicative estimate, not a diagnosis or guarantee."
+            : "This instrument reports an informative result."}
+        </p>
+      ) : null}
+      <h3>Explanation</h3>
+      {result.reasons.length === 0 ? (
+        <p>No separate reason values are configured.</p>
+      ) : (
+        <ul>
+          {result.reasons.map((reason) => (
+            <li key={reason.key}>
+              {reason.label}: {reason.formatted} {reason.unit}
+            </li>
+          ))}
+        </ul>
+      )}
+      {result.assumptions.length > 0 ? (
+        <>
+          <h3>Assumptions</h3>
+          <ul>
+            {result.assumptions.map((assumption) => (
+              <li key={assumption}>{assumption}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p>Next step: {result.nextStep}</p>
+      {result.routeToHuman ? (
+        <p>A qualified person should review this result before any decision is made.</p>
+      ) : null}
+    </section>
+  );
   const stepFields = form.fields.filter(
     (field) => field.stepId === currentStep.id && visibleIds.has(field.id),
   );
@@ -209,110 +331,149 @@ export default function PublicFormPage() {
             Receipt {receiptId}. The team will follow up using the contact details you provided.
           </p>
           <p>
-            Consent choices are recorded independently of service fulfilment. You can change or
-            withdraw optional consent at any time on the preferences page.
+            Consent choices are recorded independently of service fulfilment and your result does
+            not depend on marketing consent. You can change or withdraw optional consent at any time
+            on the preferences page.
           </p>
+          {savedAssessment ? renderResult(savedAssessment, "Saved assessment result") : null}
+          <button type="button" onClick={restart}>
+            Restart questionnaire
+          </button>
         </section>
       ) : (
-        <form onSubmit={submit}>
-          <h2>
-            Step {stepIndex + 1} of {visibleSteps.length}: {currentStep.title}
-          </h2>
-          {currentStep.description ? <p>{currentStep.description}</p> : null}
-          {stepFields.map((field) => (
-            <div key={field.id}>
-              <label htmlFor={`field-${field.id}`}>
-                {field.label}
-                {field.required ? " *" : ""}
-              </label>
-              {field.type === "long_text" ? (
-                <textarea
-                  id={`field-${field.id}`}
-                  value={typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""}
-                  onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.value })}
-                  placeholder={field.placeholder}
-                />
-              ) : field.type === "select" ? (
-                <select
-                  id={`field-${field.id}`}
-                  value={typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""}
-                  onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.value })}
-                >
-                  <option value="">Choose…</option>
-                  {(field.options ?? []).map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              ) : field.type === "checkbox" ? (
-                <input
-                  id={`field-${field.id}`}
-                  type="checkbox"
-                  checked={answers[field.id] === true}
-                  onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.checked })}
-                />
-              ) : (
-                <input
-                  id={`field-${field.id}`}
-                  type={field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"}
-                  value={typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""}
-                  onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.value })}
-                  placeholder={field.placeholder}
-                />
-              )}
-              {field.helpText ? <p>{field.helpText}</p> : null}
+        <>
+          {form.instrument ? (
+            <section>
+              <h2>{form.instrument.name}</h2>
+              <p>
+                Version {form.instrument.version} · {form.instrument.kind} questionnaire. Results
+                are explanatory and may be indicative; text reasons are shown alongside any score.
+              </p>
+            </section>
+          ) : null}
+          {showResult
+            ? renderResult(showResult, savedAssessment ? "Saved result" : "Indicative preview")
+            : null}
+          <form onSubmit={submit}>
+            <h2>
+              Step {stepIndex + 1} of {visibleSteps.length}: {currentStep.title}
+            </h2>
+            {currentStep.description ? <p>{currentStep.description}</p> : null}
+            {stepFields.map((field) => (
+              <div key={field.id}>
+                <label htmlFor={`field-${field.id}`}>
+                  {field.label}
+                  {field.required ? " *" : ""}
+                </label>
+                {field.type === "long_text" ? (
+                  <textarea
+                    id={`field-${field.id}`}
+                    value={
+                      typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""
+                    }
+                    onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.value })}
+                    placeholder={field.placeholder}
+                  />
+                ) : field.type === "select" ? (
+                  <select
+                    id={`field-${field.id}`}
+                    value={
+                      typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""
+                    }
+                    onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.value })}
+                  >
+                    <option value="">Choose…</option>
+                    {(field.options ?? []).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : field.type === "checkbox" ? (
+                  <input
+                    id={`field-${field.id}`}
+                    type="checkbox"
+                    checked={answers[field.id] === true}
+                    onChange={(event) =>
+                      setAnswers({ ...answers, [field.id]: event.target.checked })
+                    }
+                  />
+                ) : (
+                  <input
+                    id={`field-${field.id}`}
+                    type={
+                      field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text"
+                    }
+                    value={
+                      typeof answers[field.id] === "string" ? (answers[field.id] as string) : ""
+                    }
+                    onChange={(event) => setAnswers({ ...answers, [field.id]: event.target.value })}
+                    placeholder={field.placeholder}
+                  />
+                )}
+                {field.helpText ? <p>{field.helpText}</p> : null}
+              </div>
+            ))}
+            {stepIndex === visibleSteps.length - 1 ? (
+              <fieldset>
+                <legend>Optional consent</legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={consents.marketing}
+                    onChange={(event) => setConsents({ marketing: event.target.checked })}
+                  />{" "}
+                  Send marketing emails
+                </label>
+              </fieldset>
+            ) : null}
+            <div style={{ display: "none" }} aria-hidden="true">
+              <label htmlFor="form-trap">Leave empty</label>
+              <input
+                id="form-trap"
+                value={trap}
+                onChange={(event) => setTrap(event.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+              />
             </div>
-          ))}
-          {stepIndex === visibleSteps.length - 1 ? (
-            <fieldset>
-              <legend>Optional consent</legend>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={consents.marketing}
-                  onChange={(event) => setConsents({ marketing: event.target.checked })}
-                />{" "}
-                Send marketing emails
-              </label>
-            </fieldset>
-          ) : null}
-          <div style={{ display: "none" }} aria-hidden="true">
-            <label htmlFor="form-trap">Leave empty</label>
-            <input
-              id="form-trap"
-              value={trap}
-              onChange={(event) => setTrap(event.target.value)}
-              tabIndex={-1}
-              autoComplete="off"
-            />
-          </div>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {message ? <p role="status">{message}</p> : null}
-          <button
-            type="button"
-            disabled={stepIndex === 0 || busy}
-            onClick={() => setStepIndex((index) => Math.max(0, index - 1))}
-          >
-            Previous
-          </button>{" "}
-          {stepIndex < visibleSteps.length - 1 ? (
+            {error ? (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            {message ? <p role="status">{message}</p> : null}
             <button
               type="button"
-              onClick={() => setStepIndex((index) => Math.min(visibleSteps.length - 1, index + 1))}
+              disabled={stepIndex === 0 || busy}
+              onClick={() => setStepIndex((index) => Math.max(0, index - 1))}
             >
-              Next
+              Previous
+            </button>{" "}
+            {stepIndex < visibleSteps.length - 1 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setStepIndex((index) => Math.min(visibleSteps.length - 1, index + 1))
+                }
+              >
+                Next
+              </button>
+            ) : (
+              <button type="submit" disabled={busy}>
+                Submit enquiry
+              </button>
+            )}{" "}
+            {form.instrument ? (
+              <button type="button" disabled={busy} onClick={() => void previewResultForForm()}>
+                Preview result without saving
+              </button>
+            ) : null}{" "}
+            <button type="button" disabled={busy} onClick={restart}>
+              Restart
             </button>
-          ) : (
-            <button type="submit" disabled={busy}>
-              Submit enquiry
-            </button>
-          )}
-        </form>
+          </form>
+        </>
       )}
     </>
   );

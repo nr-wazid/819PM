@@ -33,6 +33,7 @@ import { createDeveloperOperations } from "./developer-ops";
 import { createFormOperations } from "./form-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
+import { createInteractiveOperations } from "./interactive-ops";
 import { createLinkOperations } from "./links-ops";
 import { createLocalizationOperations } from "./localization-ops";
 import { createMediaOperations } from "./media-ops";
@@ -1431,6 +1432,7 @@ export function createUnitOfWorkContext(
     schedules: createScheduleOperations(dialect, session),
     telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
+    interactive: createInteractiveOperations(dialect, session),
     portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),
     booking: createBookingOperations(dialect, session),

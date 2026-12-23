@@ -23,6 +23,7 @@ export { sqliteAuthSchema } from "./schema/sqlite";
 export type { SqliteDatabaseHandle } from "./sqlite";
 export type {
   ApiCredentialRecord,
+  AssessmentResultRecord,
   AssetBatchItemRecord,
   AssetBatchRecord,
   AssetRecord,
@@ -146,6 +147,7 @@ export type {
   InboundInput,
   IncidentRecord,
   InstallClaimRecord,
+  InstrumentRecord,
   JobAttemptRecord,
   JobCancelOutcome,
   JobRecord,

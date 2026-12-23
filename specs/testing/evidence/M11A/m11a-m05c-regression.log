@@ -1,0 +1,11 @@
+PASS M05.C sqlite: release1 resolved header and footer subject targets to /about with local_path menu dependencies
+PASS M05.C sqlite: after /about was renamed to /company, one release2 preparation resolved both header and footer menus to /company across pages with only new local_path dependencies
+PASS M05.C sqlite: rollback to release1 served /about with old /about header/footer links and reactivation of release2 served /company with both menus updated
+PASS M05.C sqlite: stored release snapshots kept old/new menu destinations/dependencies, site.published outbox generations 1-4 and redaction plus schema 61 verified
+PASS M05.C sqlite: after restart release2 still resolved /company in header/footer and rolling back to release1 restored /about links everywhere
+PASS M05.C postgres: release1 resolved header and footer subject targets to /about with local_path menu dependencies
+PASS M05.C postgres: after /about was renamed to /company, one release2 preparation resolved both header and footer menus to /company across pages with only new local_path dependencies
+PASS M05.C postgres: rollback to release1 served /about with old /about header/footer links and reactivation of release2 served /company with both menus updated
+PASS M05.C postgres: stored release snapshots kept old/new menu destinations/dependencies, site.published outbox generations 1-4 and redaction plus schema 61 verified
+PASS M05.C postgres: after restart release2 still resolved /company in header/footer and rolling back to release1 restored /about links everywhere
+M05.C checks passed

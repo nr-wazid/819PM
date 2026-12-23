@@ -269,6 +269,11 @@ export const apiErrorCodeSchema = z.enum([
   "PORTAL_EMAIL_MISMATCH",
   "PORTAL_LINK_NOT_FOUND",
   "PORTAL_APPOINTMENT_NOT_FOUND",
+  "INSTRUMENT_NOT_FOUND",
+  "INSTRUMENT_KEY_CONFLICT",
+  "INSTRUMENT_VERSION_CONFLICT",
+  "INSTRUMENT_INVALID_RULES",
+  "ASSESSMENT_INVALID_VALUES",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -7213,6 +7218,258 @@ export const formPublishResponseSchema = z
   .object({ form: formSchema, version: formVersionSchema })
   .strict();
 
+export const interactiveInstrumentKindSchema = z.enum(["screening", "calculator", "quiz"]);
+export type InteractiveInstrumentKind = z.infer<typeof interactiveInstrumentKindSchema>;
+export const interactiveUnitSchema = z.enum([
+  "scalar",
+  "score",
+  "currency_minor",
+  "duration_min",
+  "length_cm",
+  "weight_kg",
+]);
+export type InteractiveUnit = z.infer<typeof interactiveUnitSchema>;
+export const interactiveRoundingSchema = z.enum(["half_up", "half_even", "down"]);
+export type InteractiveRoundingMode = z.infer<typeof interactiveRoundingSchema>;
+export type InteractiveExpression =
+  | { op: "input"; key: string }
+  | { op: "const"; value: number; unit?: InteractiveUnit }
+  | { op: "add" | "sub" | "mul" | "div"; left: InteractiveExpression; right: InteractiveExpression }
+  | { op: "neg"; value: InteractiveExpression }
+  | { op: "clamp"; value: InteractiveExpression; min: number; max: number };
+export const interactiveExpressionSchema: z.ZodType<InteractiveExpression> = z.lazy(() =>
+  z.union([
+    z.object({ op: z.literal("input"), key: z.string().min(1).max(80) }).strict(),
+    z
+      .object({
+        op: z.literal("const"),
+        value: z.number().finite(),
+        unit: interactiveUnitSchema.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        op: z.enum(["add", "sub", "mul", "div"]),
+        left: interactiveExpressionSchema,
+        right: interactiveExpressionSchema,
+      })
+      .strict(),
+    z.object({ op: z.literal("neg"), value: interactiveExpressionSchema }).strict(),
+    z
+      .object({
+        op: z.literal("clamp"),
+        value: interactiveExpressionSchema,
+        min: z.number().finite(),
+        max: z.number().finite(),
+      })
+      .strict(),
+  ]),
+);
+export const interactiveInputSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    fieldKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    type: z.enum(["number", "integer", "boolean", "choice"]),
+    unit: interactiveUnitSchema,
+    required: z.boolean().optional(),
+    trueValue: z.number().finite().optional(),
+    falseValue: z.number().finite().optional(),
+    choiceValues: z.record(z.string(), z.number().finite()).optional(),
+  })
+  .strict();
+export type InteractiveInput = z.infer<typeof interactiveInputSchema>;
+export const interactiveReasonDefinitionSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    label: z.string().trim().min(1).max(160),
+    expression: interactiveExpressionSchema,
+  })
+  .strict();
+export const interactiveRulesSchema = z
+  .object({
+    precision: z.number().int().min(0).max(6),
+    rounding: interactiveRoundingSchema,
+    scoreUnit: interactiveUnitSchema,
+    inputs: z.array(interactiveInputSchema).min(1).max(50),
+    score: interactiveExpressionSchema,
+    reasons: z.array(interactiveReasonDefinitionSchema).max(20).optional(),
+  })
+  .strict();
+export type InteractiveRules = z.infer<typeof interactiveRulesSchema>;
+export const interactiveBandSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    label: z.string().trim().min(1).max(160),
+    summary: z.string().trim().min(1).max(500),
+    min: z.number().finite().nullable().optional(),
+    max: z.number().finite().nullable().optional(),
+    minInclusive: z.boolean().optional(),
+    maxInclusive: z.boolean().optional(),
+    nextStep: z.string().trim().min(1).max(300).optional(),
+    routeToHuman: z.boolean().optional(),
+  })
+  .strict();
+export const interactiveOutputsSchema = z
+  .object({
+    bands: z.array(interactiveBandSchema).min(1).max(20),
+    assumptions: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+    nextStep: z.string().trim().min(1).max(300).optional(),
+    indicative: z.boolean().optional(),
+    saveOnSubmission: z.boolean().optional(),
+    m16SummaryFields: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(80)
+          .regex(/^(band|score|indicative|routeToHuman|nextStep|reason\.[a-z0-9][a-z0-9_.-]*)$/),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+export type InteractiveOutputs = z.infer<typeof interactiveOutputsSchema>;
+export const instrumentCreateRequestSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    name: z.string().trim().min(1).max(160),
+    kind: interactiveInstrumentKindSchema,
+    formVersionId: z.string().min(1).max(120),
+    rules: interactiveRulesSchema,
+    outputs: interactiveOutputsSchema,
+    scale: z.number().int().min(1).max(1000).optional(),
+  })
+  .strict();
+export type InstrumentCreateRequest = z.infer<typeof instrumentCreateRequestSchema>;
+export const instrumentVersionCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    kind: interactiveInstrumentKindSchema,
+    formVersionId: z.string().min(1).max(120),
+    rules: interactiveRulesSchema,
+    outputs: interactiveOutputsSchema,
+    scale: z.number().int().min(1).max(1000).optional(),
+  })
+  .strict();
+export type InstrumentVersionCreateRequest = z.infer<typeof instrumentVersionCreateRequestSchema>;
+export const instrumentSchema = z
+  .object({
+    id: z.string().min(1),
+    key: z.string().min(1),
+    version: z.number().int().positive(),
+    name: z.string().min(1),
+    kind: interactiveInstrumentKindSchema,
+    formVersionId: z.string().min(1),
+    rules: interactiveRulesSchema,
+    outputs: interactiveOutputsSchema,
+    scale: z.number().int().positive().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Instrument = z.infer<typeof instrumentSchema>;
+export const instrumentResponseSchema = z.object({ instrument: instrumentSchema }).strict();
+export const instrumentListResponseSchema = z
+  .object({ instruments: z.array(instrumentSchema) })
+  .strict();
+export const interactiveEvaluateRequestSchema = z
+  .object({
+    version: z.number().int().positive(),
+    answers: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export const assessmentReasonSchema = z
+  .object({
+    key: z.string().min(1),
+    label: z.string().min(1),
+    value: z.number(),
+    formatted: z.string().min(1),
+    unit: interactiveUnitSchema,
+  })
+  .strict();
+export const interactiveEvaluationResponseSchema = z
+  .object({
+    instrumentKey: z.string().min(1),
+    instrumentVersion: z.number().int().positive(),
+    band: z
+      .object({ key: z.string().min(1), label: z.string().min(1), summary: z.string().min(1) })
+      .strict(),
+    score: z.number().nullable(),
+    scoreFormatted: z.string().nullable(),
+    scoreUnit: interactiveUnitSchema,
+    scale: z.number().int().positive().nullable(),
+    reasons: z.array(assessmentReasonSchema),
+    assumptions: z.array(z.string()),
+    nextStep: z.string().min(1),
+    indicative: z.boolean(),
+    routeToHuman: z.boolean(),
+  })
+  .strict();
+export type InteractiveEvaluationResponse = z.infer<typeof interactiveEvaluationResponseSchema>;
+export const assessmentResultSchema = z
+  .object({
+    id: z.string().min(1),
+    instrumentId: z.string().min(1),
+    instrumentKey: z.string().min(1),
+    instrumentVersion: z.number().int().positive(),
+    submissionId: z.string().min(1).nullable(),
+    bandKey: z.string().min(1),
+    bandLabel: z.string().min(1),
+    bandSummary: z.string().min(1),
+    score: z.number().nullable(),
+    scoreFormatted: z.string().nullable(),
+    reasons: z.array(assessmentReasonSchema),
+    assumptions: z.array(z.string()),
+    nextStep: z.string().min(1),
+    indicative: z.boolean(),
+    routeToHuman: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AssessmentResult = z.infer<typeof assessmentResultSchema>;
+export const assessmentResultResponseSchema = z.object({ result: assessmentResultSchema }).strict();
+export const assessmentResultListResponseSchema = z
+  .object({ results: z.array(assessmentResultSchema) })
+  .strict();
+export const publicFormInstrumentSchema = z
+  .object({
+    id: z.string().min(1),
+    key: z.string().min(1),
+    version: z.number().int().positive(),
+    name: z.string().min(1),
+    kind: interactiveInstrumentKindSchema,
+    scale: z.number().int().positive().nullable(),
+    saveOnSubmission: z.boolean(),
+  })
+  .strict();
+
 export const publicFormSchema = z
   .object({
     key: formKeySchema,
@@ -7221,6 +7478,7 @@ export const publicFormSchema = z
     fields: z.array(formFieldSchema),
     steps: z.array(formStepSchema),
     conditions: z.record(z.string(), formConditionSchema),
+    instrument: publicFormInstrumentSchema.optional(),
   })
   .strict();
 export const publicFormResponseSchema = z.object({ form: publicFormSchema }).strict();
@@ -7263,6 +7521,7 @@ export const formSubmissionReceiptSchema = z
     submissionId: z.string().min(1).nullable(),
     status: z.enum(["received", "duplicate", "ignored"]),
     versionId: z.string().min(1).nullable(),
+    assessment: assessmentResultSchema.optional(),
   })
   .strict();
 

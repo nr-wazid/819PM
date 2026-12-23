@@ -142,6 +142,13 @@ import {
   portalLinkClaimResponseSchema,
   portalLinkRevokeResponseSchema,
   portalMoveAvailabilityResponseSchema,
+  instrumentCreateRequestSchema,
+  instrumentVersionCreateRequestSchema,
+  instrumentResponseSchema,
+  instrumentListResponseSchema,
+  interactiveEvaluateRequestSchema,
+  interactiveEvaluationResponseSchema,
+  assessmentResultListResponseSchema,
   calendarSyncConnectRequestSchema,
   calendarSyncDeleteResponseSchema,
   calendarSyncListResponseSchema,
@@ -680,6 +687,14 @@ import {
   planBookingResources,
   slotToUtc,
 } from "../booking";
+import {
+  assessmentResultToContract,
+  evaluationToContract,
+  evaluateInstrumentRecord,
+  findActiveInstrument,
+  instrumentToContract,
+  validateInstrumentRules,
+} from "../interactive";
 import {
   PortalError,
   claimPortalLink,
@@ -36929,6 +36944,402 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/instruments", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "interactive.evaluate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const instruments = await tx.interactive.listInstruments();
+        return {
+          kind: "ok" as const,
+          response: { instruments: instruments.map(instrumentToContract) },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage instruments.");
+      return c.json(instrumentListResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/instruments/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "interactive.evaluate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        let instrument = await tx.interactive.getInstrument(c.req.param("id"));
+        if (!instrument) instrument = await tx.interactive.getLatestInstrumentByKey(c.req.param("id"));
+        if (!instrument) return { kind: "missing" as const };
+        return { kind: "ok" as const, instrument: instrumentToContract(instrument) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage instruments.");
+      if (result.kind === "missing") return sendError(c, 404, "INSTRUMENT_NOT_FOUND", "That instrument does not exist.");
+      return c.json(instrumentResponseSchema.parse({ instrument: result.instrument }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/instruments/:id/results", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "interactive.evaluate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        let instrument = await tx.interactive.getInstrument(c.req.param("id"));
+        if (!instrument) instrument = await tx.interactive.getLatestInstrumentByKey(c.req.param("id"));
+        if (!instrument) return { kind: "missing" as const };
+        const results = await tx.interactive.listAssessmentResultsForInstrument(instrument.id);
+        return {
+          kind: "ok" as const,
+          response: {
+            results: results.map((record) => assessmentResultToContract(record, instrument)),
+          },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage instruments.");
+      if (result.kind === "missing") return sendError(c, 404, "INSTRUMENT_NOT_FOUND", "That instrument does not exist.");
+      return c.json(assessmentResultListResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/instruments", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = instrumentCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check instrument key, name, kind, formVersionId, rules and outputs.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "interactive.evaluate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const latest = await tx.interactive.getLatestInstrumentByKey(parsed.data.key);
+        if (latest) return { kind: "key_conflict" as const };
+        const formVersion = await tx.forms.getFormVersion(parsed.data.formVersionId);
+        if (!formVersion) return { kind: "version_missing" as const };
+        if (formVersion.publishedAt === null) return { kind: "version_unpublished" as const };
+        const existing = await tx.interactive.listInstrumentsByFormVersion(formVersion.id);
+        if (existing.some((instrument) => instrument.key !== parsed.data.key)) {
+          return { kind: "version_conflict" as const };
+        }
+        const validation = validateInstrumentRules({
+          formVersion,
+          rules: parsed.data.rules as never,
+          outputs: parsed.data.outputs as never,
+        });
+        if (!validation.ok) {
+          return {
+            kind: "invalid" as const,
+            message: validation.issues
+              .map((issue) => `${issue.path}: ${issue.message}`)
+              .join("; ")
+              .slice(0, 500),
+          };
+        }
+        const record = await tx.interactive.createInstrument({
+          key: parsed.data.key,
+          version: 1,
+          name: parsed.data.name,
+          kind: parsed.data.kind,
+          formVersionId: formVersion.id,
+          rules: parsed.data.rules as Record<string, unknown>,
+          outputs: parsed.data.outputs as Record<string, unknown>,
+          scale: parsed.data.scale ?? null,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "instrument.created",
+          targetKey: `instrument:${record.id}`,
+          outcome: "success",
+          change: {
+            instrumentId: record.id,
+            key: record.key,
+            version: record.version,
+            kind: record.kind,
+            formVersionId: record.formVersionId,
+            scale: record.scale,
+            inputCount: parsed.data.rules.inputs.length,
+            reasonCount: parsed.data.rules.reasons?.length ?? 0,
+            bandCount: parsed.data.outputs.bands.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, instrument: instrumentToContract(record) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage instruments.");
+      if (result.kind === "key_conflict") return sendError(c, 409, "INSTRUMENT_KEY_CONFLICT", "That instrument key already exists; create a new version instead.");
+      if (result.kind === "version_missing") return sendError(c, 404, "FORM_VERSION_NOT_FOUND", "That form version does not exist.");
+      if (result.kind === "version_unpublished") return sendError(c, 409, "FORM_VERSION_NOT_PUBLISHED", "Publish the form version before attaching an instrument.");
+      if (result.kind === "version_conflict") return sendError(c, 409, "INSTRUMENT_VERSION_CONFLICT", "That form version already has a different instrument.");
+      if (result.kind === "invalid") return sendError(c, 400, "INSTRUMENT_INVALID_RULES", result.message);
+      return c.json(instrumentResponseSchema.parse({ instrument: result.instrument }), 201);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/instruments/:id/versions", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = instrumentVersionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check instrument name, kind, formVersionId, rules and outputs.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "interactive.evaluate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        let latest = await tx.interactive.getInstrument(c.req.param("id"));
+        if (!latest) latest = await tx.interactive.getLatestInstrumentByKey(c.req.param("id"));
+        if (!latest) return { kind: "missing" as const };
+        const formVersion = await tx.forms.getFormVersion(parsed.data.formVersionId);
+        if (!formVersion) return { kind: "version_missing" as const };
+        if (formVersion.publishedAt === null) return { kind: "version_unpublished" as const };
+        const existing = await tx.interactive.listInstrumentsByFormVersion(formVersion.id);
+        if (existing.some((instrument) => instrument.key !== latest.key)) {
+          return { kind: "version_conflict" as const };
+        }
+        const validation = validateInstrumentRules({
+          formVersion,
+          rules: parsed.data.rules as never,
+          outputs: parsed.data.outputs as never,
+        });
+        if (!validation.ok) {
+          return {
+            kind: "invalid" as const,
+            message: validation.issues
+              .map((issue) => `${issue.path}: ${issue.message}`)
+              .join("; ")
+              .slice(0, 500),
+          };
+        }
+        const record = await tx.interactive.createInstrument({
+          key: latest.key,
+          version: latest.version + 1,
+          name: parsed.data.name,
+          kind: parsed.data.kind,
+          formVersionId: formVersion.id,
+          rules: parsed.data.rules as Record<string, unknown>,
+          outputs: parsed.data.outputs as Record<string, unknown>,
+          scale: parsed.data.scale ?? null,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "instrument.version_created",
+          targetKey: `instrument:${record.id}`,
+          outcome: "success",
+          change: {
+            instrumentId: record.id,
+            previousInstrumentId: latest.id,
+            key: record.key,
+            version: record.version,
+            kind: record.kind,
+            formVersionId: record.formVersionId,
+            scale: record.scale,
+            inputCount: parsed.data.rules.inputs.length,
+            reasonCount: parsed.data.rules.reasons?.length ?? 0,
+            bandCount: parsed.data.outputs.bands.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, instrument: instrumentToContract(record) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage instruments.");
+      if (result.kind === "missing") return sendError(c, 404, "INSTRUMENT_NOT_FOUND", "That instrument does not exist.");
+      if (result.kind === "version_missing") return sendError(c, 404, "FORM_VERSION_NOT_FOUND", "That form version does not exist.");
+      if (result.kind === "version_unpublished") return sendError(c, 409, "FORM_VERSION_NOT_PUBLISHED", "Publish the form version before attaching an instrument.");
+      if (result.kind === "version_conflict") return sendError(c, 409, "INSTRUMENT_VERSION_CONFLICT", "That form version already has a different instrument.");
+      if (result.kind === "invalid") return sendError(c, 400, "INSTRUMENT_INVALID_RULES", result.message);
+      return c.json(instrumentResponseSchema.parse({ instrument: result.instrument }), 201);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/instruments/:id/evaluate", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = interactiveEvaluateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide version and answers.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "interactive.evaluate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        let instrument = await tx.interactive.getInstrument(c.req.param("id"));
+        if (!instrument || instrument.version !== parsed.data.version) {
+          instrument = await tx.interactive.getInstrumentByKeyVersion(
+            c.req.param("id"),
+            parsed.data.version,
+          );
+        }
+        if (!instrument) return { kind: "missing" as const };
+        const formVersion = await tx.forms.getFormVersion(instrument.formVersionId);
+        if (!formVersion) return { kind: "missing" as const };
+        const evaluation = evaluateInstrumentRecord({
+          record: instrument,
+          formVersion,
+          answers: parsed.data.answers,
+        });
+        if (!evaluation.ok) {
+          return { kind: "invalid" as const, message: evaluation.message };
+        }
+        return {
+          kind: "ok" as const,
+          response: evaluationToContract(instrument, evaluation.result),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to evaluate instruments.");
+      if (result.kind === "missing") return sendError(c, 404, "INSTRUMENT_NOT_FOUND", "That instrument version does not exist.");
+      if (result.kind === "invalid") return sendError(c, 400, "ASSESSMENT_INVALID_VALUES", result.message);
+      return c.json(interactiveEvaluationResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/instruments/:key/evaluate", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = interactiveEvaluateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide version and answers.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const instrument = await tx.interactive.getInstrumentByKeyVersion(
+          c.req.param("key"),
+          parsed.data.version,
+        );
+        if (!instrument) return { kind: "missing" as const };
+        const formVersion = await tx.forms.getFormVersion(instrument.formVersionId);
+        if (!formVersion) return { kind: "missing" as const };
+        const form = await tx.forms.getForm(formVersion.formId);
+        if (!form || form.liveVersionId !== formVersion.id) {
+          return { kind: "missing" as const };
+        }
+        const evaluation = evaluateInstrumentRecord({
+          record: instrument,
+          formVersion,
+          answers: parsed.data.answers,
+        });
+        if (!evaluation.ok) {
+          return { kind: "invalid" as const, message: evaluation.message };
+        }
+        return {
+          kind: "ok" as const,
+          response: evaluationToContract(instrument, evaluation.result),
+        };
+      });
+      if (result.kind === "missing") return sendError(c, 404, "INSTRUMENT_NOT_FOUND", "That instrument version is not published.");
+      if (result.kind === "invalid") return sendError(c, 400, "ASSESSMENT_INVALID_VALUES", result.message);
+      return c.json(interactiveEvaluationResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
   app.get("/public/forms/:key", async (c) => {
     if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     try {
@@ -36940,7 +37351,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           ? await tx.forms.getFormVersion(form.liveVersionId)
           : null;
         if (!version) return { kind: "version_missing" as const };
-        return { kind: "ok" as const, form, version };
+        const activeInstrument = await findActiveInstrument(tx, version.id);
+        return {
+          kind: "ok" as const,
+          form,
+          version,
+          instrument: activeInstrument ? instrumentToContract(activeInstrument) : null,
+        };
       });
       if (result.kind === "form_missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
       if (result.kind === "version_missing") {
@@ -36956,6 +37373,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             fields: version.fields,
             steps: version.steps,
             conditions: version.conditions,
+            ...(result.instrument
+              ? {
+                  instrument: {
+                    id: result.instrument.id,
+                    key: result.instrument.key,
+                    version: result.instrument.version,
+                    name: result.instrument.name,
+                    kind: result.instrument.kind,
+                    scale: result.instrument.scale,
+                    saveOnSubmission: result.instrument.outputs.saveOnSubmission !== false,
+                  },
+                }
+              : {}),
           },
         }),
         200,
@@ -37065,6 +37495,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           submissionId: result.outcome.submissionId,
           status: result.outcome.status,
           versionId: result.outcome.versionId,
+          ...(result.outcome.assessment ? { assessment: result.outcome.assessment } : {}),
         }),
         result.outcome.httpStatus,
       );

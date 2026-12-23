@@ -1,0 +1,11 @@
+PASS M53-1 sqlite: audit query returned role change actor, target, outcome and matching trace
+PASS M53-1 sqlite: audit keyset cursor pagination returned stable non-duplicated pages
+PASS M53-1 sqlite: audit change allowlist redacted sensitive fields (F-U privacy)
+PASS M53-2 sqlite: user without security.review got 403 with no audit rows/counts
+PASS M53-3 sqlite: forced audit write failure rolled back grant change; retry succeeded
+PASS M53-1 postgres: audit query returned role change actor, target, outcome and matching trace
+PASS M53-1 postgres: audit keyset cursor pagination returned stable non-duplicated pages
+PASS M53-1 postgres: audit change allowlist redacted sensitive fields (F-U privacy)
+PASS M53-2 postgres: user without security.review got 403 with no audit rows/counts
+PASS M53-3 postgres: forced audit write failure rolled back grant change; retry succeeded
+M53 checks passed

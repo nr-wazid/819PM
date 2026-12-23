@@ -893,6 +893,37 @@ export interface QueueInvitationRecord {
   readonly revision: number;
 }
 
+export interface InstrumentRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly version: number;
+  readonly name: string;
+  readonly kind: "screening" | "calculator" | "quiz";
+  readonly formVersionId: string;
+  readonly rules: Record<string, unknown>;
+  readonly outputs: Record<string, unknown>;
+  readonly scale: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface AssessmentResultRecord {
+  readonly id: string;
+  readonly instrumentId: string;
+  readonly submissionId: string | null;
+  readonly band: string;
+  readonly bandLabel: string;
+  readonly bandSummary: string;
+  readonly score: string | null;
+  readonly scoreFormatted: string | null;
+  readonly reasons: readonly Record<string, unknown>[];
+  readonly assumptions: readonly string[];
+  readonly nextStep: string;
+  readonly indicative: boolean;
+  readonly routeToHuman: boolean;
+  readonly createdAt: number;
+}
+
 export interface PortalLinkRecord {
   readonly id: string;
   readonly userId: string;
@@ -3920,6 +3951,48 @@ export interface UnitOfWorkContext {
     }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly interactive: {
+    createInstrument(input: {
+      id?: string;
+      key: string;
+      version: number;
+      name: string;
+      kind: "screening" | "calculator" | "quiz";
+      formVersionId: string;
+      rules: Record<string, unknown>;
+      outputs: Record<string, unknown>;
+      scale: number | null;
+      at: number;
+    }): Promise<InstrumentRecord>;
+    getInstrument(id: string): Promise<InstrumentRecord | null>;
+    getInstrumentByKeyVersion(key: string, version: number): Promise<InstrumentRecord | null>;
+    getLatestInstrumentByKey(key: string): Promise<InstrumentRecord | null>;
+    listInstruments(): Promise<readonly InstrumentRecord[]>;
+    listInstrumentsByFormVersion(formVersionId: string): Promise<readonly InstrumentRecord[]>;
+    createAssessmentResult(input: {
+      id?: string;
+      instrumentId: string;
+      submissionId: string | null;
+      band: string;
+      bandLabel: string;
+      bandSummary: string;
+      score: string | null;
+      scoreFormatted: string | null;
+      reasons: readonly Record<string, unknown>[];
+      assumptions: readonly string[];
+      nextStep: string;
+      indicative: boolean;
+      routeToHuman: boolean;
+      at: number;
+    }): Promise<AssessmentResultRecord>;
+    getAssessmentResult(id: string): Promise<AssessmentResultRecord | null>;
+    listAssessmentResultsForSubmission(
+      submissionId: string,
+    ): Promise<readonly AssessmentResultRecord[]>;
+    listAssessmentResultsForInstrument(
+      instrumentId: string,
+    ): Promise<readonly AssessmentResultRecord[]>;
   };
   readonly portal: {
     createLink(input: {

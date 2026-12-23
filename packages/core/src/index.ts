@@ -93,6 +93,7 @@ export {
   OPERATING_STATES,
   type OperatingState,
 } from "./installation";
+export * from "./interactive";
 export {
   buildShortLinkDestination,
   buildShortLinkPath,

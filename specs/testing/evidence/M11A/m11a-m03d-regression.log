@@ -1,0 +1,15 @@
+PASS M03.D sqlite: published localized CMS entry projected bound tree at /articles/glow-facial and indexed search row
+PASS M03.D sqlite: same entry published localized fr page /articles/soin-eclat alongside en page
+PASS M03.D sqlite: scheduled expiration at gen4 removed route/page, cleared search row and publication bindings atomically
+PASS M03.D sqlite: republished en revision superseded old revision, expired at gen6, cleared en search/bindings while fr page remained
+PASS M03.D sqlite: manual unpublish at gen7 cleared fr route, search row, bindings and published revision
+PASS M03.D sqlite: publication states, bindings, audit/outbox counts, redaction and live generation 8 verified
+PASS M03.D sqlite: reactivated CMS page, publication state, bindings and search row persisted after restart
+PASS M03.D postgres: published localized CMS entry projected bound tree at /articles/glow-facial and indexed search row
+PASS M03.D postgres: same entry published localized fr page /articles/soin-eclat alongside en page
+PASS M03.D postgres: scheduled expiration at gen4 removed route/page, cleared search row and publication bindings atomically
+PASS M03.D postgres: republished en revision superseded old revision, expired at gen6, cleared en search/bindings while fr page remained
+PASS M03.D postgres: manual unpublish at gen7 cleared fr route, search row, bindings and published revision
+PASS M03.D postgres: publication states, bindings, audit/outbox counts, redaction and live generation 8 verified
+PASS M03.D postgres: reactivated CMS page, publication state, bindings and search row persisted after restart
+M03.D checks passed
