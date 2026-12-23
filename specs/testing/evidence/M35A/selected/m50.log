@@ -1,0 +1,9 @@
+PASS M50-2 sqlite: concurrent claims produced exactly one owner user, policy grant, audit trace and outbox event
+PASS M50-1 sqlite: claim, sign-out, server restart and sign-in with same owner succeeded
+PASS M50-3 sqlite: revoking one device session made its next private read fail
+PASS M50-1/sqlite: production pages, setup status and device history entry points served
+PASS M50-2 postgres: concurrent claims produced exactly one owner user, policy grant, audit trace and outbox event
+PASS M50-1 postgres: claim, sign-out, server restart and sign-in with same owner succeeded
+PASS M50-3 postgres: revoking one device session made its next private read fail
+PASS M50-1/postgres: production pages, setup status and device history entry points served
+M50 checks passed

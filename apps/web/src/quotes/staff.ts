@@ -44,6 +44,7 @@ export async function createQuote(
   const quote = await tx.quotes.createQuote({
     contactId: contact.id,
     currency,
+    createdByUserId: actorUserId,
     at,
   });
   const contentDigest = quoteRevisionDigest({

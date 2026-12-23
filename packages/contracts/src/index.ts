@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export * from "./documents";
+export * from "./orders";
 export * from "./quotes";
 
 export const API_MAJOR = 1 as const;
@@ -366,6 +367,14 @@ export const apiErrorCodeSchema = z.enum([
   "QUOTE_FORBIDDEN",
   "QUOTE_EVIDENCE_INVALID",
   "QUOTE_APPROVAL_LINK_INVALID",
+  "ORDER_NOT_FOUND",
+  "ORDER_SOURCE_CONFLICT",
+  "ORDER_TRANSITION_INVALID",
+  "ORDER_REASON_REQUIRED",
+  "ORDER_MILESTONE_NOT_FOUND",
+  "ORDER_MILESTONE_INCOMPLETE",
+  "ORDER_DOCUMENTS_INCOMPLETE",
+  "ORDER_CHECKLIST_INVALID",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

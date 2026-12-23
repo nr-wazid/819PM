@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PortalLinkRecord, QuoteRevisionRecord, UnitOfWorkContext } from "@sbp/database";
+import { createOrderFromQuoteAcceptance } from "../orders";
 import {
   buildPortalQuoteView,
   effectiveQuoteStatus,
@@ -191,6 +192,14 @@ export async function decideQuoteRevision(
       payload: { quoteId: quote.id, revisionId: revision.id },
       availableAt: input.at,
     });
+    await createOrderFromQuoteAcceptance(
+      tx,
+      quote,
+      revision,
+      input.userId,
+      input.at,
+      input.traceId,
+    );
   }
   return {
     quoteId: quote.id,

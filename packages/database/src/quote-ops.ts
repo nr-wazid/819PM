@@ -37,7 +37,7 @@ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
   return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
 }
 
-const QUOTE_COLUMNS = sql`id, contact_id, currency, status, current_revision_id, created_at, updated_at, revision`;
+const QUOTE_COLUMNS = sql`id, contact_id, currency, created_by_user_id, status, current_revision_id, created_at, updated_at, revision`;
 const REVISION_COLUMNS = sql`id, quote_id, number, lines, currency, total_minor, valid_until, terms, state, content_digest, sent_at, approval_token_hash, created_at, updated_at, revision`;
 const DECISION_COLUMNS = sql`revision_id, quote_id, actor_key, outcome, evidence_id, revision_digest, at`;
 
@@ -46,6 +46,7 @@ function mapQuote(row: Record<string, unknown>): QuoteRecord {
     id: String(row.id),
     contactId: String(row.contact_id),
     currency: String(row.currency),
+    createdByUserId: nullableString(row.created_by_user_id),
     status: String(row.status) as QuoteStatus,
     currentRevisionId: nullableString(row.current_revision_id),
     createdAt: toNumber(row.created_at, "created_at"),
@@ -130,13 +131,14 @@ export function createQuoteOperations(dialect: DatabaseDialect, session: QuoteSe
       id?: string;
       contactId: string;
       currency: string;
+      createdByUserId?: string | null;
       at: number;
     }): Promise<QuoteRecord> {
       const id = input.id ?? newId();
       await session.run(sql`
         INSERT INTO quote
-          (id, contact_id, currency, status, current_revision_id, created_at, updated_at, revision)
-        VALUES (${id}, ${input.contactId}, ${input.currency}, 'draft', NULL, ${input.at}, ${input.at}, 1)
+          (id, contact_id, currency, created_by_user_id, status, current_revision_id, created_at, updated_at, revision)
+        VALUES (${id}, ${input.contactId}, ${input.currency}, ${input.createdByUserId ?? null}, 'draft', NULL, ${input.at}, ${input.at}, 1)
       `);
       const created = await getQuote(id);
       if (!created) throw new Error("Quote create failed");

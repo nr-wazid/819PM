@@ -3120,6 +3120,7 @@ export const quote = sqliteTable(
       .notNull()
       .default("draft"),
     currentRevisionId: text("current_revision_id"),
+    createdByUserId: text("created_by_user_id"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     revision: integer("revision").notNull().default(1),
@@ -3175,6 +3176,88 @@ export const quoteDecision = sqliteTable(
     at: integer("at").notNull(),
   },
   () => [check("quote_decision_outcome_check", sql.raw("outcome in ('accepted', 'declined')"))],
+);
+
+export const serviceOrder = sqliteTable(
+  "service_order",
+  {
+    id: text("id").primaryKey(),
+    sourceKey: text("source_key").notNull(),
+    contactId: text("contact_id").notNull(),
+    assignedUserId: text("assigned_user_id").notNull(),
+    agreement: text("agreement", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    state: text("state")
+      .$type<"planned" | "active" | "waiting" | "completed" | "cancelled">()
+      .notNull()
+      .default("planned"),
+    checklistId: text("checklist_id"),
+    version: integer("version").notNull().default(1),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    check(
+      "service_order_state_check",
+      sql.raw("state in ('planned', 'active', 'waiting', 'completed', 'cancelled')"),
+    ),
+    check("service_order_version_check", sql.raw("version > 0")),
+    uniqueIndex("service_order_source_key_uq").on(table.sourceKey),
+  ],
+);
+export const serviceOrderMilestone = sqliteTable(
+  "service_order_milestone",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    position: integer("position").notNull(),
+    title: text("title").notNull(),
+    dueAt: integer("due_at"),
+    customerVisible: integer("customer_visible", { mode: "boolean" }).notNull().default(true),
+    required: integer("required", { mode: "boolean" }).notNull().default(true),
+    completedAt: integer("completed_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    check("service_order_milestone_position_check", sql.raw("position >= 0")),
+    uniqueIndex("service_order_milestone_order_position_uq").on(table.orderId, table.position),
+  ],
+);
+export const orderProgressFact = sqliteTable(
+  "order_progress_fact",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    seq: integer("seq").notNull(),
+    summary: text("summary").notNull(),
+    public: integer("public", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    check("order_progress_fact_seq_check", sql.raw("seq > 0")),
+    uniqueIndex("order_progress_fact_order_seq_uq").on(table.orderId, table.seq),
+  ],
+);
+export const orderHistory = sqliteTable(
+  "order_history",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: text("kind")
+      .$type<"created" | "transitioned" | "reopened" | "milestone_completed" | "progress_added">()
+      .notNull(),
+    fromState: text("from_state"),
+    toState: text("to_state"),
+    reason: text("reason").notNull().default(""),
+    actorUserId: text("actor_user_id").notNull(),
+    change: text("change", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    at: integer("at").notNull(),
+  },
+  (table) => [
+    check("order_history_seq_check", sql.raw("seq > 0")),
+    uniqueIndex("order_history_order_seq_uq").on(table.orderId, table.seq),
+  ],
 );
 
 export const sqliteSchema = {
@@ -3271,6 +3354,10 @@ export const sqliteSchema = {
   quote,
   quoteRevision,
   quoteDecision,
+  serviceOrder,
+  serviceOrderMilestone,
+  orderProgressFact,
+  orderHistory,
   setup,
   setupCheck,
   preset,

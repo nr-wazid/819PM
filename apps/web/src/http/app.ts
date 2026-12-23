@@ -695,6 +695,7 @@ import {
 } from "./core";
 import { registerBackupRoutes } from "./routes/backups";
 import { registerDocumentRoutes } from "./routes/documents";
+import { registerOrderRoutes } from "./routes/orders";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerQuoteRoutes } from "./routes/quotes";
 import { registerTaskRoutes } from "./routes/tasks";
@@ -40737,6 +40738,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerPortalRoutes(app, deps);
   registerDocumentRoutes(app, deps);
   registerQuoteRoutes(app, deps);
+  registerOrderRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

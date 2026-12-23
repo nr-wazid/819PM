@@ -2874,6 +2874,7 @@ export interface QuoteRecord {
   readonly id: string;
   readonly contactId: string;
   readonly currency: string;
+  readonly createdByUserId: string | null;
   readonly status: QuoteStatus;
   readonly currentRevisionId: string | null;
   readonly createdAt: number;
@@ -2904,6 +2905,53 @@ export interface QuoteDecisionRecord {
   readonly outcome: QuoteDecisionOutcome;
   readonly evidenceId: string | null;
   readonly revisionDigest: string;
+  readonly at: number;
+}
+export type OrderState = "planned" | "active" | "waiting" | "completed" | "cancelled";
+export type OrderHistoryKind =
+  "created" | "transitioned" | "reopened" | "milestone_completed" | "progress_added";
+export interface ServiceOrderRecord {
+  readonly id: string;
+  readonly sourceKey: string;
+  readonly contactId: string;
+  readonly assignedUserId: string;
+  readonly agreement: Record<string, unknown>;
+  readonly state: OrderState;
+  readonly checklistId: string | null;
+  readonly version: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+export interface OrderMilestoneRecord {
+  readonly id: string;
+  readonly orderId: string;
+  readonly position: number;
+  readonly title: string;
+  readonly dueAt: number | null;
+  readonly customerVisible: boolean;
+  readonly required: boolean;
+  readonly completedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+export interface OrderProgressFactRecord {
+  readonly id: string;
+  readonly orderId: string;
+  readonly seq: number;
+  readonly summary: string;
+  readonly public: boolean;
+  readonly createdAt: number;
+}
+export interface OrderHistoryRecord {
+  readonly id: string;
+  readonly orderId: string;
+  readonly seq: number;
+  readonly kind: OrderHistoryKind;
+  readonly fromState: OrderState | null;
+  readonly toState: OrderState | null;
+  readonly reason: string;
+  readonly actorUserId: string;
+  readonly change: Record<string, unknown>;
   readonly at: number;
 }
 export interface UnitOfWorkContext {
@@ -5327,6 +5375,7 @@ export interface UnitOfWorkContext {
       id?: string;
       contactId: string;
       currency: string;
+      createdByUserId?: string | null;
       at: number;
     }): Promise<QuoteRecord>;
     updateQuote(input: {
@@ -5369,6 +5418,70 @@ export interface UnitOfWorkContext {
     }): Promise<QuoteDecisionRecord>;
     getDecision(revisionId: string): Promise<QuoteDecisionRecord | null>;
     listDecisions(quoteId: string): Promise<readonly QuoteDecisionRecord[]>;
+  };
+  readonly orders: {
+    listOrders(filter?: {
+      contactId?: string;
+      assignedUserId?: string;
+      state?: OrderState;
+    }): Promise<readonly ServiceOrderRecord[]>;
+    getOrder(id: string): Promise<ServiceOrderRecord | null>;
+    getOrderForUpdate(id: string): Promise<ServiceOrderRecord | null>;
+    getOrderBySourceKey(sourceKey: string): Promise<ServiceOrderRecord | null>;
+    createOrder(input: {
+      id?: string;
+      sourceKey: string;
+      contactId: string;
+      assignedUserId: string;
+      agreement: Record<string, unknown>;
+      checklistId?: string | null;
+      at: number;
+    }): Promise<ServiceOrderRecord>;
+    updateOrderState(input: {
+      id: string;
+      state?: OrderState;
+      at: number;
+    }): Promise<ServiceOrderRecord | null>;
+    touchOrder(input: { id: string; at: number }): Promise<ServiceOrderRecord | null>;
+    createMilestone(input: {
+      id?: string;
+      orderId: string;
+      position: number;
+      title: string;
+      dueAt: number | null;
+      customerVisible: boolean;
+      required: boolean;
+      at: number;
+    }): Promise<OrderMilestoneRecord>;
+    listMilestones(orderId: string): Promise<readonly OrderMilestoneRecord[]>;
+    getMilestone(id: string): Promise<OrderMilestoneRecord | null>;
+    completeMilestone(input: {
+      id: string;
+      completedAt: number;
+      at: number;
+    }): Promise<OrderMilestoneRecord | null>;
+    listProgressFacts(orderId: string): Promise<readonly OrderProgressFactRecord[]>;
+    createProgressFact(input: {
+      id?: string;
+      orderId: string;
+      seq: number;
+      summary: string;
+      public: boolean;
+      at: number;
+    }): Promise<OrderProgressFactRecord>;
+    listHistory(orderId: string): Promise<readonly OrderHistoryRecord[]>;
+    createHistory(input: {
+      id?: string;
+      orderId: string;
+      seq: number;
+      kind: OrderHistoryKind;
+      fromState: OrderState | null;
+      toState: OrderState | null;
+      reason: string;
+      actorUserId: string;
+      change: Record<string, unknown>;
+      at: number;
+    }): Promise<OrderHistoryRecord>;
   };
   readonly backup: {
     createBackup(input: {

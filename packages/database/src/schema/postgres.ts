@@ -3088,6 +3088,7 @@ export const quote = pgTable(
       .notNull()
       .default("draft"),
     currentRevisionId: text("current_revision_id"),
+    createdByUserId: text("created_by_user_id"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
     revision: integer("revision").notNull().default(1),
@@ -3143,6 +3144,88 @@ export const quoteDecision = pgTable(
     at: bigint("at", { mode: "number" }).notNull(),
   },
   () => [check("quote_decision_outcome_check", sql.raw("outcome in ('accepted', 'declined')"))],
+);
+
+export const serviceOrder = pgTable(
+  "service_order",
+  {
+    id: text("id").primaryKey(),
+    sourceKey: text("source_key").notNull(),
+    contactId: text("contact_id").notNull(),
+    assignedUserId: text("assigned_user_id").notNull(),
+    agreement: jsonb("agreement").$type<Record<string, unknown>>().notNull(),
+    state: text("state")
+      .$type<"planned" | "active" | "waiting" | "completed" | "cancelled">()
+      .notNull()
+      .default("planned"),
+    checklistId: text("checklist_id"),
+    version: integer("version").notNull().default(1),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check(
+      "service_order_state_check",
+      sql.raw("state in ('planned', 'active', 'waiting', 'completed', 'cancelled')"),
+    ),
+    check("service_order_version_check", sql.raw("version > 0")),
+    uniqueIndex("service_order_source_key_uq").on(table.sourceKey),
+  ],
+);
+export const serviceOrderMilestone = pgTable(
+  "service_order_milestone",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    position: integer("position").notNull(),
+    title: text("title").notNull(),
+    dueAt: bigint("due_at", { mode: "number" }),
+    customerVisible: boolean("customer_visible").notNull().default(true),
+    required: boolean("required").notNull().default(true),
+    completedAt: bigint("completed_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check("service_order_milestone_position_check", sql.raw("position >= 0")),
+    uniqueIndex("service_order_milestone_order_position_uq").on(table.orderId, table.position),
+  ],
+);
+export const orderProgressFact = pgTable(
+  "order_progress_fact",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    seq: integer("seq").notNull(),
+    summary: text("summary").notNull(),
+    public: boolean("public").notNull().default(false),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check("order_progress_fact_seq_check", sql.raw("seq > 0")),
+    uniqueIndex("order_progress_fact_order_seq_uq").on(table.orderId, table.seq),
+  ],
+);
+export const orderHistory = pgTable(
+  "order_history",
+  {
+    id: text("id").primaryKey(),
+    orderId: text("order_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: text("kind")
+      .$type<"created" | "transitioned" | "reopened" | "milestone_completed" | "progress_added">()
+      .notNull(),
+    fromState: text("from_state"),
+    toState: text("to_state"),
+    reason: text("reason").notNull().default(""),
+    actorUserId: text("actor_user_id").notNull(),
+    change: jsonb("change").$type<Record<string, unknown>>().notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check("order_history_seq_check", sql.raw("seq > 0")),
+    uniqueIndex("order_history_order_seq_uq").on(table.orderId, table.seq),
+  ],
 );
 
 export const postgresSchema = {
@@ -3239,6 +3322,10 @@ export const postgresSchema = {
   quote,
   quoteRevision,
   quoteDecision,
+  serviceOrder,
+  serviceOrderMilestone,
+  orderProgressFact,
+  orderHistory,
   setup,
   setupCheck,
   preset,
