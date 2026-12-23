@@ -258,6 +258,10 @@ export const apiErrorCodeSchema = z.enum([
   "QUEUE_INVITATION_NOT_FOUND",
   "QUEUE_INVITATION_CONFLICT",
   "QUEUE_INVITATION_EXPIRED",
+  "QUEUE_CHECKIN_INVALID",
+  "QUEUE_CHECKIN_REVOKED",
+  "QUEUE_CHECKIN_EXPIRED",
+  "QUEUE_CHECKIN_USED",
   "PORTAL_LINK_REQUIRED",
   "PORTAL_LINK_REVOKED",
   "PORTAL_REVERIFICATION_REQUIRED",
@@ -7991,6 +7995,44 @@ export const queuePublicDisplayResponseSchema = z
     day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     tickets: z.array(
       z.object({ number: z.number().int().positive(), state: queueTicketStateSchema }).strict(),
+    ),
+  })
+  .strict();
+export const queueCheckinLinkCreateRequestSchema = z
+  .object({ expiresInMinutes: z.number().int().min(1).max(1440).optional() })
+  .strict();
+export const queueCheckinLinkCreateResponseSchema = z
+  .object({
+    grantId: z.string().min(1),
+    bookingId: z.string().min(1),
+    actionToken: z.string().min(16).max(256),
+    expiresAt: z.number().int().positive(),
+  })
+  .strict();
+export const queueSelfCheckinRequestSchema = z
+  .object({ actionToken: z.string().min(16).max(256) })
+  .strict();
+export const queueRecallRequestSchema = z
+  .object({
+    queueVersion: z.number().int().nonnegative(),
+    reason: z.string().trim().max(300).optional(),
+  })
+  .strict();
+export const queueBranchDisplayResponseSchema = z
+  .object({
+    locations: z.array(
+      z
+        .object({
+          locationId: z.string().min(1),
+          locationName: z.string().min(1),
+          day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          tickets: z.array(
+            z
+              .object({ number: z.number().int().positive(), state: queueTicketStateSchema })
+              .strict(),
+          ),
+        })
+        .strict(),
     ),
   })
   .strict();

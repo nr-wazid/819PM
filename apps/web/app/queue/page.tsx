@@ -2,35 +2,38 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 
-interface Display {
+interface QueueLocation {
   locationId: string;
+  locationName: string;
   day: string;
   tickets: Array<{ number: number; state: string }>;
 }
 
 export default function PublicQueueDisplayPage() {
-  const [locationId, setLocationId] = useState("");
-  const [activeId, setActiveId] = useState("");
-  const [display, setDisplay] = useState<Display | null>(null);
+  const [locationIds, setLocationIds] = useState("");
+  const [activeIds, setActiveIds] = useState("");
+  const [locations, setLocations] = useState<QueueLocation[]>([]);
   const [status, setStatus] = useState("Enter a location to show its queue.");
   const [connected, setConnected] = useState(true);
 
   useEffect(() => {
-    const param = new URLSearchParams(window.location.search).get("locationId");
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get("locationIds") ?? params.get("locationId");
     if (param) {
-      setLocationId(param);
-      setActiveId(param);
+      setLocationIds(param);
+      setActiveIds(param);
     }
   }, []);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeIds) return;
     let cancelled = false;
     async function refresh() {
       try {
-        const response = await fetch(`/api/v1/public/queue/${encodeURIComponent(activeId)}`, {
-          cache: "no-store",
-        });
+        const response = await fetch(
+          `/api/v1/public/queue-branch?locationIds=${encodeURIComponent(activeIds)}`,
+          { cache: "no-store" },
+        );
         if (!response.ok) {
           if (!cancelled) {
             setConnected(false);
@@ -38,11 +41,15 @@ export default function PublicQueueDisplayPage() {
           }
           return;
         }
-        const data = (await response.json()) as Display;
+        const data = (await response.json()) as { locations: QueueLocation[] };
         if (!cancelled) {
-          setDisplay(data);
+          setLocations(data.locations);
           setConnected(true);
-          setStatus("Live authoritative queue display.");
+          setStatus(
+            data.locations.length > 1
+              ? "Live authoritative branch queue display."
+              : "Live authoritative queue display.",
+          );
         }
       } catch {
         if (!cancelled) {
@@ -57,50 +64,60 @@ export default function PublicQueueDisplayPage() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [activeId]);
+  }, [activeIds]);
 
   function openDisplay(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = locationId.trim();
-    if (!trimmed) return;
-    setActiveId(trimmed);
-    setDisplay(null);
+    const normalized = locationIds
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0)
+      .join(",");
+    if (!normalized) return;
+    setLocationIds(normalized);
+    setActiveIds(normalized);
+    setLocations([]);
     setStatus("Loading authoritative queue…");
   }
 
   return (
     <>
       <h1>Queue display</h1>
-      <p>Public display uses ticket numbers and states only.</p>
+      <p>
+        Public display uses ticket numbers and states only. Enter one location or comma-separated
+        location IDs for a branch display.
+      </p>
       <p>
         <a href="/">Back to home</a>
       </p>
       <form onSubmit={openDisplay}>
-        <label htmlFor="display-location">Location ID</label>
+        <label htmlFor="display-location">
+          Location ID(s) — comma-separated for branch display
+        </label>
         <input
           id="display-location"
-          value={locationId}
-          onChange={(event) => setLocationId(event.target.value)}
+          value={locationIds}
+          onChange={(event) => setLocationIds(event.target.value)}
           required
         />
         <button type="submit">Show queue</button>
       </form>
       <p role="status">{status}</p>
-      {display ? (
-        <>
-          <p>
-            {display.day} · {connected ? "connected" : "reconnecting"}
-          </p>
-          {display.tickets.length === 0 ? <p>No waiting tickets.</p> : null}
+      {locations.map((location) => (
+        <section key={location.locationId}>
+          <h2>
+            {location.locationName} · {location.day} · {connected ? "connected" : "reconnecting"}
+          </h2>
+          {location.tickets.length === 0 ? <p>No waiting tickets.</p> : null}
           <ul>
-            {display.tickets.map((ticket) => (
+            {location.tickets.map((ticket) => (
               <li key={ticket.number}>
                 <strong>#{ticket.number}</strong> · {ticket.state}
               </li>
             ))}
           </ul>
-        </>
-      ) : null}
+        </section>
+      ))}
     </>
   );
 }

@@ -305,6 +305,76 @@ export async function callNextTicket(
   return { ticketId: updated.id, number: updated.number, version };
 }
 
+export async function recallTicket(
+  tx: UnitOfWorkContext,
+  input: {
+    ticketId: string;
+    queueVersion: number;
+    reason?: string;
+    at: number;
+    traceId: string;
+    actorKey: string;
+  },
+) {
+  const existing = await tx.queue.getTicket(input.ticketId);
+  if (!existing) throw new QueueError("QUEUE_TICKET_NOT_FOUND", "That ticket does not exist.", 404);
+  const state = await tx.queue.lockQueue(existing.locationId, input.at);
+  if (state.version !== input.queueVersion) {
+    throw new QueueError(
+      "QUEUE_VERSION_CONFLICT",
+      "The queue changed; refresh before recalling the ticket.",
+      409,
+    );
+  }
+  if (existing.state !== "called" && existing.state !== "skipped") {
+    throw new QueueError(
+      "QUEUE_STATE_CONFLICT",
+      "Only called or skipped tickets can be recalled.",
+      409,
+    );
+  }
+  const nextState = existing.state === "skipped" ? "waiting" : "called";
+  const updated = await tx.queue.updateTicket({
+    id: existing.id,
+    state: nextState,
+    ...(nextState === "called" ? { calledAt: input.at } : { calledAt: null, completedAt: null }),
+    at: input.at,
+  });
+  if (!updated) throw new QueueError("QUEUE_TICKET_NOT_FOUND", "Ticket disappeared.", 404);
+  const version = (await tx.queue.bumpQueueVersion(existing.locationId, input.at)).version;
+  await tx.audit.append({
+    actorKey: input.actorKey,
+    action: "queue.recalled",
+    targetKey: `queue_ticket:${updated.id}`,
+    outcome: "success",
+    change: {
+      ticketId: updated.id,
+      locationId: updated.locationId,
+      number: updated.number,
+      fromState: existing.state,
+      toState: updated.state,
+      override: true,
+      hasReason: Boolean(input.reason && input.reason.length > 0),
+      version,
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  const streamSequence = await tx.outbox.nextStreamSequence("queue", existing.locationId);
+  await tx.outbox.append({
+    aggregateType: "queue",
+    aggregateId: existing.locationId,
+    streamSequence,
+    eventType: "queue.recalled",
+    eventVersion: 1,
+    occurredAt: input.at,
+    trace: input.traceId,
+    payload: { ticketId: updated.id, locationId: existing.locationId },
+    availableAt: input.at,
+  });
+  return { ticket: updated, version };
+}
+
 const ALLOWED_TICKET_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
   waiting: ["called", "skipped", "left"],
   called: ["serving", "completed", "skipped", "left"],

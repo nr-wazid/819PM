@@ -94,6 +94,13 @@ export default function QueueAdminPage() {
     phone: "",
   });
   const [vacancyForm, setVacancyForm] = useState({ serviceId: "", start: "", end: "" });
+  const [checkinLinkBookingId, setCheckinLinkBookingId] = useState("");
+  const [checkinLink, setCheckinLink] = useState<{
+    grantId: string;
+    bookingId: string;
+    token: string;
+    expiresAt: number;
+  } | null>(null);
 
   const load = useCallback(async (id: string, quiet = false) => {
     if (!id) return;
@@ -245,6 +252,81 @@ export default function QueueAdminPage() {
       await refresh();
     } catch {
       setError("Check-in failed; refresh the authoritative queue and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createCheckinLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !checkinLinkBookingId.trim()) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setCheckinLink(null);
+    try {
+      const response = await fetch(
+        `/api/v1/bookings/${encodeURIComponent(checkinLinkBookingId.trim())}/checkin-link`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ expiresInMinutes: 60 }),
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Check-in link could not be created."));
+        return;
+      }
+      const data = (await response.json()) as {
+        grantId: string;
+        bookingId: string;
+        actionToken: string;
+        expiresAt: number;
+      };
+      setCheckinLink({
+        grantId: data.grantId,
+        bookingId: data.bookingId,
+        token: data.actionToken,
+        expiresAt: data.expiresAt,
+      });
+      setMessage(`Single-use self check-in link created for booking ${data.bookingId}.`);
+    } catch {
+      setError("Check-in link could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recallTicketAction(ticketId: string) {
+    if (!snapshot || busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/tickets/${encodeURIComponent(ticketId)}/recall`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ queueVersion: snapshot.version }),
+      });
+      if (response.status === 409) {
+        setError("Queue changed; refreshed before recalling the ticket.");
+        await refresh();
+        return;
+      }
+      if (!response.ok) {
+        setError(await errorMessage(response, "Ticket could not be recalled."));
+        await refresh();
+        return;
+      }
+      setMessage(
+        "Ticket recalled; called tickets are announced again and skipped tickets rejoin waiting.",
+      );
+      await refresh();
+    } catch {
+      setError("Ticket could not be recalled.");
+      await refresh();
     } finally {
       setBusy(false);
     }
@@ -473,11 +555,43 @@ export default function QueueAdminPage() {
                     >
                       {state}
                     </button>
-                  ))}
+                  ))}{" "}
+                  {ticket.state === "called" || ticket.state === "skipped" ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void recallTicketAction(ticket.id)}
+                    >
+                      recall
+                    </button>
+                  ) : null}
                 </li>
               );
             })}
           </ol>
+          <h2>Self check-in link</h2>
+          <form onSubmit={createCheckinLink}>
+            <label htmlFor="checkin-link-booking">Confirmed booking ID</label>
+            <input
+              id="checkin-link-booking"
+              value={checkinLinkBookingId}
+              onChange={(event) => setCheckinLinkBookingId(event.target.value)}
+              required
+            />
+            <button type="submit" disabled={busy}>
+              Create single-use check-in link
+            </button>
+          </form>
+          {checkinLink ? (
+            <p>
+              Check-in token for {checkinLink.bookingId} (expires{" "}
+              {new Date(checkinLink.expiresAt).toLocaleString()}): <code>{checkinLink.token}</code>{" "}
+              ·{" "}
+              <a href={`/check-in?token=${encodeURIComponent(checkinLink.token)}`}>
+                open self check-in
+              </a>
+            </p>
+          ) : null}
           <h2>Check in</h2>
           <form onSubmit={checkInTicket}>
             <label htmlFor="checkin-booking">Advance booking ID</label>

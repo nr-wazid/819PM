@@ -1,0 +1,11 @@
+PASS M61.C sqlite: French publish-generic/modules-disabled articles resolved from localized rows with localized action labels while untranslated publish-preview-blocked still reported missingTranslation fallback
+PASS M61.C sqlite: route audit checked documented admin and public routes against release1 pages and header navigation; /home and /about stayed usable while unlinked /services was navigation_missing and omitted from both localized articles
+PASS M61.C sqlite: after renaming /about to /company, the route audit reported route_not_found and omitted /about from related actions in en/fr; rollback restored it and reactivation removed it again
+PASS M61.C sqlite: disabled website module removed module-gated docs and routes (including /admin/site), no help reads wrote audit/outbox, every documented route appeared in the audit, and schema 62 verified
+PASS M61.C sqlite: after restart the French localized article still resolved and route audit still matched the live release2 routes/navigation
+PASS M61.C postgres: French publish-generic/modules-disabled articles resolved from localized rows with localized action labels while untranslated publish-preview-blocked still reported missingTranslation fallback
+PASS M61.C postgres: route audit checked documented admin and public routes against release1 pages and header navigation; /home and /about stayed usable while unlinked /services was navigation_missing and omitted from both localized articles
+PASS M61.C postgres: after renaming /about to /company, the route audit reported route_not_found and omitted /about from related actions in en/fr; rollback restored it and reactivation removed it again
+PASS M61.C postgres: disabled website module removed module-gated docs and routes (including /admin/site), no help reads wrote audit/outbox, every documented route appeared in the audit, and schema 62 verified
+PASS M61.C postgres: after restart the French localized article still resolved and route audit still matched the live release2 routes/navigation
+M61.C checks passed

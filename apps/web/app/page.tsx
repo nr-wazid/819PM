@@ -97,7 +97,8 @@ export default function HomePage() {
           <a href="/catalog">Public catalog</a>
         </li>
         <li>
-          <a href="/staff">Public staff</a>
+          <a href="/staff">Public staff</a> · <a href="/queue">Queue display</a> ·{" "}
+          <a href="/check-in">Self check-in</a>
         </li>
         <li>
           <a href="/search">Search</a>

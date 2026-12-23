@@ -133,6 +133,11 @@ import {
   queueVacancyResponseSchema,
   queueWaitEntryCreateRequestSchema,
   queueWaitEntryCreateResponseSchema,
+  queueCheckinLinkCreateRequestSchema,
+  queueCheckinLinkCreateResponseSchema,
+  queueSelfCheckinRequestSchema,
+  queueRecallRequestSchema,
+  queueBranchDisplayResponseSchema,
   portalAppointmentListResponseSchema,
   portalAppointmentResponseSchema,
   portalInviteCreateRequestSchema,
@@ -724,6 +729,7 @@ import {
   declineQueueInvitation,
   loadQueueSnapshot,
   offerWaitlistVacancy,
+  recallTicket,
   ticketView,
   updateTicketState,
   waitEntryView,
@@ -35663,6 +35669,286 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       if (result.kind === "missing") return sendError(c, 404, "BOOKING_NOT_FOUND", "That booking does not exist.");
       if (result.kind === "conflict") return sendError(c, 409, "BOOKING_STATE_CONFLICT", "Only confirmed bookings can change status.");
       return c.json(bookingResponseSchema.parse({ booking: result.booking }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/:id/checkin-link", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown = {};
+    try {
+      const raw = await c.req.text();
+      payload = raw.trim().length > 0 ? JSON.parse(raw) : {};
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = queueCheckinLinkCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check expiresInMinutes.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "queue.operate",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const booking = await tx.booking.getBooking(c.req.param("id"));
+        if (!booking) return { kind: "missing" as const };
+        if (booking.status !== "confirmed") return { kind: "conflict" as const };
+        const expiresInMinutes = parsed.data.expiresInMinutes ?? 60;
+        const expiresAt = at + expiresInMinutes * 60_000;
+        const actionToken = randomBytes(32).toString("base64url");
+        const tokenHash = sha256HexBytes(Buffer.from(actionToken, "utf8"));
+        const grantId = randomUUID();
+        const reference = `booking:${booking.id}`;
+        await tx.portal.createGrant({
+          id: grantId,
+          subject: reference,
+          resourceKey: reference,
+          actions: ["queue.checkin"],
+          tokenHash,
+          expiresAt,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "queue.checkin_link_created",
+          targetKey: `portal_access_grant:${grantId}`,
+          outcome: "success",
+          change: {
+            grantId,
+            bookingId: booking.id,
+            locationId: booking.locationId,
+            expiresAt,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          response: { grantId, bookingId: booking.id, actionToken, expiresAt },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to create check-in links.");
+      if (result.kind === "missing") return sendError(c, 404, "BOOKING_NOT_FOUND", "That booking does not exist.");
+      if (result.kind === "conflict") return sendError(c, 409, "BOOKING_STATE_CONFLICT", "Only confirmed bookings can have a check-in link.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(queueCheckinLinkCreateResponseSchema.parse(result.response), 201);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/queue/check-in", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = queueSelfCheckinRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide actionToken.");
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const tokenHash = sha256HexBytes(Buffer.from(parsed.data.actionToken, "utf8"));
+          const grant = await tx.portal.getGrantByTokenHashForUpdate(tokenHash);
+          if (
+            !grant ||
+            !grant.actions.includes("queue.checkin") ||
+            !grant.subject.startsWith("booking:") ||
+            grant.subject !== grant.resourceKey
+          ) {
+            throw new QueueError("QUEUE_CHECKIN_INVALID", "That check-in link is not valid.", 403);
+          }
+          if (grant.revokedAt !== null) {
+            throw new QueueError("QUEUE_CHECKIN_REVOKED", "That check-in link was revoked.", 403);
+          }
+          if (grant.usedAt !== null) {
+            throw new QueueError(
+              "QUEUE_CHECKIN_USED",
+              "This check-in link was already used. Ask reception for help.",
+              409,
+            );
+          }
+          if (grant.expiresAt <= at) {
+            throw new QueueError(
+              "QUEUE_CHECKIN_EXPIRED",
+              "That check-in link expired. Ask reception for help.",
+              409,
+            );
+          }
+          const bookingId = grant.subject.slice("booking:".length);
+          const booking = await tx.booking.getBooking(bookingId);
+          if (!booking) throw new QueueError("BOOKING_NOT_FOUND", "That booking does not exist.", 404);
+          if (booking.status !== "confirmed") {
+            throw new QueueError(
+              "QUEUE_STATE_CONFLICT",
+              "Only confirmed bookings can be checked in.",
+              409,
+            );
+          }
+          const checkedIn = await checkInTicket(tx, {
+            locationId: booking.locationId,
+            bookingId: booking.id,
+            at,
+            traceId,
+            actorKey: "public:checkin",
+          });
+          await tx.portal.updateGrant({ id: grant.id, usedAt: at, at });
+          await tx.audit.append({
+            actorKey: "public:checkin",
+            action: "queue.self_checkin_used",
+            targetKey: `portal_access_grant:${grant.id}`,
+            outcome: "success",
+            change: {
+              grantId: grant.id,
+              bookingId: booking.id,
+              ticketId: checkedIn.ticket.id,
+              created: checkedIn.created,
+              version: checkedIn.version,
+            },
+            trace: traceId,
+            at,
+          });
+          return checkedIn;
+        });
+        c.header(TRACE_HEADER, traceId);
+        return c.json(
+          queueTicketCreateResponseSchema.parse({
+            ticket: ticketView(result.ticket),
+            version: result.version,
+          }),
+          result.created ? 201 : 200,
+        );
+      } catch (error) {
+        if (error instanceof QueueError) return sendQueueError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/tickets/:id/recall", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = queueRecallRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check queueVersion and reason.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: session.user.id,
+              ability: "queue.operate",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const updated = await recallTicket(tx, {
+            ticketId: c.req.param("id"),
+            queueVersion: parsed.data.queueVersion,
+            ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+            at,
+            traceId,
+            actorKey: `user:${session.user.id}`,
+          });
+          return { kind: "ok" as const, ...updated };
+        });
+        if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage the queue.");
+        c.header(TRACE_HEADER, traceId);
+        return c.json(
+          queueTicketStateResponseSchema.parse({
+            ticket: ticketView(result.ticket),
+            version: result.version,
+          }),
+          200,
+        );
+      } catch (error) {
+        if (error instanceof QueueError) return sendQueueError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/public/queue-branch", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const rawIds = c.req.query("locationIds");
+    const dayParam = c.req.query("day");
+    if (dayParam !== undefined && !parseCalendarDate(dayParam)) {
+      return sendError(c, 400, "INVALID_REQUEST", "day must be YYYY-MM-DD.");
+    }
+    if (!rawIds) return sendError(c, 400, "INVALID_REQUEST", "locationIds is required.");
+    const rawParts = rawIds.split(",").map((part) => part.trim());
+    const ids = rawParts.filter((part) => part.length > 0);
+    if (
+      ids.length === 0 ||
+      ids.length > 20 ||
+      ids.length !== rawParts.length ||
+      new Set(ids).size !== ids.length ||
+      ids.some((id) => id.length > 120)
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide 1-20 unique locationIds separated by commas.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const locations = [];
+        for (const locationId of ids) {
+          const location = await tx.business.getLocation(locationId);
+          if (!location || !location.active) return { kind: "missing" as const };
+          const day = dayParam ?? localCalendarNow(at, location.zone).date;
+          const tickets = await tx.queue.listTickets(location.id, day);
+          locations.push({
+            locationId: location.id,
+            locationName: location.name,
+            day,
+            tickets: tickets
+              .filter(
+                (ticket) =>
+                  ticket.state === "waiting" ||
+                  ticket.state === "called" ||
+                  ticket.state === "serving",
+              )
+              .sort((left, right) => left.number - right.number)
+              .map((ticket) => ({ number: ticket.number, state: ticket.state })),
+          });
+        }
+        return { kind: "ok" as const, response: { locations } };
+      });
+      if (result.kind === "missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "A requested location does not exist.");
+      c.header("Cache-Control", "no-store");
+      return c.json(queueBranchDisplayResponseSchema.parse(result.response), 200);
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }
