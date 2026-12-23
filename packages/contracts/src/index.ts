@@ -75,6 +75,9 @@ export const apiErrorCodeSchema = z.enum([
   "UPLOAD_TOO_LARGE",
   "STORAGE_QUOTA_EXCEEDED",
   "VARIANT_NOT_FOUND",
+  "TOKEN_CYCLE",
+  "REVISION_NOT_FOUND",
+  "ASSET_NOT_READY",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -1712,3 +1715,113 @@ export const publicAssetListResponseSchema = z
   .object({ assets: z.array(publicAssetSchema) })
   .strict();
 export type PublicAssetListResponse = z.infer<typeof publicAssetListResponseSchema>;
+
+export const brandTokenTypeSchema = z.enum(["color", "font", "dimension", "number", "alias"]);
+export const brandTokenSchema = z
+  .object({
+    type: brandTokenTypeSchema,
+    value: z.unknown().optional(),
+    ref: z.string().min(1).max(120).optional(),
+    fallback: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+
+export const brandRevisionCreateRequestSchema = z
+  .object({
+    parent: z.string().min(1).nullable().optional(),
+    tokens: z.record(z.string().min(1).max(120), brandTokenSchema),
+    logo: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+export type BrandRevisionCreateRequest = z.infer<typeof brandRevisionCreateRequestSchema>;
+
+export const brandIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    severity: z.enum(["warning", "error"]),
+    token: z.string().min(1),
+    relatedToken: z.string().min(1).nullable(),
+    source: z.array(z.string().min(1)),
+    fallback: z.string().min(1).nullable(),
+    ratio: z.number().nonnegative().nullable(),
+    message: z.string().min(1),
+  })
+  .strict();
+export type BrandIssue = z.infer<typeof brandIssueSchema>;
+
+export const brandComponentsSchema = z
+  .object({
+    button: z.object({ background: z.string().min(1), color: z.string().min(1) }).strict(),
+    body: z
+      .object({
+        background: z.string().min(1),
+        color: z.string().min(1),
+        font: z.string().min(1).nullable(),
+      })
+      .strict(),
+    heading: z
+      .object({
+        color: z.string().min(1),
+        font: z.string().min(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type BrandComponents = z.infer<typeof brandComponentsSchema>;
+
+export const brandRevisionSchema = z
+  .object({
+    id: z.string().min(1),
+    parentId: z.string().min(1).nullable(),
+    tokens: z.record(z.string(), brandTokenSchema),
+    resolvedTokens: z.record(z.string(), z.unknown()),
+    issues: z.array(brandIssueSchema),
+    components: brandComponentsSchema,
+    logoVersionId: z.string().min(1).nullable(),
+    state: z.enum(["draft", "published", "superseded"]),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    publishedAt: z.number().int().nonnegative().nullable(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type BrandRevision = z.infer<typeof brandRevisionSchema>;
+
+export const brandRevisionCreateResponseSchema = z
+  .object({
+    revisionId: z.string().min(1),
+    issues: z.array(brandIssueSchema),
+  })
+  .strict();
+export type BrandRevisionCreateResponse = z.infer<typeof brandRevisionCreateResponseSchema>;
+
+export const brandRevisionResponseSchema = z.object({ revision: brandRevisionSchema }).strict();
+export type BrandRevisionResponse = z.infer<typeof brandRevisionResponseSchema>;
+
+export const brandRevisionListResponseSchema = z
+  .object({
+    revisions: z.array(brandRevisionSchema),
+    latest: brandRevisionSchema.nullable(),
+    published: brandRevisionSchema.nullable(),
+  })
+  .strict();
+export type BrandRevisionListResponse = z.infer<typeof brandRevisionListResponseSchema>;
+
+export const brandLogoPreviewSchema = z
+  .object({
+    versionId: z.string().min(1),
+    assetId: z.string().min(1),
+    title: z.string(),
+    alt: z.string(),
+    recipe: z.string().min(1),
+  })
+  .strict();
+export type BrandLogoPreview = z.infer<typeof brandLogoPreviewSchema>;
+
+export const brandPreviewResponseSchema = z
+  .object({
+    revision: brandRevisionSchema,
+    logo: brandLogoPreviewSchema.nullable(),
+  })
+  .strict();
+export type BrandPreviewResponse = z.infer<typeof brandPreviewResponseSchema>;

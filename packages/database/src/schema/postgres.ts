@@ -979,6 +979,56 @@ export const assetUsage = pgTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const brandRevision = pgTable(
+  "brand_revision",
+  {
+    id: text("id").primaryKey(),
+    parentId: text("parent_id"),
+    tokens: jsonb("tokens").$type<Record<string, unknown>>().notNull(),
+    resolvedTokens: jsonb("resolved_tokens").$type<Record<string, unknown>>().notNull(),
+    issues: jsonb("issues").$type<unknown[]>().notNull(),
+    components: jsonb("components").$type<Record<string, unknown>>().notNull(),
+    logoVersionId: text("logo_version_id").references(() => assetVersion.id, {
+      onDelete: "restrict",
+    }),
+    state: text("state").$type<"draft" | "published" | "superseded">().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    publishedAt: bigint("published_at", { mode: "number" }),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("brand_revision_state_check", sql.raw("state in ('draft', 'published', 'superseded')")),
+    check("brand_revision_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const fontFace = pgTable(
+  "font_face",
+  {
+    id: text("id").primaryKey(),
+    family: text("family").notNull(),
+    weight: integer("weight").notNull(),
+    assetVersionId: text("asset_version_id")
+      .notNull()
+      .references(() => assetVersion.id, { onDelete: "restrict" }),
+    rightsRef: text("rights_ref").notNull(),
+    reviewed: boolean("reviewed").notNull().default(false),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [check("font_face_weight_check", sql.raw("weight > 0"))],
+);
+
+export const icon = pgTable("icon", {
+  key: text("key").primaryKey(),
+  assetVersionId: text("asset_version_id")
+    .notNull()
+    .references(() => assetVersion.id, { onDelete: "restrict" }),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+});
+
 export const localeConfig = pgTable(
   "locale_config",
   {
@@ -1146,6 +1196,9 @@ export const postgresSchema = {
   assetVersion,
   variant,
   assetUsage,
+  brandRevision,
+  fontFace,
+  icon,
   localeConfig,
   translationSource,
   translation,

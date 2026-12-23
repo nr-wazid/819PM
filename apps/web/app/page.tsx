@@ -38,6 +38,12 @@ export default function HomePage() {
           <a href="/media">Public media</a>
         </li>
         <li>
+          <a href="/admin/brand">Brand management</a>
+        </li>
+        <li>
+          <a href="/brand">Brand preview</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
         <li>

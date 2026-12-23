@@ -977,6 +977,58 @@ export const assetUsage = sqliteTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const brandRevision = sqliteTable(
+  "brand_revision",
+  {
+    id: text("id").primaryKey(),
+    parentId: text("parent_id"),
+    tokens: text("tokens", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    resolvedTokens: text("resolved_tokens", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    issues: text("issues", { mode: "json" }).$type<unknown[]>().notNull(),
+    components: text("components", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    logoVersionId: text("logo_version_id").references(() => assetVersion.id, {
+      onDelete: "restrict",
+    }),
+    state: text("state").$type<"draft" | "published" | "superseded">().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    publishedAt: integer("published_at"),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("brand_revision_state_check", sql.raw("state in ('draft', 'published', 'superseded')")),
+    check("brand_revision_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const fontFace = sqliteTable(
+  "font_face",
+  {
+    id: text("id").primaryKey(),
+    family: text("family").notNull(),
+    weight: integer("weight").notNull(),
+    assetVersionId: text("asset_version_id")
+      .notNull()
+      .references(() => assetVersion.id, { onDelete: "restrict" }),
+    rightsRef: text("rights_ref").notNull(),
+    reviewed: integer("reviewed", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [check("font_face_weight_check", sql.raw("weight > 0"))],
+);
+
+export const icon = sqliteTable("icon", {
+  key: text("key").primaryKey(),
+  assetVersionId: text("asset_version_id")
+    .notNull()
+    .references(() => assetVersion.id, { onDelete: "restrict" }),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
 export const localeConfig = sqliteTable(
   "locale_config",
   {
@@ -1153,6 +1205,9 @@ export const sqliteSchema = {
   assetVersion,
   variant,
   assetUsage,
+  brandRevision,
+  fontFace,
+  icon,
   localeConfig,
   translationSource,
   translation,

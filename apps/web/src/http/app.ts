@@ -22,6 +22,13 @@ import {
   assetSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
+  brandIssueSchema,
+  brandPreviewResponseSchema,
+  brandRevisionCreateRequestSchema,
+  brandRevisionCreateResponseSchema,
+  brandRevisionListResponseSchema,
+  brandRevisionResponseSchema,
+  brandRevisionSchema,
   businessProfileResponseSchema,
   businessSchema,
   businessUpdateRequestSchema,
@@ -126,6 +133,7 @@ import {
   inspectImageBytes,
   isValidTimeZone,
   localCalendarNow,
+  MEDIA_THUMBNAIL_RECIPE,
   nextScheduleOccurrence,
   normalizeLocalPath,
   parseCalendarDate,
@@ -142,6 +150,8 @@ import {
   type ApiCredentialRecord,
   type AssetRecord,
   type AssetVersionRecord,
+  type BrandIssueRecord,
+  type BrandRevisionRecord,
   type BusinessRecord,
   type ConnectionRecord,
   type DepartmentRecord,
@@ -377,6 +387,36 @@ function publicLocationBody(
     ),
     active: record.active,
   };
+}
+
+function brandIssueBody(issue: BrandIssueRecord) {
+  return brandIssueSchema.parse({
+    code: issue.code,
+    severity: issue.severity,
+    token: issue.token,
+    relatedToken: issue.relatedToken,
+    source: [...issue.source],
+    fallback: issue.fallback,
+    ratio: issue.ratio,
+    message: issue.message,
+  });
+}
+
+function brandRevisionBody(record: BrandRevisionRecord) {
+  return brandRevisionSchema.parse({
+    id: record.id,
+    parentId: record.parentId,
+    tokens: record.tokens,
+    resolvedTokens: record.resolvedTokens,
+    issues: record.issues.map(brandIssueBody),
+    components: record.components,
+    logoVersionId: record.logoVersionId,
+    state: record.state,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    publishedAt: record.publishedAt,
+    revision: record.revision,
+  });
 }
 
 function mediaStorage(config: {
@@ -8891,6 +8931,477 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           "x-content-type-options": "nosniff",
         },
       });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/brand/revisions", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = brandRevisionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check parent revision, typed brand tokens and logo version.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (parsed.data.parent) {
+          const parent = await tx.brand.getRevision(parsed.data.parent);
+          if (!parent) return { kind: "parent_missing" as const };
+        }
+        if (parsed.data.logo !== undefined && parsed.data.logo !== null) {
+          const logoVersion = await tx.media.getVersion(parsed.data.logo);
+          if (!logoVersion) return { kind: "logo_missing" as const };
+          const logoAsset = await tx.media.getAsset(logoVersion.assetId);
+          if (!logoAsset || logoAsset.state !== "ready") {
+            return { kind: "logo_not_ready" as const };
+          }
+        }
+        const outcome = await tx.brand.createRevision({
+          ...(parsed.data.parent !== undefined ? { parentId: parsed.data.parent } : {}),
+          tokens: parsed.data.tokens,
+          ...(parsed.data.logo !== undefined ? { logoVersionId: parsed.data.logo } : {}),
+          at,
+        });
+        if (outcome.status === "parent_missing") return { kind: "parent_missing" as const };
+        if (outcome.status === "token_cycle") {
+          return { kind: "token_cycle" as const, cycle: outcome.cycle };
+        }
+        if (outcome.status === "invalid_token") {
+          return { kind: "invalid_token" as const, message: outcome.message };
+        }
+        const revision = outcome.revision;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "brand.revised",
+          targetKey: `brand_revision:${revision.id}`,
+          outcome: "success",
+          change: {
+            revisionId: revision.id,
+            parentId: revision.parentId,
+            valueCount: Object.keys(revision.tokens).length,
+            issueCount: revision.issues.length,
+            logoVersionId: revision.logoVersionId,
+            state: revision.state,
+            version: revision.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "brand",
+          aggregateId: revision.id,
+          streamSequence: 1,
+          eventType: "brand.revised",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { revisionId: revision.id },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, revision };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "parent_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REVISION_NOT_FOUND",
+          "That parent brand revision does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "logo_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That logo asset version does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "logo_not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_READY",
+          "That logo asset is not ready for use.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "token_cycle") {
+        const { traceId: errorTrace, body } = errorBody(
+          "TOKEN_CYCLE",
+          `Token alias cycle: ${result.cycle.join(" -> ")}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid_token") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        brandRevisionCreateResponseSchema.parse({
+          revisionId: result.revision.id,
+          issues: result.revision.issues.map(brandIssueBody),
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/brand", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const revisions = await tx.brand.listRevisions();
+        const latest = await tx.brand.getLatestRevision();
+        const published = await tx.brand.getPublishedRevision();
+        return { kind: "ok" as const, revisions, latest, published };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        brandRevisionListResponseSchema.parse({
+          revisions: result.revisions.map(brandRevisionBody),
+          latest: result.latest ? brandRevisionBody(result.latest) : null,
+          published: result.published ? brandRevisionBody(result.published) : null,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/brand/revisions/:id/preview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const revisionId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const revision = await tx.brand.getRevision(revisionId);
+        if (!revision) return { kind: "missing" as const };
+        let logo = null;
+        if (revision.logoVersionId) {
+          const version = await tx.media.getVersion(revision.logoVersionId);
+          const asset = version ? await tx.media.getAsset(version.assetId) : null;
+          if (version && asset && asset.state === "ready") {
+            logo = {
+              versionId: version.id,
+              assetId: asset.id,
+              title: asset.title,
+              alt: asset.alt,
+              recipe: MEDIA_THUMBNAIL_RECIPE,
+            };
+          }
+        }
+        return { kind: "ok" as const, revision, logo };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "REVISION_NOT_FOUND",
+          "That brand revision does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        brandPreviewResponseSchema.parse({
+          revision: brandRevisionBody(result.revision),
+          logo: result.logo,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/brand/revisions/:id/publish", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const revisionId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.brand.getRevision(revisionId);
+        if (!existing) return { kind: "missing" as const };
+        const outcome = await tx.brand.publishRevision(revisionId, at);
+        if (outcome.status === "missing") return { kind: "missing" as const };
+        if (existing.state !== "published") {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "brand.published",
+            targetKey: `brand_revision:${revisionId}`,
+            outcome: "success",
+            change: {
+              revisionId,
+              parentId: outcome.revision.parentId,
+              issueCount: outcome.revision.issues.length,
+              state: outcome.revision.state,
+              version: outcome.revision.revision,
+            },
+            trace: traceId,
+            at,
+          });
+          const sequence = await tx.outbox.nextStreamSequence("brand", revisionId);
+          await tx.outbox.append({
+            aggregateType: "brand",
+            aggregateId: revisionId,
+            streamSequence: sequence,
+            eventType: "brand.published",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { revisionId },
+            availableAt: at,
+          });
+        }
+        return { kind: "ok" as const, revision: outcome.revision };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REVISION_NOT_FOUND",
+          "That brand revision does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        brandRevisionResponseSchema.parse({ revision: brandRevisionBody(result.revision) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/brand", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const published = await tx.brand.getPublishedRevision();
+        if (!published) return null;
+        let logo = null;
+        if (published.logoVersionId) {
+          const version = await tx.media.getVersion(published.logoVersionId);
+          const asset = version ? await tx.media.getAsset(version.assetId) : null;
+          if (version && asset && asset.state === "ready") {
+            logo = {
+              versionId: version.id,
+              assetId: asset.id,
+              title: asset.title,
+              alt: asset.alt,
+              recipe: MEDIA_THUMBNAIL_RECIPE,
+            };
+          }
+        }
+        return { revision: published, logo };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "REVISION_NOT_FOUND",
+          "No brand revision has been published yet.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        brandPreviewResponseSchema.parse({
+          revision: brandRevisionBody(result.revision),
+          logo: result.logo,
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

@@ -603,6 +603,54 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type BrandRevisionState = "draft" | "published" | "superseded";
+
+export interface BrandIssueRecord {
+  readonly code: string;
+  readonly severity: "warning" | "error";
+  readonly token: string;
+  readonly relatedToken: string | null;
+  readonly source: readonly string[];
+  readonly fallback: string | null;
+  readonly ratio: number | null;
+  readonly message: string;
+}
+
+export interface BrandComponentsRecord {
+  readonly button: { readonly background: string; readonly color: string };
+  readonly body: {
+    readonly background: string;
+    readonly color: string;
+    readonly font: string | null;
+  };
+  readonly heading: { readonly color: string; readonly font: string | null };
+}
+
+export interface BrandRevisionRecord {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly tokens: Readonly<Record<string, unknown>>;
+  readonly resolvedTokens: Readonly<Record<string, unknown>>;
+  readonly issues: readonly BrandIssueRecord[];
+  readonly components: BrandComponentsRecord;
+  readonly logoVersionId: string | null;
+  readonly state: BrandRevisionState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly publishedAt: number | null;
+  readonly revision: number;
+}
+
+export type BrandRevisionCreateOutcome =
+  | { readonly status: "ok"; readonly revision: BrandRevisionRecord }
+  | { readonly status: "parent_missing" }
+  | { readonly status: "token_cycle"; readonly cycle: readonly string[] }
+  | { readonly status: "invalid_token"; readonly token: string; readonly message: string };
+
+export type BrandPublishOutcome =
+  | { readonly status: "ok"; readonly revision: BrandRevisionRecord }
+  | { readonly status: "missing" };
+
 export type AssetVisibility = "public" | "restricted";
 export type AssetState = "draft" | "processing" | "ready" | "failed" | "archived";
 export type UploadState = "reserved" | "quarantined" | "finalized" | "rejected" | "expired";
@@ -1008,6 +1056,20 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly brand: {
+    createRevision(input: {
+      id?: string;
+      parentId?: string | null;
+      tokens: Readonly<Record<string, unknown>>;
+      logoVersionId?: string | null;
+      at: number;
+    }): Promise<BrandRevisionCreateOutcome>;
+    getRevision(id: string): Promise<BrandRevisionRecord | null>;
+    listRevisions(): Promise<readonly BrandRevisionRecord[]>;
+    getLatestRevision(): Promise<BrandRevisionRecord | null>;
+    getPublishedRevision(): Promise<BrandRevisionRecord | null>;
+    publishRevision(id: string, at: number): Promise<BrandPublishOutcome>;
   };
   readonly media: {
     createAsset(input: {
