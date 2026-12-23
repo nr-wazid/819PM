@@ -166,6 +166,7 @@ import {
   publicHoursPreviewResponseSchema,
   publicLocaleListResponseSchema,
   publicLocationHoursResponseSchema,
+  publicSiteErrorResponseSchema,
   publicSiteLegalPageResponseSchema,
   publicSiteScriptsResponseSchema,
   roleListResponseSchema,
@@ -216,6 +217,9 @@ import {
   siteActivateRequestSchema,
   siteActivateResponseSchema,
   siteCookieCategoryListResponseSchema,
+  siteErrorListResponseSchema,
+  siteErrorResponseSchema,
+  siteErrorUpdateRequestSchema,
   siteLegalPageCreateRequestSchema,
   siteLegalPageKindSchema,
   siteLegalPageListResponseSchema,
@@ -233,7 +237,10 @@ import {
   sitePreviewRequestSchema,
   sitePreviewResponseSchema,
   sitePublicPageResponseSchema,
+  sitePublicRedirectResponseSchema,
   sitePublicStatusSchema,
+  siteRefreshRequestSchema,
+  siteRefreshResponseSchema,
   siteReleaseCreateRequestSchema,
   siteReleaseCreateResponseSchema,
   siteReleaseDetailResponseSchema,
@@ -282,7 +289,9 @@ import {
   formatLocalizedDateTime,
   formatLocalizedMoney,
   formatLocalizedNumber,
+  hashSitePassword,
   inspectImageBytes,
+  isDynamicSitePath,
   isReservedSitePath,
   isValidTimeZone,
   localCalendarNow,
@@ -290,6 +299,7 @@ import {
   localizedLongTextSample,
   MEDIA_THUMBNAIL_RECIPE,
   matchesCmsFilter,
+  matchSiteRoutePattern,
   moduleActionMatches,
   moduleProvidedActions,
   newId,
@@ -306,9 +316,11 @@ import {
   resolveSiteLayoutChain,
   type ScheduleRule,
   sha256HexBytes,
+  substituteSiteRouteParams,
   validateBusinessHours,
   validateMenuTree,
   validateStudioTree,
+  verifySitePassword,
 } from "@sbp/core";
 import {
   type ApiCredentialRecord,
@@ -864,6 +876,7 @@ function sitePageBody(record: SitePageRecord) {
     key: record.key,
     access: record.access,
     layoutKey: record.layoutKey,
+    hasPassword: record.passwordHash !== null,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     revision: record.revision,
@@ -18134,11 +18147,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     const parsed = sitePageUpdateRequestSchema.safeParse(payload);
     if (
       !parsed.success ||
-      (parsed.data.access === undefined && parsed.data.layoutKey === undefined)
+      (parsed.data.access === undefined &&
+        parsed.data.layoutKey === undefined &&
+        parsed.data.password === undefined)
     ) {
       const { traceId, body } = errorBody(
         "INVALID_REQUEST",
-        "Provide access and/or layoutKey.",
+        "Provide access, layoutKey and/or password.",
         false,
       );
       c.header(TRACE_HEADER, traceId);
@@ -18175,10 +18190,22 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.site.getPage(key);
+        const nextAccess = parsed.data.access ?? existing?.access ?? "public";
+        const nextPasswordHash =
+          parsed.data.password === undefined
+            ? (existing?.passwordHash ?? null)
+            : parsed.data.password === null
+              ? null
+              : hashSitePassword(parsed.data.password);
+        if (nextAccess === "password" && nextPasswordHash === null) {
+          return { kind: "password_required" as const };
+        }
         const page = await tx.site.upsertPage({
           key,
           ...(parsed.data.access !== undefined ? { access: parsed.data.access } : {}),
           ...(parsed.data.layoutKey !== undefined ? { layoutKey: parsed.data.layoutKey } : {}),
+          ...(parsed.data.password !== undefined ? { passwordHash: nextPasswordHash } : {}),
           at,
         });
         await tx.audit.append({
@@ -18190,6 +18217,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             pageKey: key,
             access: page.access,
             layoutKey: page.layoutKey,
+            hashConfigured: page.passwordHash !== null,
             revision: page.revision,
           },
           trace: traceId,
@@ -18205,6 +18233,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 403);
+      }
+      if (result.kind === "password_required") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Password access requires a password between 4 and 128 characters.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(sitePageResponseSchema.parse({ page: sitePageBody(result.page) }), 200);
@@ -19252,6 +19289,480 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/site/errors", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.site.listErrors();
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        siteErrorListResponseSchema.parse({
+          errors: result.map((entry) => ({
+            status: entry.status,
+            title: entry.title,
+            message: entry.message,
+            layoutKey: entry.layoutKey,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+            revision: entry.revision,
+          })),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/site/errors/:status", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const statusParam = c.req.param("status");
+    if (!/^(401|403|404|500)$/.test(statusParam)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "status must be one of 401, 403, 404 or 500.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const status = Number(statusParam) as 401 | 403 | 404 | 500;
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteErrorUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide a custom error title, message and optional layoutKey.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (
+      parsed.data.layoutKey !== undefined &&
+      resolveSiteLayoutChain(parsed.data.layoutKey) === null
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "layoutKey does not exist in the site layout registry.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.site.getError(status);
+        const layoutKey = parsed.data.layoutKey ?? existing?.layoutKey ?? "default";
+        if (resolveSiteLayoutChain(layoutKey) === null) {
+          return { kind: "invalid" as const, message: "layoutKey does not resolve." };
+        }
+        const saved = await tx.site.upsertError({
+          status,
+          title: parsed.data.title,
+          message: parsed.data.message,
+          layoutKey,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.error.updated",
+          targetKey: `site_error:${status}`,
+          outcome: "success",
+          change: {
+            status,
+            layoutKey: saved.layoutKey,
+            titleLength: saved.title.length,
+            messageLength: saved.message.length,
+            revision: saved.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, saved };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteErrorResponseSchema.parse({
+          error: {
+            status: result.saved.status,
+            title: result.saved.title,
+            message: result.saved.message,
+            layoutKey: result.saved.layoutKey,
+            createdAt: result.saved.createdAt,
+            updatedAt: result.saved.updatedAt,
+            revision: result.saved.revision,
+          },
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/refresh", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteRefreshRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide one or more dependency source keys to refresh.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        if (!live.releaseId) return { kind: "missing_release" as const };
+        const release = await tx.site.getRelease(live.releaseId);
+        if (!release || release.state !== "active") return { kind: "missing_release" as const };
+        const rawManifest = await tx.site.getReleaseManifest(live.releaseId);
+        const parsedManifest = rawManifest ? siteManifestSchema.safeParse(rawManifest) : null;
+        if (!parsedManifest?.success) return { kind: "missing_release" as const };
+        const manifest = parsedManifest.data;
+        const requested = parsed.data.sources;
+        const matchesSource = (sourceKey: string, requestedSource: string): boolean =>
+          sourceKey === requestedSource ||
+          sourceKey.startsWith(`${requestedSource}:`) ||
+          sourceKey.startsWith(`${requestedSource}/`);
+        const matched = manifest.dependencies.filter((dependency) =>
+          requested.some((source) => matchesSource(dependency.sourceKey, source)),
+        );
+        if (matched.length === 0) {
+          return { kind: "no_dependents" as const };
+        }
+        const sourceKeys = [...new Set(matched.map((dependency) => dependency.sourceKey))].sort();
+        const consumerKeys = [...new Set(matched.map((dependency) => dependency.consumer))].sort();
+        const affectedPages: Array<{
+          pageKey: string;
+          locale: string;
+          path: string;
+          subject: string;
+        }> = [];
+        const seenPages = new Set<string>();
+        for (const consumer of consumerKeys) {
+          if (!consumer.startsWith("page:")) continue;
+          const rest = consumer.slice("page:".length);
+          const separator = rest.indexOf(":");
+          if (separator <= 0) continue;
+          const pageKey = rest.slice(0, separator);
+          const locale = rest.slice(separator + 1);
+          const key = `${locale}:${pageKey}`;
+          if (seenPages.has(key)) continue;
+          const page = manifest.pages.find(
+            (entry) => entry.pageKey === pageKey && entry.locale === locale,
+          );
+          if (!page) continue;
+          seenPages.add(key);
+          affectedPages.push({
+            pageKey,
+            locale,
+            path: page.path,
+            subject: pageKey,
+          });
+        }
+        const searchJobIds: string[] = [];
+        for (const [index, page] of affectedPages.entries()) {
+          const enqueued = await tx.jobs.enqueue({
+            kind: "search.update",
+            dedupeKey: `search.update:public:${page.subject}:${page.locale}:site-refresh:${traceId}:${index}`,
+            dueAt: at,
+            payload: { audience: "public", subject: page.subject, locale: page.locale },
+            trace: traceId,
+            now: at,
+          });
+          searchJobIds.push(enqueued.job.id);
+        }
+        const scanId = newId();
+        const seoJob = await tx.jobs.enqueue({
+          kind: "seo.scan",
+          dedupeKey: `seo.scan:${scanId}`,
+          dueAt: at,
+          payload: { releaseId: live.releaseId, scanId },
+          trace: traceId,
+          now: at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.refresh_requested",
+          targetKey: `site_release:${live.releaseId}`,
+          outcome: "success",
+          change: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            sourceKeys,
+            matchedDependencies: matched.length,
+            affectedPageCount: affectedPages.length,
+            searchJobCount: searchJobIds.length,
+            scanId,
+            seoJobId: seoJob.job.id,
+            reason: parsed.data.reason ?? "dependency",
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("site_release", live.releaseId);
+        await tx.outbox.append({
+          aggregateType: "site_release",
+          aggregateId: live.releaseId,
+          streamSequence,
+          eventType: "site.refresh_requested",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            scanId,
+            sourceCount: sourceKeys.length,
+            affectedPageCount: affectedPages.length,
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          response: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            sourceKeys,
+            dependents: matched.length,
+            affectedPages,
+            searchJobIds,
+            seoScanId: scanId,
+            seoJobId: seoJob.job.id,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing_release") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_FOUND",
+          "No active live site release is available for dependency refresh.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "no_dependents") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "No live manifest dependencies match the requested sources.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      return c.json(siteRefreshResponseSchema.parse(result.response), 202);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/site/error", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const statusParam = c.req.query("status") ?? "404";
+    if (!/^(401|403|404|500)$/.test(statusParam)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "status must be one of 401, 403, 404 or 500.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const status = Number(statusParam) as 401 | 403 | 404 | 500;
+    try {
+      const runtime = await deps.getRuntime();
+      const stored = await runtime.database.transaction(async (tx) => tx.site.getError(status));
+      const defaults: Record<401 | 403 | 404 | 500, { title: string; message: string }> = {
+        401: { title: "Sign in required", message: "Sign in to continue." },
+        403: { title: "Access denied", message: "You do not have access to this page." },
+        404: {
+          title: "Page not found",
+          message: "That page is not available in the live site release.",
+        },
+        500: { title: "Something went wrong", message: "The request could not be completed." },
+      };
+      const title = stored?.title ?? defaults[status].title;
+      const message = stored?.message ?? defaults[status].message;
+      const layoutKey = stored?.layoutKey ?? "default";
+      const layouts = resolveSiteLayoutChain(layoutKey) ?? ["default"];
+      return c.json(
+        publicSiteErrorResponseSchema.parse({
+          status,
+          title,
+          message,
+          layoutKey,
+          layouts,
+          configured: stored !== null,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/public/site/page", async (c) => {
     c.header("Cache-Control", "no-store");
     if (!deps?.getRuntime) {
@@ -19284,6 +19795,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
     }
+    const suppliedPassword = c.req.header("x-site-password") ?? "";
     try {
       const runtime = await deps.getRuntime();
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
@@ -19297,44 +19809,161 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           };
         }
         const live = await tx.site.getLive();
-        if (!live.releaseId) return { kind: "not_found" as const };
+        if (!live.releaseId) return { kind: "not_found" as const, customError: null };
         const release = await tx.site.getRelease(live.releaseId);
-        if (!release || release.state !== "active") return { kind: "not_found" as const };
+        if (!release || release.state !== "active") {
+          return { kind: "not_found" as const, customError: null };
+        }
         const rawManifest = await tx.site.getReleaseManifest(live.releaseId);
-        if (!rawManifest) return { kind: "not_found" as const };
+        if (!rawManifest) return { kind: "not_found" as const, customError: null };
         const parsedManifest = siteManifestSchema.safeParse(rawManifest);
-        if (!parsedManifest.success) return { kind: "not_found" as const };
+        if (!parsedManifest.success) return { kind: "not_found" as const, customError: null };
         const manifest = parsedManifest.data;
         let localeTag = localeParam;
         if (localeTag === undefined) {
           const locales = await tx.localization.listLocales();
           const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
-          if (!defaultLocale) return { kind: "not_found" as const };
+          if (!defaultLocale) return { kind: "not_found" as const, customError: null };
           localeTag = defaultLocale.tag;
         }
-        const page = manifest.pages.find(
-          (entry) => entry.locale === localeTag && entry.path === normalizedPath,
-        );
-        if (!page) return { kind: "not_found" as const };
-        if (page.access === "protected") {
-          if (!session) return { kind: "unauthenticated" as const };
-          const snapshot = await tx.policy.getSnapshot();
-          const decision = evaluatePolicy(snapshot, {
-            userId: session.user.id,
-            ability: "site.publish",
-            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-          });
-          if (!decision.allowed) return { kind: "forbidden" as const };
-        }
-        return {
-          kind: "ok" as const,
-          generation: live.generation,
-          releaseId: live.releaseId,
-          locale: localeTag,
-          page,
-          assets: manifest.assets,
-          menus: manifest.menus.filter((menu) => menu.locale === localeTag),
+        const findPageMatch = (
+          targetPath: string,
+        ): { page: (typeof manifest.pages)[number]; params: Record<string, string> } | null => {
+          const exact = manifest.pages.find(
+            (entry) => entry.locale === localeTag && entry.path === targetPath,
+          );
+          if (exact) return { page: exact, params: {} };
+          const dynamicPages = manifest.pages
+            .filter((entry) => entry.locale === localeTag && isDynamicSitePath(entry.path))
+            .map((entry) => ({ entry, params: matchSiteRoutePattern(entry.path, targetPath) }))
+            .filter(
+              (
+                entry,
+              ): entry is {
+                entry: (typeof manifest.pages)[number];
+                params: Record<string, string>;
+              } => entry.params !== null,
+            )
+            .sort((a, b) => {
+              const staticCount = (path: string) =>
+                path.split("/").filter((segment) => segment.length > 0 && !segment.startsWith(":"))
+                  .length;
+              const delta = staticCount(b.entry.path) - staticCount(a.entry.path);
+              return delta !== 0 ? delta : a.entry.path.localeCompare(b.entry.path);
+            });
+          const chosen = dynamicPages[0];
+          return chosen ? { page: chosen.entry, params: chosen.params } : null;
         };
+        const matched = findPageMatch(normalizedPath);
+        if (matched) {
+          const page = matched.page;
+          if (page.access === "protected") {
+            if (!session) return { kind: "unauthenticated" as const };
+            const snapshot = await tx.policy.getSnapshot();
+            const decision = evaluatePolicy(snapshot, {
+              userId: session.user.id,
+              ability: "site.publish",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            });
+            if (!decision.allowed) return { kind: "forbidden" as const };
+          }
+          if (
+            page.access === "password" &&
+            (page.passwordHash === null ||
+              suppliedPassword.length === 0 ||
+              !verifySitePassword(suppliedPassword, page.passwordHash))
+          ) {
+            return { kind: "password_required" as const };
+          }
+          return {
+            kind: "ok" as const,
+            generation: live.generation,
+            releaseId: live.releaseId,
+            locale: localeTag,
+            path: normalizedPath,
+            routePattern: page.path,
+            routeParams: matched.params,
+            page,
+            assets: manifest.assets,
+            menus: manifest.menus.filter((menu) => menu.locale === localeTag),
+          };
+        }
+        const findRedirectMatch = (
+          targetPath: string,
+        ): {
+          route: (typeof manifest.routes)[number];
+          params: Record<string, string>;
+          target: string;
+        } | null => {
+          const exact = manifest.routes.find(
+            (route) =>
+              route.locale === localeTag && route.kind === "redirect" && route.path === targetPath,
+          );
+          if (exact) return { route: exact, params: {}, target: exact.targetKey };
+          const dynamicRoutes = manifest.routes
+            .filter(
+              (route) =>
+                route.locale === localeTag &&
+                route.kind === "redirect" &&
+                isDynamicSitePath(route.path),
+            )
+            .map((route) => ({ route, params: matchSiteRoutePattern(route.path, targetPath) }))
+            .filter(
+              (
+                entry,
+              ): entry is {
+                route: (typeof manifest.routes)[number];
+                params: Record<string, string>;
+              } => entry.params !== null,
+            )
+            .sort((a, b) => {
+              const staticCount = (path: string) =>
+                path.split("/").filter((segment) => segment.length > 0 && !segment.startsWith(":"))
+                  .length;
+              const delta = staticCount(b.route.path) - staticCount(a.route.path);
+              return delta !== 0 ? delta : a.route.path.localeCompare(b.route.path);
+            });
+          const chosen = dynamicRoutes[0];
+          if (!chosen) return null;
+          return {
+            route: chosen.route,
+            params: chosen.params,
+            target: substituteSiteRouteParams(chosen.route.targetKey, chosen.params),
+          };
+        };
+        const firstRedirect = findRedirectMatch(normalizedPath);
+        if (firstRedirect) {
+          let targetPath = firstRedirect.target;
+          const visited = new Set<string>([`${localeTag}:${normalizedPath}`]);
+          for (let step = 0; step < 32; step += 1) {
+            const normalizedTarget = normalizeSitePath(targetPath);
+            if (normalizedTarget === null) break;
+            targetPath = normalizedTarget;
+            if (findPageMatch(targetPath)) {
+              return {
+                kind: "redirect" as const,
+                locale: localeTag,
+                from: normalizedPath,
+                targetPath,
+              };
+            }
+            const next = findRedirectMatch(targetPath);
+            if (!next) {
+              return {
+                kind: "redirect" as const,
+                locale: localeTag,
+                from: normalizedPath,
+                targetPath,
+              };
+            }
+            const visitKey = `${localeTag}:${targetPath}`;
+            if (visited.has(visitKey)) break;
+            visited.add(visitKey);
+            targetPath = next.target;
+          }
+        }
+        const customError = await tx.site.getError(404);
+        return { kind: "not_found" as const, customError };
       });
       if (result.kind === "maintenance") {
         const now = runtime.clock.nowMs();
@@ -19356,6 +19985,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 401);
       }
+      if (result.kind === "password_required") {
+        const { traceId, body } = errorBody(
+          "SITE_PAGE_PASSWORD_REQUIRED",
+          "A password is required for this page.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        c.header("WWW-Authenticate", "SitePassword");
+        return c.json(body, 401);
+      }
       if (result.kind === "forbidden") {
         const { traceId, body } = errorBody(
           "FORBIDDEN",
@@ -19365,12 +20004,30 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 403);
       }
-      if (result.kind === "not_found") {
-        const { traceId, body } = errorBody(
-          "SITE_PAGE_NOT_FOUND",
-          "That page is not available in the live site release.",
-          false,
+      if (result.kind === "redirect") {
+        c.header("Location", result.targetPath);
+        c.header(TRACE_HEADER, requestTraceId(c));
+        return c.json(
+          sitePublicRedirectResponseSchema.parse({
+            redirect: {
+              locale: result.locale,
+              from: result.from,
+              targetPath: result.targetPath,
+              canonical: true,
+            },
+          }),
+          308,
         );
+      }
+      if (result.kind === "not_found") {
+        if (result.customError) {
+          c.header("x-site-error", "custom");
+          c.header("x-site-error-layout", result.customError.layoutKey);
+        }
+        const message = result.customError
+          ? `${result.customError.title}: ${result.customError.message}`.slice(0, 500)
+          : "That page is not available in the live site release.";
+        const { traceId, body } = errorBody("SITE_PAGE_NOT_FOUND", message, false);
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
@@ -19379,7 +20036,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           generation: result.generation,
           releaseId: result.releaseId,
           locale: result.locale,
-          path: result.page.path,
+          path: result.path,
+          routePattern: result.routePattern,
+          routeParams: result.routeParams,
           pageKey: result.page.pageKey,
           access: result.page.access,
           layoutKey: result.page.layoutKey,

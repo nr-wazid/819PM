@@ -5,7 +5,16 @@ import SiteAdminPanels from "./site-admin-panels";
 
 interface SitePage {
   key: string;
-  access: "public" | "protected";
+  access: "public" | "protected" | "password";
+  layoutKey: string;
+  hasPassword: boolean;
+  revision: number;
+}
+
+interface SiteErrorEntry {
+  status: 401 | 403 | 404 | 500;
+  title: string;
+  message: string;
   layoutKey: string;
   revision: number;
 }
@@ -73,6 +82,7 @@ export default function SiteAdminPage() {
   const [liveGeneration, setLiveGeneration] = useState(0);
   const [liveReleaseId, setLiveReleaseId] = useState<string | null>(null);
   const [pages, setPages] = useState<SitePage[]>([]);
+  const [errors, setErrors] = useState<SiteErrorEntry[]>([]);
   const [releases, setReleases] = useState<SiteRelease[]>([]);
   const [schedules, setSchedules] = useState<SiteSchedule[]>([]);
   const [scheduleForm, setScheduleForm] = useState({
@@ -87,7 +97,14 @@ export default function SiteAdminPage() {
   const [baseGeneration, setBaseGeneration] = useState(0);
   const [pageForm, setPageForm] = useState({
     key: "home",
-    access: "public",
+    access: "public" as "public" | "protected" | "password",
+    layoutKey: "default",
+  });
+  const [pagePassword, setPagePassword] = useState("");
+  const [errorForm, setErrorForm] = useState({
+    status: "404" as "401" | "403" | "404" | "500",
+    title: "",
+    message: "",
     layoutKey: "default",
   });
   const [detailReleaseId, setDetailReleaseId] = useState("");
@@ -134,6 +151,7 @@ export default function SiteAdminPage() {
         pagesResponse,
         releasesResponse,
         schedulesResponse,
+        errorsResponse,
         designsResponse,
         maintenanceResponse,
       ] = await Promise.all([
@@ -141,6 +159,7 @@ export default function SiteAdminPage() {
         fetch("/api/v1/site/pages", { credentials: "same-origin" }),
         fetch("/api/v1/site/releases", { credentials: "same-origin" }),
         fetch("/api/v1/site/schedules", { credentials: "same-origin" }),
+        fetch("/api/v1/site/errors", { credentials: "same-origin" }),
         fetch("/api/v1/designs", { credentials: "same-origin" }),
         fetch("/api/v1/site/maintenance", { credentials: "same-origin" }),
       ]);
@@ -149,6 +168,7 @@ export default function SiteAdminPage() {
         !pagesResponse.ok ||
         !releasesResponse.ok ||
         !schedulesResponse.ok ||
+        !errorsResponse.ok ||
         !maintenanceResponse.ok
       ) {
         setError("You do not have access to publish or configure the site.");
@@ -179,6 +199,8 @@ export default function SiteAdminPage() {
       };
       const scheduleData = (await schedulesResponse.json()) as { schedules: SiteSchedule[] };
       setSchedules(scheduleData.schedules);
+      const errorData = (await errorsResponse.json()) as { errors: SiteErrorEntry[] };
+      setErrors(errorData.errors);
       setLiveGeneration(liveData.generation);
       setLiveReleaseId(liveData.releaseId);
       setPages(pageData.pages);
@@ -235,6 +257,7 @@ export default function SiteAdminPage() {
           body: JSON.stringify({
             access: pageForm.access,
             layoutKey: pageForm.layoutKey,
+            ...(pagePassword.trim().length > 0 ? { password: pagePassword } : {}),
           }),
         },
       );
@@ -244,6 +267,7 @@ export default function SiteAdminPage() {
         return;
       }
       setMessage(`Page ${pageForm.key} saved (${pageForm.access}, layout ${pageForm.layoutKey}).`);
+      setPagePassword("");
       await load();
     } catch {
       setError("Page configuration could not be saved. Check the connection and try again.");
@@ -445,6 +469,36 @@ export default function SiteAdminPage() {
     }
   }
 
+  async function saveCustomError() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/site/errors/${errorForm.status}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          title: errorForm.title.trim(),
+          message: errorForm.message.trim(),
+          layoutKey: errorForm.layoutKey,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as { message?: string } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Custom error could not be saved.");
+        return;
+      }
+      setMessage(`Custom ${errorForm.status} error saved with layout ${errorForm.layoutKey}.`);
+      await load();
+    } catch {
+      setError("Custom error could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -534,7 +588,11 @@ export default function SiteAdminPage() {
         <ul>
           {pages.map((page) => (
             <li key={page.key}>
-              {page.key}: {page.access}, layout {page.layoutKey} (rev {page.revision})
+              {page.key}: {page.access}
+              {page.access === "password"
+                ? ` (password ${page.hasPassword ? "set" : "missing"})`
+                : ""}
+              , layout {page.layoutKey} (rev {page.revision})
             </li>
           ))}
         </ul>
@@ -553,12 +611,33 @@ export default function SiteAdminPage() {
             id="site-page-access"
             value={pageForm.access}
             onChange={(event) =>
-              setPageForm((current) => ({ ...current, access: event.target.value }))
+              setPageForm((current) => ({
+                ...current,
+                access:
+                  event.target.value === "protected" || event.target.value === "password"
+                    ? event.target.value
+                    : "public",
+              }))
             }
           >
             <option value="public">public</option>
             <option value="protected">protected</option>
+            <option value="password">password</option>
           </select>
+          {pageForm.access === "password" ? (
+            <>
+              <label htmlFor="site-page-password">
+                Page password (leave empty to keep existing)
+              </label>
+              <input
+                id="site-page-password"
+                type="password"
+                autoComplete="new-password"
+                value={pagePassword}
+                onChange={(event) => setPagePassword(event.target.value)}
+              />
+            </>
+          ) : null}
           <label htmlFor="site-page-layout">Layout</label>
           <select
             id="site-page-layout"
@@ -616,6 +695,73 @@ export default function SiteAdminPage() {
           />
           <button type="button" disabled={busy} onClick={() => void publishRelease()}>
             Build and promote release
+          </button>
+        </div>
+      </section>
+
+      <section aria-labelledby="custom-errors-heading">
+        <h2 id="custom-errors-heading">Custom error and missing-page layouts</h2>
+        <ul>
+          {errors.map((entry) => (
+            <li key={entry.status}>
+              {entry.status}: {entry.title} · layout {entry.layoutKey} · rev {entry.revision}
+            </li>
+          ))}
+        </ul>
+        <div>
+          <label htmlFor="error-status">Status</label>
+          <select
+            id="error-status"
+            value={errorForm.status}
+            onChange={(event) =>
+              setErrorForm((current) => ({
+                ...current,
+                status:
+                  event.target.value === "401" ||
+                  event.target.value === "403" ||
+                  event.target.value === "500"
+                    ? event.target.value
+                    : "404",
+              }))
+            }
+          >
+            <option value="401">401</option>
+            <option value="403">403</option>
+            <option value="404">404</option>
+            <option value="500">500</option>
+          </select>
+          <label htmlFor="error-title">Title</label>
+          <input
+            id="error-title"
+            type="text"
+            value={errorForm.title}
+            onChange={(event) =>
+              setErrorForm((current) => ({ ...current, title: event.target.value }))
+            }
+          />
+          <label htmlFor="error-message">Message</label>
+          <textarea
+            id="error-message"
+            rows={2}
+            value={errorForm.message}
+            onChange={(event) =>
+              setErrorForm((current) => ({ ...current, message: event.target.value }))
+            }
+          />
+          <label htmlFor="error-layout">Layout</label>
+          <select
+            id="error-layout"
+            value={errorForm.layoutKey}
+            onChange={(event) =>
+              setErrorForm((current) => ({ ...current, layoutKey: event.target.value }))
+            }
+          >
+            <option value="default">default</option>
+            <option value="default/wide">default/wide</option>
+            <option value="minimal">minimal</option>
+          </select>
+          <button type="button" disabled={busy} onClick={() => void saveCustomError()}>
+            Save custom error
           </button>
         </div>
       </section>

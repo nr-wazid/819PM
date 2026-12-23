@@ -1056,15 +1056,33 @@ export const sitePage = pgTable(
   "site_page",
   {
     key: text("key").primaryKey(),
-    access: text("access").$type<"public" | "protected">().notNull(),
+    access: text("access").$type<"public" | "protected" | "password">().notNull(),
     layoutKey: text("layout_key").notNull(),
+    passwordHash: text("password_hash"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
     revision: integer("revision").notNull().default(1),
   },
   () => [
-    check("site_page_access_check", sql.raw("access in ('public', 'protected')")),
+    check("site_page_access_check", sql.raw("access in ('public', 'protected', 'password')")),
     check("site_page_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const siteError = pgTable(
+  "site_error",
+  {
+    status: integer("status").primaryKey(),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    layoutKey: text("layout_key").notNull().default("default"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("site_error_status_check", sql.raw("status in (401, 403, 404, 500)")),
+    check("site_error_revision_check", sql.raw("revision > 0")),
   ],
 );
 
@@ -2207,6 +2225,7 @@ export const postgresSchema = {
   siteLegalPage,
   siteFinding,
   siteSchedule,
+  siteError,
   brandRevision,
   fontFace,
   icon,

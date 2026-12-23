@@ -58,6 +58,7 @@ export const apiErrorCodeSchema = z.enum([
   "TRACE_NOT_FOUND",
   "SITE_SCHEDULE_NOT_FOUND",
   "SITE_SCHEDULE_NOT_CANCELLABLE",
+  "SITE_PAGE_PASSWORD_REQUIRED",
   "STALE_GENERATION",
   "ROUTE_CONFLICT",
   "MODULE_DISABLED",
@@ -2323,7 +2324,7 @@ export type MenuRevisionCreateResponse = z.infer<typeof menuRevisionCreateRespon
 export const menuPublishResponseSchema = z.object({ revision: menuRevisionSchema }).strict();
 export type MenuPublishResponse = z.infer<typeof menuPublishResponseSchema>;
 
-export const sitePageAccessSchema = z.enum(["public", "protected"]);
+export const sitePageAccessSchema = z.enum(["public", "protected", "password"]);
 export type SitePageAccess = z.infer<typeof sitePageAccessSchema>;
 
 export const sitePageKeySchema = z
@@ -2337,6 +2338,7 @@ export const sitePageSchema = z
     key: z.string().min(1),
     access: sitePageAccessSchema,
     layoutKey: z.string().min(1),
+    hasPassword: z.boolean(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
@@ -2348,6 +2350,7 @@ export const sitePageUpdateRequestSchema = z
   .object({
     access: sitePageAccessSchema.optional(),
     layoutKey: z.string().min(1).max(120).optional(),
+    password: z.string().min(4).max(128).nullable().optional(),
   })
   .strict();
 
@@ -2390,6 +2393,7 @@ export const siteManifestPageSchema = z
     access: sitePageAccessSchema,
     layoutKey: z.string().min(1),
     layouts: z.array(z.string().min(1)),
+    passwordHash: z.string().min(1).nullable(),
     tree: studioTreeSchema,
   })
   .strict();
@@ -2560,6 +2564,8 @@ export const sitePublicPageResponseSchema = z
     releaseId: z.string().min(1),
     locale: localeTagSchema,
     path: z.string().min(1),
+    routePattern: z.string().min(1),
+    routeParams: z.record(z.string(), z.string()),
     pageKey: z.string().min(1),
     access: sitePageAccessSchema,
     layoutKey: z.string().min(1),
@@ -2570,6 +2576,20 @@ export const sitePublicPageResponseSchema = z
   })
   .strict();
 export type SitePublicPageResponse = z.infer<typeof sitePublicPageResponseSchema>;
+
+export const sitePublicRedirectResponseSchema = z
+  .object({
+    redirect: z
+      .object({
+        locale: localeTagSchema,
+        from: z.string().min(1),
+        targetPath: z.string().min(1),
+        canonical: z.literal(true),
+      })
+      .strict(),
+  })
+  .strict();
+export type SitePublicRedirectResponse = z.infer<typeof sitePublicRedirectResponseSchema>;
 
 export const siteMaintenancePolicySchema = z
   .object({
@@ -4217,3 +4237,79 @@ export const siteScheduleListResponseSchema = z
   .object({ schedules: z.array(siteScheduleSchema) })
   .strict();
 export type SiteScheduleListResponse = z.infer<typeof siteScheduleListResponseSchema>;
+
+export const siteErrorStatusSchema = z.union([
+  z.literal(401),
+  z.literal(403),
+  z.literal(404),
+  z.literal(500),
+]);
+export type SiteErrorStatus = z.infer<typeof siteErrorStatusSchema>;
+
+export const siteErrorSchema = z
+  .object({
+    status: siteErrorStatusSchema,
+    title: z.string().min(1).max(200),
+    message: z.string().min(1).max(1000),
+    layoutKey: z.string().min(1).max(120),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type SiteError = z.infer<typeof siteErrorSchema>;
+
+export const siteErrorUpdateRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    message: z.string().trim().min(1).max(1000),
+    layoutKey: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+export type SiteErrorUpdateRequest = z.infer<typeof siteErrorUpdateRequestSchema>;
+
+export const siteErrorResponseSchema = z.object({ error: siteErrorSchema }).strict();
+export const siteErrorListResponseSchema = z.object({ errors: z.array(siteErrorSchema) }).strict();
+
+export const publicSiteErrorResponseSchema = z
+  .object({
+    status: siteErrorStatusSchema,
+    title: z.string().min(1),
+    message: z.string().min(1),
+    layoutKey: z.string().min(1),
+    layouts: z.array(z.string().min(1)),
+    configured: z.boolean(),
+  })
+  .strict();
+export type PublicSiteErrorResponse = z.infer<typeof publicSiteErrorResponseSchema>;
+
+export const siteRefreshRequestSchema = z
+  .object({
+    sources: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+    reason: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+export type SiteRefreshRequest = z.infer<typeof siteRefreshRequestSchema>;
+
+export const siteRefreshResponseSchema = z
+  .object({
+    releaseId: z.string().min(1),
+    generation: z.number().int().nonnegative(),
+    sourceKeys: z.array(z.string().min(1)),
+    dependents: z.number().int().nonnegative(),
+    affectedPages: z.array(
+      z
+        .object({
+          pageKey: z.string().min(1),
+          locale: localeTagSchema,
+          path: z.string().min(1),
+          subject: z.string().min(1),
+        })
+        .strict(),
+    ),
+    searchJobIds: z.array(z.string().min(1)),
+    seoScanId: z.string().min(1),
+    seoJobId: z.string().min(1),
+  })
+  .strict();
+export type SiteRefreshResponse = z.infer<typeof siteRefreshResponseSchema>;

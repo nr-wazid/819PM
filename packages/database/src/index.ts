@@ -157,6 +157,7 @@ export type {
   SiteCookieCategoryRecord,
   SiteCreateReleaseOutcome,
   SiteDependencyRecord,
+  SiteErrorRecord,
   SiteLegalPageRecord,
   SiteLiveRecord,
   SitePageRecord,

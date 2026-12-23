@@ -75,6 +75,12 @@ export async function processSeoScanJob(input: {
           result: "private",
           detail: { reason: "protected_page", pageKey: page.pageKey },
         });
+      } else if (page.access === "password") {
+        entries.push({
+          url,
+          result: "private",
+          detail: { reason: "password_page", pageKey: page.pageKey },
+        });
       } else {
         entries.push({
           url,

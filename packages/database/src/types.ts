@@ -922,7 +922,18 @@ export interface SitePolicyRecord {
 
 export interface SitePageRecord {
   readonly key: string;
-  readonly access: "public" | "protected";
+  readonly access: "public" | "protected" | "password";
+  readonly layoutKey: string;
+  readonly passwordHash: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface SiteErrorRecord {
+  readonly status: 401 | 403 | 404 | 500;
+  readonly title: string;
+  readonly message: string;
   readonly layoutKey: string;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -1975,10 +1986,20 @@ export interface UnitOfWorkContext {
     getPage(key: string): Promise<SitePageRecord | null>;
     upsertPage(input: {
       key: string;
-      access?: "public" | "protected";
+      access?: "public" | "protected" | "password";
       layoutKey?: string;
+      passwordHash?: string | null;
       at: number;
     }): Promise<SitePageRecord>;
+    listErrors(): Promise<readonly SiteErrorRecord[]>;
+    getError(status: number): Promise<SiteErrorRecord | null>;
+    upsertError(input: {
+      status: 401 | 403 | 404 | 500;
+      title: string;
+      message: string;
+      layoutKey: string;
+      at: number;
+    }): Promise<SiteErrorRecord>;
     getLive(): Promise<SiteLiveRecord>;
     getRelease(id: string): Promise<SiteReleaseRecord | null>;
     getReleaseManifest(id: string): Promise<Record<string, unknown> | null>;

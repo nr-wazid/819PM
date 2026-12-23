@@ -1,3 +1,4 @@
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { normalizeLocalPath } from "./localization";
 
 export interface SiteLayoutDefinition {
@@ -88,6 +89,88 @@ export type SiteRouteValidation =
     }
   | { readonly ok: false; readonly issues: readonly SiteRouteIssue[] };
 
+const DYNAMIC_SEGMENT = /^:[a-z][a-z0-9_]*$/;
+
+function routeSegments(path: string): string[] {
+  return path.split("/").slice(1);
+}
+
+export function validateSiteRoutePattern(path: string): string | null {
+  const params = new Set<string>();
+  for (const segment of routeSegments(path)) {
+    if (segment.includes(":") && !DYNAMIC_SEGMENT.test(segment)) {
+      return `Dynamic segment ${segment} must look like :name.`;
+    }
+    if (segment.startsWith(":")) {
+      const name = segment.slice(1);
+      if (params.has(name)) return `Dynamic parameter :${name} is duplicated.`;
+      params.add(name);
+    }
+  }
+  return null;
+}
+
+export function isDynamicSitePath(path: string): boolean {
+  return routeSegments(path).some((segment) => segment.startsWith(":"));
+}
+
+function routeShape(path: string): string {
+  return `/${routeSegments(path)
+    .map((segment) => (segment.startsWith(":") ? "*" : segment))
+    .join("/")}`;
+}
+
+export function matchSiteRoutePattern(
+  pattern: string,
+  requestPath: string,
+): Record<string, string> | null {
+  const patternSegments = routeSegments(pattern);
+  const requestSegments = routeSegments(requestPath);
+  if (patternSegments.length !== requestSegments.length) return null;
+  const params: Record<string, string> = {};
+  for (let index = 0; index < patternSegments.length; index += 1) {
+    const patternSegment = patternSegments[index] ?? "";
+    const requestSegment = requestSegments[index] ?? "";
+    if (patternSegment.startsWith(":")) {
+      if (requestSegment.length === 0) return null;
+      params[patternSegment.slice(1)] = requestSegment;
+    } else if (patternSegment !== requestSegment) {
+      return null;
+    }
+  }
+  return params;
+}
+
+export function substituteSiteRouteParams(
+  pattern: string,
+  params: Readonly<Record<string, string>>,
+): string {
+  return `/${routeSegments(pattern)
+    .map((segment) => (segment.startsWith(":") ? (params[segment.slice(1)] ?? segment) : segment))
+    .join("/")}`;
+}
+
+export function hashSitePassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 32).toString("hex");
+  return `scrypt$${salt}$${hash}`;
+}
+
+export function verifySitePassword(password: string, stored: string): boolean {
+  const parts = stored.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const salt = parts[1] ?? "";
+  const expected = parts[2] ?? "";
+  if (salt.length === 0 || expected.length !== 64) return false;
+  try {
+    const derived = scryptSync(password, salt, 32);
+    const expectedBytes = Buffer.from(expected, "hex");
+    return derived.length === expectedBytes.length && timingSafeEqual(derived, expectedBytes);
+  } catch {
+    return false;
+  }
+}
+
 export function validateSiteRoutes(routes: readonly SiteRouteInput[]): SiteRouteValidation {
   const issues: SiteRouteIssue[] = [];
   const normalized: {
@@ -117,7 +200,17 @@ export function validateSiteRoutes(routes: readonly SiteRouteInput[]): SiteRoute
         message: `Route path ${path} is reserved by the platform.`,
       });
     }
-    const key = `${route.locale}:${path}`;
+    const patternIssue = validateSiteRoutePattern(path);
+    if (patternIssue !== null) {
+      issues.push({
+        code: "invalid_dynamic_route",
+        locale: route.locale,
+        path,
+        message: patternIssue,
+      });
+      continue;
+    }
+    const key = `${route.locale}:${routeShape(path)}`;
     if (seen.has(key)) {
       issues.push({
         code: "route_conflict",
@@ -162,7 +255,7 @@ export function validateSiteRoutes(routes: readonly SiteRouteInput[]): SiteRoute
         break;
       }
       const locale = startKey.split(":")[0] ?? "";
-      const targetKey = `${locale}:${normalizedTarget}`;
+      const targetKey = `${locale}:${routeShape(normalizedTarget)}`;
       if (chain.includes(targetKey)) {
         const loopStart = chain.indexOf(targetKey);
         const loop = [

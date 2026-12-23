@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   collectSiteAssetVersionIds,
+  hashSitePassword,
   isReservedSitePath,
+  matchSiteRoutePattern,
   normalizeSitePath,
   resolveSiteLayoutChain,
+  substituteSiteRouteParams,
+  validateSiteRoutePattern,
   validateSiteRoutes,
+  verifySitePassword,
 } from "../src/index";
 
 describe("M01.A site routing, layouts and assets", () => {
@@ -62,5 +67,30 @@ describe("M01.A site routing, layouts and assets", () => {
         },
       }),
     ).toEqual(["v-1", "v-2"]);
+  });
+});
+
+describe("M01.C dynamic routes and password hashing", () => {
+  it("matches and substitutes localized dynamic route parameters", () => {
+    expect(matchSiteRoutePattern("/services/:slug", "/services/coffee")).toEqual({
+      slug: "coffee",
+    });
+    expect(matchSiteRoutePattern("/services/:slug", "/services/coffee/extra")).toBeNull();
+    expect(matchSiteRoutePattern("/services/featured", "/services/coffee")).toBeNull();
+    expect(substituteSiteRouteParams("/prestations/:slug/menu", { slug: "cafe" })).toBe(
+      "/prestations/cafe/menu",
+    );
+    expect(validateSiteRoutePattern("/services/:slug")).toBeNull();
+    expect(validateSiteRoutePattern("/services/:slug/:slug")).not.toBeNull();
+    expect(validateSiteRoutePattern("/services/bad-:slug")).not.toBeNull();
+  });
+
+  it("hashes and verifies page passwords without storing plaintext", () => {
+    const hash = hashSitePassword("brewing-secret");
+    expect(hash.startsWith("scrypt$")).toBe(true);
+    expect(hash.includes("brewing-secret")).toBe(false);
+    expect(verifySitePassword("brewing-secret", hash)).toBe(true);
+    expect(verifySitePassword("wrong-secret", hash)).toBe(false);
+    expect(verifySitePassword("brewing-secret", "not-a-hash")).toBe(false);
   });
 });

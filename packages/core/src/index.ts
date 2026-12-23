@@ -150,7 +150,10 @@ export {
 } from "./secrets";
 export {
   collectSiteAssetVersionIds,
+  hashSitePassword,
+  isDynamicSitePath,
   isReservedSitePath,
+  matchSiteRoutePattern,
   normalizeSitePath,
   resolveSiteLayoutChain,
   SITE_LAYOUTS,
@@ -159,7 +162,10 @@ export {
   type SiteRouteInput,
   type SiteRouteIssue,
   type SiteRouteValidation,
+  substituteSiteRouteParams,
+  validateSiteRoutePattern,
   validateSiteRoutes,
+  verifySitePassword,
 } from "./site";
 export {
   adaptStudioTree,

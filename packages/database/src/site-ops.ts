@@ -5,6 +5,7 @@ import type {
   SiteActivateOutcome,
   SiteCreateReleaseOutcome,
   SiteDependencyRecord,
+  SiteErrorRecord,
   SiteLiveRecord,
   SitePageRecord,
   SitePolicyRecord,
@@ -49,8 +50,9 @@ function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
 function mapPage(row: Record<string, unknown>): SitePageRecord {
   return {
     key: String(row.key),
-    access: String(row.access) as "public" | "protected",
+    access: String(row.access) as "public" | "protected" | "password",
     layoutKey: String(row.layout_key),
+    passwordHash: nullableString(row.password_hash),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
@@ -123,7 +125,19 @@ function mapSchedule(row: Record<string, unknown>): SiteScheduleRecord {
 }
 const SCHEDULE_COLUMNS = sql`id, action, scope, page_key, locale, release_id, base_generation, base_release_id, scheduled_at, state, failure_code, failure_detail, applied_generation, created_at, updated_at, revision`;
 
-const PAGE_COLUMNS = sql`key, access, layout_key, created_at, updated_at, revision`;
+const PAGE_COLUMNS = sql`key, access, layout_key, password_hash, created_at, updated_at, revision`;
+const ERROR_COLUMNS = sql`status, title, message, layout_key, created_at, updated_at, revision`;
+function mapError(row: Record<string, unknown>): SiteErrorRecord {
+  return {
+    status: Number(row.status) as SiteErrorRecord["status"],
+    title: String(row.title),
+    message: String(row.message),
+    layoutKey: String(row.layout_key),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
 const LIVE_COLUMNS = sql`release_id, generation, updated_at`;
 const RELEASE_COLUMNS = sql`id, base_release_id, digest, state, generation, effective_at, failure_code, failure_detail, created_at, updated_at, activated_at`;
 const ROUTE_COLUMNS = sql`id, release_id, locale, path, kind, target_key, created_at`;
@@ -151,6 +165,12 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
       SELECT ${SCHEDULE_COLUMNS} FROM site_schedule WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapSchedule(rows[0]) : null;
+  };
+  const getErrorRow = async (status: number): Promise<SiteErrorRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${ERROR_COLUMNS} FROM site_error WHERE status = ${status} LIMIT 1
+    `);
+    return rows[0] ? mapError(rows[0]) : null;
   };
   const getRelease = async (id: string): Promise<SiteReleaseRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -185,30 +205,73 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
     getPage,
     async upsertPage(input: {
       key: string;
-      access?: "public" | "protected";
+      access?: "public" | "protected" | "password";
       layoutKey?: string;
+      passwordHash?: string | null;
       at: number;
     }): Promise<SitePageRecord> {
       const existing = await getPage(input.key);
       if (existing) {
+        const nextPasswordHash =
+          input.passwordHash !== undefined ? input.passwordHash : existing.passwordHash;
         await session.run(sql`
           UPDATE site_page
           SET access = ${input.access ?? existing.access},
               layout_key = ${input.layoutKey ?? existing.layoutKey},
+              password_hash = ${nextPasswordHash},
               updated_at = ${input.at}, revision = revision + 1
           WHERE key = ${input.key}
         `);
       } else {
         await session.run(sql`
-          INSERT INTO site_page (key, access, layout_key, created_at, updated_at, revision)
-          VALUES (
+          INSERT INTO site_page (
+            key, access, layout_key, password_hash, created_at, updated_at, revision
+          ) VALUES (
             ${input.key}, ${input.access ?? "public"}, ${input.layoutKey ?? "default"},
-            ${input.at}, ${input.at}, 1
+            ${input.passwordHash ?? null}, ${input.at}, ${input.at}, 1
           )
         `);
       }
       const saved = await getPage(input.key);
       if (!saved) throw new Error("Site page upsert failed");
+      return saved;
+    },
+    async listErrors(): Promise<readonly SiteErrorRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ERROR_COLUMNS} FROM site_error ORDER BY status ASC
+      `);
+      return rows.map(mapError);
+    },
+    async getError(status: number): Promise<SiteErrorRecord | null> {
+      return getErrorRow(status);
+    },
+    async upsertError(input: {
+      status: 401 | 403 | 404 | 500;
+      title: string;
+      message: string;
+      layoutKey: string;
+      at: number;
+    }): Promise<SiteErrorRecord> {
+      const existing = await getErrorRow(input.status);
+      if (existing) {
+        await session.run(sql`
+          UPDATE site_error
+          SET title = ${input.title}, message = ${input.message}, layout_key = ${input.layoutKey},
+              updated_at = ${input.at}, revision = revision + 1
+          WHERE status = ${input.status}
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO site_error (
+            status, title, message, layout_key, created_at, updated_at, revision
+          ) VALUES (
+            ${input.status}, ${input.title}, ${input.message}, ${input.layoutKey},
+            ${input.at}, ${input.at}, 1
+          )
+        `);
+      }
+      const saved = await getErrorRow(input.status);
+      if (!saved) throw new Error("Site error upsert failed");
       return saved;
     },
     async getLive(): Promise<SiteLiveRecord> {

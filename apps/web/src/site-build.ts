@@ -100,6 +100,7 @@ export async function buildSiteCandidate(
         key: design.pageKey,
         access: "public" as const,
         layoutKey: "default",
+        passwordHash: null,
       };
       const layouts = resolveSiteLayoutChain(pageConfig.layoutKey);
       if (!layouts) {
@@ -207,6 +208,7 @@ export async function buildSiteCandidate(
         access: pageConfig.access,
         layoutKey: pageConfig.layoutKey,
         layouts,
+        passwordHash: pageConfig.passwordHash ?? null,
         tree: designRevision.tree as SiteManifestPage["tree"],
       });
       continue;
