@@ -1,0 +1,9 @@
+PASS M57-B sqlite: storage quota and uptime checks appear with metrics; missing backup reports backup_missing
+PASS M57-B sqlite: backup age probe distinguishes missing, stale degraded, invalid failed, fresh recovery without blocking /ready
+PASS M57-B sqlite: provider probes return bounded provider_timeout (112ms vs 500ms upstream) while /ready answered in 3ms
+PASS M57-B sqlite: storage quota exceeded opens failed optional check and incident while /ready stays status-ready
+PASS M57-B postgres: storage quota and uptime checks appear with metrics; missing backup reports backup_missing
+PASS M57-B postgres: backup age probe distinguishes missing, stale degraded, invalid failed, fresh recovery without blocking /ready
+PASS M57-B postgres: provider probes return bounded provider_timeout (132ms vs 500ms upstream) while /ready answered in 8ms
+PASS M57-B postgres: storage quota exceeded opens failed optional check and incident while /ready stays status-ready
+M57.B checks passed

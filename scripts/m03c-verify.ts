@@ -1020,9 +1020,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 53, "schema level 53 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 54, "schema level 54 not recorded");
     pass(
-      `M03.C ${dialect}: CMS collection/schema/entry/revision/claim/migration DB counts, audit/outbox counts/redaction and schema 53 verified`,
+      `M03.C ${dialect}: CMS collection/schema/entry/revision/claim/migration DB counts, audit/outbox counts/redaction and schema 54 verified`,
     );
 
     await server.stop();

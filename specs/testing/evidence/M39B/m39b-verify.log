@@ -1,0 +1,10 @@
+$ bun scripts/m39b-verify.ts
+PASS M39.B-1 sqlite: recurring task completion created one next occurrence with copied schedule/escalation, jobs, audit and versioned event; until cutoff and replay prevented duplicates
+PASS M39.B-2 sqlite: overdue task sent warning reminder to assignee and critical escalation notice once to each tasks.assign recipient
+PASS M39.B-3 sqlite: editing due date invalidated old generation jobs without sending; new due occurrence delivered only for latest generation with versioned events/history
+PASS M39.B-4 sqlite: task audit rows remain title-free and schema level 54 recorded
+PASS M39.B-1 postgres: recurring task completion created one next occurrence with copied schedule/escalation, jobs, audit and versioned event; until cutoff and replay prevented duplicates
+PASS M39.B-2 postgres: overdue task sent warning reminder to assignee and critical escalation notice once to each tasks.assign recipient
+PASS M39.B-3 postgres: editing due date invalidated old generation jobs without sending; new due occurrence delivered only for latest generation with versioned events/history
+PASS M39.B-4 postgres: task audit rows remain title-free and schema level 54 recorded
+M39.B checks passed

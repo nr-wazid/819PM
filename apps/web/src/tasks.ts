@@ -24,6 +24,11 @@ export function taskView(task: TaskRecord, now: number) {
     state: task.state,
     sourceKey: task.sourceKey,
     reminderGeneration: task.reminderGeneration,
+    recurrenceFrequency: task.recurrenceFrequency,
+    recurrenceInterval: task.recurrenceInterval,
+    recurrenceUntil: task.recurrenceUntil,
+    escalationMinutes: task.escalationMinutes,
+    parentTaskId: task.parentTaskId,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     revision: task.revision,
@@ -83,6 +88,24 @@ export async function scheduleTaskReminder(
     kind: "task.remind",
     dedupeKey: `task.remind:${task.id}:g${task.reminderGeneration}`,
     dueAt: task.dueAt,
+    payload: { taskId: task.id, generation: task.reminderGeneration },
+    trace,
+    now: at,
+  });
+}
+
+export async function scheduleTaskEscalation(
+  tx: UnitOfWorkContext,
+  task: TaskRecord,
+  trace: string,
+  at: number,
+): Promise<void> {
+  if (task.escalationMinutes === null || task.dueAt === null) return;
+  if (task.state !== "open" && task.state !== "in_progress") return;
+  await tx.jobs.enqueue({
+    kind: "task.escalate",
+    dedupeKey: `task.escalate:${task.id}:g${task.reminderGeneration}`,
+    dueAt: task.dueAt + task.escalationMinutes * 60_000,
     payload: { taskId: task.id, generation: task.reminderGeneration },
     trace,
     now: at,

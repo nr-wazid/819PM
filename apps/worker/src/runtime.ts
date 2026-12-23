@@ -817,6 +817,147 @@ async function finalizeTaskReminder(input: {
   });
 }
 
+async function finalizeTaskEscalation(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  maxAttempts: number;
+  logger: Logger;
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize task escalation",
+      );
+      return "lease_lost" as const;
+    }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
+
+    const taskId = typeof locked.payload.taskId === "string" ? locked.payload.taskId : "";
+    const generation =
+      typeof locked.payload.generation === "number" &&
+      Number.isSafeInteger(locked.payload.generation)
+        ? locked.payload.generation
+        : 0;
+    let outcome: "escalated" | "duplicate" | "stale" | "ineligible" | "not_due" = "stale";
+    if (taskId.length > 0 && generation > 0) {
+      const task = await tx.tasks.getTask(taskId);
+      if (
+        !task ||
+        task.reminderGeneration !== generation ||
+        (task.state !== "open" && task.state !== "in_progress")
+      ) {
+        outcome = "stale";
+      } else if (
+        task.dueAt === null ||
+        task.escalationMinutes === null ||
+        task.dueAt + task.escalationMinutes * 60_000 > input.now
+      ) {
+        outcome = "not_due";
+      } else {
+        const contact = await tx.crm.getContact(task.target);
+        const snapshot = await tx.policy.getSnapshot();
+        const assigneeExists = await tx.scopeRecords.userExists(task.assigneeUserId);
+        const assigneeHasAbility = evaluatePolicy(snapshot, {
+          userId: task.assigneeUserId,
+          ability: "tasks.assign",
+          scopeKey: "installation",
+        }).allowed;
+        const canAccessTarget =
+          contact !== null &&
+          contact.state !== "merged" &&
+          canAccessOwnedResource(
+            snapshot,
+            task.assigneeUserId,
+            "crm.manage",
+            contact.ownerUserId,
+            contact.ownerUserId,
+          );
+        if (!assigneeExists || !assigneeHasAbility || !canAccessTarget) {
+          outcome = "ineligible";
+        } else {
+          const result = await tx.notifications.fanOut({
+            sourceKey: `task.escalation:${task.id}:g${task.reminderGeneration}`,
+            kind: "task.escalation",
+            target: `/admin/tasks?task=${task.id}`,
+            severity: "critical",
+            at: input.now,
+            trace: locked.trace,
+          });
+          outcome = result.created.length > 0 ? "escalated" : "duplicate";
+          await tx.audit.append({
+            actorKey: `worker:${input.workerId}`,
+            action: "task.escalated",
+            targetKey: `task:${task.id}`,
+            outcome: "success",
+            change: {
+              taskId: task.id,
+              assigneeUserId: task.assigneeUserId,
+              generation: task.reminderGeneration,
+              created: result.created.length,
+              recipients: result.recipientCount,
+              noticeIds: result.created.map((notice) => notice.id),
+            },
+            trace: locked.trace,
+            at: input.now,
+          });
+        }
+      }
+    }
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Task escalation job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "ok",
+    });
+    input.logger.info(
+      {
+        event: "task.escalation",
+        trace: locked.trace,
+        jobId: locked.id,
+        taskId,
+        generation,
+        outcome,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "task escalation processed",
+    );
+    return "completed" as const;
+  });
+}
+
 async function finalizeDeliveryJob(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -1317,6 +1458,25 @@ export async function runDueJobsOnce(
 
     if (claimed.job.kind === "task.remind") {
       const status = await finalizeTaskReminder({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
+
+    if (claimed.job.kind === "task.escalate") {
+      const status = await finalizeTaskEscalation({
         database,
         claimed,
         workerId: options.workerId,

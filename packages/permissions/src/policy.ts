@@ -471,6 +471,7 @@ export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.fr
   "health.incident": "health.inspect",
   "job.exhausted": "jobs.operate",
   "task.reminder": "tasks.assign",
+  "task.escalation": "tasks.assign",
 });
 
 export const NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;

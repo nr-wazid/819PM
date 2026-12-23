@@ -1,0 +1,433 @@
+scripts/m39a-verify.ts:505:24 lint/style/useTemplate  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  i Template literals are preferred over string concatenation.
+  
+    503 │     );
+    504 │     const ownerTeam = taskListResponseSchema.parse(
+  > 505 │       (await req(base, "/api/v1/tasks?assignee=all&target=" + contact.id, { cookie: ownerCookie }))
+        │                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    506 │         .json,
+    507 │     );
+  
+  i Template literals are easier to read than a chain of + operators and quotes, and they avoid mistakes with spaces and escaped quotes.
+  
+  i Unsafe fix: Use a template literal.
+  
+    503 503 │       );
+    504 504 │       const ownerTeam = taskListResponseSchema.parse(
+    505     │ - ······(await·req(base,·"/api/v1/tasks?assignee=all&target="·+·contact.id,·{·cookie:·ownerCookie·}))
+        505 │ + ······(await·req(base,·`/api/v1/tasks?assignee=all&target=${contact.id}`,·{·cookie:·ownerCookie·}))
+    506 506 │           .json,
+    507 507 │       );
+  
+
+apps/worker/src/integration-webhook.ts:141:9 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    139 │     }
+    140 │     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+  > 141 │     if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    142 │       return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 │     }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    139 139 │       }
+    140 140 │       const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+    141     │ - ····if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        141 │ + ····if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    142 142 │         return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 143 │       }
+  
+
+apps/worker/src/media-process.ts:24:16 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    22 │ ): ObjectStorageConfig {
+    23 │   return {
+  > 24 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+       │                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    25 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    26 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     22  22 │   ): ObjectStorageConfig {
+     23  23 │     return {
+     24     │ - ····endpoint:·(env.S3_ENDPOINT·&&·env.S3_ENDPOINT.trim())·||·"http://localhost:9000",
+         24 │ + ····endpoint:·(env.S3_ENDPOINT?.trim())·||·"http://localhost:9000",
+     25  25 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     26  26 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:25:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    23 │   return {
+    24 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+  > 25 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    26 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    27 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     23  23 │     return {
+     24  24 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     25     │ - ····region:·(env.S3_REGION·&&·env.S3_REGION.trim())·||·"us-east-1",
+         25 │ + ····region:·(env.S3_REGION?.trim())·||·"us-east-1",
+     26  26 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     27  27 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:26:19 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    24 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+    25 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+  > 26 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+       │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    27 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+    28 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     24  24 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     25  25 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     26     │ - ····accessKeyId:·(env.S3_ACCESS_KEY·&&·env.S3_ACCESS_KEY.trim())·||·"rustfsadmin",
+         26 │ + ····accessKeyId:·(env.S3_ACCESS_KEY?.trim())·||·"rustfsadmin",
+     27  27 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     28  28 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+
+apps/worker/src/media-process.ts:27:23 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    25 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    26 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  > 27 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+       │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    28 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+    29 │   };
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     25  25 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     26  26 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     27     │ - ····secretAccessKey:·(env.S3_SECRET_KEY·&&·env.S3_SECRET_KEY.trim())·||·"rustfsadmin",
+         27 │ + ····secretAccessKey:·(env.S3_SECRET_KEY?.trim())·||·"rustfsadmin",
+     28  28 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+     29  29 │     };
+  
+
+apps/worker/src/media-process.ts:28:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    26 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    27 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  > 28 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    29 │   };
+    30 │ }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     26  26 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     27  27 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     28     │ - ····bucket:·(env.S3_BUCKET·&&·env.S3_BUCKET.trim())·||·"service-platform",
+         28 │ + ····bucket:·(env.S3_BUCKET?.trim())·||·"service-platform",
+     29  29 │     };
+     30  30 │   }
+  
+
+packages/auth/src/auth.ts:58:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function hookUserId is unused.
+  
+    56 │ }
+    57 │ 
+  > 58 │ function hookUserId(record: unknown): string | null {
+       │          ^^^^^^^^^^
+    59 │   if (record && typeof record === "object" && "userId" in record) {
+    60 │     const userId = (record as { userId?: unknown }).userId;
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend hookUserId with an underscore.
+  
+     56  56 │   }
+     57  57 │   
+     58     │ - function·hookUserId(record:·unknown):·string·|·null·{
+         58 │ + function·_hookUserId(record:·unknown):·string·|·null·{
+     59  59 │     if (record && typeof record === "object" && "userId" in record) {
+     60  60 │       const userId = (record as { userId?: unknown }).userId;
+  
+
+packages/core/src/business-hours.ts:112:24 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    110 │     list.sort((left, right) => left.start - right.start || left.end - right.end);
+    111 │     for (let index = 1; index < list.length; index += 1) {
+  > 112 │       const previous = list[index - 1]!;
+        │                        ^^^^^^^^^^^^^^^^
+    113 │       const current = list[index]!;
+    114 │       if (current.start < previous.end) return { ok: false };
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/src/business-hours.ts:113:23 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    111 │     for (let index = 1; index < list.length; index += 1) {
+    112 │       const previous = list[index - 1]!;
+  > 113 │       const current = list[index]!;
+        │                       ^^^^^^^^^^^^
+    114 │       if (current.start < previous.end) return { ok: false };
+    115 │     }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/src/business-hours.ts:150:13 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    148 │       list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 │       for (let index = 1; index < list.length; index += 1) {
+  > 150 │         if (list[index]!.start < list[index - 1]!.end) {
+        │             ^^^^^^^^^^^^
+    151 │           return { ok: false, code: "overlap" };
+    152 │         }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    148 148 │         list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 149 │         for (let index = 1; index < list.length; index += 1) {
+    150     │ - ········if·(list[index]!.start·<·list[index·-·1]!.end)·{
+        150 │ + ········if·(list[index]?.start·<·list[index·-·1]!.end)·{
+    151 151 │             return { ok: false, code: "overlap" };
+    152 152 │           }
+  
+
+packages/core/src/business-hours.ts:150:34 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    148 │       list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 │       for (let index = 1; index < list.length; index += 1) {
+  > 150 │         if (list[index]!.start < list[index - 1]!.end) {
+        │                                  ^^^^^^^^^^^^^^^^
+    151 │           return { ok: false, code: "overlap" };
+    152 │         }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    148 148 │         list.sort((left, right) => left.start - right.start || left.end - right.end);
+    149 149 │         for (let index = 1; index < list.length; index += 1) {
+    150     │ - ········if·(list[index]!.start·<·list[index·-·1]!.end)·{
+        150 │ + ········if·(list[index]!.start·<·list[index·-·1]?.end)·{
+    151 151 │             return { ok: false, code: "overlap" };
+    152 152 │           }
+  
+
+packages/core/tests/cms.test.ts:58:36 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    57 │   it("normalizes unique values and applies typed filters", () => {
+  > 58 │     expect(normalizeCmsUniqueValue(fields[2]!, "  Glow  ")).toBe("glow");
+       │                                    ^^^^^^^^^^
+    59 │     const parsed = parseCmsFilter("price:gte:100");
+    60 │     expect(parsed.ok).toBe(true);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/cms.test.ts:62:38 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    60 │     expect(parsed.ok).toBe(true);
+    61 │     if (!parsed.ok) return;
+  > 62 │     const matched = matchesCmsFilter(fields[1]!, 120, parsed.filter);
+       │                                      ^^^^^^^^^^
+    63 │     expect(matched).toEqual({ ok: true, matched: true });
+    64 │     const notMatched = matchesCmsFilter(fields[1]!, 90, parsed.filter);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/cms.test.ts:64:41 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    62 │     const matched = matchesCmsFilter(fields[1]!, 120, parsed.filter);
+    63 │     expect(matched).toEqual({ ok: true, matched: true });
+  > 64 │     const notMatched = matchesCmsFilter(fields[1]!, 90, parsed.filter);
+       │                                         ^^^^^^^^^^
+    65 │     expect(notMatched).toEqual({ ok: true, matched: false });
+    66 │     expect(CMS_COLLECTION_PRESETS.blog.fields.map((field) => field.key)).toContain("slug");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m39a-verify.ts:283:11 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This variable ownerId is unused.
+  
+    281 │     });
+    282 │     check(claim.status === 201, `claim failed: ${claim.text}`);
+  > 283 │     const ownerId = claimOwnerResponseSchema.parse(claim.json).userId;
+        │           ^^^^^^^
+    284 │     const ownerSignIn = await req(base, "/api/auth/sign-in/email", {
+    285 │       method: "POST",
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend ownerId with an underscore.
+  
+    281 281 │       });
+    282 282 │       check(claim.status === 201, `claim failed: ${claim.text}`);
+    283     │ - ····const·ownerId·=·claimOwnerResponseSchema.parse(claim.json).userId;
+        283 │ + ····const·_ownerId·=·claimOwnerResponseSchema.parse(claim.json).userId;
+    284 284 │       const ownerSignIn = await req(base, "/api/auth/sign-in/email", {
+    285 285 │         method: "POST",
+  
+
+scripts/m43a-verify.ts:605:7 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    603 │     const expectedMenuEdited = "/business?utm_source=qr&utm_medium=menu&utm_campaign=spring";
+    604 │     check(
+  > 605 │       updatedMenu.changed.includes("target") &&
+        │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  > 606 │         updatedMenu.changed.includes("utm") &&
+  > 607 │         updatedMenu.warning !== null &&
+  > 608 │         updatedMenu.warning.includes("printed") &&
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    609 │         updatedMenu.link.link.target === "/business" &&
+    610 │         updatedMenu.link.link.revision === 2 &&
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     605  605 │         updatedMenu.changed.includes("target") &&
+     606  606 │           updatedMenu.changed.includes("utm") &&
+     607      │ - ········updatedMenu.warning·!==·null·&&
+     608      │ - ········updatedMenu.warning.includes("printed")·&&
+          607 │ + ········updatedMenu.warning?.includes("printed")·&&
+     609  608 │           updatedMenu.link.link.target === "/business" &&
+     610  609 │           updatedMenu.link.link.revision === 2 &&
+  
+
+scripts/m47a-verify.ts:161:16 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function runWorker is unused.
+  
+    159 │   };
+    160 │ }
+  > 161 │ async function runWorker(env: Record<string, string>): Promise<void> {
+        │                ^^^^^^^^^
+    162 │   const args = [WORKER_ENTRY, "--once", `--worker-id=verify-worker-${process.pid}`];
+    163 │   if (env.DB_DIALECT === "postgres") {
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend runWorker with an underscore.
+  
+    159 159 │     };
+    160 160 │   }
+    161     │ - async·function·runWorker(env:·Record<string,·string>):·Promise<void>·{
+        161 │ + async·function·_runWorker(env:·Record<string,·string>):·Promise<void>·{
+    162 162 │     const args = [WORKER_ENTRY, "--once", `--worker-id=verify-worker-${process.pid}`];
+    163 163 │     if (env.DB_DIALECT === "postgres") {
+  
+
+scripts/m47a-verify.ts:235:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function pageTree is unused.
+  
+    233 │   check(parsed.success && parsed.data.code === code, `expected error ${code}, got ${result.text}`);
+    234 │ }
+  > 235 │ function pageTree(title: string) {
+        │          ^^^^^^^^
+    236 │   return {
+    237 │     schemaVersion: 1,
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend pageTree with an underscore.
+  
+    233 233 │     check(parsed.success && parsed.data.code === code, `expected error ${code}, got ${result.text}`);
+    234 234 │   }
+    235     │ - function·pageTree(title:·string)·{
+        235 │ + function·_pageTree(title:·string)·{
+    236 236 │     return {
+    237 237 │       schemaVersion: 1,
+  
+
+scripts/m50b-verify.ts:7:10 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+    5 │ import { join } from "node:path";
+    6 │ import { fileURLToPath } from "node:url";
+  > 7 │ import { apiErrorResponseSchema, claimOwnerResponseSchema } from "@sbp/contracts";
+      │          ^^^^^^^^^^^^^^^^^^^^^^
+    8 │ import { bootstrapInstallation, openPostgresDatabase } from "@sbp/database";
+    9 │ import { openSqliteDatabase } from "@sbp/database/sqlite";
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+    7 │ import·{·apiErrorResponseSchema,·claimOwnerResponseSchema·}·from·"@sbp/contracts";
+      │          ------------------------                                                 
+
+The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.
+Diagnostics not shown: 101.
+Checked 402 files in 422ms. No fixes applied.
+Found 119 warnings.
+Found 2 infos.

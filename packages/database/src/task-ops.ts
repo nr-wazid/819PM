@@ -58,8 +58,44 @@ export function validateTaskInput(input: {
   if (input.sourceKey.trim().length === 0) throw new Error("Task sourceKey is required");
   if (!Number.isSafeInteger(input.at) || input.at < 0) throw new Error("at must be a safe integer");
 }
+function validateTaskSchedule(input: {
+  recurrenceFrequency: string | null;
+  recurrenceInterval: number;
+  recurrenceUntil: number | null;
+  escalationMinutes: number | null;
+}): void {
+  if (
+    input.recurrenceFrequency !== null &&
+    input.recurrenceFrequency !== "daily" &&
+    input.recurrenceFrequency !== "weekly" &&
+    input.recurrenceFrequency !== "monthly"
+  ) {
+    throw new Error("Invalid task recurrence frequency");
+  }
+  if (
+    !Number.isSafeInteger(input.recurrenceInterval) ||
+    input.recurrenceInterval < 1 ||
+    input.recurrenceInterval > 365
+  ) {
+    throw new Error("Task recurrence interval must be between 1 and 365");
+  }
+  if (
+    input.recurrenceUntil !== null &&
+    (!Number.isSafeInteger(input.recurrenceUntil) || input.recurrenceUntil < 0)
+  ) {
+    throw new Error("Task recurrenceUntil must be a non-negative integer");
+  }
+  if (
+    input.escalationMinutes !== null &&
+    (!Number.isSafeInteger(input.escalationMinutes) ||
+      input.escalationMinutes < 0 ||
+      input.escalationMinutes > 100000)
+  ) {
+    throw new Error("Task escalationMinutes is out of range");
+  }
+}
 
-const TASK_COLUMNS = sql`id, title, assignee_user_id, target, due_at, priority, state, source_key, reminder_generation, created_at, updated_at, revision`;
+const TASK_COLUMNS = sql`id, title, assignee_user_id, target, due_at, priority, state, source_key, reminder_generation, recurrence_frequency, recurrence_interval, recurrence_until, escalation_minutes, parent_task_id, created_at, updated_at, revision`;
 const CHANGE_COLUMNS = sql`id, task_id, seq, actor_user_id, kind, reason, change, created_at`;
 
 function mapTask(row: Record<string, unknown>): TaskRecord {
@@ -73,6 +109,17 @@ function mapTask(row: Record<string, unknown>): TaskRecord {
     state: String(row.state) as TaskState,
     sourceKey: String(row.source_key),
     reminderGeneration: toNumber(row.reminder_generation, "reminder_generation"),
+    recurrenceFrequency:
+      row.recurrence_frequency === null || row.recurrence_frequency === undefined
+        ? null
+        : (String(row.recurrence_frequency) as TaskRecord["recurrenceFrequency"]),
+    recurrenceInterval: toNumber(row.recurrence_interval ?? 1, "recurrence_interval"),
+    recurrenceUntil: nullableNumber(row.recurrence_until, "recurrence_until"),
+    escalationMinutes: nullableNumber(row.escalation_minutes, "escalation_minutes"),
+    parentTaskId:
+      row.parent_task_id === null || row.parent_task_id === undefined
+        ? null
+        : String(row.parent_task_id),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
@@ -153,6 +200,17 @@ export function createTaskOperations(dialect: DatabaseDialect, session: TaskSess
   return {
     async createTask(input: TaskCreateInput): Promise<TaskCreateOutcome> {
       validateTaskInput(input);
+      const recurrenceFrequency = input.recurrenceFrequency ?? null;
+      const recurrenceInterval = input.recurrenceInterval ?? 1;
+      const recurrenceUntil = input.recurrenceUntil ?? null;
+      const escalationMinutes = input.escalationMinutes ?? null;
+      const parentTaskId = input.parentTaskId ?? null;
+      validateTaskSchedule({
+        recurrenceFrequency,
+        recurrenceInterval,
+        recurrenceUntil,
+        escalationMinutes,
+      });
       const existing = await getBySourceKey(input.sourceKey);
       if (existing) {
         return { status: "ok", task: existing, change: null, created: false };
@@ -161,10 +219,13 @@ export function createTaskOperations(dialect: DatabaseDialect, session: TaskSess
       const inserted = await session.all<Record<string, unknown>>(sql`
         INSERT INTO task (
           id, title, assignee_user_id, target, due_at, priority, state, source_key,
-          reminder_generation, created_at, updated_at, revision
+          reminder_generation, recurrence_frequency, recurrence_interval, recurrence_until,
+          escalation_minutes, parent_task_id, created_at, updated_at, revision
         ) VALUES (
           ${id}, ${input.title.trim()}, ${input.assigneeUserId}, ${input.target}, ${input.dueAt},
-          ${input.priority}, 'open', ${input.sourceKey}, 1, ${input.at}, ${input.at}, 1
+          ${input.priority}, 'open', ${input.sourceKey}, 1, ${recurrenceFrequency},
+          ${recurrenceInterval}, ${recurrenceUntil}, ${escalationMinutes}, ${parentTaskId},
+          ${input.at}, ${input.at}, 1
         ) ON CONFLICT (source_key) DO NOTHING
         RETURNING ${TASK_COLUMNS}
       `);
@@ -185,6 +246,11 @@ export function createTaskOperations(dialect: DatabaseDialect, session: TaskSess
           dueAt: task.dueAt,
           priority: task.priority,
           state: task.state,
+          recurrenceFrequency: task.recurrenceFrequency,
+          recurrenceInterval: task.recurrenceInterval,
+          recurrenceUntil: task.recurrenceUntil,
+          escalationMinutes: task.escalationMinutes,
+          parentTaskId: task.parentTaskId,
         },
         at: input.at,
       });
@@ -215,14 +281,27 @@ export function createTaskOperations(dialect: DatabaseDialect, session: TaskSess
       ) {
         throw new Error("Task dueAt must be a non-negative integer");
       }
+      if (
+        input.setEscalation &&
+        input.escalationMinutes !== null &&
+        (!Number.isSafeInteger(input.escalationMinutes) ||
+          input.escalationMinutes < 0 ||
+          input.escalationMinutes > 100000)
+      ) {
+        throw new Error("Task escalationMinutes is out of range");
+      }
       const existing = await getLocked(input.id);
       if (!existing) return null;
       const nextDueAt = input.setDue ? input.dueAt : existing.dueAt;
+      const nextEscalation = input.setEscalation
+        ? input.escalationMinutes
+        : existing.escalationMinutes;
       const nextGeneration = existing.reminderGeneration + 1;
       const updatedRows = await session.all<Record<string, unknown>>(sql`
         UPDATE task
         SET assignee_user_id = ${input.assigneeUserId},
             due_at = ${nextDueAt},
+            escalation_minutes = ${nextEscalation},
             reminder_generation = ${nextGeneration},
             updated_at = ${input.at},
             revision = revision + 1
@@ -246,6 +325,8 @@ export function createTaskOperations(dialect: DatabaseDialect, session: TaskSess
           assigneeUserId: task.assigneeUserId,
           previousDueAt: existing.dueAt,
           dueAt: task.dueAt,
+          previousEscalationMinutes: existing.escalationMinutes,
+          escalationMinutes: task.escalationMinutes,
           reminderGeneration: task.reminderGeneration,
         },
         at: input.at,

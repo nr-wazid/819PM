@@ -7200,6 +7200,17 @@ export const publicStaffResponseSchema = z
 export const taskStateSchema = z.enum(["open", "in_progress", "done", "cancelled"]);
 export type TaskState = z.infer<typeof taskStateSchema>;
 
+export const taskRecurrenceFrequencySchema = z.enum(["daily", "weekly", "monthly"]);
+export type TaskRecurrenceFrequency = z.infer<typeof taskRecurrenceFrequencySchema>;
+export const taskRecurrenceSchema = z
+  .object({
+    frequency: taskRecurrenceFrequencySchema,
+    interval: z.number().int().min(1).max(365).optional(),
+    until: z.number().int().nonnegative().nullable().optional(),
+  })
+  .strict();
+export type TaskRecurrenceInput = z.infer<typeof taskRecurrenceSchema>;
+
 export const taskRecordSchema = z
   .object({
     id: z.string().min(1),
@@ -7211,6 +7222,11 @@ export const taskRecordSchema = z
     state: taskStateSchema,
     sourceKey: z.string().min(1).max(200),
     reminderGeneration: z.number().int().positive(),
+    recurrenceFrequency: taskRecurrenceFrequencySchema.nullable(),
+    recurrenceInterval: z.number().int().positive().max(365),
+    recurrenceUntil: z.number().int().nonnegative().nullable(),
+    escalationMinutes: z.number().int().nonnegative().max(100000).nullable(),
+    parentTaskId: z.string().min(1).nullable(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
@@ -7244,6 +7260,8 @@ export const taskCreateRequestSchema = z
     priority: z.number().int().min(1).max(5).optional(),
     sourceKey: z.string().trim().min(1).max(200),
     reason: z.string().trim().min(1).max(500).optional(),
+    recurrence: taskRecurrenceSchema.optional(),
+    escalationMinutes: z.number().int().nonnegative().max(100000).nullable().optional(),
   })
   .strict();
 export type TaskCreateRequest = z.infer<typeof taskCreateRequestSchema>;
@@ -7265,6 +7283,7 @@ export const taskAssignmentRequestSchema = z
   .object({
     userId: z.string().min(1).max(120),
     dueAt: z.number().int().nonnegative().nullable().optional(),
+    escalationMinutes: z.number().int().nonnegative().max(100000).nullable().optional(),
     reason: z.string().trim().max(500).optional(),
   })
   .strict();

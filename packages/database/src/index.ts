@@ -262,6 +262,7 @@ export type {
   TaskCreateInput,
   TaskCreateOutcome,
   TaskRecord,
+  TaskRecurrenceFrequency,
   TaskState,
   TaskStateInput,
   TaskStateOutcome,

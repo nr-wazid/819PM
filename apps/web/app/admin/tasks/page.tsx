@@ -58,6 +58,9 @@ export default function TasksAdminPage() {
     priority: "3",
     sourceKey: "",
     reason: "",
+    recurrenceFrequency: "none",
+    recurrenceInterval: "1",
+    escalationMinutes: "",
   });
   const [assignForm, setAssignForm] = useState({
     taskId: "",
@@ -163,6 +166,17 @@ export default function TasksAdminPage() {
           priority: Number(createForm.priority),
           sourceKey: createForm.sourceKey,
           ...(createForm.reason.trim() ? { reason: createForm.reason } : {}),
+          ...(createForm.recurrenceFrequency !== "none"
+            ? {
+                recurrence: {
+                  frequency: createForm.recurrenceFrequency,
+                  interval: Number(createForm.recurrenceInterval || "1"),
+                },
+              }
+            : {}),
+          ...(createForm.escalationMinutes.trim() !== ""
+            ? { escalationMinutes: Number(createForm.escalationMinutes) }
+            : {}),
         }),
       });
       if (!response.ok) {
@@ -369,6 +383,40 @@ export default function TasksAdminPage() {
             required
             maxLength={200}
           />
+          <label htmlFor="task-recurrence">Recurrence</label>
+          <select
+            id="task-recurrence"
+            value={createForm.recurrenceFrequency}
+            onChange={(event) =>
+              setCreateForm({ ...createForm, recurrenceFrequency: event.target.value })
+            }
+          >
+            <option value="none">Does not repeat</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+          <label htmlFor="task-recurrence-interval">Recurrence interval</label>
+          <input
+            id="task-recurrence-interval"
+            type="number"
+            min={1}
+            max={365}
+            value={createForm.recurrenceInterval}
+            onChange={(event) =>
+              setCreateForm({ ...createForm, recurrenceInterval: event.target.value })
+            }
+          />
+          <label htmlFor="task-escalation">Escalate after minutes overdue (optional)</label>
+          <input
+            id="task-escalation"
+            type="number"
+            min={0}
+            value={createForm.escalationMinutes}
+            onChange={(event) =>
+              setCreateForm({ ...createForm, escalationMinutes: event.target.value })
+            }
+          />
           <label htmlFor="task-create-reason">Reason</label>
           <input
             id="task-create-reason"
@@ -400,6 +448,12 @@ export default function TasksAdminPage() {
                       <div>
                         Priority {task.priority} · Due {localTime(task.dueAt)} · Revision{" "}
                         {task.revision}
+                        {task.recurrenceFrequency
+                          ? ` · Repeats ${task.recurrenceFrequency} every ${task.recurrenceInterval}`
+                          : ""}
+                        {task.escalationMinutes !== null
+                          ? ` · Escalates after ${task.escalationMinutes} min`
+                          : ""}
                       </div>
                       <div>
                         Target:{" "}

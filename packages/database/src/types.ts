@@ -646,6 +646,8 @@ export type ResourceRosterSaveOutcome =
 
 export type TaskState = "open" | "in_progress" | "done" | "cancelled";
 
+export type TaskRecurrenceFrequency = "daily" | "weekly" | "monthly";
+
 export interface TaskRecord {
   readonly id: string;
   readonly title: string;
@@ -656,6 +658,11 @@ export interface TaskRecord {
   readonly state: TaskState;
   readonly sourceKey: string;
   readonly reminderGeneration: number;
+  readonly recurrenceFrequency: TaskRecurrenceFrequency | null;
+  readonly recurrenceInterval: number;
+  readonly recurrenceUntil: number | null;
+  readonly escalationMinutes: number | null;
+  readonly parentTaskId: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly revision: number;
@@ -682,6 +689,11 @@ export interface TaskCreateInput {
   readonly sourceKey: string;
   readonly actorUserId: string;
   readonly reason: string;
+  readonly recurrenceFrequency?: TaskRecurrenceFrequency | null;
+  readonly recurrenceInterval?: number;
+  readonly recurrenceUntil?: number | null;
+  readonly escalationMinutes?: number | null;
+  readonly parentTaskId?: string | null;
   readonly at: number;
 }
 
@@ -697,6 +709,8 @@ export interface TaskAssignmentInput {
   readonly assigneeUserId: string;
   readonly setDue: boolean;
   readonly dueAt: number | null;
+  readonly setEscalation: boolean;
+  readonly escalationMinutes: number | null;
   readonly reason: string;
   readonly actorUserId: string;
   readonly at: number;

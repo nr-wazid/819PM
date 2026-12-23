@@ -484,6 +484,7 @@ import {
   moduleProvidedActions,
   newId,
   nextScheduleOccurrence,
+  nextTaskOccurrence,
   normalizeApprovedOrigin,
   normalizeDomainHostname,
   normalizeLocalPath,
@@ -602,6 +603,7 @@ import {
   assigneeCanReceiveTask,
   canUseTasks,
   emitTaskAssignedEvent,
+  scheduleTaskEscalation,
   scheduleTaskReminder,
   taskChangeView,
   taskView,
@@ -35423,6 +35425,21 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
     }
+    if (
+      parsed.data.recurrence &&
+      (parsed.data.dueAt === undefined ||
+        parsed.data.dueAt === null ||
+        (parsed.data.recurrence.until !== undefined &&
+          parsed.data.recurrence.until !== null &&
+          parsed.data.recurrence.until < parsed.data.dueAt))
+    ) {
+      return sendError(
+        c,
+        400,
+        "INVALID_REQUEST",
+        "Recurring tasks require a due date and an until date not before it.",
+      );
+    }
     try {
       const runtime = await deps.getRuntime();
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
@@ -35456,10 +35473,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           sourceKey: parsed.data.sourceKey,
           actorUserId: session.user.id,
           reason: parsed.data.reason ?? "created",
+          ...(parsed.data.recurrence
+            ? {
+                recurrenceFrequency: parsed.data.recurrence.frequency,
+                recurrenceInterval: parsed.data.recurrence.interval ?? 1,
+                recurrenceUntil: parsed.data.recurrence.until ?? null,
+              }
+            : {}),
+          escalationMinutes: parsed.data.escalationMinutes ?? null,
           at,
         });
         if (!outcome.created) return { kind: "replayed" as const, task: outcome.task };
         await scheduleTaskReminder(tx, outcome.task, traceId, at);
+        await scheduleTaskEscalation(tx, outcome.task, traceId, at);
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
           action: "task.created",
@@ -35473,6 +35499,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             priority: outcome.task.priority,
             state: outcome.task.state,
             reminderGeneration: outcome.task.reminderGeneration,
+            recurrenceFrequency: outcome.task.recurrenceFrequency,
+            recurrenceInterval: outcome.task.recurrenceInterval,
+            recurrenceUntil: outcome.task.recurrenceUntil,
+            escalationMinutes: outcome.task.escalationMinutes,
+            parentTaskId: outcome.task.parentTaskId,
             revision: outcome.task.revision,
           },
           trace: traceId,
@@ -35735,12 +35766,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           assigneeUserId: parsed.data.userId,
           setDue: parsed.data.dueAt !== undefined,
           dueAt: parsed.data.dueAt ?? null,
+          setEscalation: parsed.data.escalationMinutes !== undefined,
+          escalationMinutes: parsed.data.escalationMinutes ?? null,
           reason: parsed.data.reason && parsed.data.reason.length > 0 ? parsed.data.reason : "assignment_updated",
           actorUserId: session.user.id,
           at,
         });
         if (!outcome) return { kind: "missing" as const };
         await scheduleTaskReminder(tx, outcome.task, traceId, at);
+        await scheduleTaskEscalation(tx, outcome.task, traceId, at);
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
           action: "task.assigned",
@@ -35752,6 +35786,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             assigneeUserId: outcome.task.assigneeUserId,
             previousDueAt: outcome.previousDueAt,
             dueAt: outcome.task.dueAt,
+            escalationMinutes: outcome.task.escalationMinutes,
             reminderGeneration: outcome.task.reminderGeneration,
             revision: outcome.task.revision,
           },
@@ -35908,6 +35943,57 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           (outcome.previousState === "done" || outcome.previousState === "cancelled")
         ) {
           await scheduleTaskReminder(tx, outcome.task, traceId, at);
+          await scheduleTaskEscalation(tx, outcome.task, traceId, at);
+        }
+        let recurringTaskId: string | null = null;
+        if (outcome.task.state === "done" && outcome.task.recurrenceFrequency !== null) {
+          const baseDue = outcome.task.dueAt ?? at;
+          const nextDue = nextTaskOccurrence(
+            baseDue,
+            outcome.task.recurrenceFrequency,
+            outcome.task.recurrenceInterval,
+          );
+          if (outcome.task.recurrenceUntil === null || nextDue <= outcome.task.recurrenceUntil) {
+            const next = await tx.tasks.createTask({
+              title: outcome.task.title,
+              assigneeUserId: outcome.task.assigneeUserId,
+              target: outcome.task.target,
+              dueAt: nextDue,
+              priority: outcome.task.priority,
+              sourceKey: `task-recurrence:${outcome.task.id}:${nextDue}`,
+              actorUserId: session.user.id,
+              reason: `recurrence of ${outcome.task.id}`,
+              recurrenceFrequency: outcome.task.recurrenceFrequency,
+              recurrenceInterval: outcome.task.recurrenceInterval,
+              recurrenceUntil: outcome.task.recurrenceUntil,
+              escalationMinutes: outcome.task.escalationMinutes,
+              parentTaskId: outcome.task.id,
+              at,
+            });
+            if (next.created) {
+              recurringTaskId = next.task.id;
+              await scheduleTaskReminder(tx, next.task, traceId, at);
+              await scheduleTaskEscalation(tx, next.task, traceId, at);
+              await tx.audit.append({
+                actorKey: `user:${session.user.id}`,
+                action: "task.recurrence_created",
+                targetKey: `task:${next.task.id}`,
+                outcome: "success",
+                change: {
+                  taskId: next.task.id,
+                  parentTaskId: outcome.task.id,
+                  dueAt: nextDue,
+                  recurrenceFrequency: next.task.recurrenceFrequency,
+                  recurrenceInterval: next.task.recurrenceInterval,
+                  reminderGeneration: next.task.reminderGeneration,
+                  revision: next.task.revision,
+                },
+                trace: traceId,
+                at,
+              });
+              await emitTaskAssignedEvent(tx, next.task, traceId, at);
+            }
+          }
         }
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
@@ -35921,6 +36007,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             reminderGeneration: outcome.task.reminderGeneration,
             revision: outcome.task.revision,
             activityCreated,
+            recurringTaskId,
           },
           trace: traceId,
           at,
