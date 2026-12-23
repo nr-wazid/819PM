@@ -84,6 +84,9 @@ try {
         mode: options.mode,
         leaseMs: options.leaseMs,
         batchSize: options.batchSize,
+        ...(process.env.BETTER_AUTH_SECRET
+          ? { betterAuthSecret: process.env.BETTER_AUTH_SECRET }
+          : {}),
         logger,
       });
       logger.info(

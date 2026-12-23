@@ -528,6 +528,59 @@ export const delivery = sqliteTable(
   ],
 );
 
+export const apiCredential = sqliteTable(
+  "api_credential",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    keyPrefix: text("key_prefix").notNull(),
+    scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
+    state: text("state").notNull().default("active"),
+    expiresAt: integer("expires_at"),
+    createdAt: integer("created_at").notNull(),
+    rotatedAt: integer("rotated_at"),
+    revokedAt: integer("revoked_at"),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("api_credential_state_idx").on(table.state),
+    check("api_credential_state_check", sql.raw("state in ('active', 'revoked')")),
+    check("api_credential_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const outboundSubscription = sqliteTable(
+  "outbound_subscription",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .unique()
+      .references(() => connection.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    eventTypes: text("event_types", { mode: "json" }).$type<string[]>().notNull(),
+    secretRef: text("secret_ref"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("outbound_subscription_enabled_idx").on(table.enabled),
+    check("outbound_subscription_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const outboundSubscriptionSecret = sqliteTable("outbound_subscription_secret", {
+  id: text("id").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  tag: text("tag").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
 export const authTwoFactor = sqliteTable(
   "two_factor",
   {
@@ -736,6 +789,9 @@ export const sqliteSchema = {
   authTwoFactor,
   mfaUsedCode,
   scopeRecord,
+  apiCredential,
+  outboundSubscription,
+  outboundSubscriptionSecret,
   loginThrottle,
   securityAlert,
   sessionWarning,

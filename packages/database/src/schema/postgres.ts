@@ -538,6 +538,59 @@ export const delivery = pgTable(
   ],
 );
 
+export const apiCredential = pgTable(
+  "api_credential",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    keyPrefix: text("key_prefix").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    state: text("state").notNull().default("active"),
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    rotatedAt: bigint("rotated_at", { mode: "number" }),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("api_credential_state_idx").on(table.state),
+    check("api_credential_state_check", sql.raw("state in ('active', 'revoked')")),
+    check("api_credential_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const outboundSubscription = pgTable(
+  "outbound_subscription",
+  {
+    id: text("id").primaryKey(),
+    connectionId: text("connection_id")
+      .notNull()
+      .unique()
+      .references(() => connection.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    eventTypes: jsonb("event_types").$type<string[]>().notNull(),
+    secretRef: text("secret_ref"),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("outbound_subscription_enabled_idx").on(table.enabled),
+    check("outbound_subscription_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const outboundSubscriptionSecret = pgTable("outbound_subscription_secret", {
+  id: text("id").primaryKey(),
+  ciphertext: text("ciphertext").notNull(),
+  iv: text("iv").notNull(),
+  tag: text("tag").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+});
+
 export const authTwoFactor = pgTable(
   "two_factor",
   {
@@ -737,6 +790,9 @@ export const postgresSchema = {
   authTwoFactor,
   mfaUsedCode,
   scopeRecord,
+  apiCredential,
+  outboundSubscription,
+  outboundSubscriptionSecret,
   loginThrottle,
   securityAlert,
   sessionWarning,

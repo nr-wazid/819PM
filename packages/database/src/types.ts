@@ -210,6 +210,50 @@ export interface ConnectionSecretRecord {
   readonly tag: string;
   readonly createdAt: number;
 }
+export interface ApiCredentialRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly tokenHash: string;
+  readonly keyPrefix: string;
+  readonly scopes: readonly string[];
+  readonly state: "active" | "revoked";
+  readonly expiresAt: number | null;
+  readonly createdAt: number;
+  readonly rotatedAt: number | null;
+  readonly revokedAt: number | null;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface OutboundSubscriptionRecord {
+  readonly id: string;
+  readonly connectionId: string;
+  readonly url: string;
+  readonly eventTypes: readonly string[];
+  readonly secretRef: string | null;
+  readonly enabled: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface SubscriptionSecretRecord {
+  readonly id: string;
+  readonly ciphertext: string;
+  readonly iv: string;
+  readonly tag: string;
+  readonly createdAt: number;
+}
+
+export interface DeliveryRecord {
+  readonly id: string;
+  readonly connectionId: string;
+  readonly eventId: string;
+  readonly attempt: number;
+  readonly status: string;
+  readonly at: number;
+}
+
 export interface InboundInput {
   readonly connectionId: string;
   readonly providerId: string;
@@ -499,6 +543,7 @@ export interface UnitOfWorkContext {
     oldestDue(now: number): Promise<{ id: string; kind: string; dueAt: number } | null>;
     list(input?: { state?: JobState; limit?: number }): Promise<readonly JobWithAttempts[]>;
     retry(input: { jobId: string; expectedAttempt: number; at: number }): Promise<JobRetryOutcome>;
+    getByDedupeKey(dedupeKey: string): Promise<JobRecord | null>;
     cancel(input: {
       jobId: string;
       expectedAttempt?: number;
@@ -572,6 +617,47 @@ export interface UnitOfWorkContext {
     disconnect(id: string, updatedAt: number): Promise<ConnectionRecord | null>;
     recordInbound(input: InboundInput): Promise<boolean>;
     recordDelivery(input: DeliveryInput): Promise<boolean>;
+    listDeliveries(connectionId: string, eventId: string): Promise<readonly DeliveryRecord[]>;
+    createCredential(input: {
+      name: string;
+      tokenHash: string;
+      keyPrefix: string;
+      scopes: string[];
+      expiresAt: number | null;
+      at: number;
+    }): Promise<ApiCredentialRecord>;
+    listCredentials(): Promise<readonly ApiCredentialRecord[]>;
+    getCredential(id: string): Promise<ApiCredentialRecord | null>;
+    authenticateCredential(input: {
+      tokenHash: string;
+      now: number;
+    }): Promise<ApiCredentialRecord | null>;
+    rotateCredential(
+      id: string,
+      input: { tokenHash: string; keyPrefix: string; at: number },
+    ): Promise<ApiCredentialRecord | null>;
+    revokeCredential(
+      id: string,
+      at: number,
+    ): Promise<{ credential: ApiCredentialRecord; changed: boolean } | null>;
+    upsertSubscription(input: {
+      connectionId: string;
+      url: string;
+      eventTypes: string[];
+      secret?: { ciphertext: string; iv: string; tag: string };
+      at: number;
+    }): Promise<{ subscription: OutboundSubscriptionRecord; secretCreated: boolean } | null>;
+    getSubscriptionByConnection(connectionId: string): Promise<OutboundSubscriptionRecord | null>;
+    getSubscriptionSecret(secretRef: string): Promise<SubscriptionSecretRecord | null>;
+    rotateSubscriptionSecret(input: {
+      connectionId: string;
+      secret: { ciphertext: string; iv: string; tag: string };
+      at: number;
+    }): Promise<{ subscription: OutboundSubscriptionRecord; secretCreated: boolean } | null>;
+    disableSubscription(
+      connectionId: string,
+      at: number,
+    ): Promise<{ subscription: OutboundSubscriptionRecord; changed: boolean } | null>;
   };
   readonly mfa: {
     claimUsedCode(input: MfaUsedCodeInput): Promise<boolean>;

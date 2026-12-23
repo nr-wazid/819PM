@@ -19,3 +19,8 @@ export {
   type ScheduleCatchUpPolicy,
   type ScheduleRule,
 } from "./schedule";
+export {
+  decryptSecret,
+  type EncryptedSecret,
+  encryptSecret,
+} from "./secrets";

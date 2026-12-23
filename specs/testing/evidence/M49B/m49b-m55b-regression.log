@@ -1,0 +1,15 @@
+PASS M55-B sqlite: interval schedule materialized a completed job with copied timeout/cap and advanced nextAt
+PASS M55-B sqlite: missed recurrence with skip policy followed recorded policy with no job and advanced nextAt
+PASS M55-B sqlite: missed recurrence with run_once policy enqueued exactly one occurrence job and advanced nextAt
+PASS M55-B sqlite: schedule cancellation is idempotent, audited and prevents future materialization
+PASS M55-B sqlite: pending and leased job cancellation is audited, stale-aware, closes attempts and prevents effects
+PASS M55-B sqlite: timed-out attempt finalized as timeout failure with exhausted event and no business effect
+PASS M55-B sqlite: concurrency cap blocks a second simultaneous lease and allows the next job after release
+PASS M55-B postgres: interval schedule materialized a completed job with copied timeout/cap and advanced nextAt
+PASS M55-B postgres: missed recurrence with skip policy followed recorded policy with no job and advanced nextAt
+PASS M55-B postgres: missed recurrence with run_once policy enqueued exactly one occurrence job and advanced nextAt
+PASS M55-B postgres: schedule cancellation is idempotent, audited and prevents future materialization
+PASS M55-B postgres: pending and leased job cancellation is audited, stale-aware, closes attempts and prevents effects
+PASS M55-B postgres: timed-out attempt finalized as timeout failure with exhausted event and no business effect
+PASS M55-B postgres: concurrency cap blocks a second simultaneous lease and allows the next job after release
+M55.B checks passed

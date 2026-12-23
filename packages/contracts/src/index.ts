@@ -65,6 +65,12 @@ export const apiErrorCodeSchema = z.enum([
   "INVALID_SIGNATURE",
   "CONNECTION_NOT_FOUND",
   "CONNECTION_DISCONNECTED",
+  "API_CREDENTIAL_NOT_FOUND",
+  "API_CREDENTIAL_REVOKED",
+  "SUBSCRIPTION_NOT_FOUND",
+  "SUBSCRIPTION_DISABLED",
+  "EVENT_NOT_SUBSCRIBED",
+  "DELIVERY_NOT_FOUND",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -758,3 +764,139 @@ export const inboundResponseSchema = z
   .object({ status: z.enum(["accepted", "duplicate"]) })
   .strict();
 export type ConnectionSummary = z.infer<typeof connectionSummarySchema>;
+export const apiCredentialScopeSchema = z.enum(["connections.read", "deliveries.read"]);
+export type ApiCredentialScope = z.infer<typeof apiCredentialScopeSchema>;
+
+export const apiCredentialCreateRequestSchema = z
+  .object({
+    name: z.string().min(2).max(80),
+    scopes: z.array(apiCredentialScopeSchema).min(1).max(10),
+    expiresAt: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+export type ApiCredentialCreateRequest = z.infer<typeof apiCredentialCreateRequestSchema>;
+
+export const apiCredentialSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    keyPrefix: z.string().min(1),
+    scopes: z.array(apiCredentialScopeSchema),
+    state: z.enum(["active", "revoked"]),
+    expiresAt: z.number().int().positive().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    rotatedAt: z.number().int().nonnegative().nullable(),
+    revokedAt: z.number().int().nonnegative().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type ApiCredentialSummary = z.infer<typeof apiCredentialSummarySchema>;
+
+export const apiCredentialListResponseSchema = z
+  .object({
+    credentials: z.array(apiCredentialSummarySchema),
+  })
+  .strict();
+
+export type ApiCredentialListResponse = z.infer<typeof apiCredentialListResponseSchema>;
+
+export const apiCredentialResponseSchema = z
+  .object({
+    credential: apiCredentialSummarySchema,
+    token: z.string().min(20),
+  })
+  .strict();
+
+export type ApiCredentialResponse = z.infer<typeof apiCredentialResponseSchema>;
+
+export const apiCredentialSummaryResponseSchema = z
+  .object({
+    credential: apiCredentialSummarySchema,
+  })
+  .strict();
+
+export type ApiCredentialSummaryResponse = z.infer<typeof apiCredentialSummaryResponseSchema>;
+
+export const outboundSubscriptionSchema = z
+  .object({
+    id: z.string().min(1),
+    connectionId: z.string().min(1),
+    url: z.string().min(1),
+    eventTypes: z.array(z.string().min(1)),
+    enabled: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type OutboundSubscription = z.infer<typeof outboundSubscriptionSchema>;
+
+export const outboundSubscriptionUpsertRequestSchema = z
+  .object({
+    url: z.string().min(8).max(500),
+    eventTypes: z.array(z.string().min(1).max(80)).min(1).max(20),
+  })
+  .strict();
+
+export type OutboundSubscriptionUpsertRequest = z.infer<
+  typeof outboundSubscriptionUpsertRequestSchema
+>;
+
+export const outboundSubscriptionResponseSchema = z
+  .object({
+    subscription: outboundSubscriptionSchema,
+    secret: z.string().min(16).optional(),
+  })
+  .strict();
+
+export type OutboundSubscriptionResponse = z.infer<typeof outboundSubscriptionResponseSchema>;
+
+export const outboundSubscriptionSecretResponseSchema = z
+  .object({
+    subscription: outboundSubscriptionSchema,
+    secret: z.string().min(16),
+  })
+  .strict();
+
+export const outboundSubscriptionDisableResponseSchema = z
+  .object({
+    subscription: outboundSubscriptionSchema,
+  })
+  .strict();
+
+export const outboundDeliveryRequestSchema = z
+  .object({
+    eventId: z.string().min(1).max(160),
+    eventType: z.string().min(1).max(80),
+    payload: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+export type OutboundDeliveryRequest = z.infer<typeof outboundDeliveryRequestSchema>;
+
+export const outboundDeliveryEnqueueResponseSchema = z
+  .object({ jobId: z.string().min(1) })
+  .strict();
+
+export const outboundDeliveryAttemptSchema = z
+  .object({
+    attempt: z.number().int().positive(),
+    status: z.string().min(1),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const outboundDeliveryDispositionSchema = z
+  .object({
+    eventId: z.string().min(1),
+    disposition: z.enum(["pending", "retrying", "delivered", "exhausted", "blocked"]),
+    jobState: z.enum(["pending", "leased", "completed", "failed", "cancelled"]).nullable(),
+    attempts: z.array(outboundDeliveryAttemptSchema),
+  })
+  .strict();
+
+export type OutboundDeliveryDisposition = z.infer<typeof outboundDeliveryDispositionSchema>;

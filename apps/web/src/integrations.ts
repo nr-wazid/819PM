@@ -1,11 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  randomBytes,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface ProviderTestResult {
   readonly ok: boolean;
@@ -77,34 +70,4 @@ export function getProviderAdapter(provider: string): ProviderAdapter | null {
   return PROVIDERS[provider] ?? null;
 }
 
-function keyFrom(secret: string): Buffer {
-  return createHash("sha256").update(secret).digest();
-}
-export function encryptSecret(
-  secret: string,
-  value: string,
-): { ciphertext: string; iv: string; tag: string } {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", keyFrom(secret), iv);
-  const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
-  return {
-    ciphertext: ciphertext.toString("base64"),
-    iv: iv.toString("base64"),
-    tag: cipher.getAuthTag().toString("base64"),
-  };
-}
-export function decryptSecret(
-  secret: string,
-  record: { ciphertext: string; iv: string; tag: string },
-): string {
-  const decipher = createDecipheriv(
-    "aes-256-gcm",
-    keyFrom(secret),
-    Buffer.from(record.iv, "base64"),
-  );
-  decipher.setAuthTag(Buffer.from(record.tag, "base64"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(record.ciphertext, "base64")),
-    decipher.final(),
-  ]).toString("utf8");
-}
+export { decryptSecret, encryptSecret } from "@sbp/core";

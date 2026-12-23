@@ -46,3 +46,8 @@ In one business transaction after the handler result is ready, the worker:
 Structured JSON logs (pino) include `trace`, `jobId`, `probeId`, `workerId`, `mode`, and event names such as `job.claimed`, `job.completed`, `job.lease_lost`, `worker.poll`. Raw customer content and secrets are not logged.
 
 Failed handlers finish the attempt with `error`, append a failure audit row, and reschedule the job with a bounded backoff while attempts remain; after the attempt cap the job remains `failed` for inspection. Retry/delivery semantics for external providers and the full M55 job UI are not implemented in K03.
+
+
+## Webhook delivery worker requirements (M49.B / M55.B)
+
+The worker also processes `integration.webhook` jobs (signed outbound subscriptions) and materializes recurring `job_schedule` records on each poll. Set `BETTER_AUTH_SECRET` in the worker environment to the same value as the web server so outbound subscription signing secrets can be decrypted; if the secret is missing/undecryptable, the delivery is recorded as `blocked` rather than sent. The worker never logs or stores provider response bodies or signing secrets.

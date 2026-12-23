@@ -1,9 +1,13 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { ClaimError } from "@sbp/auth";
 import {
   acknowledgeSecurityAlertRequestSchema,
   acknowledgeSecurityAlertResponseSchema,
   acknowledgeSessionWarningResponseSchema,
+  apiCredentialCreateRequestSchema,
+  apiCredentialListResponseSchema,
+  apiCredentialResponseSchema,
+  apiCredentialSummaryResponseSchema,
   apiErrorCodeSchema,
   apiErrorResponseSchema,
   apiVersionResponseSchema,
@@ -37,6 +41,13 @@ import {
   moduleTransitionRequestSchema,
   moduleTransitionResponseSchema,
   noticeListResponseSchema,
+  outboundDeliveryDispositionSchema,
+  outboundDeliveryEnqueueResponseSchema,
+  outboundDeliveryRequestSchema,
+  outboundSubscriptionDisableResponseSchema,
+  outboundSubscriptionResponseSchema,
+  outboundSubscriptionSecretResponseSchema,
+  outboundSubscriptionUpsertRequestSchema,
   PRIVACY_CHANNEL_DEFAULTS,
   preferencesListResponseSchema,
   preferenceUpdateRequestSchema,
@@ -61,12 +72,15 @@ import {
 } from "@sbp/contracts";
 import { isValidTimeZone, nextScheduleOccurrence, type ScheduleRule } from "@sbp/core";
 import {
+  type ApiCredentialRecord,
   type ConnectionRecord,
+  type OutboundSubscriptionRecord,
   type ScheduleRecord,
   type ScopeRecord,
   type SecurityAlertRecord,
   type SessionWarningRecord,
   schemaLevelFor,
+  type UnitOfWorkContext,
 } from "@sbp/database";
 import {
   evaluatePolicy,
@@ -243,6 +257,127 @@ function sessionWarningBody(warning: SessionWarningRecord) {
     alertId: warning.alertId,
     createdAt: warning.createdAt,
     acknowledgedAt: warning.acknowledgedAt,
+  });
+}
+
+function hashApiToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function generateApiToken(): { token: string; tokenHash: string; keyPrefix: string } {
+  const token = `sbp_${randomBytes(24).toString("base64url")}`;
+  return { token, tokenHash: hashApiToken(token), keyPrefix: token.slice(0, 12) };
+}
+
+function generateSubscriptionSecret(): string {
+  return `whsec_${randomBytes(32).toString("base64url")}`;
+}
+
+function validateWebhookUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username.length > 0 || url.password.length > 0) return null;
+    if (url.href.length > 500) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeEventTypes(input: readonly string[]): string[] | null {
+  const result: string[] = [];
+  for (const raw of input) {
+    const value = raw.trim();
+    if (value !== "*" && !/^[a-z][a-z0-9_.-]{1,79}$/.test(value)) return null;
+    if (!result.includes(value)) result.push(value);
+  }
+  return result.length > 0 ? result : null;
+}
+
+function apiCredentialSummary(credential: ApiCredentialRecord) {
+  return apiCredentialListResponseSchema.parse({
+    credentials: [
+      {
+        id: credential.id,
+        name: credential.name,
+        keyPrefix: credential.keyPrefix,
+        scopes: [...credential.scopes],
+        state: credential.state,
+        expiresAt: credential.expiresAt,
+        createdAt: credential.createdAt,
+        rotatedAt: credential.rotatedAt,
+        revokedAt: credential.revokedAt,
+        updatedAt: credential.updatedAt,
+        revision: credential.revision,
+      },
+    ],
+  }).credentials[0]!;
+}
+
+function outboundSubscriptionSummary(subscription: OutboundSubscriptionRecord) {
+  return outboundSubscriptionDisableResponseSchema.parse({
+    subscription: {
+      id: subscription.id,
+      connectionId: subscription.connectionId,
+      url: subscription.url,
+      eventTypes: [...subscription.eventTypes],
+      enabled: subscription.enabled,
+      createdAt: subscription.createdAt,
+      updatedAt: subscription.updatedAt,
+      revision: subscription.revision,
+    },
+  }).subscription;
+}
+
+async function resolveApiCredential(
+  runtime: AppRuntime,
+  headers: Headers,
+): Promise<ApiCredentialRecord | null> {
+  const authorization = headers.get("authorization");
+  const apiKey = headers.get("x-api-key");
+  let token: string | null = null;
+  if (authorization && authorization.toLowerCase().startsWith("bearer ")) {
+    token = authorization.slice(7).trim();
+  } else if (apiKey) {
+    token = apiKey.trim();
+  }
+  if (!token || token.length < 20 || token.length > 300) return null;
+  const tokenHash = hashApiToken(token);
+  return runtime.database.transaction(async (tx) =>
+    tx.integrations.authenticateCredential({ tokenHash, now: runtime.clock.nowMs() }),
+  );
+}
+
+async function outboundDeliveryDisposition(
+  tx: UnitOfWorkContext,
+  connectionId: string,
+  eventId: string,
+) {
+  const deliveries = await tx.integrations.listDeliveries(connectionId, eventId);
+  const job = await tx.jobs.getByDedupeKey(`integration-webhook:${connectionId}:${eventId}`);
+  if (deliveries.length === 0 && !job) return null;
+  const latest = deliveries[deliveries.length - 1];
+  let disposition: "pending" | "retrying" | "delivered" | "exhausted" | "blocked" = "pending";
+  if (latest) {
+    if (latest.status === "delivered") disposition = "delivered";
+    else if (latest.status === "exhausted") disposition = "exhausted";
+    else if (latest.status === "blocked") disposition = "blocked";
+    else if (latest.status === "failed") {
+      disposition = job?.state === "pending" || job?.state === "leased" ? "retrying" : "exhausted";
+    }
+  } else if (job?.state === "failed") {
+    disposition = "exhausted";
+  }
+  return outboundDeliveryDispositionSchema.parse({
+    eventId,
+    disposition,
+    jobState: job?.state ?? null,
+    attempts: deliveries.map((delivery) => ({
+      attempt: delivery.attempt,
+      status: delivery.status,
+      at: delivery.at,
+    })),
   });
 }
 
@@ -3753,6 +3888,1119 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       });
       c.header(TRACE_HEADER, traceId);
       return c.json(inboundResponseSchema.parse({ status: outcome }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/api-credentials", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const credentials = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.integrations.listCredentials();
+      });
+      if (!credentials) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        apiCredentialListResponseSchema.parse({
+          credentials: credentials.map(apiCredentialSummary),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/api-credentials", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = apiCredentialCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check credential name, scopes and optional expiry.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      if (parsed.data.expiresAt !== undefined && parsed.data.expiresAt !== null) {
+        if (parsed.data.expiresAt <= at) {
+          const { traceId, body } = errorBody(
+            "INVALID_REQUEST",
+            "expiresAt must be in the future.",
+            false,
+          );
+          c.header(TRACE_HEADER, traceId);
+          return c.json(body, 400);
+        }
+      }
+      const token = generateApiToken();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const scopes = [...new Set(parsed.data.scopes)];
+        const credential = await tx.integrations.createCredential({
+          name: parsed.data.name,
+          tokenHash: token.tokenHash,
+          keyPrefix: token.keyPrefix,
+          scopes,
+          expiresAt: parsed.data.expiresAt ?? null,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "api_credential.created",
+          targetKey: `api_credential:${credential.id}`,
+          outcome: "success",
+          change: {
+            recordId: credential.id,
+            name: credential.name,
+            keyPrefix: credential.keyPrefix,
+            scopes,
+            hasExpiry: credential.expiresAt !== null,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, credential };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        apiCredentialResponseSchema.parse({
+          credential: apiCredentialSummary(result.credential),
+          token: token.token,
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/api-credentials/:id/rotate", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const token = generateApiToken();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.integrations.getCredential(id);
+        if (!existing) return { kind: "missing" as const };
+        if (existing.state !== "active") return { kind: "revoked" as const };
+        const rotated = await tx.integrations.rotateCredential(id, {
+          tokenHash: token.tokenHash,
+          keyPrefix: token.keyPrefix,
+          at,
+        });
+        if (!rotated) return { kind: "revoked" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "api_credential.rotated",
+          targetKey: `api_credential:${id}`,
+          outcome: "success",
+          change: {
+            recordId: id,
+            name: rotated.name,
+            keyPrefix: rotated.keyPrefix,
+            revision: rotated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, credential: rotated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "API_CREDENTIAL_NOT_FOUND",
+          "That API credential does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "revoked") {
+        const { traceId: errorTrace, body } = errorBody(
+          "API_CREDENTIAL_REVOKED",
+          "Revoked credentials cannot be rotated.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        apiCredentialResponseSchema.parse({
+          credential: apiCredentialSummary(result.credential),
+          token: token.token,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/api-credentials/:id/revoke", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const revoked = await tx.integrations.revokeCredential(id, at);
+        if (!revoked) return { kind: "missing" as const };
+        if (revoked.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "api_credential.revoked",
+            targetKey: `api_credential:${id}`,
+            outcome: "success",
+            change: {
+              recordId: id,
+              name: revoked.credential.name,
+              keyPrefix: revoked.credential.keyPrefix,
+              revision: revoked.credential.revision,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, credential: revoked.credential };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "API_CREDENTIAL_NOT_FOUND",
+          "That API credential does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        apiCredentialSummaryResponseSchema.parse({
+          credential: apiCredentialSummary(result.credential),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/api/connections", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const credential = await resolveApiCredential(runtime, c.req.raw.headers);
+      if (!credential) {
+        const { traceId, body } = errorBody(
+          "UNAUTHENTICATED",
+          "A valid API credential is required.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (!credential.scopes.includes("connections.read")) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The API credential lacks the connections.read scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const connections = await runtime.database.transaction(async (tx) =>
+        tx.integrations.listConnections(),
+      );
+      return c.json(
+        connectionListResponseSchema.parse({
+          connections: connections.map(connectionSummary),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/api/connections/:id/outbound-deliveries/:eventId", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const credential = await resolveApiCredential(runtime, c.req.raw.headers);
+      if (!credential) {
+        const { traceId, body } = errorBody(
+          "UNAUTHENTICATED",
+          "A valid API credential is required.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (!credential.scopes.includes("deliveries.read")) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The API credential lacks the deliveries.read scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const connectionId = c.req.param("id");
+      const eventId = c.req.param("eventId");
+      const disposition = await runtime.database.transaction(async (tx) =>
+        outboundDeliveryDisposition(tx, connectionId, eventId),
+      );
+      if (!disposition) {
+        const { traceId, body } = errorBody(
+          "DELIVERY_NOT_FOUND",
+          "That outbound delivery does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(outboundDeliveryDispositionSchema.parse(disposition), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/connections/:id/subscription", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = outboundSubscriptionUpsertRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check subscription URL and subscribed event types.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const url = validateWebhookUrl(parsed.data.url);
+    const eventTypes = normalizeEventTypes(parsed.data.eventTypes);
+    if (!url || !eventTypes) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Use an http(s) subscription URL without embedded credentials and valid event types.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const connectionId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connection = await tx.integrations.getConnection(connectionId);
+        if (!connection) return { kind: "missing" as const };
+        if (connection.state === "disconnected") return { kind: "disconnected" as const };
+        const existing = await tx.integrations.getSubscriptionByConnection(connectionId);
+        let secretPlain: string | undefined;
+        if (!existing || !existing.secretRef) {
+          secretPlain = generateSubscriptionSecret();
+        }
+        const saved = await tx.integrations.upsertSubscription({
+          connectionId,
+          url,
+          eventTypes,
+          ...(secretPlain
+            ? { secret: encryptSecret(runtime.config.betterAuthSecret, secretPlain) }
+            : {}),
+          at,
+        });
+        if (!saved) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "integration.subscription_saved",
+          targetKey: `connection:${connectionId}`,
+          outcome: "success",
+          change: {
+            connectionId,
+            subscriptionId: saved.subscription.id,
+            host: new URL(url).host,
+            eventTypes,
+            signingIssued: Boolean(secretPlain),
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, saved, secretPlain };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "disconnected") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_DISCONNECTED",
+          "That connection is disconnected.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        outboundSubscriptionResponseSchema.parse({
+          subscription: outboundSubscriptionSummary(result.saved.subscription),
+          ...(result.secretPlain ? { secret: result.secretPlain } : {}),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/connections/:id/subscription", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const connectionId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connection = await tx.integrations.getConnection(connectionId);
+        if (!connection) return { kind: "missing_connection" as const };
+        const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+        if (!subscription) return { kind: "missing_subscription" as const };
+        return { kind: "ok" as const, subscription };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing_connection") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing_subscription") {
+        const { traceId, body } = errorBody(
+          "SUBSCRIPTION_NOT_FOUND",
+          "That connection has no outbound subscription.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        outboundSubscriptionResponseSchema.parse({
+          subscription: outboundSubscriptionSummary(result.subscription),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/connections/:id/subscription/rotate-secret", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const connectionId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const secretPlain = generateSubscriptionSecret();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connection = await tx.integrations.getConnection(connectionId);
+        if (!connection) return { kind: "missing_connection" as const };
+        const rotated = await tx.integrations.rotateSubscriptionSecret({
+          connectionId,
+          secret: encryptSecret(runtime.config.betterAuthSecret, secretPlain),
+          at,
+        });
+        if (!rotated) return { kind: "missing_subscription" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "integration.subscription_secret_rotated",
+          targetKey: `connection:${connectionId}`,
+          outcome: "success",
+          change: {
+            connectionId,
+            subscriptionId: rotated.subscription.id,
+            revision: rotated.subscription.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, subscription: rotated.subscription };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing_connection") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing_subscription") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBSCRIPTION_NOT_FOUND",
+          "That connection has no outbound subscription.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        outboundSubscriptionSecretResponseSchema.parse({
+          subscription: outboundSubscriptionSummary(result.subscription),
+          secret: secretPlain,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/connections/:id/subscription", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const connectionId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connection = await tx.integrations.getConnection(connectionId);
+        if (!connection) return { kind: "missing_connection" as const };
+        const disabled = await tx.integrations.disableSubscription(connectionId, at);
+        if (!disabled) return { kind: "missing_subscription" as const };
+        if (disabled.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "integration.subscription_disabled",
+            targetKey: `connection:${connectionId}`,
+            outcome: "success",
+            change: {
+              connectionId,
+              subscriptionId: disabled.subscription.id,
+              revision: disabled.subscription.revision,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, subscription: disabled.subscription };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing_connection") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing_subscription") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBSCRIPTION_NOT_FOUND",
+          "That connection has no outbound subscription.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        outboundSubscriptionDisableResponseSchema.parse({
+          subscription: outboundSubscriptionSummary(result.subscription),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/connections/:id/outbound-deliveries", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = outboundDeliveryRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check eventId, eventType and payload.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const connectionId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connection = await tx.integrations.getConnection(connectionId);
+        if (!connection) return { kind: "missing" as const };
+        if (connection.state === "disconnected") return { kind: "disconnected" as const };
+        const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+        if (!subscription) return { kind: "subscription_missing" as const };
+        if (!subscription.enabled || !subscription.secretRef) {
+          return { kind: "subscription_disabled" as const };
+        }
+        if (
+          !subscription.eventTypes.includes("*") &&
+          !subscription.eventTypes.includes(parsed.data.eventType)
+        ) {
+          return { kind: "not_subscribed" as const };
+        }
+        const enqueued = await tx.jobs.enqueue({
+          kind: "integration.webhook",
+          dedupeKey: `integration-webhook:${connectionId}:${parsed.data.eventId}`,
+          dueAt: at,
+          payload: {
+            connectionId,
+            eventId: parsed.data.eventId,
+            eventType: parsed.data.eventType,
+            data: parsed.data.payload,
+          },
+          trace: traceId,
+          now: at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "integration.outbound_enqueued",
+          targetKey: `connection:${connectionId}`,
+          outcome: "success",
+          change: {
+            connectionId,
+            eventId: parsed.data.eventId,
+            eventType: parsed.data.eventType,
+            jobId: enqueued.job.id,
+            created: enqueued.created,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, jobId: enqueued.job.id };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "disconnected") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_DISCONNECTED",
+          "That connection is disconnected.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "subscription_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBSCRIPTION_NOT_FOUND",
+          "That connection has no outbound subscription.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "subscription_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SUBSCRIPTION_DISABLED",
+          "That outbound subscription is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "not_subscribed") {
+        const { traceId: errorTrace, body } = errorBody(
+          "EVENT_NOT_SUBSCRIBED",
+          "That event type is not subscribed on this connection.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(outboundDeliveryEnqueueResponseSchema.parse({ jobId: result.jobId }), 202);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/connections/:id/outbound-deliveries/:eventId", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const connectionId = c.req.param("id");
+      const eventId = c.req.param("eventId");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "integrations.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const connection = await tx.integrations.getConnection(connectionId);
+        if (!connection) return { kind: "missing_connection" as const };
+        const disposition = await outboundDeliveryDisposition(tx, connectionId, eventId);
+        if (!disposition) return { kind: "missing_delivery" as const };
+        return { kind: "ok" as const, disposition };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage integrations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing_connection") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_NOT_FOUND",
+          "That connection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing_delivery") {
+        const { traceId, body } = errorBody(
+          "DELIVERY_NOT_FOUND",
+          "That outbound delivery does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(outboundDeliveryDispositionSchema.parse(result.disposition), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

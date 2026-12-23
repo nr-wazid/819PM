@@ -15,6 +15,7 @@ export { postgresAuthSchema } from "./schema/postgres";
 export { sqliteAuthSchema } from "./schema/sqlite";
 export type { SqliteDatabaseHandle } from "./sqlite";
 export type {
+  ApiCredentialRecord,
   AuditInput,
   AuditQueryInput,
   AuditQueryResult,
@@ -26,6 +27,7 @@ export type {
   DatabaseDialect,
   DatabaseHandle,
   DeliveryInput,
+  DeliveryRecord,
   EnqueueJobInput,
   EnqueueJobResult,
   InboundInput,
@@ -60,6 +62,7 @@ export type {
   NoticeListFilter,
   NoticeRecord,
   NoticeSeverity,
+  OutboundSubscriptionRecord,
   OutboxInput,
   OutboxRecord,
   PrivacyChoice,
@@ -80,5 +83,6 @@ export type {
   SecurityAlertSeverity,
   SecurityAlertState,
   SessionWarningRecord,
+  SubscriptionSecretRecord,
   UnitOfWorkContext,
 } from "./types";

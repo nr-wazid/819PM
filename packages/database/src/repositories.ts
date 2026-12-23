@@ -953,6 +953,13 @@ export function createUnitOfWorkContext(
         return { status: "stale_attempt" };
       },
 
+      async getByDedupeKey(dedupeKey: string): Promise<JobRecord | null> {
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${JOB_COLUMNS} FROM job WHERE dedupe_key = ${dedupeKey} LIMIT 1
+        `);
+        return rows[0] ? mapJob(rows[0]) : null;
+      },
+
       async cancel(input): Promise<JobCancelOutcome> {
         validateInteger(input.at, "at");
         if (input.expectedAttempt !== undefined) {

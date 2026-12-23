@@ -3,6 +3,7 @@ import type { ClaimedJob, DatabaseHandle, JobRecord } from "@sbp/database";
 import { evaluatePolicy } from "@sbp/permissions";
 import type { Logger } from "pino";
 import { checkInstallationHealth, type HealthCheckResult } from "./health";
+import { processIntegrationWebhookJob } from "./integration-webhook";
 import { materializeDueSchedules } from "./scheduler";
 
 export type WorkerMode = "local" | "separate";
@@ -15,6 +16,7 @@ export interface WorkerRunOptions {
   readonly leaseMs?: number;
   readonly batchSize?: number;
   readonly maxAttempts?: number;
+  readonly betterAuthSecret?: string;
 }
 
 export interface WorkerJobResult {
@@ -861,6 +863,25 @@ export async function runDueJobsOnce(
       },
       "job claimed",
     );
+
+    if (claimed.job.kind === "integration.webhook") {
+      const status = await processIntegrationWebhookJob({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        ...(options.betterAuthSecret ? { betterAuthSecret: options.betterAuthSecret } : {}),
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
 
     if (claimed.job.kind === "integration.delivery") {
       const status = await finalizeIntegrationDelivery({
