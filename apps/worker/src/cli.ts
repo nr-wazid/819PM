@@ -87,6 +87,9 @@ try {
         leaseMs: options.leaseMs,
         batchSize: options.batchSize,
         storage,
+        ...(process.env.DOCUMENT_SCANNER_UNAVAILABLE === "1"
+          ? { documentScannerUnavailable: true }
+          : {}),
         ...(process.env.BETTER_AUTH_SECRET
           ? { betterAuthSecret: process.env.BETTER_AUTH_SECRET }
           : {}),

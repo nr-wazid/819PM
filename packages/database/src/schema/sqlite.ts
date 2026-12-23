@@ -3011,6 +3011,104 @@ export const moduleTransition = sqliteTable(
   (table) => [primaryKey({ columns: [table.key, table.generation, table.stage] })],
 );
 
+export const documentChecklist = sqliteTable(
+  "document_checklist",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    ownerUserId: text("owner_user_id").notNull(),
+    dueAt: integer("due_at"),
+    state: text("state").$type<"open" | "completed" | "cancelled">().notNull().default("open"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("document_checklist_state_check", sql.raw("state in ('open', 'completed', 'cancelled')")),
+    check("document_checklist_revision_check", sql.raw("revision > 0")),
+  ],
+);
+export const documentItem = sqliteTable(
+  "document_item",
+  {
+    id: text("id").primaryKey(),
+    checklistId: text("checklist_id").notNull(),
+    label: text("label").notNull(),
+    required: integer("required", { mode: "boolean" }).notNull().default(true),
+    allowedTypes: text("allowed_types", { mode: "json" }).$type<string[]>().notNull(),
+    state: text("state")
+      .$type<"requested" | "quarantined" | "ready_for_review" | "accepted" | "needs_changes">()
+      .notNull()
+      .default("requested"),
+    position: integer("position").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("document_item_required_check", sql.raw("required in (0, 1)")),
+    check(
+      "document_item_state_check",
+      sql.raw(
+        "state in ('requested', 'quarantined', 'ready_for_review', 'accepted', 'needs_changes')",
+      ),
+    ),
+    check("document_item_position_check", sql.raw("position >= 0")),
+    check("document_item_revision_check", sql.raw("revision > 0")),
+  ],
+);
+export const documentVersion = sqliteTable(
+  "document_version",
+  {
+    id: text("id").primaryKey(),
+    itemId: text("item_id").notNull(),
+    number: integer("number").notNull(),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    blobKey: text("blob_key").notNull(),
+    digest: text("digest").notNull(),
+    state: text("state")
+      .$type<"quarantined" | "ready_for_review" | "accepted" | "needs_changes">()
+      .notNull()
+      .default("quarantined"),
+    reviewReason: text("review_reason"),
+    reviewedByUserId: text("reviewed_by_user_id"),
+    reviewedAt: integer("reviewed_at"),
+    uploadedBy: text("uploaded_by").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    check("document_version_number_check", sql.raw("number > 0")),
+    check("document_version_size_check", sql.raw("size >= 0")),
+    check(
+      "document_version_state_check",
+      sql.raw("state in ('quarantined', 'ready_for_review', 'accepted', 'needs_changes')"),
+    ),
+    check("document_version_revision_check", sql.raw("revision > 0")),
+    uniqueIndex("document_version_item_number_uq").on(table.itemId, table.number),
+  ],
+);
+export const documentFileGrant = sqliteTable(
+  "document_file_grant",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id").notNull(),
+    subject: text("subject").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    revokedAt: integer("revoked_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("document_file_grant_expires_check", sql.raw("expires_at >= 0")),
+    check("document_file_grant_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3098,6 +3196,10 @@ export const sqliteSchema = {
   helpArticle,
   helpWalkthrough,
   helpProgress,
+  documentChecklist,
+  documentItem,
+  documentVersion,
+  documentFileGrant,
   setup,
   setupCheck,
   preset,

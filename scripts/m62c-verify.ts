@@ -706,9 +706,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 69, "schema level 69 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 70, "schema level 70 not recorded");
     pass(
-      `M62.C ${dialect}: run/finding/manual DB rows, redacted diagnostics/manual audit and outbox sequence/payloads and schema 69 verified`,
+      `M62.C ${dialect}: run/finding/manual DB rows, redacted diagnostics/manual audit and outbox sequence/payloads and schema 70 verified`,
     );
 
     // Restart persistence.

@@ -702,9 +702,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 69, "schema level 69 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 70, "schema level 70 not recorded");
     pass(
-      `M05.C ${dialect}: stored release snapshots kept old/new menu destinations/dependencies, site.published outbox generations 1-4 and redaction plus schema 69 verified`,
+      `M05.C ${dialect}: stored release snapshots kept old/new menu destinations/dependencies, site.published outbox generations 1-4 and redaction plus schema 70 verified`,
     );
 
     // Restart persistence and final rollback.

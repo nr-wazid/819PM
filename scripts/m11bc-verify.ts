@@ -842,11 +842,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       Number(finalCounts[0]?.results) === 3 &&
         Number(finalCounts[0]?.events) === 3 &&
         Number(finalCounts[0]?.audits) === 3 &&
-        Number(schemaRow[0]?.schema_level) === 69,
+        Number(schemaRow[0]?.schema_level) === 70,
       `final survey counts/schema mismatch: ${JSON.stringify({ finalCounts, schemaRow })}`,
     );
     pass(
-      `M11.C-2 ${dialect}: three saved survey responses excluded unanswered items from per-response means; report valid counts 2/2, averages 4.5/8, satisfaction 90% and NPS 0 over 2 valid recommendation answers; report auth and schema 69 verified`,
+      `M11.C-2 ${dialect}: three saved survey responses excluded unanswered items from per-response means; report valid counts 2/2, averages 4.5/8, satisfaction 90% and NPS 0 over 2 valid recommendation answers; report auth and schema 70 verified`,
     );
   } finally {
     await server.stop();

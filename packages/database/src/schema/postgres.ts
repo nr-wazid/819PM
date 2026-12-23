@@ -2980,6 +2980,103 @@ export const moduleTransition = pgTable(
   (table) => [primaryKey({ columns: [table.key, table.generation, table.stage] })],
 );
 
+export const documentChecklist = pgTable(
+  "document_checklist",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    ownerUserId: text("owner_user_id").notNull(),
+    dueAt: bigint("due_at", { mode: "number" }),
+    state: text("state").$type<"open" | "completed" | "cancelled">().notNull().default("open"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("document_checklist_state_check", sql.raw("state in ('open', 'completed', 'cancelled')")),
+    check("document_checklist_revision_check", sql.raw("revision > 0")),
+  ],
+);
+export const documentItem = pgTable(
+  "document_item",
+  {
+    id: text("id").primaryKey(),
+    checklistId: text("checklist_id").notNull(),
+    label: text("label").notNull(),
+    required: boolean("required").notNull().default(true),
+    allowedTypes: jsonb("allowed_types").$type<string[]>().notNull(),
+    state: text("state")
+      .$type<"requested" | "quarantined" | "ready_for_review" | "accepted" | "needs_changes">()
+      .notNull()
+      .default("requested"),
+    position: integer("position").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check(
+      "document_item_state_check",
+      sql.raw(
+        "state in ('requested', 'quarantined', 'ready_for_review', 'accepted', 'needs_changes')",
+      ),
+    ),
+    check("document_item_position_check", sql.raw("position >= 0")),
+    check("document_item_revision_check", sql.raw("revision > 0")),
+  ],
+);
+export const documentVersion = pgTable(
+  "document_version",
+  {
+    id: text("id").primaryKey(),
+    itemId: text("item_id").notNull(),
+    number: integer("number").notNull(),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    blobKey: text("blob_key").notNull(),
+    digest: text("digest").notNull(),
+    state: text("state")
+      .$type<"quarantined" | "ready_for_review" | "accepted" | "needs_changes">()
+      .notNull()
+      .default("quarantined"),
+    reviewReason: text("review_reason"),
+    reviewedByUserId: text("reviewed_by_user_id"),
+    reviewedAt: bigint("reviewed_at", { mode: "number" }),
+    uploadedBy: text("uploaded_by").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    check("document_version_number_check", sql.raw("number > 0")),
+    check("document_version_size_check", sql.raw("size >= 0")),
+    check(
+      "document_version_state_check",
+      sql.raw("state in ('quarantined', 'ready_for_review', 'accepted', 'needs_changes')"),
+    ),
+    check("document_version_revision_check", sql.raw("revision > 0")),
+    uniqueIndex("document_version_item_number_uq").on(table.itemId, table.number),
+  ],
+);
+export const documentFileGrant = pgTable(
+  "document_file_grant",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id").notNull(),
+    subject: text("subject").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("document_file_grant_expires_check", sql.raw("expires_at >= 0")),
+    check("document_file_grant_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3067,6 +3164,10 @@ export const postgresSchema = {
   helpArticle,
   helpWalkthrough,
   helpProgress,
+  documentChecklist,
+  documentItem,
+  documentVersion,
+  documentFileGrant,
   setup,
   setupCheck,
   preset,

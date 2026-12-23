@@ -51,6 +51,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "offers.reserve",
   "funnels.publish",
   "experiments.launch",
+  "documents.review",
 ] as const;
 
 export interface RolePreset {
@@ -120,6 +121,7 @@ export const DELEGABLE_ABILITIES = [
   "offers.reserve",
   "funnels.publish",
   "experiments.launch",
+  "documents.review",
   "crm.private.read",
   "cms.private.read",
   "cms.private.write",

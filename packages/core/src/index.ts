@@ -79,6 +79,7 @@ export {
   type CrmChannelKind,
   normalizeCrmChannelValue,
 } from "./crm";
+export * from "./documents";
 export * from "./engagement";
 export { PlatformError } from "./errors";
 export * from "./experiments";

@@ -1,0 +1,204 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+interface PortalVersion {
+  id: string;
+  number: number;
+  filename: string;
+  contentType: string;
+  size: number;
+  state: string;
+  reviewReason: string | null;
+  canDownload: boolean;
+  createdAt: number;
+}
+interface PortalItem {
+  id: string;
+  label: string;
+  required: boolean;
+  allowedTypes: string[];
+  state: string;
+  canUpload: boolean;
+  versions: PortalVersion[];
+}
+interface PortalChecklist {
+  id: string;
+  state: string;
+  dueAt: number | null;
+  items: PortalItem[];
+}
+
+async function errorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await response.json()) as { message?: unknown };
+    if (typeof body.message === "string" && body.message.length > 0) return body.message;
+  } catch {
+    // use fallback
+  }
+  return fallback;
+}
+
+export default function PortalDocumentsPage() {
+  const [loading, setLoading] = useState(true);
+  const [checklists, setChecklists] = useState<PortalChecklist[]>([]);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busyItem, setBusyItem] = useState("");
+  const [files, setFiles] = useState<Record<string, File | null>>({});
+
+  const load = useCallback(async () => {
+    const response = await fetch("/api/v1/portal/documents", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      setError(await errorMessage(response, "Your document checklist could not be loaded."));
+      return;
+    }
+    const body = (await response.json()) as { checklists: PortalChecklist[] };
+    setChecklists(body.checklists);
+    setError("");
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function init() {
+      try {
+        await load();
+      } catch {
+        if (!cancelled) setError("Your document checklist could not be loaded.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [load]);
+
+  async function upload(itemId: string) {
+    const file = files[itemId];
+    if (!file) {
+      setError("Choose a file before uploading.");
+      return;
+    }
+    setBusyItem(itemId);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/portal/document-items/${encodeURIComponent(itemId)}/versions`,
+        {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: {
+            "content-type": file.type || "application/octet-stream",
+            "x-document-filename": encodeURIComponent(file.name),
+          },
+          body: file,
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "The upload failed."));
+        return;
+      }
+      setMessage("File uploaded and queued for inspection.");
+      setFiles({ ...files, [itemId]: null });
+      await load();
+    } catch {
+      setError("The upload failed. Retry keeps your sign-in.");
+    } finally {
+      setBusyItem("");
+    }
+  }
+
+  if (loading) {
+    return (
+      <>
+        <h1>Document checklist</h1>
+        <p role="status">Loading your documents…</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>Document checklist</h1>
+      <p>
+        Only your linked contact&apos;s document requests are shown. Internal staff notes and other
+        customers&apos; files are never shown here.
+      </p>
+      <p>
+        <a href="/portal">Back to portal</a> · <a href="/">Home</a>
+      </p>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {message ? <p role="status">{message}</p> : null}
+      {checklists.length === 0 && !error ? <p>No document requests yet.</p> : null}
+      {checklists.map((checklist) => (
+        <section key={checklist.id} aria-label={`Document checklist ${checklist.id}`}>
+          <h2>Checklist · {checklist.state}</h2>
+          {checklist.items.map((item) => (
+            <article key={item.id}>
+              <h3>
+                {item.label} · {item.state}
+              </h3>
+              <p>
+                Allowed types: {item.allowedTypes.join(", ")} ·{" "}
+                {item.required ? "Required" : "Optional"}
+              </p>
+              {item.versions.length === 0 ? <p>Waiting for your upload.</p> : null}
+              {item.versions.map((version) => (
+                <div key={version.id}>
+                  <p>
+                    Version {version.number} · {version.filename} · {version.state}
+                    {version.reviewReason
+                      ? ` · Staff requested a correction: ${version.reviewReason}`
+                      : ""}
+                  </p>
+                  {version.canDownload ? (
+                    <p>
+                      <a
+                        href={`/api/v1/portal/document-versions/${encodeURIComponent(version.id)}/download`}
+                      >
+                        Download {version.filename}
+                      </a>
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+              {item.canUpload ? (
+                <div>
+                  <label>
+                    Upload replacement for {item.label}
+                    <input
+                      type="file"
+                      accept={item.allowedTypes.join(",")}
+                      onChange={(event) =>
+                        setFiles({ ...files, [item.id]: event.target.files?.[0] ?? null })
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busyItem === item.id}
+                    onClick={() => void upload(item.id)}
+                  >
+                    {busyItem === item.id ? "Uploading…" : "Upload file"}
+                  </button>
+                </div>
+              ) : (
+                <p>This item is already accepted.</p>
+              )}
+            </article>
+          ))}
+        </section>
+      ))}
+    </>
+  );
+}

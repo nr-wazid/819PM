@@ -2812,6 +2812,61 @@ export type TranslationApproveOutcome =
     }
   | { readonly status: "required_missing"; readonly missingRequired: readonly string[] };
 
+export type DocumentChecklistState = "open" | "completed" | "cancelled";
+export type DocumentRequirementState =
+  "requested" | "quarantined" | "ready_for_review" | "accepted" | "needs_changes";
+export type DocumentVersionState =
+  "quarantined" | "ready_for_review" | "accepted" | "needs_changes";
+export interface DocumentChecklistRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly ownerUserId: string;
+  readonly dueAt: number | null;
+  readonly state: DocumentChecklistState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface DocumentRequirementItemRecord {
+  readonly id: string;
+  readonly checklistId: string;
+  readonly label: string;
+  readonly required: boolean;
+  readonly allowedTypes: readonly string[];
+  readonly state: DocumentRequirementState;
+  readonly position: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface DocumentVersionRecord {
+  readonly id: string;
+  readonly itemId: string;
+  readonly number: number;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly size: number;
+  readonly blobKey: string;
+  readonly digest: string;
+  readonly state: DocumentVersionState;
+  readonly reviewReason: string | null;
+  readonly reviewedByUserId: string | null;
+  readonly reviewedAt: number | null;
+  readonly uploadedBy: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface DocumentFileGrantRecord {
+  readonly id: string;
+  readonly versionId: string;
+  readonly subject: string;
+  readonly expiresAt: number;
+  readonly revokedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5146,6 +5201,84 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<ExperimentConversionRecord>;
     listConversions(experimentId: string): Promise<readonly ExperimentConversionRecord[]>;
+  };
+  readonly documents: {
+    listChecklists(filter?: {
+      contactId?: string;
+      ownerUserId?: string;
+    }): Promise<readonly DocumentChecklistRecord[]>;
+    getChecklist(id: string): Promise<DocumentChecklistRecord | null>;
+    getChecklistForUpdate(id: string): Promise<DocumentChecklistRecord | null>;
+    createChecklist(input: {
+      id?: string;
+      contactId: string;
+      ownerUserId: string;
+      dueAt: number | null;
+      state?: DocumentChecklistState;
+      at: number;
+    }): Promise<DocumentChecklistRecord>;
+    updateChecklistState(input: {
+      id: string;
+      state: DocumentChecklistState;
+      at: number;
+    }): Promise<DocumentChecklistRecord | null>;
+    listItems(checklistId: string): Promise<readonly DocumentRequirementItemRecord[]>;
+    getItem(id: string): Promise<DocumentRequirementItemRecord | null>;
+    getItemForUpdate(id: string): Promise<DocumentRequirementItemRecord | null>;
+    createItem(input: {
+      id?: string;
+      checklistId: string;
+      label: string;
+      required: boolean;
+      allowedTypes: readonly string[];
+      position: number;
+      at: number;
+    }): Promise<DocumentRequirementItemRecord>;
+    updateItemState(input: {
+      id: string;
+      state: DocumentRequirementState;
+      at: number;
+    }): Promise<DocumentRequirementItemRecord | null>;
+    listVersions(itemId: string): Promise<readonly DocumentVersionRecord[]>;
+    getVersion(id: string): Promise<DocumentVersionRecord | null>;
+    getVersionForUpdate(id: string): Promise<DocumentVersionRecord | null>;
+    createVersion(input: {
+      id?: string;
+      itemId: string;
+      number: number;
+      filename: string;
+      contentType: string;
+      size: number;
+      blobKey: string;
+      digest: string;
+      state: DocumentVersionState;
+      uploadedBy: string;
+      at: number;
+    }): Promise<DocumentVersionRecord>;
+    updateVersionState(input: {
+      id: string;
+      state: DocumentVersionState;
+      reviewReason?: string | null;
+      reviewedByUserId?: string | null;
+      reviewedAt?: number | null;
+      at: number;
+    }): Promise<DocumentVersionRecord | null>;
+    listGrantsForVersion(versionId: string): Promise<readonly DocumentFileGrantRecord[]>;
+    listGrantsForChecklist(checklistId: string): Promise<readonly DocumentFileGrantRecord[]>;
+    getGrant(id: string): Promise<DocumentFileGrantRecord | null>;
+    getGrantForUpdate(id: string): Promise<DocumentFileGrantRecord | null>;
+    createGrant(input: {
+      id?: string;
+      versionId: string;
+      subject: string;
+      expiresAt: number;
+      at: number;
+    }): Promise<DocumentFileGrantRecord>;
+    revokeGrant(input: {
+      id: string;
+      revokedAt: number;
+      at: number;
+    }): Promise<DocumentFileGrantRecord | null>;
   };
   readonly backup: {
     createBackup(input: {

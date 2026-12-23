@@ -78,9 +78,9 @@ export default function HomePage() {
         </li>
         <li>
           <a href="/admin/crm">CRM contacts</a> · <a href="/admin/tasks">Tasks</a> ·{" "}
-          <a href="/admin/bookings">Bookings</a> · <a href="/admin/queue">Queue</a> ·{" "}
-          <a href="/admin/portal">Portal links</a> · <a href="/portal">Customer portal</a> ·{" "}
-          <a href="/admin/forms">Forms</a> ·{" "}
+          <a href="/admin/documents">Documents</a> · <a href="/admin/bookings">Bookings</a> ·{" "}
+          <a href="/admin/queue">Queue</a> · <a href="/admin/portal">Portal links</a> ·{" "}
+          <a href="/portal">Customer portal</a> · <a href="/admin/forms">Forms</a> ·{" "}
           <a href="/admin/interactive">Interactive questionnaires</a> ·{" "}
           <a href="/admin/resources">Resources and roster</a>
         </li>

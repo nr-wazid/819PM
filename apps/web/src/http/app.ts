@@ -707,6 +707,7 @@ import {
   storageForRuntimeConfig,
   TRACE_HEADER,
 } from "./core";
+import { registerDocumentRoutes } from "./routes/documents";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerTaskRoutes } from "./routes/tasks";
 
@@ -41613,6 +41614,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
 
   registerTaskRoutes(app, deps);
   registerPortalRoutes(app, deps);
+  registerDocumentRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(
