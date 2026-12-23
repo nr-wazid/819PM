@@ -30,6 +30,7 @@ import { createLocalizationOperations } from "./localization-ops";
 import { createMediaOperations } from "./media-ops";
 import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
+import { createNavigationOperations } from "./navigation-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import { createScheduleOperations } from "./schedule-ops";
@@ -1284,6 +1285,7 @@ export function createUnitOfWorkContext(
     brand: createBrandOperations(dialect, session),
     cms: createCmsOperations(dialect, session),
     studio: createStudioOperations(dialect, session),
+    navigation: createNavigationOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),

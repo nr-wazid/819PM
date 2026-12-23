@@ -213,6 +213,7 @@ export default function AccountPage() {
           <a href="/admin/localization">Localization and translations</a> ·{" "}
           <a href="/admin/media">Media library</a> · <a href="/admin/brand">Brand management</a> ·{" "}
           <a href="/admin/cms">CMS collections</a> · <a href="/admin/studio">Studio designs</a> ·{" "}
+          <a href="/admin/navigation">Navigation menus</a> ·{" "}
           <a href="/admin/security">Security alerts</a>
         </p>
       ) : null}

@@ -50,6 +50,9 @@ export default function HomePage() {
           <a href="/admin/studio">Studio designs</a>
         </li>
         <li>
+          <a href="/admin/navigation">Navigation menus</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
         <li>

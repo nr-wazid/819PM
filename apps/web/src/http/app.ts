@@ -97,6 +97,16 @@ import {
   locationUpdateRequestSchema,
   markNoticeReadRequestSchema,
   markNoticeReadResponseSchema,
+  menuCreateRequestSchema,
+  menuDetailResponseSchema,
+  menuListResponseSchema,
+  menuPublishResponseSchema,
+  menuResponseSchema,
+  menuRevisionCreateRequestSchema,
+  menuRevisionCreateResponseSchema,
+  menuRevisionSchema,
+  menuSchema,
+  menuUnresolvedSchema,
   moduleListResponseSchema,
   moduleTransitionRequestSchema,
   moduleTransitionResponseSchema,
@@ -153,6 +163,7 @@ import {
   variantSchema,
 } from "@sbp/contracts";
 import {
+  adaptMenuTree,
   adaptStudioTree,
   CMS_COLLECTION_PRESETS,
   type CmsFieldDefinition,
@@ -175,6 +186,7 @@ import {
   type ScheduleRule,
   sha256HexBytes,
   validateBusinessHours,
+  validateMenuTree,
   validateStudioTree,
 } from "@sbp/core";
 import {
@@ -197,6 +209,9 @@ import {
   type DesignRevisionRecord,
   type LocaleConfigRecord,
   type LocationRecord,
+  type MenuRecord,
+  type MenuRevisionRecord,
+  type MenuTargetEntityRecord,
   type OutboundSubscriptionRecord,
   type ScheduleRecord,
   type ScopeRecord,
@@ -608,6 +623,50 @@ function designRevisionBody(record: DesignRevisionRecord) {
     issues: record.issues.map(designIssueBody),
     status: record.status,
     releasedAt: record.releasedAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function menuBody(record: MenuRecord) {
+  return menuSchema.parse({
+    id: record.id,
+    key: record.key,
+    locale: record.locale,
+    headRevisionId: record.headRevisionId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function menuUnresolvedBody(item: MenuRevisionRecord["unresolved"][number]) {
+  return menuUnresolvedSchema.parse({
+    nodeId: item.nodeId,
+    code: item.code,
+    targetKind: item.targetKind,
+    targetKey: item.targetKey,
+    message: item.message,
+  });
+}
+
+function menuRevisionBody(record: MenuRevisionRecord, targets: readonly MenuTargetEntityRecord[]) {
+  return menuRevisionSchema.parse({
+    id: record.id,
+    menuId: record.menuId,
+    baseRevisionId: record.baseRevisionId,
+    layout: record.layout,
+    tree: record.tree,
+    unresolved: record.unresolved.map(menuUnresolvedBody),
+    targets: targets.map((target) => ({
+      nodeId: target.nodeId,
+      subject: target.subject,
+      kind: target.kind,
+      destination: target.destination,
+    })),
+    status: record.status,
+    publishedAt: record.publishedAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     revision: record.revision,
@@ -11565,6 +11624,680 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       return c.json(
         designReleaseResponseSchema.parse({
           revision: designRevisionBody(result.revision),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/menus", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = menuCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check menu key and optional locale.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "navigation.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
+        if (!defaultLocale) return { kind: "locale_missing" as const };
+        const localeTag = parsed.data.locale ?? defaultLocale.tag;
+        const localeConfig = locales.find((locale) => locale.tag === localeTag);
+        if (!localeConfig) return { kind: "locale_missing" as const };
+        if (!localeConfig.enabled) return { kind: "locale_disabled" as const };
+        const created = await tx.navigation.getOrCreateMenu({
+          key: parsed.data.key,
+          locale: localeTag,
+          at,
+        });
+        if (created.created) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "menu.created",
+            targetKey: `menu:${created.menu.id}`,
+            outcome: "success",
+            change: {
+              menuId: created.menu.id,
+              key: created.menu.key,
+              locale: created.menu.locale,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, menu: created.menu, created: created.created };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit navigation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        menuResponseSchema.parse({ menu: menuBody(result.menu) }),
+        result.created ? 201 : 200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/menus", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "navigation.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const menus = await tx.navigation.listMenus();
+        return { kind: "ok" as const, menus };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit navigation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(menuListResponseSchema.parse({ menus: result.menus.map(menuBody) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/menus/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const menuId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "navigation.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const menu = await tx.navigation.getMenu(menuId);
+        if (!menu) return { kind: "missing" as const };
+        const records = await tx.navigation.listRevisions(menuId);
+        const revisions = [];
+        for (const record of records) {
+          const targets = await tx.navigation.listTargets(record.id);
+          revisions.push(menuRevisionBody(record, targets));
+        }
+        return { kind: "ok" as const, menu, revisions };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit navigation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody("MENU_NOT_FOUND", "That menu does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const headRevision =
+        result.revisions.find((revision) => revision.id === result.menu.headRevisionId) ?? null;
+      return c.json(
+        menuDetailResponseSchema.parse({
+          menu: menuBody(result.menu),
+          headRevision,
+          revisions: result.revisions,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/menus/:id/revisions", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = menuRevisionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide tree, optional layout and optional base revision.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const adapted = adaptMenuTree(parsed.data.tree);
+    if (!adapted.ok) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", adapted.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const validation = validateMenuTree(adapted.tree);
+    if (!validation.ok) {
+      const first = validation.issues[0];
+      const message = first
+        ? `${first.code} at ${first.path}${first.nodeId ? ` (node ${first.nodeId})` : ""}: ${first.message}`
+        : "Menu tree failed validation.";
+      const { traceId, body } = errorBody("INVALID_REQUEST", message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const menuId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const base = parsed.data.base ?? null;
+      const layout = parsed.data.layout ?? "bar";
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "navigation.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const menu = await tx.navigation.getMenu(menuId);
+        if (!menu) return { kind: "menu_missing" as const };
+        const unresolved: Array<{
+          nodeId: string;
+          code: "missing_target" | "missing_translation";
+          targetKind: "subject" | "collection" | "external";
+          targetKey: string;
+          message: string;
+        }> = [];
+        const targets: Array<{
+          nodeId: string;
+          subject: string;
+          kind: "subject" | "collection" | "external";
+          destination: string | null;
+        }> = [];
+        let itemCount = 0;
+        const walk = async (
+          nodes: readonly (typeof adapted.tree.items)[number][],
+        ): Promise<void> => {
+          for (const node of nodes) {
+            itemCount += 1;
+            const target = node.target;
+            if (target.kind === "external") {
+              targets.push({
+                nodeId: node.id,
+                subject: `external:${target.url}`,
+                kind: "external",
+                destination: target.url,
+              });
+            } else if (target.kind === "subject") {
+              const source = await tx.localization.getSource(target.subject);
+              const path = await tx.localization.getLocalPathForSubject(
+                target.subject,
+                menu.locale,
+              );
+              if (!source) {
+                unresolved.push({
+                  nodeId: node.id,
+                  code: "missing_target",
+                  targetKind: "subject",
+                  targetKey: target.subject,
+                  message: `Subject ${target.subject} is missing for node ${node.id}.`,
+                });
+                targets.push({
+                  nodeId: node.id,
+                  subject: `subject:${target.subject}`,
+                  kind: "subject",
+                  destination: null,
+                });
+              } else if (!path) {
+                unresolved.push({
+                  nodeId: node.id,
+                  code: "missing_translation",
+                  targetKind: "subject",
+                  targetKey: target.subject,
+                  message: `Locale ${menu.locale} has no path for subject ${target.subject} on node ${node.id}.`,
+                });
+                targets.push({
+                  nodeId: node.id,
+                  subject: `subject:${target.subject}`,
+                  kind: "subject",
+                  destination: null,
+                });
+              } else {
+                targets.push({
+                  nodeId: node.id,
+                  subject: `subject:${target.subject}`,
+                  kind: "subject",
+                  destination: path.path,
+                });
+              }
+            } else if (target.kind === "collection") {
+              const loaded = await tx.cms.getCollection(target.collection);
+              const entry = loaded ? await tx.cms.getEntry(target.entryId) : null;
+              const targetKey = `${target.collection}:${target.entryId}`;
+              if (!loaded || !entry || entry.collectionKey !== target.collection) {
+                unresolved.push({
+                  nodeId: node.id,
+                  code: "missing_target",
+                  targetKind: "collection",
+                  targetKey,
+                  message: `Collection target ${targetKey} is missing for node ${node.id}.`,
+                });
+                targets.push({
+                  nodeId: node.id,
+                  subject: `collection:${targetKey}`,
+                  kind: "collection",
+                  destination: null,
+                });
+              } else {
+                const entryRevisions = await tx.cms.listEntryRevisions(entry.id);
+                const hasLocale = entryRevisions.some(
+                  (revision) => revision.locale === menu.locale,
+                );
+                if (!hasLocale) {
+                  unresolved.push({
+                    nodeId: node.id,
+                    code: "missing_translation",
+                    targetKind: "collection",
+                    targetKey,
+                    message: `Locale ${menu.locale} has no entry revision for ${targetKey} on node ${node.id}.`,
+                  });
+                  targets.push({
+                    nodeId: node.id,
+                    subject: `collection:${targetKey}`,
+                    kind: "collection",
+                    destination: null,
+                  });
+                } else {
+                  targets.push({
+                    nodeId: node.id,
+                    subject: `collection:${targetKey}`,
+                    kind: "collection",
+                    destination: `collection:${target.collection}:${entry.id}`,
+                  });
+                }
+              }
+            }
+            await walk(node.children);
+          }
+        };
+        await walk(adapted.tree.items);
+        const outcome = await tx.navigation.createRevision({
+          menuId,
+          baseRevisionId: base,
+          layout,
+          tree: adapted.tree as unknown as Record<string, unknown>,
+          unresolved,
+          targets,
+          at,
+        });
+        if (outcome.status === "menu_missing") return { kind: "menu_missing" as const };
+        if (outcome.status === "conflict") {
+          return {
+            kind: "conflict" as const,
+            currentHeadRevisionId: outcome.currentHeadRevisionId,
+          };
+        }
+        const revision = outcome.revision;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "menu.revised",
+          targetKey: `menu:${menuId}`,
+          outcome: "success",
+          change: {
+            menuId,
+            revisionId: revision.id,
+            baseRevisionId: base,
+            layout,
+            itemCount,
+            unresolvedCount: unresolved.length,
+            status: revision.status,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("menu", menuId);
+        await tx.outbox.append({
+          aggregateType: "menu",
+          aggregateId: menuId,
+          streamSequence,
+          eventType: "menu.revised",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { menuId, revisionId: revision.id },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          revisionId: revision.id,
+          unresolved: revision.unresolved,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit navigation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "menu_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MENU_NOT_FOUND",
+          "That menu does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REVISION_CONFLICT",
+          `Menu head is ${result.currentHeadRevisionId ?? "none"}; reload before saving.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        menuRevisionCreateResponseSchema.parse({
+          revisionId: result.revisionId,
+          unresolved: result.unresolved.map(menuUnresolvedBody),
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/menus/:id/revisions/:revisionId/publish", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const menuId = c.req.param("id");
+      const revisionId = c.req.param("revisionId");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "navigation.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.navigation.getRevision(revisionId);
+        const outcome = await tx.navigation.publishRevision({
+          menuId,
+          revisionId,
+          at,
+        });
+        if (outcome.status === "menu_missing") return { kind: "menu_missing" as const };
+        if (outcome.status === "revision_missing") return { kind: "revision_missing" as const };
+        if (outcome.status === "not_head") {
+          return { kind: "not_head" as const, headRevisionId: outcome.headRevisionId };
+        }
+        if (outcome.status === "unresolved") {
+          return { kind: "unresolved" as const, unresolved: outcome.unresolved };
+        }
+        if (existing?.status !== "published") {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "menu.published",
+            targetKey: `menu:${menuId}`,
+            outcome: "success",
+            change: {
+              menuId,
+              revisionId,
+              unresolvedCount: outcome.revision.unresolved.length,
+              status: outcome.revision.status,
+            },
+            trace: traceId,
+            at,
+          });
+          const streamSequence = await tx.outbox.nextStreamSequence("menu", menuId);
+          await tx.outbox.append({
+            aggregateType: "menu",
+            aggregateId: menuId,
+            streamSequence,
+            eventType: "menu.published",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { menuId, revisionId },
+            availableAt: at,
+          });
+        }
+        const targets = await tx.navigation.listTargets(revisionId);
+        return { kind: "ok" as const, revision: outcome.revision, targets };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit navigation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "menu_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MENU_NOT_FOUND",
+          "That menu does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "revision_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REVISION_NOT_FOUND",
+          "That menu revision does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_head") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REVISION_CONFLICT",
+          `Only the current head revision can be published; head is ${result.headRevisionId ?? "none"}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "unresolved") {
+        const details = result.unresolved
+          .map((entry) => `node ${entry.nodeId} (${entry.code}: ${entry.message})`)
+          .join("; ");
+        const { traceId: errorTrace, body } = errorBody(
+          "MENU_UNRESOLVED_TARGETS",
+          `Menu release blocked by unresolved targets: ${details}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        menuPublishResponseSchema.parse({
+          revision: menuRevisionBody(result.revision, result.targets),
         }),
         200,
       );

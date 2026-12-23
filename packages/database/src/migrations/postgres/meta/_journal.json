@@ -148,6 +148,13 @@
       "when": 1797990150362,
       "tag": "0020_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797990665710,
+      "tag": "0021_navigation",
+      "breakpoints": true
     }
   ]
 }

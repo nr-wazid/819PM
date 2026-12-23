@@ -603,6 +603,61 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface MenuRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly locale: string;
+  readonly headRevisionId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface MenuRevisionRecord {
+  readonly id: string;
+  readonly menuId: string;
+  readonly baseRevisionId: string | null;
+  readonly layout: "bar" | "dropdown" | "mega" | "drawer";
+  readonly tree: Record<string, unknown>;
+  readonly unresolved: readonly {
+    readonly nodeId: string;
+    readonly code: "missing_target" | "missing_translation";
+    readonly targetKind: "subject" | "collection" | "external";
+    readonly targetKey: string;
+    readonly message: string;
+  }[];
+  readonly status: "draft" | "published" | "superseded";
+  readonly publishedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface MenuTargetEntityRecord {
+  readonly id: string;
+  readonly revisionId: string;
+  readonly nodeId: string;
+  readonly subject: string;
+  readonly kind: "subject" | "collection" | "external";
+  readonly destination: string | null;
+  readonly createdAt: number;
+}
+
+export type MenuRevisionCreateOutcome =
+  | { readonly status: "ok"; readonly revision: MenuRevisionRecord }
+  | { readonly status: "menu_missing" }
+  | { readonly status: "conflict"; readonly currentHeadRevisionId: string | null };
+
+export type MenuPublishOutcome =
+  | { readonly status: "ok"; readonly revision: MenuRevisionRecord }
+  | { readonly status: "menu_missing" }
+  | { readonly status: "revision_missing" }
+  | { readonly status: "not_head"; readonly headRevisionId: string | null }
+  | {
+      readonly status: "unresolved";
+      readonly unresolved: readonly MenuRevisionRecord["unresolved"][number][];
+    };
+
 export interface DesignRecord {
   readonly id: string;
   readonly pageKey: string;
@@ -1218,6 +1273,37 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly navigation: {
+    getOrCreateMenu(input: {
+      key: string;
+      locale: string;
+      at: number;
+    }): Promise<{ readonly menu: MenuRecord; readonly created: boolean }>;
+    getMenu(id: string): Promise<MenuRecord | null>;
+    listMenus(): Promise<readonly MenuRecord[]>;
+    getRevision(id: string): Promise<MenuRevisionRecord | null>;
+    listRevisions(menuId: string): Promise<readonly MenuRevisionRecord[]>;
+    listTargets(revisionId: string): Promise<readonly MenuTargetEntityRecord[]>;
+    createRevision(input: {
+      menuId: string;
+      baseRevisionId: string | null;
+      layout: "bar" | "dropdown" | "mega" | "drawer";
+      tree: Record<string, unknown>;
+      unresolved: readonly MenuRevisionRecord["unresolved"][number][];
+      targets: readonly {
+        readonly nodeId: string;
+        readonly subject: string;
+        readonly kind: "subject" | "collection" | "external";
+        readonly destination: string | null;
+      }[];
+      at: number;
+    }): Promise<MenuRevisionCreateOutcome>;
+    publishRevision(input: {
+      menuId: string;
+      revisionId: string;
+      at: number;
+    }): Promise<MenuPublishOutcome>;
   };
   readonly studio: {
     getOrCreateDesign(input: {

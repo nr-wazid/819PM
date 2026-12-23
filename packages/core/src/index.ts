@@ -85,6 +85,22 @@ export {
   sha256HexBytes,
 } from "./media";
 export {
+  adaptMenuTree,
+  flattenMenuTree,
+  type MenuAdaptResult,
+  type MenuFlatNode,
+  type MenuNode,
+  type MenuTarget,
+  type MenuTree,
+  type MenuValidationIssue,
+  type MenuValidationResult,
+  moveMenuItem,
+  NAVIGATION_LAYOUTS,
+  NAVIGATION_MAX_DEPTH,
+  type NavigationLayout,
+  validateMenuTree,
+} from "./navigation";
+export {
   createObjectStorage,
   type ObjectStorage,
   type ObjectStorageConfig,

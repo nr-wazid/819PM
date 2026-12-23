@@ -88,6 +88,8 @@ export const apiErrorCodeSchema = z.enum([
   "DESIGN_NOT_FOUND",
   "REVISION_CONFLICT",
   "DESIGN_ISSUES_BLOCK_RELEASE",
+  "MENU_NOT_FOUND",
+  "MENU_UNRESOLVED_TARGETS",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -2157,3 +2159,111 @@ export type DesignRevisionCreateResponse = z.infer<typeof designRevisionCreateRe
 
 export const designReleaseResponseSchema = z.object({ revision: designRevisionSchema }).strict();
 export type DesignReleaseResponse = z.infer<typeof designReleaseResponseSchema>;
+
+export const navigationLayoutSchema = z.enum(["bar", "dropdown", "mega", "drawer"]);
+export type NavigationLayout = z.infer<typeof navigationLayoutSchema>;
+
+export const menuCreateRequestSchema = z
+  .object({
+    key: z
+      .string()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9_-]*$/),
+    locale: localeTagSchema.optional(),
+  })
+  .strict();
+export type MenuCreateRequest = z.infer<typeof menuCreateRequestSchema>;
+
+export const menuSchema = z
+  .object({
+    id: z.string().min(1),
+    key: z.string().min(1),
+    locale: localeTagSchema,
+    headRevisionId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Menu = z.infer<typeof menuSchema>;
+
+export const menuResponseSchema = z.object({ menu: menuSchema }).strict();
+export type MenuResponse = z.infer<typeof menuResponseSchema>;
+
+export const menuListResponseSchema = z.object({ menus: z.array(menuSchema) }).strict();
+export type MenuListResponse = z.infer<typeof menuListResponseSchema>;
+
+export const menuUnresolvedSchema = z
+  .object({
+    nodeId: z.string().min(1),
+    code: z.enum(["missing_target", "missing_translation"]),
+    targetKind: z.enum(["subject", "collection", "external"]),
+    targetKey: z.string().min(1),
+    message: z.string().min(1),
+  })
+  .strict();
+export type MenuUnresolved = z.infer<typeof menuUnresolvedSchema>;
+
+export const menuTargetSchema = z
+  .object({
+    nodeId: z.string().min(1),
+    subject: z.string().min(1),
+    kind: z.enum(["subject", "collection", "external"]),
+    destination: z.string().min(1).nullable(),
+  })
+  .strict();
+export type MenuTargetRecordContract = z.infer<typeof menuTargetSchema>;
+
+export const menuTreeSchema = z
+  .object({
+    items: z.array(z.record(z.string(), z.unknown())),
+  })
+  .strict();
+
+export const menuRevisionSchema = z
+  .object({
+    id: z.string().min(1),
+    menuId: z.string().min(1),
+    baseRevisionId: z.string().min(1).nullable(),
+    layout: navigationLayoutSchema,
+    tree: menuTreeSchema,
+    unresolved: z.array(menuUnresolvedSchema),
+    targets: z.array(menuTargetSchema),
+    status: z.enum(["draft", "published", "superseded"]),
+    publishedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type MenuRevision = z.infer<typeof menuRevisionSchema>;
+
+export const menuDetailResponseSchema = z
+  .object({
+    menu: menuSchema,
+    headRevision: menuRevisionSchema.nullable(),
+    revisions: z.array(menuRevisionSchema),
+  })
+  .strict();
+export type MenuDetailResponse = z.infer<typeof menuDetailResponseSchema>;
+
+export const menuRevisionCreateRequestSchema = z
+  .object({
+    base: z.string().min(1).nullable().optional(),
+    tree: z.unknown(),
+    layout: navigationLayoutSchema.optional(),
+  })
+  .strict();
+export type MenuRevisionCreateRequest = z.infer<typeof menuRevisionCreateRequestSchema>;
+
+export const menuRevisionCreateResponseSchema = z
+  .object({
+    revisionId: z.string().min(1),
+    unresolved: z.array(menuUnresolvedSchema),
+  })
+  .strict();
+export type MenuRevisionCreateResponse = z.infer<typeof menuRevisionCreateResponseSchema>;
+
+export const menuPublishResponseSchema = z.object({ revision: menuRevisionSchema }).strict();
+export type MenuPublishResponse = z.infer<typeof menuPublishResponseSchema>;

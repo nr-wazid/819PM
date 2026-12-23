@@ -977,6 +977,67 @@ export const assetUsage = sqliteTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const menu = sqliteTable(
+  "menu",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull(),
+    locale: text("locale").notNull(),
+    headRevisionId: text("head_revision_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("menu_key_locale_uq").on(table.key, table.locale),
+    check("menu_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const menuRevision = sqliteTable(
+  "menu_revision",
+  {
+    id: text("id").primaryKey(),
+    menuId: text("menu_id")
+      .notNull()
+      .references(() => menu.id, { onDelete: "cascade" }),
+    baseRevisionId: text("base_revision_id"),
+    layout: text("layout").$type<"bar" | "dropdown" | "mega" | "drawer">().notNull(),
+    tree: text("tree", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    unresolved: text("unresolved", { mode: "json" }).$type<unknown[]>().notNull(),
+    status: text("status").$type<"draft" | "published" | "superseded">().notNull(),
+    publishedAt: integer("published_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("menu_revision_menu_idx").on(table.menuId),
+    check("menu_revision_layout_check", sql.raw("layout in ('bar', 'dropdown', 'mega', 'drawer')")),
+    check("menu_revision_status_check", sql.raw("status in ('draft', 'published', 'superseded')")),
+    check("menu_revision_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const menuTarget = sqliteTable(
+  "menu_target",
+  {
+    id: text("id").primaryKey(),
+    revisionId: text("revision_id")
+      .notNull()
+      .references(() => menuRevision.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    subject: text("subject").notNull(),
+    kind: text("kind").$type<"subject" | "collection" | "external">().notNull(),
+    destination: text("destination"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("menu_target_revision_node_uq").on(table.revisionId, table.nodeId),
+    check("menu_target_kind_check", sql.raw("kind in ('subject', 'collection', 'external')")),
+  ],
+);
+
 export const design = sqliteTable(
   "design",
   {
@@ -1417,6 +1478,9 @@ export const sqliteSchema = {
   design,
   designRevision,
   designBinding,
+  menu,
+  menuRevision,
+  menuTarget,
   brandRevision,
   fontFace,
   icon,
