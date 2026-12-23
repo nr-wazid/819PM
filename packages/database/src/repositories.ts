@@ -29,6 +29,7 @@ import { createCatalogOperations } from "./catalog-ops";
 import { createCmsOperations } from "./cms-ops";
 import { createCrmOperations } from "./crm-ops";
 import { createDeveloperOperations } from "./developer-ops";
+import { createFormOperations } from "./form-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
 import { createLinkOperations } from "./links-ops";
@@ -1427,6 +1428,7 @@ export function createUnitOfWorkContext(
     schedules: createScheduleOperations(dialect, session),
     telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
+    forms: createFormOperations(dialect, session),
     resources: createResourceOperations(dialect, session),
     tasks: createTaskOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),

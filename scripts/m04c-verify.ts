@@ -919,9 +919,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 55, "schema level 55 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 56, "schema level 56 not recorded");
     pass(
-      `M04.C ${dialect}: asset_usage 5+5 rows, V1/V2 variant counts 3/2, media.ready audit/outbox streams and redaction plus schema 55 verified`,
+      `M04.C ${dialect}: asset_usage 5+5 rows, V1/V2 variant counts 3/2, media.ready audit/outbox streams and redaction plus schema 56 verified`,
     );
 
     // Restart persistence then reactivate release2.

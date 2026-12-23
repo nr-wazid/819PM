@@ -228,6 +228,16 @@ export const apiErrorCodeSchema = z.enum([
   "RESOURCE_OFFERING_NOT_FOUND",
   "RESOURCE_ROSTER_INVALID",
   "RESOURCE_USER_CONFLICT",
+  "FORM_NOT_FOUND",
+  "FORM_VERSION_NOT_FOUND",
+  "FORM_VERSION_NOT_PUBLISHED",
+  "FORM_KEY_CONFLICT",
+  "FORM_VERSION_CONFLICT",
+  "FORM_INVALID_VALUES",
+  "FORM_IDEMPOTENCY_CONFLICT",
+  "FORM_RATE_LIMITED",
+  "FORM_ACTION_NOT_FOUND",
+  "FORM_ACTION_NOT_RETRYABLE",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -7011,6 +7021,267 @@ export const privacyRetentionRunResponseSchema = z
 export type PrivacyRetentionRunResponse = z.infer<typeof privacyRetentionRunResponseSchema>;
 
 // M45.B portable website/component bundles
+export const formFieldTypeSchema = z.enum([
+  "short_text",
+  "long_text",
+  "email",
+  "phone",
+  "select",
+  "checkbox",
+]);
+export type FormFieldType = z.infer<typeof formFieldTypeSchema>;
+
+export const formOptionSchema = z
+  .object({
+    value: z.string().trim().min(1).max(120),
+    label: z.string().trim().min(1).max(160),
+  })
+  .strict();
+export type FormOption = z.infer<typeof formOptionSchema>;
+
+export const formFieldSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    label: z.string().trim().min(1).max(160),
+    type: formFieldTypeSchema,
+    required: z.boolean().optional(),
+    options: z.array(formOptionSchema).max(50).optional(),
+    placeholder: z.string().trim().max(120).optional(),
+    helpText: z.string().trim().max(300).optional(),
+    stepId: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export type FormField = z.infer<typeof formFieldSchema>;
+
+export const formStepSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    title: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type FormStep = z.infer<typeof formStepSchema>;
+
+export const formConditionSchema = z
+  .object({
+    fieldId: z.string().trim().min(1).max(80),
+    operator: z.enum(["equals", "not_equals", "is_answered", "not_answered", "includes"]),
+    value: z.string().max(500).optional(),
+  })
+  .strict();
+export type FormCondition = z.infer<typeof formConditionSchema>;
+
+export const formActionKindSchema = z.enum(["contact_intake", "consent_record", "notification"]);
+export type FormActionKind = z.infer<typeof formActionKindSchema>;
+
+export const formActionSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+    kind: formActionKindSchema,
+    config: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type FormAction = z.infer<typeof formActionSchema>;
+
+export const formKeySchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(64)
+  .regex(/^[a-z][a-z0-9_-]*$/);
+
+export const formDefinitionSchema = z
+  .object({
+    fields: z.array(formFieldSchema).min(1).max(100),
+    steps: z.array(formStepSchema).min(1).max(20),
+    conditions: z.record(z.string(), formConditionSchema).optional(),
+    actions: z.array(formActionSchema).max(20).optional(),
+  })
+  .strict();
+export type FormDefinitionInput = z.infer<typeof formDefinitionSchema>;
+
+export const formCreateRequestSchema = z
+  .object({
+    key: formKeySchema,
+    fields: z.array(formFieldSchema).min(1).max(100),
+    steps: z.array(formStepSchema).min(1).max(20),
+    conditions: z.record(z.string(), formConditionSchema).optional(),
+    actions: z.array(formActionSchema).max(20).optional(),
+  })
+  .strict();
+export type FormCreateRequest = z.infer<typeof formCreateRequestSchema>;
+
+export const formVersionCreateRequestSchema = z
+  .object({
+    fields: z.array(formFieldSchema).min(1).max(100),
+    steps: z.array(formStepSchema).min(1).max(20),
+    conditions: z.record(z.string(), formConditionSchema).optional(),
+    actions: z.array(formActionSchema).max(20).optional(),
+  })
+  .strict();
+export type FormVersionCreateRequest = z.infer<typeof formVersionCreateRequestSchema>;
+
+export const formSchema = z
+  .object({
+    id: z.string().min(1),
+    key: formKeySchema,
+    liveVersionId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Form = z.infer<typeof formSchema>;
+
+export const formVersionSchema = z
+  .object({
+    id: z.string().min(1),
+    formId: z.string().min(1),
+    number: z.number().int().positive(),
+    fields: z.array(formFieldSchema),
+    steps: z.array(formStepSchema),
+    conditions: z.record(z.string(), formConditionSchema),
+    actions: z.array(formActionSchema),
+    createdAt: z.number().int().nonnegative(),
+    publishedAt: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type FormVersion = z.infer<typeof formVersionSchema>;
+
+export const formResponseSchema = z.object({ form: formSchema }).strict();
+export const formListResponseSchema = z.object({ forms: z.array(formSchema) }).strict();
+export const formDetailResponseSchema = z
+  .object({ form: formSchema, versions: z.array(formVersionSchema) })
+  .strict();
+export const formCreateResponseSchema = z
+  .object({ form: formSchema, version: formVersionSchema })
+  .strict();
+export const formVersionResponseSchema = z.object({ version: formVersionSchema }).strict();
+export const formPublishResponseSchema = z
+  .object({ form: formSchema, version: formVersionSchema })
+  .strict();
+
+export const publicFormSchema = z
+  .object({
+    key: formKeySchema,
+    versionId: z.string().min(1),
+    versionNumber: z.number().int().positive(),
+    fields: z.array(formFieldSchema),
+    steps: z.array(formStepSchema),
+    conditions: z.record(z.string(), formConditionSchema),
+  })
+  .strict();
+export const publicFormResponseSchema = z.object({ form: publicFormSchema }).strict();
+
+export const formAnswerValueSchema = z.union([
+  z.string().max(4000),
+  z.number(),
+  z.boolean(),
+  z.array(z.string().max(500)).max(50),
+  z.null(),
+]);
+export const formConsentChoiceSchema = z
+  .object({
+    purpose: z.string().trim().min(1).max(80),
+    channel: z.string().trim().min(1).max(40),
+    granted: z.boolean(),
+  })
+  .strict();
+export const formSourceSchema = z
+  .object({
+    pageUrl: z.string().trim().max(500).optional(),
+    referrer: z.string().trim().max(500).optional(),
+    locale: z.string().trim().max(35).optional(),
+    submissionKey: z.string().trim().min(8).max(120).optional(),
+    trap: z.string().max(200).optional(),
+  })
+  .strict();
+export const formSubmissionRequestSchema = z
+  .object({
+    versionId: z.string().min(1).max(120),
+    answers: z.record(z.string(), formAnswerValueSchema),
+    consents: z.array(formConsentChoiceSchema).max(20).optional(),
+    source: formSourceSchema.optional(),
+  })
+  .strict();
+export type FormSubmissionRequest = z.infer<typeof formSubmissionRequestSchema>;
+
+export const formSubmissionReceiptSchema = z
+  .object({
+    submissionId: z.string().min(1).nullable(),
+    status: z.enum(["received", "duplicate", "ignored"]),
+    versionId: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const formSubmissionSchema = z
+  .object({
+    id: z.string().min(1),
+    formId: z.string().min(1),
+    versionId: z.string().min(1),
+    subjectKey: z.string().min(1),
+    answers: z.record(z.string(), z.unknown()),
+    attribution: z.record(z.string(), z.unknown()),
+    identityStatus: z.string().min(1),
+    contactId: z.string().min(1).nullable(),
+    reviewId: z.string().min(1).nullable(),
+    activityId: z.string().min(1).nullable(),
+    status: z.enum(["received", "processed", "failed"]),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type FormSubmission = z.infer<typeof formSubmissionSchema>;
+
+export const formSubmissionActionSchema = z
+  .object({
+    id: z.string().min(1),
+    submissionId: z.string().min(1),
+    actionKey: z.string().min(1),
+    actionKind: formActionKindSchema,
+    outcome: z.enum(["completed", "queued", "failed", "skipped"]),
+    detail: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export const formSubmissionListResponseSchema = z
+  .object({ submissions: z.array(formSubmissionSchema) })
+  .strict();
+export const formSubmissionDetailResponseSchema = z
+  .object({
+    submission: formSubmissionSchema,
+    actions: z.array(formSubmissionActionSchema),
+  })
+  .strict();
+export const formSubmissionActionResponseSchema = z
+  .object({ action: formSubmissionActionSchema })
+  .strict();
+
 export const resourceKindSchema = z.enum(["staff", "room", "chair", "equipment"]);
 export type ResourceKind = z.infer<typeof resourceKindSchema>;
 

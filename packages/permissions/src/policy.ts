@@ -39,6 +39,8 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "crm.manage",
   "tasks.assign",
   "resources.schedule",
+  "forms.manage",
+  "forms.submit",
   "links.manage",
   "backup.operate",
 ] as const;
@@ -98,6 +100,8 @@ export const DELEGABLE_ABILITIES = [
   "crm.manage",
   "tasks.assign",
   "resources.schedule",
+  "forms.manage",
+  "forms.submit",
   "links.manage",
   "backup.operate",
   "crm.private.read",
@@ -472,6 +476,7 @@ export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.fr
   "job.exhausted": "jobs.operate",
   "task.reminder": "tasks.assign",
   "task.escalation": "tasks.assign",
+  "form.submission": "forms.manage",
 });
 
 export const NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;

@@ -62,6 +62,20 @@ import {
   bundleExportResponseSchema,
   bundleImportRequestSchema,
   bundleImportResponseSchema,
+  formCreateRequestSchema,
+  formCreateResponseSchema,
+  formDetailResponseSchema,
+  formListResponseSchema,
+  formPublishResponseSchema,
+  formResponseSchema,
+  formSubmissionActionResponseSchema,
+  formSubmissionDetailResponseSchema,
+  formSubmissionListResponseSchema,
+  formSubmissionReceiptSchema,
+  formSubmissionRequestSchema,
+  formVersionCreateRequestSchema,
+  formVersionResponseSchema,
+  publicFormResponseSchema,
   offeringRequirementSchema,
   offeringRequirementsReplaceRequestSchema,
   offeringRequirementsResponseSchema,
@@ -612,6 +626,16 @@ import {
   validateDateRange,
 } from "../resources";
 import {
+  executeFormActions,
+  formRequestHash,
+  formSubmissionToContract,
+  FormSubmissionError,
+  formToContract,
+  formVersionToContract,
+  submitForm,
+  validateFormPayload,
+} from "../forms";
+import {
   actorCanAccessTaskTarget,
   assigneeCanReceiveTask,
   canUseTasks,
@@ -760,7 +784,7 @@ function errorBody(code: string, message: string, retryable: boolean) {
 
 function sendError(
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 500,
+  status: 400 | 401 | 403 | 404 | 409 | 429 | 500,
   code: string,
   message: string,
 ) {
@@ -34890,6 +34914,701 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+
+  app.post("/forms", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = formCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check the form key, fields, steps, conditions and actions.");
+    }
+    const validated = validateFormPayload({
+      fields: parsed.data.fields as unknown as Record<string, unknown>[],
+      steps: parsed.data.steps as unknown as Record<string, unknown>[],
+      conditions: parsed.data.conditions as Record<string, unknown> | undefined,
+      actions: parsed.data.actions as unknown as Record<string, unknown>[] | undefined,
+    });
+    if ("errors" in validated) {
+      return sendError(c, 400, "INVALID_REQUEST", validated.errors.join("; "));
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const outcome = await tx.forms.createForm({
+          key: parsed.data.key,
+          fields: validated.definition.fields as unknown as Record<string, unknown>[],
+          steps: validated.definition.steps as unknown as Record<string, unknown>[],
+          conditions: validated.definition.conditions as unknown as Record<string, unknown>,
+          actions: validated.definition.actions as unknown as Record<string, unknown>[],
+          at,
+        });
+        if (outcome.status === "key_conflict") return { kind: "conflict" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "form.created",
+          targetKey: `form:${outcome.form.id}`,
+          outcome: "success",
+          change: {
+            formId: outcome.form.id,
+            formKey: outcome.form.key,
+            versionId: outcome.version.id,
+            number: outcome.version.number,
+            fieldCount: outcome.version.fields.length,
+            stepCount: outcome.version.steps.length,
+            conditionCount: Object.keys(outcome.version.conditions).length,
+            actionCount: outcome.version.actions.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, form: outcome.form, version: outcome.version };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "conflict") return sendError(c, 409, "FORM_KEY_CONFLICT", "A form with that key already exists.");
+      return c.json(
+        formCreateResponseSchema.parse({
+          form: formToContract(result.form),
+          version: formVersionToContract(result.version),
+        }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/forms", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return null;
+        }
+        return (await tx.forms.listForms()).map(formToContract);
+      });
+      if (!result) return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      return c.json(formListResponseSchema.parse({ forms: result }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/forms/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const form = await tx.forms.getForm(c.req.param("id"));
+        if (!form) return { kind: "missing" as const };
+        const versions = await tx.forms.listFormVersions(form.id);
+        return { kind: "ok" as const, form, versions };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      return c.json(
+        formDetailResponseSchema.parse({
+          form: formToContract(result.form),
+          versions: result.versions.map(formVersionToContract),
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/forms/:id/versions", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = formVersionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check the form version fields, steps, conditions and actions.");
+    }
+    const validated = validateFormPayload({
+      fields: parsed.data.fields as unknown as Record<string, unknown>[],
+      steps: parsed.data.steps as unknown as Record<string, unknown>[],
+      conditions: parsed.data.conditions as Record<string, unknown> | undefined,
+      actions: parsed.data.actions as unknown as Record<string, unknown>[] | undefined,
+    });
+    if ("errors" in validated) {
+      return sendError(c, 400, "INVALID_REQUEST", validated.errors.join("; "));
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const outcome = await tx.forms.createFormVersion({
+          formId: c.req.param("id"),
+          fields: validated.definition.fields as unknown as Record<string, unknown>[],
+          steps: validated.definition.steps as unknown as Record<string, unknown>[],
+          conditions: validated.definition.conditions as unknown as Record<string, unknown>,
+          actions: validated.definition.actions as unknown as Record<string, unknown>[],
+          at,
+        });
+        if (outcome.status === "not_found") return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "form.version_created",
+          targetKey: `form:${outcome.form.id}`,
+          outcome: "success",
+          change: {
+            formId: outcome.form.id,
+            versionId: outcome.version.id,
+            number: outcome.version.number,
+            fieldCount: outcome.version.fields.length,
+            stepCount: outcome.version.steps.length,
+            conditionCount: Object.keys(outcome.version.conditions).length,
+            actionCount: outcome.version.actions.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, version: outcome.version };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      return c.json(
+        formVersionResponseSchema.parse({ version: formVersionToContract(result.version) }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/forms/:id/versions/:versionId/publish", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const outcome = await tx.forms.publishFormVersion({
+          formId: c.req.param("id"),
+          versionId: c.req.param("versionId"),
+          at,
+        });
+        if (outcome.status === "form_not_found") return { kind: "form_missing" as const };
+        if (outcome.status === "version_not_found") return { kind: "version_missing" as const };
+        if (outcome.status === "version_mismatch") return { kind: "version_mismatch" as const };
+        if (outcome.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "form.version_published",
+            targetKey: `form:${outcome.form.id}`,
+            outcome: "success",
+            change: {
+              formId: outcome.form.id,
+              versionId: outcome.version.id,
+              number: outcome.version.number,
+              revision: outcome.form.revision,
+            },
+            trace: traceId,
+            at,
+          });
+          const streamSequence = await tx.outbox.nextStreamSequence("form", outcome.form.id);
+          await tx.outbox.append({
+            aggregateType: "form",
+            aggregateId: outcome.form.id,
+            streamSequence,
+            eventType: "form.published",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: {
+              formId: outcome.form.id,
+              versionId: outcome.version.id,
+              number: outcome.version.number,
+            },
+            availableAt: at,
+          });
+        }
+        return { kind: "ok" as const, form: outcome.form, version: outcome.version };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "form_missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      if (result.kind === "version_missing") return sendError(c, 404, "FORM_VERSION_NOT_FOUND", "That form version does not exist.");
+      if (result.kind === "version_mismatch") return sendError(c, 400, "INVALID_REQUEST", "That version belongs to another form.");
+      return c.json(
+        formPublishResponseSchema.parse({
+          form: formToContract(result.form),
+          version: formVersionToContract(result.version),
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/public/forms/:key", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const form = await tx.forms.getFormByKey(c.req.param("key"));
+        if (!form) return { kind: "form_missing" as const };
+        const version = form.liveVersionId
+          ? await tx.forms.getFormVersion(form.liveVersionId)
+          : null;
+        if (!version) return { kind: "version_missing" as const };
+        return { kind: "ok" as const, form, version };
+      });
+      if (result.kind === "form_missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      if (result.kind === "version_missing") {
+        return sendError(c, 404, "FORM_VERSION_NOT_PUBLISHED", "That form has no published version.");
+      }
+      const version = formVersionToContract(result.version);
+      return c.json(
+        publicFormResponseSchema.parse({
+          form: {
+            key: result.form.key,
+            versionId: version.id,
+            versionNumber: version.number,
+            fields: version.fields,
+            steps: version.steps,
+            conditions: version.conditions,
+          },
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  const handleFormSubmission = async (c: Context, requireSession: boolean) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = formSubmissionRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check versionId, answers, consents and source.");
+    }
+    const rawKey = c.req.header("idempotency-key") ?? parsed.data.source?.submissionKey;
+    if (rawKey !== undefined && (rawKey.trim().length < 8 || rawKey.trim().length > 120)) {
+      return sendError(c, 400, "INVALID_REQUEST", "Idempotency-Key must be 8-120 characters.");
+    }
+    const idempotencyKey = rawKey?.trim() ?? newId();
+    const traceId = requestTraceId(c);
+    if (parsed.data.source?.trap && parsed.data.source.trap.trim().length > 0) {
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        formSubmissionReceiptSchema.parse({ submissionId: null, status: "ignored", versionId: null }),
+        202,
+      );
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      let sessionUserId: string | null = null;
+      if (requireSession) {
+        const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+        if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+        sessionUserId = session.user.id;
+      }
+      const at = runtime.clock.nowMs();
+      const formKey = c.req.param("key") ?? "";
+      const requestHash = formRequestHash({
+        formKey,
+        versionId: parsed.data.versionId,
+        answers: parsed.data.answers as Record<string, unknown>,
+        consents: parsed.data.consents,
+      });
+      const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+      const rateKey =
+        sessionUserId !== null
+          ? `user:${sessionUserId}`
+          : `ip:${sha256HexBytes(Buffer.from(ip, "utf8")).slice(0, 24)}`;
+      const actorKey = sessionUserId !== null ? `user:${sessionUserId}` : "public:form";
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          if (requireSession && sessionUserId !== null) {
+            const snapshot = await tx.policy.getSnapshot();
+            if (
+              !evaluatePolicy(snapshot, {
+                userId: sessionUserId,
+                ability: "forms.submit",
+                scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+              }).allowed
+            ) {
+              return { forbidden: true as const };
+            }
+          }
+          return {
+            forbidden: false as const,
+            outcome: await submitForm(tx, {
+              formKey,
+              request: {
+                versionId: parsed.data.versionId,
+                answers: parsed.data.answers as Record<
+                  string,
+                  string | number | boolean | string[] | null
+                >,
+                ...(parsed.data.consents ? { consents: parsed.data.consents } : {}),
+                ...(parsed.data.source ? { source: parsed.data.source } : {}),
+              },
+              idempotencyKey,
+              requestHash,
+              rateKey,
+              actorKey,
+              traceId,
+              at,
+            }),
+          };
+        });
+      } catch (error) {
+        if (error instanceof FormSubmissionError) {
+          c.header(TRACE_HEADER, traceId);
+          return c.json(errorBody(error.code, error.message, false).body, error.httpStatus);
+        }
+        throw error;
+      }
+      if (result.forbidden || !("outcome" in result)) {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to submit forms.");
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        formSubmissionReceiptSchema.parse({
+          submissionId: result.outcome.submissionId,
+          status: result.outcome.status,
+          versionId: result.outcome.versionId,
+        }),
+        result.outcome.httpStatus,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  };
+
+  app.post("/public/forms/:key/submissions", async (c) => handleFormSubmission(c, false));
+  app.post("/forms/:key/submissions", async (c) => handleFormSubmission(c, true));
+
+  app.get("/forms/:id/submissions/export.csv", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const form = await tx.forms.getForm(c.req.param("id"));
+        if (!form) return { kind: "missing" as const };
+        return {
+          kind: "ok" as const,
+          form,
+          submissions: await tx.forms.listFormSubmissions({ formId: form.id, limit: 200 }),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      const csvCell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+      const lines = [
+        "submission_id,form_key,version_id,status,identity_status,contact_id,review_id,activity_id,created_at,answers,attribution",
+        ...result.submissions.map((submission) =>
+          [
+            submission.id,
+            result.form.key,
+            submission.versionId,
+            submission.status,
+            submission.identityStatus,
+            submission.contactId ?? "",
+            submission.reviewId ?? "",
+            submission.activityId ?? "",
+            submission.createdAt,
+            JSON.stringify(submission.answers),
+            JSON.stringify(submission.attribution),
+          ]
+            .map(csvCell)
+            .join(","),
+        ),
+      ];
+      return c.body(lines.join("\n"), 200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="${result.form.key}-submissions.csv"`,
+      });
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/forms/:id/submissions/:submissionId", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const form = await tx.forms.getForm(c.req.param("id"));
+        if (!form) return { kind: "form_missing" as const };
+        const submission = await tx.forms.getFormSubmission(c.req.param("submissionId"));
+        if (!submission || submission.formId !== form.id) return { kind: "missing" as const };
+        const actions = await tx.forms.listFormSubmissionActions(submission.id);
+        return { kind: "ok" as const, submission, actions };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "form_missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      if (result.kind === "missing") return sendError(c, 404, "FORM_NOT_FOUND", "That submission does not exist.");
+      return c.json(
+        formSubmissionDetailResponseSchema.parse({
+          submission: formSubmissionToContract(result.submission),
+          actions: result.actions.map((action) => ({
+            id: action.id,
+            submissionId: action.submissionId,
+            actionKey: action.actionKey,
+            actionKind: action.actionKind,
+            outcome: action.outcome,
+            detail: action.detail,
+            createdAt: action.createdAt,
+            updatedAt: action.updatedAt,
+            revision: action.revision,
+          })),
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/forms/:id/submissions", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const statusParam = c.req.query("status");
+    if (
+      statusParam !== undefined &&
+      statusParam !== "received" &&
+      statusParam !== "processed" &&
+      statusParam !== "failed"
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "status must be received, processed or failed.");
+    }
+    const limitParam = c.req.query("limit");
+    const limit = limitParam === undefined ? 50 : Number(limitParam);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+      return sendError(c, 400, "INVALID_REQUEST", "limit must be an integer between 1 and 200.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const form = await tx.forms.getForm(c.req.param("id"));
+        if (!form) return { kind: "missing" as const };
+        const submissions = await tx.forms.listFormSubmissions({
+          formId: form.id,
+          ...(statusParam ? { status: statusParam } : {}),
+          limit,
+        });
+        return { kind: "ok" as const, submissions };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form does not exist.");
+      return c.json(
+        formSubmissionListResponseSchema.parse({
+          submissions: result.submissions.map(formSubmissionToContract),
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/forms/:id/submissions/:submissionId/actions/:actionKey/retry", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "forms.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const form = await tx.forms.getForm(c.req.param("id"));
+        if (!form) return { kind: "missing" as const };
+        const submission = await tx.forms.getFormSubmission(c.req.param("submissionId"));
+        if (!submission || submission.formId !== form.id) return { kind: "missing" as const };
+        const actionKey = c.req.param("actionKey");
+        const action = await tx.forms.getFormSubmissionAction(submission.id, actionKey);
+        if (!action) return { kind: "action_missing" as const };
+        if (action.outcome !== "failed") return { kind: "not_retryable" as const };
+        if (action.actionKind !== "notification") return { kind: "not_retryable" as const };
+        const job = await tx.jobs.enqueue({
+          kind: "notice.event",
+          dedupeKey: `notice.event:form.submission:${submission.id}:retry:${action.revision}`,
+          dueAt: at,
+          payload: {
+            sourceKey: `form.submission:${submission.id}`,
+            kind: "form.submission",
+            target: `/admin/forms?submission=${submission.id}`,
+            severity: "info",
+          },
+          trace: traceId,
+          now: at,
+        });
+        const updated = await tx.forms.updateFormSubmissionAction({
+          submissionId: submission.id,
+          actionKey,
+          outcome: "queued",
+          detail: { ...action.detail, jobId: job.job.id, retriedAt: at },
+          at,
+        });
+        if (!updated) return { kind: "action_missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "form.action_retried",
+          targetKey: `form_submission:${submission.id}`,
+          outcome: "success",
+          change: {
+            submissionId: submission.id,
+            formId: form.id,
+            actionKey,
+            actionKind: action.actionKind,
+            jobId: job.job.id,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, action: updated };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage forms.");
+      if (result.kind === "missing") return sendError(c, 404, "FORM_NOT_FOUND", "That form or submission does not exist.");
+      if (result.kind === "action_missing") return sendError(c, 404, "FORM_ACTION_NOT_FOUND", "That submission action does not exist.");
+      if (result.kind === "not_retryable") return sendError(c, 409, "FORM_ACTION_NOT_RETRYABLE", "Only failed notification actions can be retried.");
+      return c.json(
+        formSubmissionActionResponseSchema.parse({
+          action: {
+            id: result.action.id,
+            submissionId: result.action.submissionId,
+            actionKey: result.action.actionKey,
+            actionKind: result.action.actionKind,
+            outcome: result.action.outcome,
+            detail: result.action.detail,
+            createdAt: result.action.createdAt,
+            updatedAt: result.action.updatedAt,
+            revision: result.action.revision,
+          },
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
 
   app.post("/resources", async (c) => {
     if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");

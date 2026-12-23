@@ -673,6 +673,74 @@ export type ResourceRosterSaveOutcome =
     }
   | { readonly status: "not_found" };
 
+export interface FormRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly liveVersionId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface FormVersionRecord {
+  readonly id: string;
+  readonly formId: string;
+  readonly number: number;
+  readonly fields: readonly Record<string, unknown>[];
+  readonly steps: readonly Record<string, unknown>[];
+  readonly conditions: Record<string, unknown>;
+  readonly actions: readonly Record<string, unknown>[];
+  readonly createdAt: number;
+  readonly publishedAt: number | null;
+}
+export type FormSubmissionStatus = "received" | "processed" | "failed";
+export interface FormSubmissionRecord {
+  readonly id: string;
+  readonly formId: string;
+  readonly versionId: string;
+  readonly idempotencyKey: string;
+  readonly requestHash: string;
+  readonly subjectKey: string;
+  readonly answers: Record<string, unknown>;
+  readonly attribution: Record<string, unknown>;
+  readonly identityStatus: string;
+  readonly contactId: string | null;
+  readonly reviewId: string | null;
+  readonly activityId: string | null;
+  readonly status: FormSubmissionStatus;
+  readonly rateKey: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type FormActionOutcome = "completed" | "queued" | "failed" | "skipped";
+export interface FormSubmissionActionRecord {
+  readonly id: string;
+  readonly submissionId: string;
+  readonly actionKey: string;
+  readonly actionKind: string;
+  readonly outcome: FormActionOutcome;
+  readonly detail: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type FormCreateOutcome =
+  | { readonly status: "ok"; readonly form: FormRecord; readonly version: FormVersionRecord }
+  | { readonly status: "key_conflict" };
+export type FormVersionCreateOutcome =
+  | { readonly status: "ok"; readonly version: FormVersionRecord; readonly form: FormRecord }
+  | { readonly status: "not_found" };
+export type FormPublishOutcome =
+  | {
+      readonly status: "ok";
+      readonly form: FormRecord;
+      readonly version: FormVersionRecord;
+      readonly changed: boolean;
+    }
+  | { readonly status: "form_not_found" }
+  | { readonly status: "version_not_found" }
+  | { readonly status: "version_mismatch" };
+
 export type TaskState = "open" | "in_progress" | "done" | "cancelled";
 
 export type TaskRecurrenceFrequency = "daily" | "weekly" | "monthly";
@@ -3676,6 +3744,97 @@ export interface UnitOfWorkContext {
     }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly forms: {
+    createForm(input: {
+      id?: string;
+      key: string;
+      fields: readonly Record<string, unknown>[];
+      steps: readonly Record<string, unknown>[];
+      conditions: Record<string, unknown>;
+      actions: readonly Record<string, unknown>[];
+      at: number;
+    }): Promise<FormCreateOutcome>;
+    getForm(id: string): Promise<FormRecord | null>;
+    getFormByKey(key: string): Promise<FormRecord | null>;
+    listForms(): Promise<readonly FormRecord[]>;
+    createFormVersion(input: {
+      formId: string;
+      fields: readonly Record<string, unknown>[];
+      steps: readonly Record<string, unknown>[];
+      conditions: Record<string, unknown>;
+      actions: readonly Record<string, unknown>[];
+      at: number;
+    }): Promise<FormVersionCreateOutcome>;
+    getFormVersion(id: string): Promise<FormVersionRecord | null>;
+    listFormVersions(formId: string): Promise<readonly FormVersionRecord[]>;
+    getLiveFormVersion(formId: string): Promise<FormVersionRecord | null>;
+    publishFormVersion(input: {
+      formId: string;
+      versionId: string;
+      at: number;
+    }): Promise<FormPublishOutcome>;
+    createFormSubmission(input: {
+      id?: string;
+      formId: string;
+      versionId: string;
+      idempotencyKey: string;
+      requestHash: string;
+      subjectKey: string;
+      answers: Record<string, unknown>;
+      attribution: Record<string, unknown>;
+      identityStatus: string;
+      contactId: string | null;
+      reviewId: string | null;
+      activityId: string | null;
+      status: FormSubmissionStatus;
+      rateKey: string;
+      at: number;
+    }): Promise<FormSubmissionRecord>;
+    getFormSubmission(id: string): Promise<FormSubmissionRecord | null>;
+    getFormSubmissionByIdempotency(
+      versionId: string,
+      idempotencyKey: string,
+    ): Promise<FormSubmissionRecord | null>;
+    listFormSubmissions(input: {
+      formId: string;
+      status?: FormSubmissionStatus;
+      limit?: number;
+    }): Promise<readonly FormSubmissionRecord[]>;
+    countFormSubmissionsSince(input: {
+      formId: string;
+      rateKey: string;
+      since: number;
+    }): Promise<number>;
+    updateFormSubmission(input: {
+      id: string;
+      status?: FormSubmissionStatus;
+      identityStatus?: string;
+      contactId?: string | null;
+      reviewId?: string | null;
+      activityId?: string | null;
+      at: number;
+    }): Promise<FormSubmissionRecord | null>;
+    createFormSubmissionAction(input: {
+      submissionId: string;
+      actionKey: string;
+      actionKind: string;
+      outcome: FormActionOutcome;
+      detail: Record<string, unknown>;
+      at: number;
+    }): Promise<FormSubmissionActionRecord>;
+    listFormSubmissionActions(submissionId: string): Promise<readonly FormSubmissionActionRecord[]>;
+    getFormSubmissionAction(
+      submissionId: string,
+      actionKey: string,
+    ): Promise<FormSubmissionActionRecord | null>;
+    updateFormSubmissionAction(input: {
+      submissionId: string;
+      actionKey: string;
+      outcome: FormActionOutcome;
+      detail: Record<string, unknown>;
+      at: number;
+    }): Promise<FormSubmissionActionRecord | null>;
   };
   readonly resources: {
     createResource(input: ResourceCreateInput): Promise<ResourceCreateOutcome>;

@@ -1,0 +1,11 @@
+PASS M58.B-1 sqlite: manual off-host copy encrypted with AES-256-GCM, verified by decrypt, stored under fresh key without plaintext/secret leaks
+PASS M58.B-2 sqlite: tampered ciphertext failed decrypt/digest verification with audit and original copy verified after restoration
+PASS M58.B-3 sqlite: failed copy wrote failure audit and left existing good copy/restore point intact and verifiable
+PASS M58.B-4 sqlite: rotation retained the two newest successful copies and pruned only the oldest object/row with audit
+PASS M58.B-5 sqlite: durable off-host copy policy scheduled a worker copy of latest backup with verified encryption, retention rotation, schedule tick and preserved local backups; schema 56 recorded
+PASS M58.B-1 postgres: manual off-host copy encrypted with AES-256-GCM, verified by decrypt, stored under fresh key without plaintext/secret leaks
+PASS M58.B-2 postgres: tampered ciphertext failed decrypt/digest verification with audit and original copy verified after restoration
+PASS M58.B-3 postgres: failed copy wrote failure audit and left existing good copy/restore point intact and verifiable
+PASS M58.B-4 postgres: rotation retained the two newest successful copies and pruned only the oldest object/row with audit
+PASS M58.B-5 postgres: durable off-host copy policy scheduled a worker copy of latest backup with verified encryption, retention rotation, schedule tick and preserved local backups; schema 56 recorded
+M58.B checks passed

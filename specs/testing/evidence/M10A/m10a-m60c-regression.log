@@ -1,0 +1,9 @@
+PASS M60.C-1 sqlite: SDK endpoint and explorer published JSON-schema contracts for all eight registration kinds with developer.inspect authorization
+PASS M60.C-2 sqlite: trusted extension declarations installed atomically and published in SDK installed declarations with counts-only audit
+PASS M60.C-3 sqlite: duplicate/untrusted/unknown-field declarations failed closed with no partial registry or outbox rows
+PASS M60.C-4 sqlite: undeclared module registrations rejected atomically; declared component/admin page/widget/provider/subscriber/permission capabilities register and persist
+PASS M60.C-1 postgres: SDK endpoint and explorer published JSON-schema contracts for all eight registration kinds with developer.inspect authorization
+PASS M60.C-2 postgres: trusted extension declarations installed atomically and published in SDK installed declarations with counts-only audit
+PASS M60.C-3 postgres: duplicate/untrusted/unknown-field declarations failed closed with no partial registry or outbox rows
+PASS M60.C-4 postgres: undeclared module registrations rejected atomically; declared component/admin page/widget/provider/subscriber/permission capabilities register and persist
+M60.C checks passed
