@@ -3049,6 +3049,43 @@ export interface InvoiceCreditRecord {
   readonly reason: string;
   readonly createdAt: number;
 }
+export type GiftCardState = "active" | "empty" | "expired" | "revoked";
+export type GiftCardFundingKind = "verified_movement" | "adjustment";
+export type GiftCardEntryKind = "credit" | "debit" | "reversal";
+export type GiftCardHoldState = "active" | "captured" | "released" | "expired";
+export interface GiftCardRecord {
+  readonly id: string;
+  readonly lookupDigest: string;
+  readonly suffix: string;
+  readonly currency: string;
+  readonly expiresAt: number | null;
+  readonly state: GiftCardState;
+  readonly sourceKey: string;
+  readonly fundingKind: GiftCardFundingKind;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface GiftCardEntryRecord {
+  readonly id: string;
+  readonly cardId: string;
+  readonly delta: number;
+  readonly reference: string;
+  readonly kind: GiftCardEntryKind;
+  readonly at: number;
+  readonly createdAt: number;
+}
+export interface GiftCardHoldRecord {
+  readonly id: string;
+  readonly cardId: string;
+  readonly orderKey: string;
+  readonly amountMinor: number;
+  readonly expiresAt: number;
+  readonly state: GiftCardHoldState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5702,6 +5739,56 @@ export interface UnitOfWorkContext {
       reason: string;
       at: number;
     }): Promise<InvoiceCreditRecord>;
+  };
+  readonly giftCards: {
+    getCard(id: string): Promise<GiftCardRecord | null>;
+    getCardForUpdate(id: string): Promise<GiftCardRecord | null>;
+    getCardByLookupDigest(digest: string): Promise<GiftCardRecord | null>;
+    getCardBySourceKey(sourceKey: string): Promise<GiftCardRecord | null>;
+    listCards(): Promise<readonly GiftCardRecord[]>;
+    createCard(input: {
+      id?: string;
+      lookupDigest: string;
+      suffix: string;
+      currency: string;
+      expiresAt: number | null;
+      sourceKey: string;
+      fundingKind: GiftCardFundingKind;
+      at: number;
+    }): Promise<GiftCardRecord>;
+    updateCardState(input: {
+      id: string;
+      state: GiftCardState;
+      at: number;
+    }): Promise<GiftCardRecord | null>;
+    listEntries(cardId: string): Promise<readonly GiftCardEntryRecord[]>;
+    getEntryByReference(cardId: string, reference: string): Promise<GiftCardEntryRecord | null>;
+    createEntry(input: {
+      id?: string;
+      cardId: string;
+      delta: number;
+      reference: string;
+      kind: GiftCardEntryKind;
+      at: number;
+    }): Promise<GiftCardEntryRecord>;
+    sumCreditsByReference(reference: string): Promise<number>;
+    listHolds(cardId: string): Promise<readonly GiftCardHoldRecord[]>;
+    getHold(id: string): Promise<GiftCardHoldRecord | null>;
+    getHoldForUpdate(id: string): Promise<GiftCardHoldRecord | null>;
+    getHoldByOrderKey(cardId: string, orderKey: string): Promise<GiftCardHoldRecord | null>;
+    createHold(input: {
+      id?: string;
+      cardId: string;
+      orderKey: string;
+      amountMinor: number;
+      expiresAt: number;
+      at: number;
+    }): Promise<GiftCardHoldRecord>;
+    updateHoldState(input: {
+      id: string;
+      state: GiftCardHoldState;
+      at: number;
+    }): Promise<GiftCardHoldRecord | null>;
   };
   readonly backup: {
     createBackup(input: {

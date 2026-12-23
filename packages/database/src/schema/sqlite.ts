@@ -3423,6 +3423,64 @@ export const invoiceCredit = sqliteTable(
   (table) => [uniqueIndex("invoice_credit_number_uq").on(table.number)],
 );
 
+export const giftCard = sqliteTable(
+  "gift_card",
+  {
+    id: text("id").primaryKey(),
+    lookupDigest: text("lookup_digest").notNull(),
+    suffix: text("suffix").notNull(),
+    currency: text("currency").notNull(),
+    expiresAt: integer("expires_at"),
+    state: text("state")
+      .$type<"active" | "empty" | "expired" | "revoked">()
+      .notNull()
+      .default("active"),
+    sourceKey: text("source_key").notNull(),
+    fundingKind: text("funding_kind").$type<"verified_movement" | "adjustment">().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("gift_card_lookup_digest_uq").on(table.lookupDigest),
+    uniqueIndex("gift_card_source_key_uq").on(table.sourceKey),
+  ],
+);
+export const giftCardEntry = sqliteTable(
+  "gift_card_entry",
+  {
+    id: text("id").primaryKey(),
+    cardId: text("card_id").notNull(),
+    delta: integer("delta").notNull(),
+    reference: text("reference").notNull(),
+    kind: text("kind").$type<"credit" | "debit" | "reversal">().notNull(),
+    at: integer("at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [uniqueIndex("gift_card_entry_card_reference_uq").on(table.cardId, table.reference)],
+);
+export const giftCardHold = sqliteTable(
+  "gift_card_hold",
+  {
+    id: text("id").primaryKey(),
+    cardId: text("card_id").notNull(),
+    orderKey: text("order_key").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    state: text("state")
+      .$type<"active" | "captured" | "released" | "expired">()
+      .notNull()
+      .default("active"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("gift_card_hold_card_order_uq").on(table.cardId, table.orderKey),
+    index("gift_card_hold_card_state_idx").on(table.cardId, table.state),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3530,6 +3588,9 @@ export const sqliteSchema = {
   invoiceApplication,
   billingReceipt,
   invoiceCredit,
+  giftCard,
+  giftCardEntry,
+  giftCardHold,
   setup,
   setupCheck,
   preset,

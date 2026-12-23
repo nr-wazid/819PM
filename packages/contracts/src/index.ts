@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export * from "./billing";
 export * from "./documents";
+export * from "./gift-cards";
 export * from "./orders";
 export * from "./payments";
 export * from "./quotes";
@@ -398,6 +399,20 @@ export const apiErrorCodeSchema = z.enum([
   "INVOICE_CREDIT_EXCEEDS_BALANCE",
   "INVOICE_NOT_VOIDABLE",
   "RECEIPT_NOT_FOUND",
+  "CARD_HOLD_CAPTURED",
+  "CARD_HOLD_EXPIRED",
+  "CARD_HOLD_CLOSED",
+  "CARD_HOLD_NOT_FOUND",
+  "CARD_ORDER_CONFLICT",
+  "CARD_INSUFFICIENT_BALANCE",
+  "CARD_FUNDING_NOT_FOUND",
+  "CARD_FUNDING_UNAVAILABLE",
+  "CARD_FUNDING_INSUFFICIENT",
+  "CARD_CURRENCY_MISMATCH",
+  "CARD_EXPIRED",
+  "CARD_UNAVAILABLE",
+  "CARD_SOURCE_CONFLICT",
+  "CARD_NOT_FOUND",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

@@ -519,6 +519,13 @@
       "when": 1798054001000,
       "tag": "0073_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798055001000,
+      "tag": "0074_gift_cards",
+      "breakpoints": true
     }
   ]
 }

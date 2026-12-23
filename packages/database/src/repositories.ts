@@ -36,6 +36,7 @@ import { createEngagementOperations } from "./engagement-ops";
 import { createExperimentOperations } from "./experiment-ops";
 import { createFormOperations } from "./form-ops";
 import { createFunnelOperations } from "./funnel-ops";
+import { createGiftCardOperations } from "./gift-card-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
 import { createInteractiveOperations } from "./interactive-ops";
@@ -1445,6 +1446,7 @@ export function createUnitOfWorkContext(
     interactive: createInteractiveOperations(dialect, session),
     orders: createOrderOperations(dialect, session),
     billing: createBillingOperations(dialect, session),
+    giftCards: createGiftCardOperations(dialect, session),
     payments: createPaymentOperations(dialect, session),
     portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),

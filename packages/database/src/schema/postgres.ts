@@ -3389,6 +3389,64 @@ export const invoiceCredit = pgTable(
   (table) => [uniqueIndex("invoice_credit_number_uq").on(table.number)],
 );
 
+export const giftCard = pgTable(
+  "gift_card",
+  {
+    id: text("id").primaryKey(),
+    lookupDigest: text("lookup_digest").notNull(),
+    suffix: text("suffix").notNull(),
+    currency: text("currency").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    state: text("state")
+      .$type<"active" | "empty" | "expired" | "revoked">()
+      .notNull()
+      .default("active"),
+    sourceKey: text("source_key").notNull(),
+    fundingKind: text("funding_kind").$type<"verified_movement" | "adjustment">().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("gift_card_lookup_digest_uq").on(table.lookupDigest),
+    uniqueIndex("gift_card_source_key_uq").on(table.sourceKey),
+  ],
+);
+export const giftCardEntry = pgTable(
+  "gift_card_entry",
+  {
+    id: text("id").primaryKey(),
+    cardId: text("card_id").notNull(),
+    delta: bigint("delta", { mode: "number" }).notNull(),
+    reference: text("reference").notNull(),
+    kind: text("kind").$type<"credit" | "debit" | "reversal">().notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("gift_card_entry_card_reference_uq").on(table.cardId, table.reference)],
+);
+export const giftCardHold = pgTable(
+  "gift_card_hold",
+  {
+    id: text("id").primaryKey(),
+    cardId: text("card_id").notNull(),
+    orderKey: text("order_key").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    state: text("state")
+      .$type<"active" | "captured" | "released" | "expired">()
+      .notNull()
+      .default("active"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("gift_card_hold_card_order_uq").on(table.cardId, table.orderKey),
+    index("gift_card_hold_card_state_idx").on(table.cardId, table.state),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3496,6 +3554,9 @@ export const postgresSchema = {
   invoiceApplication,
   billingReceipt,
   invoiceCredit,
+  giftCard,
+  giftCardEntry,
+  giftCardHold,
   setup,
   setupCheck,
   preset,

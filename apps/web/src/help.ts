@@ -90,6 +90,7 @@ const KNOWN_ADMIN_ROUTES = new Set([
   "/admin/health",
   "/admin/help",
   "/admin/invoices",
+  "/admin/gift-cards",
   "/admin/jobs",
   "/admin/links",
   "/admin/localization",

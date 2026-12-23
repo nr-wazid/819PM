@@ -115,7 +115,8 @@
     "verify:m34a": "bun scripts/m34a-verify.ts",
     "verify:m35a": "bun scripts/m35a-verify.ts",
     "verify:m36a": "bun scripts/m36a-verify.ts",
-    "verify:m37a": "bun scripts/m37a-verify.ts"
+    "verify:m37a": "bun scripts/m37a-verify.ts",
+    "verify:m33a": "bun scripts/m33a-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
