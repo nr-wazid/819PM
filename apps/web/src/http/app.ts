@@ -123,6 +123,26 @@ import {
   recurringBookingCommitResponseSchema,
   bookingEmbedCreateRequestSchema,
   bookingEmbedCreateResponseSchema,
+  engagementContextSchema,
+  engagementCreativeCreateRequestSchema,
+  engagementCreativeDetailResponseSchema,
+  engagementCreativeResponseSchema,
+  engagementCreativeScheduleRequestSchema,
+  engagementCreativeScheduleResponseSchema,
+  engagementCreativeStateRequestSchema,
+  engagementCreativeUpdateRequestSchema,
+  engagementCandidatesResponseSchema,
+  engagementDismissRequestSchema,
+  engagementDismissResponseSchema,
+  engagementDisplayRequestSchema,
+  engagementDisplayResponseSchema,
+  engagementPlacementCreateRequestSchema,
+  engagementPlacementListResponseSchema,
+  engagementPlacementResponseSchema,
+  engagementPlacementStateRequestSchema,
+  engagementPlacementUpdateRequestSchema,
+  engagementPreviewRequestSchema,
+  engagementPreviewResponseSchema,
   bookingEmbedListResponseSchema,
   bookingEmbedRevokeResponseSchema,
   queueCallNextRequestSchema,
@@ -580,6 +600,7 @@ import {
   applyContactFieldMasks,
   parseCalendarDate,
   parseCmsFilter,
+  parseEngagementWindow,
   parseHoursTime,
   planResourceAllocation,
   previewBusinessHours,
@@ -627,6 +648,8 @@ import {
   type DepartmentRecord,
   type DesignIssueRecord,
   type DesignRecord,
+  type EngagementCreativeRecord,
+  type EngagementPlacementState,
   type DesignRevisionRecord,
   type DeveloperClientRecord,
   type FolderRecord,
@@ -713,6 +736,18 @@ import {
   requireBookingEmbed,
   slotToUtc,
 } from "../booking";
+import {
+  buildEngagementDecision,
+  buildEngagementPreview,
+  recordEngagementDisplay,
+  recordEngagementDismissal,
+} from "../engagement-service";
+import {
+  EngagementError,
+  engagementConsentGranted,
+  engagementCreativeToContract,
+  engagementPlacementToContract,
+} from "../engagement";
 import {
   assessmentResultToContract,
   buildInstrumentReport,
@@ -40760,6 +40795,1075 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       );
       c.header(TRACE_HEADER, errorTrace);
       return c.json(body, 500);
+    }
+  });
+
+
+  // M09.A/M09.B · Engagement placements, creatives, scheduling, preview and public delivery.
+  const engagementAdmin = async (runtime: AppRuntime, c: Context) => {
+    const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) return { kind: "unauthenticated" as const };
+    return { kind: "session" as const, userId: session.user.id };
+  };
+
+  app.get("/engagement/placements", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const placements = await tx.engagement.listPlacements();
+        const creatives = await tx.engagement.listCreatives();
+        return {
+          kind: "ok" as const,
+          response: {
+            placements: placements.map((placement) => ({
+              ...engagementPlacementToContract(placement),
+              creatives: creatives
+                .filter((creative) => creative.placementId === placement.id)
+                .map(engagementCreativeToContract),
+            })),
+          },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      return c.json(engagementPlacementListResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/engagement/placements", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementPlacementCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check name, kind, slot, priority and groupKey.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const placement = await tx.engagement.createPlacement({
+          name: parsed.data.name,
+          kind: parsed.data.kind,
+          slot: parsed.data.slot,
+          priority: parsed.data.priority ?? 0,
+          groupKey: parsed.data.groupKey,
+          state: "draft",
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "engagement.placement_created",
+          targetKey: `engagement_placement:${placement.id}`,
+          outcome: "success",
+          change: {
+            placementId: placement.id,
+            kind: placement.kind,
+            slot: placement.slot,
+            priority: placement.priority,
+            groupKey: placement.groupKey,
+            state: placement.state,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, placement };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementPlacementResponseSchema.parse({
+          placement: engagementPlacementToContract(result.placement),
+        }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/engagement/placements/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementPlacementUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check name, kind, slot, priority and groupKey.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.engagement.getPlacement(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        if (existing.state === "archived") {
+          throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Archived placements cannot be edited.", 409);
+        }
+        const placement = await tx.engagement.updatePlacement({
+          id: existing.id,
+          name: parsed.data.name,
+          kind: parsed.data.kind,
+          slot: parsed.data.slot,
+          priority: parsed.data.priority ?? existing.priority,
+          groupKey: parsed.data.groupKey,
+          at,
+        });
+        if (!placement) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "engagement.placement_updated",
+          targetKey: `engagement_placement:${placement.id}`,
+          outcome: "success",
+          change: {
+            placementId: placement.id,
+            kind: placement.kind,
+            slot: placement.slot,
+            priority: placement.priority,
+            groupKey: placement.groupKey,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, placement };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "missing") return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementPlacementResponseSchema.parse({
+          placement: engagementPlacementToContract(result.placement),
+        }),
+        200,
+      );
+    } catch (error) {
+      if (error instanceof EngagementError) return sendKnownError(c, requestTraceId(c), error);
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/engagement/placements/:id/state", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementPlacementStateRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check action.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.engagement.getPlacement(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        let next: EngagementPlacementState;
+        if (parsed.data.action === "activate") {
+          if (existing.state === "archived") {
+            throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Archived placements cannot be activated.", 409);
+          }
+          next = "active";
+        } else if (parsed.data.action === "pause") {
+          if (existing.state === "draft" || existing.state === "archived") {
+            throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Only active placements can be paused.", 409);
+          }
+          next = "paused";
+        } else {
+          next = "archived";
+        }
+        const placement =
+          existing.state === next
+            ? existing
+            : await tx.engagement.setPlacementState({ id: existing.id, state: next, at });
+        if (!placement) return { kind: "missing" as const };
+        if (existing.state !== placement.state) {
+          await tx.audit.append({
+            actorKey: `user:${auth.userId}`,
+            action: "engagement.placement_state_changed",
+            targetKey: `engagement_placement:${placement.id}`,
+            outcome: "success",
+            change: {
+              placementId: placement.id,
+              from: existing.state,
+              to: placement.state,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, placement };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "missing") return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementPlacementResponseSchema.parse({
+          placement: engagementPlacementToContract(result.placement),
+        }),
+        200,
+      );
+    } catch (error) {
+      if (error instanceof EngagementError) return sendKnownError(c, requestTraceId(c), error);
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  const validateCreativeActionForAdmin = async (
+    tx: UnitOfWorkContext,
+    action: { readonly type: string },
+    now: number,
+  ): Promise<void> => {
+    if (action.type === "offer") {
+      throw new EngagementError(
+        "ENGAGEMENT_ACTION_UNAVAILABLE",
+        "Offer actions become available when the promotions module is installed.",
+        400,
+      );
+    }
+    void tx;
+    void now;
+  };
+
+  const createCreativeInTransaction = async (
+    tx: UnitOfWorkContext,
+    input: {
+      readonly placementId: string;
+      readonly parsed: ReturnType<typeof engagementCreativeCreateRequestSchema.parse>;
+      readonly at: number;
+    },
+  ) => {
+    const placement = await tx.engagement.getPlacement(input.placementId);
+    if (!placement) return { kind: "placement_missing" as const };
+    if (placement.state === "archived") {
+      throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Archived placements cannot receive creatives.", 409);
+    }
+    if (input.parsed.designRevisionId) {
+      const revision = await tx.studio.getRevision(input.parsed.designRevisionId);
+      if (!revision) {
+        throw new EngagementError(
+          "ENGAGEMENT_DESIGN_REVISION_NOT_FOUND",
+          "That design revision does not exist.",
+          404,
+        );
+      }
+      if (revision.status !== "released") {
+        throw new EngagementError(
+          "ENGAGEMENT_INVALID_STATE",
+          "A creative design revision must be released.",
+          409,
+        );
+      }
+    }
+    await validateCreativeActionForAdmin(tx, input.parsed.action, input.at);
+    const caps = normalizeStoredCapsFromRequest(input.parsed.caps);
+    const creative = await tx.engagement.createCreative({
+      placementId: placement.id,
+      designRevisionId: input.parsed.designRevisionId ?? null,
+      name: input.parsed.name,
+      content: input.parsed.content,
+      trigger: input.parsed.trigger,
+      audience: input.parsed.audience,
+      schedule: null,
+      caps,
+      action: input.parsed.action,
+      state: "draft",
+      at: input.at,
+    });
+    return { kind: "ok" as const, placement, creative };
+  };
+
+  const normalizeStoredCapsFromRequest = (caps: {
+    maxShown: number;
+    window: "session" | "day" | "week";
+    scope: "session" | "visitor";
+    cooldownMinutes: number;
+    dismissMinutes: number;
+  }) => ({
+    maxShown: caps.maxShown,
+    window: caps.window,
+    scope: caps.scope,
+    cooldownMinutes: caps.cooldownMinutes,
+    dismissMinutes: caps.dismissMinutes,
+  });
+
+  app.post("/engagement/placements/:id/creatives", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementCreativeCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check creative name, content, trigger, audience, caps and action.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const outcome = await createCreativeInTransaction(tx, {
+          placementId: c.req.param("id"),
+          parsed: parsed.data,
+          at,
+        });
+        if (outcome.kind !== "ok") return outcome;
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "engagement.creative_created",
+          targetKey: `engagement_creative:${outcome.creative.id}`,
+          outcome: "success",
+          change: {
+            creativeId: outcome.creative.id,
+            placementId: outcome.placement.id,
+            placementKind: outcome.placement.kind,
+            state: outcome.creative.state,
+          },
+          trace: traceId,
+          at,
+        });
+        return outcome;
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "placement_missing") {
+        return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementCreativeResponseSchema.parse({
+          creative: engagementCreativeToContract(result.creative),
+        }),
+        201,
+      );
+    } catch (error) {
+      if (error instanceof EngagementError) return sendKnownError(c, requestTraceId(c), error);
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/engagement/creatives/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementCreativeUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check creative name, content, trigger, audience, caps and action.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.engagement.getCreative(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        if (existing.state !== "draft" && existing.state !== "paused") {
+          throw new EngagementError(
+            "ENGAGEMENT_INVALID_STATE",
+            "Only draft or paused creatives can be edited.",
+            409,
+          );
+        }
+        if (parsed.data.designRevisionId) {
+          const revision = await tx.studio.getRevision(parsed.data.designRevisionId);
+          if (!revision) {
+            throw new EngagementError(
+              "ENGAGEMENT_DESIGN_REVISION_NOT_FOUND",
+              "That design revision does not exist.",
+              404,
+            );
+          }
+          if (revision.status !== "released") {
+            throw new EngagementError(
+              "ENGAGEMENT_INVALID_STATE",
+              "A creative design revision must be released.",
+              409,
+            );
+          }
+        }
+        await validateCreativeActionForAdmin(tx, parsed.data.action, at);
+        const creative = await tx.engagement.updateCreativeConfig({
+          id: existing.id,
+          designRevisionId: parsed.data.designRevisionId ?? null,
+          name: parsed.data.name,
+          content: parsed.data.content,
+          trigger: parsed.data.trigger,
+          audience: parsed.data.audience,
+          caps: normalizeStoredCapsFromRequest(parsed.data.caps),
+          action: parsed.data.action,
+          at,
+        });
+        if (!creative) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "engagement.creative_updated",
+          targetKey: `engagement_creative:${creative.id}`,
+          outcome: "success",
+          change: {
+            creativeId: creative.id,
+            placementId: creative.placementId,
+            state: creative.state,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, creative };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "missing") return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementCreativeResponseSchema.parse({
+          creative: engagementCreativeToContract(result.creative),
+        }),
+        200,
+      );
+    } catch (error) {
+      if (error instanceof EngagementError) return sendKnownError(c, requestTraceId(c), error);
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/engagement/placements/:id/schedule", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementCreativeScheduleRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check creativeId, window and zone.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const placement = await tx.engagement.getPlacement(c.req.param("id"));
+        if (!placement) return { kind: "placement_missing" as const };
+        if (placement.state !== "active") {
+          throw new EngagementError(
+            "ENGAGEMENT_PLACEMENT_NOT_ACTIVE",
+            "Activate the placement before scheduling a creative.",
+            409,
+          );
+        }
+        const existing = await tx.engagement.getCreative(parsed.data.creativeId);
+        if (!existing || existing.placementId !== placement.id) {
+          return { kind: "creative_missing" as const };
+        }
+        if (existing.state === "archived") {
+          throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Archived creatives cannot be scheduled.", 409);
+        }
+        const window = parseEngagementWindow(parsed.data.window, parsed.data.zone);
+        if (!window.ok) {
+          throw new EngagementError("ENGAGEMENT_INVALID_SCHEDULE", window.message, 400);
+        }
+        const schedule = {
+          start: parsed.data.window.start,
+          end: parsed.data.window.end,
+          zone: window.window.zone,
+          startAt: window.window.startAt,
+          endAt: window.window.endAt,
+        };
+        const creative = await tx.engagement.scheduleCreative({
+          id: existing.id,
+          schedule,
+          at,
+        });
+        if (!creative) return { kind: "creative_missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "engagement.creative_scheduled",
+          targetKey: `engagement_creative:${creative.id}`,
+          outcome: "success",
+          change: {
+            creativeId: creative.id,
+            placementId: placement.id,
+            state: creative.state,
+            startAt: schedule.startAt,
+            endAt: schedule.endAt,
+            zone: schedule.zone,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, creative, state: creative.state };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "placement_missing") return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      if (result.kind === "creative_missing") return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist on this placement.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementCreativeScheduleResponseSchema.parse({
+          creative: engagementCreativeToContract(result.creative),
+          state: result.state,
+        }),
+        200,
+      );
+    } catch (error) {
+      if (error instanceof EngagementError) return sendKnownError(c, requestTraceId(c), error);
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/engagement/creatives/:id/state", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementCreativeStateRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check action.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.engagement.getCreative(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const placement = await tx.engagement.getPlacement(existing.placementId);
+        if (!placement) return { kind: "placement_missing" as const };
+        const schedule = existing.schedule ? existing.schedule : null;
+        let next = existing.state;
+        if (parsed.data.action === "activate") {
+          if (placement.state !== "active") {
+            throw new EngagementError(
+              "ENGAGEMENT_PLACEMENT_NOT_ACTIVE",
+              "Activate the placement before activating a creative.",
+              409,
+            );
+          }
+          if (!schedule) {
+            throw new EngagementError(
+              "ENGAGEMENT_INVALID_SCHEDULE",
+              "Schedule the creative before activating it.",
+              409,
+            );
+          }
+          if (typeof schedule.endAt === "number" && at >= schedule.endAt) {
+            throw new EngagementError(
+              "ENGAGEMENT_WINDOW_ENDED",
+              "The scheduled window has already ended.",
+              409,
+            );
+          }
+          if (existing.state === "expired" || existing.state === "archived") {
+            throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Expired or archived creatives cannot be activated.", 409);
+          }
+          next = "active";
+        } else if (parsed.data.action === "pause") {
+          if (existing.state !== "active" && existing.state !== "scheduled" && existing.state !== "paused") {
+            throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Only active or scheduled creatives can be paused.", 409);
+          }
+          next = "paused";
+        } else if (parsed.data.action === "expire") {
+          if (existing.state === "archived" || existing.state === "draft") {
+            throw new EngagementError("ENGAGEMENT_INVALID_STATE", "Draft or archived creatives cannot expire.", 409);
+          }
+          next = "expired";
+        } else {
+          next = "archived";
+        }
+        const creative =
+          next === existing.state
+            ? existing
+            : await tx.engagement.setCreativeState({ id: existing.id, state: next, at });
+        if (!creative) return { kind: "missing" as const };
+        if (existing.state !== creative.state) {
+          await tx.audit.append({
+            actorKey: `user:${auth.userId}`,
+            action: "engagement.creative_state_changed",
+            targetKey: `engagement_creative:${creative.id}`,
+            outcome: "success",
+            change: {
+              creativeId: creative.id,
+              placementId: creative.placementId,
+              from: existing.state,
+              to: creative.state,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, creative };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "missing") return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist.");
+      if (result.kind === "placement_missing") return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        engagementCreativeResponseSchema.parse({
+          creative: engagementCreativeToContract(result.creative),
+        }),
+        200,
+      );
+    } catch (error) {
+      if (error instanceof EngagementError) return sendKnownError(c, requestTraceId(c), error);
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/engagement/creatives/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const creative = await tx.engagement.getCreative(c.req.param("id"));
+        if (!creative) return { kind: "missing" as const };
+        const placement = await tx.engagement.getPlacement(creative.placementId);
+        if (!placement) return { kind: "placement_missing" as const };
+        const exposures = await tx.engagement.listExposuresForCreative(creative.id);
+        const byWindow = new Map<
+          string,
+          { window: string; shown: number; lastShownAt: number | null; dismissedAt: number | null; updatedAt: number }
+        >();
+        let totalShown = 0;
+        let dismissed = 0;
+        for (const exposure of exposures) {
+          totalShown += exposure.shown;
+          if (exposure.dismissedAt !== null) dismissed += 1;
+          const current = byWindow.get(exposure.windowKey);
+          byWindow.set(exposure.windowKey, {
+            window: exposure.windowKey,
+            shown: (current?.shown ?? 0) + exposure.shown,
+            lastShownAt:
+              current?.lastShownAt && exposure.lastShownAt
+                ? Math.max(current.lastShownAt, exposure.lastShownAt)
+                : (current?.lastShownAt ?? exposure.lastShownAt ?? null),
+            dismissedAt:
+              current?.dismissedAt && exposure.dismissedAt
+                ? Math.max(current.dismissedAt, exposure.dismissedAt)
+                : (current?.dismissedAt ?? exposure.dismissedAt ?? null),
+            updatedAt: Math.max(current?.updatedAt ?? 0, exposure.updatedAt),
+          });
+        }
+        return {
+          kind: "ok" as const,
+          creative,
+          placement,
+          exposures: [...byWindow.values()],
+          totals: { exposureRows: exposures.length, shown: totalShown, dismissed },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "missing") return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist.");
+      if (result.kind === "placement_missing") return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      return c.json(
+        engagementCreativeDetailResponseSchema.parse({
+          creative: engagementCreativeToContract(result.creative),
+          placement: engagementPlacementToContract(result.placement),
+          exposures: result.exposures,
+          totals: result.totals,
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/engagement/creatives/:id/preview", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementPreviewRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check preview context (pageKey, path, device, referrer, utm, consent).");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await engagementAdmin(runtime, c);
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "engagement.manage",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const creative = await tx.engagement.getCreative(c.req.param("id"));
+        if (!creative) return { kind: "missing" as const };
+        const placement = await tx.engagement.getPlacement(creative.placementId);
+        if (!placement) return { kind: "placement_missing" as const };
+        const previewContext = {
+          ...parsed.data.context,
+          consent: parsed.data.context.consent ?? true,
+        };
+        const preview = await buildEngagementPreview(tx, {
+          creative,
+          placement,
+          context: {
+            pageKey: previewContext.pageKey,
+            path: previewContext.path ?? `/${previewContext.pageKey}`,
+            device: previewContext.device,
+            ...(previewContext.referrer ? { referrer: previewContext.referrer } : {}),
+            ...(previewContext.utm ? { utm: previewContext.utm } : {}),
+            consent: previewContext.consent,
+          },
+          subject: `preview:${auth.userId}`,
+          sessionKey: `preview-${auth.userId}`,
+          consentGranted: previewContext.consent,
+          now: at,
+        });
+        return { kind: "ok" as const, preview };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage engagement.");
+      if (result.kind === "missing") return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist.");
+      if (result.kind === "placement_missing") return sendError(c, 404, "ENGAGEMENT_PLACEMENT_NOT_FOUND", "That placement does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(engagementPreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  const parsePublicEngagementContext = (
+    input: Record<string, unknown>,
+  ):
+    | { readonly ok: true; readonly context: {
+        pageKey: string;
+        path: string;
+        device: "mobile" | "tablet" | "desktop";
+        referrer?: string;
+        utm?: Record<string, string>;
+        consent: boolean;
+      } }
+    | { readonly ok: false } => {
+    const normalized: Record<string, unknown> = {
+      pageKey: input.pageKey,
+      path: input.path,
+      device: input.device ?? "desktop",
+      ...(input.referrer !== undefined ? { referrer: input.referrer } : {}),
+      ...(input.utm !== undefined ? { utm: input.utm } : {}),
+      ...(input.consent !== undefined ? { consent: input.consent } : {}),
+    };
+    for (const key of Object.keys(normalized)) {
+      if (normalized[key] === undefined) delete normalized[key];
+    }
+    const parsed = engagementContextSchema.safeParse(normalized);
+    if (!parsed.success) return { ok: false };
+    return {
+      ok: true,
+      context: {
+        pageKey: parsed.data.pageKey,
+        path: parsed.data.path ?? `/${parsed.data.pageKey}`,
+        device: parsed.data.device,
+        ...(parsed.data.referrer ? { referrer: parsed.data.referrer } : {}),
+        ...(parsed.data.utm ? { utm: parsed.data.utm } : {}),
+        consent: parsed.data.consent ?? false,
+      },
+    };
+  };
+
+  const engagementSessionKeyFor = (raw: string | undefined, fallback: string): string => {
+    const trimmed = raw?.trim() ?? "";
+    return /^[A-Za-z0-9_-]{8,128}$/.test(trimmed) ? trimmed : fallback;
+  };
+
+  app.get("/public/engagement/candidates", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const utm: Record<string, string> = {};
+    for (const [key, value] of Object.entries(c.req.query())) {
+      if (key.startsWith("utm_") && typeof value === "string" && value.length > 0) {
+        utm[key] = value;
+      }
+    }
+    const parsedContext = parsePublicEngagementContext({
+      pageKey: c.req.query("pageKey") ?? "",
+      ...(c.req.query("path") ? { path: c.req.query("path") } : {}),
+      ...(c.req.query("device") ? { device: c.req.query("device") } : {}),
+      ...(c.req.query("referrer") ? { referrer: c.req.query("referrer") } : {}),
+      ...(Object.keys(utm).length > 0 ? { utm } : {}),
+    });
+    if (!parsedContext.ok) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check pageKey, path, device, referrer and UTM parameters.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const sessionKey = engagementSessionKeyFor(
+        c.req.header("x-engagement-session"),
+        resolved.subject,
+      );
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const consentGranted = await engagementConsentGranted(tx, resolved.subject);
+        const decision = await buildEngagementDecision(tx, {
+          context: { ...parsedContext.context, consent: consentGranted },
+          subject: resolved.subject,
+          sessionKey,
+          consentGranted,
+          now: at,
+        });
+        return decision;
+      });
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      return c.json(engagementCandidatesResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/engagement/creatives/:id/display", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementDisplayRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check pageKey, path, device, referrer, utm and visible.");
+    }
+    const rawIdempotency = c.req.header("idempotency-key");
+    if (
+      rawIdempotency !== undefined &&
+      (rawIdempotency.trim().length < 8 || rawIdempotency.trim().length > 120)
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "Idempotency-Key must be 8-120 characters.");
+    }
+    const idempotencyKey = rawIdempotency?.trim() ?? randomUUID();
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const sessionKey = engagementSessionKeyFor(
+        c.req.header("x-engagement-session"),
+        resolved.subject,
+      );
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const consentGranted = await engagementConsentGranted(tx, resolved.subject);
+        return recordEngagementDisplay(tx, {
+          creativeId: c.req.param("id"),
+          context: {
+            pageKey: parsed.data.pageKey,
+            path: parsed.data.path ?? `/${parsed.data.pageKey}`,
+            device: parsed.data.device,
+            ...(parsed.data.referrer ? { referrer: parsed.data.referrer } : {}),
+            ...(parsed.data.utm ? { utm: parsed.data.utm } : {}),
+            consent: consentGranted,
+          },
+          subject: resolved.subject,
+          sessionKey,
+          consentGranted,
+          visible: parsed.data.visible,
+          idempotencyKey,
+          traceId,
+          at,
+        });
+      });
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      if (result.kind === "missing") {
+        return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist.");
+      }
+      if (result.kind === "not_eligible") {
+        c.header(TRACE_HEADER, traceId);
+        return sendError(c, 409, "ENGAGEMENT_NOT_ELIGIBLE", `This promotion cannot be displayed (${result.reason}).`);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(engagementDisplayResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/engagement/creatives/:id/dismiss", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = engagementDismissRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check pageKey, path, device, referrer and utm.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const sessionKey = engagementSessionKeyFor(
+        c.req.header("x-engagement-session"),
+        resolved.subject,
+      );
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const consentGranted = await engagementConsentGranted(tx, resolved.subject);
+        return recordEngagementDismissal(tx, {
+          creativeId: c.req.param("id"),
+          context: {
+            pageKey: parsed.data.pageKey,
+            path: parsed.data.path ?? `/${parsed.data.pageKey}`,
+            device: parsed.data.device,
+            ...(parsed.data.referrer ? { referrer: parsed.data.referrer } : {}),
+            ...(parsed.data.utm ? { utm: parsed.data.utm } : {}),
+            consent: consentGranted,
+          },
+          subject: resolved.subject,
+          sessionKey,
+          consentGranted,
+          traceId,
+          at,
+        });
+      });
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      if (result.kind === "missing") {
+        return sendError(c, 404, "ENGAGEMENT_CREATIVE_NOT_FOUND", "That creative does not exist.");
+      }
+      if (result.kind === "not_scheduled") {
+        return sendError(c, 409, "ENGAGEMENT_INVALID_SCHEDULE", "That creative has no active schedule.");
+      }
+      if (result.kind === "exposure_missing") {
+        return sendError(c, 404, "ENGAGEMENT_EXPOSURE_NOT_FOUND", "No exposure exists to dismiss for this context.");
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(engagementDismissResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }
   });
 

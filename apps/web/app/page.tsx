@@ -88,6 +88,10 @@ export default function HomePage() {
           <a href="/admin/links">Tracking links</a>
         </li>
         <li>
+          <a href="/admin/engagement">Engagement placements</a> ·{" "}
+          <a href="/engagement">Engagement preview page</a>
+        </li>
+        <li>
           <a href="/admin/backups">Backup and recovery</a>
         </li>
         <li>

@@ -30,6 +30,7 @@ import { createCatalogOperations } from "./catalog-ops";
 import { createCmsOperations } from "./cms-ops";
 import { createCrmOperations } from "./crm-ops";
 import { createDeveloperOperations } from "./developer-ops";
+import { createEngagementOperations } from "./engagement-ops";
 import { createFormOperations } from "./form-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
@@ -1444,6 +1445,7 @@ export function createUnitOfWorkContext(
     modules: createModuleOperations(dialect, session),
     crm: createCrmOperations(dialect, session),
     links: createLinkOperations(dialect, session),
+    engagement: createEngagementOperations(dialect, session),
     backup: createBackupOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };

@@ -1,0 +1,9 @@
+PASS M17.A-1 sqlite: booking authorization, resource-aware time list and public booking pages verified
+PASS M17.A-2 sqlite: two visitors raced one seat; one hold won; confirmation replay before/after restart kept one booking and reception saw the same confirmed time
+PASS M17.A-3 sqlite: holiday exception, staff break, after-buffer overlap and expired hold all rejected confirmation without creating bookings
+PASS M17.A-4 sqlite: failed move kept old slot, successful move swapped allocations atomically, cancellation/completion/no-show freed slots with separate history/events; schema 65 verified
+PASS M17.A-1 postgres: booking authorization, resource-aware time list and public booking pages verified
+PASS M17.A-2 postgres: two visitors raced one seat; one hold won; confirmation replay before/after restart kept one booking and reception saw the same confirmed time
+PASS M17.A-3 postgres: holiday exception, staff break, after-buffer overlap and expired hold all rejected confirmation without creating bookings
+PASS M17.A-4 postgres: failed move kept old slot, successful move swapped allocations atomically, cancellation/completion/no-show freed slots with separate history/events; schema 65 verified
+M17.A checks passed

@@ -1,0 +1,9 @@
+PASS M47-1/3 sqlite: setup resumed across restart/device after preset/profile/brand/paths; preview blocked then passed; released real cafe page with no provider; stale + second publish clicks kept one setup completion at version 2
+PASS M47-2 sqlite: wrong/missing proof rejected DOMAIN_UNVERIFIED with installation unchanged; verified proof associated shop-sqlite.example.test and updated site address
+PASS M47.A sqlite: setup row/checks, redacted audit and single setup.completed outbox v1 stream seq 2 verified
+PASS M47.A sqlite: completed setup, verified domain, live release2 and single completion event persisted after restart
+PASS M47-1/3 postgres: setup resumed across restart/device after preset/profile/brand/paths; preview blocked then passed; released real cafe page with no provider; stale + second publish clicks kept one setup completion at version 2
+PASS M47-2 postgres: wrong/missing proof rejected DOMAIN_UNVERIFIED with installation unchanged; verified proof associated shop-postgres.example.test and updated site address
+PASS M47.A postgres: setup row/checks, redacted audit and single setup.completed outbox v1 stream seq 2 verified
+PASS M47.A postgres: completed setup, verified domain, live release2 and single completion event persisted after restart
+M47.A checks passed

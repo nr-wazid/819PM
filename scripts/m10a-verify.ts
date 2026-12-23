@@ -858,9 +858,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 64, "schema level 64 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 65, "schema level 65 not recorded");
     pass(
-      `M10.A-4 ${dialect}: outdated version conflict wrote nothing; idempotency conflict/trap/list/retry guards and schema level 64 verified`,
+      `M10.A-4 ${dialect}: outdated version conflict wrote nothing; idempotency conflict/trap/list/retry guards and schema level 65 verified`,
     );
   } finally {
     await server.stop();

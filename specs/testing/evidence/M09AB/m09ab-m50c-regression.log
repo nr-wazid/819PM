@@ -1,0 +1,9 @@
+PASS M50-C sqlite: MFA enrolls with encrypted secret and recovery codes, verifies real TOTP, audits enrollment
+PASS M50-C sqlite: magic-link sign-in cannot bypass enrolled MFA
+PASS M50-C sqlite: used TOTP and recovery codes cannot grant a second session; recovery is audited without leaking codes
+PASS M50-C sqlite: disabling MFA requires password, clears factors and restores normal sign-in
+PASS M50-C postgres: MFA enrolls with encrypted secret and recovery codes, verifies real TOTP, audits enrollment
+PASS M50-C postgres: magic-link sign-in cannot bypass enrolled MFA
+PASS M50-C postgres: used TOTP and recovery codes cannot grant a second session; recovery is audited without leaking codes
+PASS M50-C postgres: disabling MFA requires password, clears factors and restores normal sign-in
+M50.C checks passed

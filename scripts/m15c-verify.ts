@@ -709,9 +709,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 64, "schema level 64 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 65, "schema level 65 not recorded");
     pass(
-      `M15.C-3 ${dialect}: failed provider sync marked stale with error and preserved blocks; recovery succeeded; disconnect released only its own blocks; audit/outbox/schema 64 verified`,
+      `M15.C-3 ${dialect}: failed provider sync marked stale with error and preserved blocks; recovery succeeded; disconnect released only its own blocks; audit/outbox/schema 65 verified`,
     );
   } finally {
     await server.stop();

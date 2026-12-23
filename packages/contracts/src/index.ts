@@ -259,6 +259,20 @@ export const apiErrorCodeSchema = z.enum([
   "BOOKING_EMBED_ORIGIN_REJECTED",
   "BOOKING_EMBED_SCOPE_VIOLATION",
   "BOOKING_EMBED_NOT_FOUND",
+  "ENGAGEMENT_PLACEMENT_NOT_FOUND",
+  "ENGAGEMENT_CREATIVE_NOT_FOUND",
+  "ENGAGEMENT_INVALID_TRIGGER",
+  "ENGAGEMENT_INVALID_AUDIENCE",
+  "ENGAGEMENT_INVALID_CAPS",
+  "ENGAGEMENT_INVALID_ACTION",
+  "ENGAGEMENT_INVALID_SCHEDULE",
+  "ENGAGEMENT_INVALID_STATE",
+  "ENGAGEMENT_WINDOW_ENDED",
+  "ENGAGEMENT_PLACEMENT_NOT_ACTIVE",
+  "ENGAGEMENT_DESIGN_REVISION_NOT_FOUND",
+  "ENGAGEMENT_ACTION_UNAVAILABLE",
+  "ENGAGEMENT_NOT_ELIGIBLE",
+  "ENGAGEMENT_EXPOSURE_NOT_FOUND",
   "QUEUE_TICKET_NOT_FOUND",
   "QUEUE_TICKET_NOT_CALLABLE",
   "QUEUE_VERSION_CONFLICT",
@@ -8813,3 +8827,310 @@ export type BundleImportReport = z.infer<typeof bundleImportReportSchema>;
 
 export const bundleImportResponseSchema = z.object({ report: bundleImportReportSchema }).strict();
 export type BundleImportResponse = z.infer<typeof bundleImportResponseSchema>;
+
+export const engagementPlacementKindSchema = z.enum([
+  "banner",
+  "inline",
+  "modal",
+  "fullscreen",
+  "slide_in",
+  "sidebar",
+  "floating",
+  "sticky_mobile",
+]);
+export type EngagementPlacementKind = z.infer<typeof engagementPlacementKindSchema>;
+export const engagementPlacementStateSchema = z.enum(["draft", "active", "paused", "archived"]);
+export const engagementCreativeStateSchema = z.enum([
+  "draft",
+  "scheduled",
+  "active",
+  "paused",
+  "expired",
+  "archived",
+]);
+export const engagementDeviceSchema = z.enum(["mobile", "tablet", "desktop"]);
+export const engagementPlacementSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    kind: engagementPlacementKindSchema,
+    slot: z.string().min(1),
+    priority: z.number().int().min(0).max(1000),
+    groupKey: z.string().min(1),
+    state: engagementPlacementStateSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type EngagementPlacement = z.infer<typeof engagementPlacementSchema>;
+export const engagementContentSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().min(1).max(600),
+    ctaLabel: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
+export type EngagementContent = z.infer<typeof engagementContentSchema>;
+export const engagementTriggerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("immediate") }).strict(),
+  z.object({ type: z.literal("load") }).strict(),
+  z.object({ type: z.literal("delay"), delayMs: z.number().int().min(0).max(3_600_000) }).strict(),
+  z.object({ type: z.literal("scroll"), percent: z.number().int().min(1).max(100) }).strict(),
+  z
+    .object({ type: z.literal("inactivity"), idleMs: z.number().int().min(1000).max(3_600_000) })
+    .strict(),
+  z.object({ type: z.literal("click"), selector: z.string().trim().min(1).max(160) }).strict(),
+  z.object({ type: z.literal("exit") }).strict(),
+]);
+export type EngagementTrigger = z.infer<typeof engagementTriggerSchema>;
+const engagementUtmKeySchema = z.string().regex(/^utm_[a-z0-9_]{1,40}$/);
+export const engagementAudienceSchema = z
+  .object({
+    pages: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+    devices: z.array(engagementDeviceSchema).max(3).optional(),
+    referrers: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+    utm: z
+      .record(engagementUtmKeySchema, z.array(z.string().trim().min(1).max(160)).min(1).max(20))
+      .optional(),
+    requireConsent: z.boolean().optional(),
+  })
+  .strict();
+export type EngagementAudience = z.infer<typeof engagementAudienceSchema>;
+export const engagementCapsSchema = z
+  .object({
+    maxShown: z.number().int().min(1).max(1000).default(1),
+    window: z.enum(["session", "day", "week"]).default("day"),
+    scope: z.enum(["session", "visitor"]).default("session"),
+    cooldownMinutes: z.number().int().min(0).max(525_600).default(0),
+    dismissMinutes: z.number().int().min(0).max(525_600).default(1440),
+  })
+  .strict();
+export type EngagementCaps = z.infer<typeof engagementCapsSchema>;
+export const engagementActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("form"), formKey: formKeySchema }).strict(),
+  z
+    .object({
+      type: z.literal("booking"),
+      locationId: z.string().min(1).max(120).optional(),
+      serviceId: z.string().min(1).max(120).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("link"),
+      slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("phone"),
+      phone: z
+        .string()
+        .trim()
+        .regex(/^[+0-9().\-\s]{3,40}$/),
+    })
+    .strict(),
+  z.object({ type: z.literal("dismiss") }).strict(),
+  z.object({ type: z.literal("offer"), offerId: z.string().min(1).max(120) }).strict(),
+]);
+export type EngagementAction = z.infer<typeof engagementActionSchema>;
+export const engagementScheduleSchema = z
+  .object({
+    start: z.string().min(1),
+    end: z.string().min(1),
+    zone: z.string().min(1),
+    startAt: z.number().int().nonnegative(),
+    endAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const engagementCreativeSchema = z
+  .object({
+    id: z.string().min(1),
+    placementId: z.string().min(1),
+    designRevisionId: z.string().min(1).nullable(),
+    name: z.string().min(1),
+    content: engagementContentSchema,
+    trigger: engagementTriggerSchema,
+    audience: engagementAudienceSchema,
+    schedule: engagementScheduleSchema.nullable(),
+    caps: engagementCapsSchema,
+    action: engagementActionSchema,
+    state: engagementCreativeStateSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type EngagementCreative = z.infer<typeof engagementCreativeSchema>;
+export const engagementPlacementDetailSchema = engagementPlacementSchema
+  .extend({ creatives: z.array(engagementCreativeSchema) })
+  .strict();
+export const engagementPlacementListResponseSchema = z
+  .object({ placements: z.array(engagementPlacementDetailSchema) })
+  .strict();
+export const engagementPlacementCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    kind: engagementPlacementKindSchema,
+    slot: z.string().trim().min(1).max(80),
+    priority: z.number().int().min(0).max(1000).optional(),
+    groupKey: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export const engagementPlacementUpdateRequestSchema = engagementPlacementCreateRequestSchema;
+export const engagementPlacementStateRequestSchema = z
+  .object({ action: z.enum(["activate", "pause", "archive"]) })
+  .strict();
+export const engagementPlacementResponseSchema = z
+  .object({ placement: engagementPlacementSchema })
+  .strict();
+export const engagementCreativeCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    designRevisionId: z.string().min(1).max(120).optional(),
+    content: engagementContentSchema,
+    trigger: engagementTriggerSchema,
+    audience: engagementAudienceSchema,
+    caps: engagementCapsSchema,
+    action: engagementActionSchema,
+  })
+  .strict();
+export const engagementCreativeUpdateRequestSchema = engagementCreativeCreateRequestSchema;
+export const engagementCreativeResponseSchema = z
+  .object({ creative: engagementCreativeSchema })
+  .strict();
+export const engagementCreativeScheduleRequestSchema = z
+  .object({
+    creativeId: z.string().min(1).max(120),
+    window: z.object({ start: z.string().min(1).max(40), end: z.string().min(1).max(40) }).strict(),
+    zone: z.string().min(1).max(100),
+  })
+  .strict();
+export const engagementCreativeScheduleResponseSchema = z
+  .object({ creative: engagementCreativeSchema, state: engagementCreativeStateSchema })
+  .strict();
+export const engagementCreativeStateRequestSchema = z
+  .object({ action: z.enum(["activate", "pause", "expire", "archive"]) })
+  .strict();
+export const engagementExposureSummarySchema = z
+  .object({
+    window: z.string().min(1),
+    shown: z.number().int().nonnegative(),
+    lastShownAt: z.number().int().nonnegative().nullable(),
+    dismissedAt: z.number().int().nonnegative().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const engagementCreativeDetailResponseSchema = z
+  .object({
+    creative: engagementCreativeSchema,
+    placement: engagementPlacementSchema,
+    exposures: z.array(engagementExposureSummarySchema),
+    totals: z
+      .object({
+        exposureRows: z.number().int().nonnegative(),
+        shown: z.number().int().nonnegative(),
+        dismissed: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export const engagementContextSchema = z
+  .object({
+    pageKey: z.string().trim().min(1).max(120),
+    path: z.string().trim().min(1).max(500).optional(),
+    device: engagementDeviceSchema.default("desktop"),
+    referrer: z.string().trim().min(1).max(500).optional(),
+    utm: z.record(z.string().min(1).max(80), z.string().trim().max(160)).optional(),
+    consent: z.boolean().optional(),
+  })
+  .strict();
+export const engagementPreviewRequestSchema = z
+  .object({ context: engagementContextSchema })
+  .strict();
+export const engagementPreviewResponseSchema = z
+  .object({
+    preview: z
+      .object({
+        creativeId: z.string().min(1),
+        placementId: z.string().min(1),
+        name: z.string().min(1),
+        kind: engagementPlacementKindSchema,
+        content: engagementContentSchema,
+        trigger: engagementTriggerSchema,
+        action: engagementActionSchema,
+        actionUrl: z.string().min(1).nullable(),
+        wouldShow: z.boolean(),
+        reasons: z.array(z.string().min(1)),
+      })
+      .strict(),
+  })
+  .strict();
+export const engagementCandidateSchema = z
+  .object({
+    creativeId: z.string().min(1),
+    placementId: z.string().min(1),
+    name: z.string().min(1),
+    kind: engagementPlacementKindSchema,
+    slot: z.string().min(1),
+    priority: z.number().int().min(0),
+    groupKey: z.string().min(1),
+    content: engagementContentSchema,
+    trigger: engagementTriggerSchema,
+    action: engagementActionSchema,
+    actionUrl: z.string().min(1).nullable(),
+    schedule: engagementScheduleSchema,
+    caps: engagementCapsSchema,
+    persistentRulesSkipped: z.boolean(),
+  })
+  .strict();
+export const engagementSkipSchema = z
+  .object({
+    creativeId: z.string().min(1),
+    placementId: z.string().min(1),
+    reason: z.string().min(1),
+  })
+  .strict();
+export const engagementCandidatesResponseSchema = z
+  .object({
+    winner: engagementCandidateSchema.nullable(),
+    winners: z.array(engagementCandidateSchema),
+    skipped: z.array(engagementSkipSchema),
+  })
+  .strict();
+export const engagementDisplayRequestSchema = engagementContextSchema
+  .extend({ visible: z.boolean() })
+  .strict();
+export const engagementDisplayResponseSchema = z
+  .object({
+    counted: z.boolean(),
+    reason: z.string().min(1).nullable(),
+    creativeId: z.string().min(1),
+    exposureId: z.string().min(1).nullable(),
+    shown: z.number().int().nonnegative().nullable(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export const engagementDismissRequestSchema = engagementContextSchema;
+export const engagementDismissResponseSchema = z
+  .object({
+    creativeId: z.string().min(1),
+    dismissedAt: z.number().int().nonnegative(),
+    dismissMinutes: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type EngagementPlacementListResponse = z.infer<typeof engagementPlacementListResponseSchema>;
+export type EngagementPlacementResponse = z.infer<typeof engagementPlacementResponseSchema>;
+export type EngagementCreativeResponse = z.infer<typeof engagementCreativeResponseSchema>;
+export type EngagementCreativeScheduleResponse = z.infer<
+  typeof engagementCreativeScheduleResponseSchema
+>;
+export type EngagementCreativeDetailResponse = z.infer<
+  typeof engagementCreativeDetailResponseSchema
+>;
+export type EngagementPreviewResponse = z.infer<typeof engagementPreviewResponseSchema>;
+export type EngagementCandidatesResponse = z.infer<typeof engagementCandidatesResponseSchema>;
+export type EngagementDisplayResponse = z.infer<typeof engagementDisplayResponseSchema>;
+export type EngagementDismissResponse = z.infer<typeof engagementDismissResponseSchema>;

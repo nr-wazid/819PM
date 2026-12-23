@@ -319,6 +319,66 @@ export interface SnapshotInspection {
   readonly configVersions: Readonly<Record<string, unknown>>;
 }
 
+export type EngagementPlacementKind =
+  | "banner"
+  | "inline"
+  | "modal"
+  | "fullscreen"
+  | "slide_in"
+  | "sidebar"
+  | "floating"
+  | "sticky_mobile";
+export type EngagementPlacementState = "draft" | "active" | "paused" | "archived";
+export interface EngagementPlacementRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: EngagementPlacementKind;
+  readonly slot: string;
+  readonly priority: number;
+  readonly groupKey: string;
+  readonly state: EngagementPlacementState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type EngagementCreativeState =
+  "draft" | "scheduled" | "active" | "paused" | "expired" | "archived";
+export interface EngagementCreativeRecord {
+  readonly id: string;
+  readonly placementId: string;
+  readonly designRevisionId: string | null;
+  readonly name: string;
+  readonly content: Record<string, unknown>;
+  readonly trigger: Record<string, unknown>;
+  readonly audience: Record<string, unknown>;
+  readonly schedule: Record<string, unknown> | null;
+  readonly caps: Record<string, unknown>;
+  readonly action: Record<string, unknown>;
+  readonly state: EngagementCreativeState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface EngagementExposureRecord {
+  readonly id: string;
+  readonly creativeId: string;
+  readonly scopeKey: string;
+  readonly windowKey: string;
+  readonly shown: number;
+  readonly lastShownAt: number | null;
+  readonly dismissedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface EngagementDisplayRecord {
+  readonly id: string;
+  readonly creativeId: string;
+  readonly idempotencyKey: string;
+  readonly exposureId: string;
+  readonly at: number;
+}
+
 export interface ShortLinkRecord {
   readonly id: string;
   readonly slug: string;
@@ -4693,6 +4753,113 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<ShortLinkUtmPresetRecord | null>;
     deleteUtmPreset(id: string): Promise<boolean>;
+  };
+  readonly engagement: {
+    createPlacement(input: {
+      id?: string;
+      name: string;
+      kind: EngagementPlacementKind;
+      slot: string;
+      priority: number;
+      groupKey: string;
+      state: EngagementPlacementState;
+      at: number;
+    }): Promise<EngagementPlacementRecord>;
+    getPlacement(id: string): Promise<EngagementPlacementRecord | null>;
+    getPlacementForUpdate(id: string): Promise<EngagementPlacementRecord | null>;
+    listPlacements(): Promise<readonly EngagementPlacementRecord[]>;
+    updatePlacement(input: {
+      id: string;
+      name: string;
+      kind: EngagementPlacementKind;
+      slot: string;
+      priority: number;
+      groupKey: string;
+      at: number;
+    }): Promise<EngagementPlacementRecord | null>;
+    setPlacementState(input: {
+      id: string;
+      state: EngagementPlacementState;
+      at: number;
+    }): Promise<EngagementPlacementRecord | null>;
+    createCreative(input: {
+      id?: string;
+      placementId: string;
+      designRevisionId: string | null;
+      name: string;
+      content: Record<string, unknown>;
+      trigger: Record<string, unknown>;
+      audience: Record<string, unknown>;
+      schedule: Record<string, unknown> | null;
+      caps: Record<string, unknown>;
+      action: Record<string, unknown>;
+      state: EngagementCreativeState;
+      at: number;
+    }): Promise<EngagementCreativeRecord>;
+    getCreative(id: string): Promise<EngagementCreativeRecord | null>;
+    getCreativeForUpdate(id: string): Promise<EngagementCreativeRecord | null>;
+    listCreatives(): Promise<readonly EngagementCreativeRecord[]>;
+    listCreativesForPlacement(placementId: string): Promise<readonly EngagementCreativeRecord[]>;
+    updateCreativeConfig(input: {
+      id: string;
+      designRevisionId: string | null;
+      name: string;
+      content: Record<string, unknown>;
+      trigger: Record<string, unknown>;
+      audience: Record<string, unknown>;
+      caps: Record<string, unknown>;
+      action: Record<string, unknown>;
+      at: number;
+    }): Promise<EngagementCreativeRecord | null>;
+    scheduleCreative(input: {
+      id: string;
+      schedule: Record<string, unknown>;
+      at: number;
+    }): Promise<EngagementCreativeRecord | null>;
+    setCreativeState(input: {
+      id: string;
+      state: EngagementCreativeState;
+      at: number;
+    }): Promise<EngagementCreativeRecord | null>;
+    getExposure(input: {
+      creativeId: string;
+      scopeKey: string;
+      windowKey: string;
+    }): Promise<EngagementExposureRecord | null>;
+    getExposureById(id: string): Promise<EngagementExposureRecord | null>;
+    getExposureForUpdate(input: {
+      creativeId: string;
+      scopeKey: string;
+      windowKey: string;
+    }): Promise<EngagementExposureRecord | null>;
+    listExposuresForCreativeScope(
+      creativeId: string,
+      scopeKey: string,
+    ): Promise<readonly EngagementExposureRecord[]>;
+    listExposuresForCreative(creativeId: string): Promise<readonly EngagementExposureRecord[]>;
+    createExposure(input: {
+      id?: string;
+      creativeId: string;
+      scopeKey: string;
+      windowKey: string;
+      at: number;
+    }): Promise<EngagementExposureRecord>;
+    reserveExposureShown(input: {
+      id: string;
+      at: number;
+    }): Promise<EngagementExposureRecord | null>;
+    dismissExposure(input: { id: string; at: number }): Promise<EngagementExposureRecord | null>;
+    getDisplay(input: {
+      creativeId: string;
+      idempotencyKey: string;
+    }): Promise<EngagementDisplayRecord | null>;
+    createDisplay(input: {
+      id?: string;
+      creativeId: string;
+      idempotencyKey: string;
+      exposureId: string;
+      at: number;
+    }): Promise<EngagementDisplayRecord>;
   };
   readonly backup: {
     createBackup(input: {
