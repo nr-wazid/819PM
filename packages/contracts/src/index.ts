@@ -3694,3 +3694,37 @@ export type CatalogPackageLine = z.infer<typeof catalogPackageLineSchema>;
 export type CatalogPublicItem = z.infer<typeof catalogPublicItemSchema>;
 export type CatalogPublicCategory = z.infer<typeof catalogPublicCategorySchema>;
 export type CatalogPublicResponse = z.infer<typeof catalogPublicResponseSchema>;
+
+export const localizedDirectionSchema = z.enum(["ltr", "rtl"]);
+
+export const localizationFormatResponseSchema = z
+  .object({
+    locale: localeTagSchema,
+    direction: localizedDirectionSchema,
+    money: z
+      .object({
+        minorAmount: z.number().int(),
+        currency: catalogCurrencySchema,
+        formatted: z.string().min(1).max(120),
+      })
+      .strict(),
+    number: z
+      .object({
+        value: z.number().refine((value) => Number.isFinite(value), "must be finite"),
+        formatted: z.string().min(1).max(120),
+      })
+      .strict(),
+    instant: z
+      .object({
+        epochMs: z.number().int().nonnegative(),
+        isoUtc: z.string().min(1).max(80),
+        visitor: z.string().min(1).max(160),
+        branch: z.string().min(1).max(160),
+        visitorZone: z.string().min(1).max(80),
+        branchZone: z.string().min(1).max(80),
+      })
+      .strict(),
+    longTextSample: z.string().min(1).max(500),
+  })
+  .strict();
+export type LocalizationFormatResponse = z.infer<typeof localizationFormatResponseSchema>;

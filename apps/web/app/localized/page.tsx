@@ -8,6 +8,22 @@ interface PublicLocale {
   default: boolean;
 }
 
+interface FormatPreview {
+  locale: string;
+  direction: "ltr" | "rtl";
+  money: { minorAmount: number; currency: string; formatted: string };
+  number: { value: number; formatted: string };
+  instant: {
+    epochMs: number;
+    isoUtc: string;
+    visitor: string;
+    branch: string;
+    visitorZone: string;
+    branchZone: string;
+  };
+  longTextSample: string;
+}
+
 interface ResolvedContent {
   subject: string;
   locale: string;
@@ -34,6 +50,7 @@ export default function LocalizedContentPage() {
   const [loading, setLoading] = useState(true);
   const [requestedSubject, setRequestedSubject] = useState("");
   const [requestedLocale, setRequestedLocale] = useState("");
+  const [formatPreview, setFormatPreview] = useState<FormatPreview | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -43,6 +60,7 @@ export default function LocalizedContentPage() {
         const path = params.get("path") ?? "";
         const subject = params.get("subject") ?? "";
         setRequestedLocale(locale);
+        let defaultLocaleTag = "en";
         const localesResponse = await fetch("/api/v1/public/locales");
         if (localesResponse.ok) {
           const localeData = (await localesResponse.json()) as {
@@ -51,6 +69,23 @@ export default function LocalizedContentPage() {
           };
           setLocales(localeData.locales);
           setDefaultLocale(localeData.defaultLocale);
+          defaultLocaleTag = localeData.defaultLocale;
+        }
+        const formatLocale = locale || defaultLocaleTag || "en";
+        const formatParams = new URLSearchParams({
+          locale: formatLocale,
+          minorAmount: "1234",
+          currency: "USD",
+          number: "9876543.21",
+          instant: "1767225600000",
+          visitorZone: "UTC",
+          branchZone: "America/Chicago",
+        });
+        const formatResponse = await fetch(
+          `/api/v1/public/localization/format?${formatParams.toString()}`,
+        );
+        if (formatResponse.ok) {
+          setFormatPreview((await formatResponse.json()) as FormatPreview);
         }
         const query = new URLSearchParams();
         if (locale) query.set("locale", locale);
@@ -127,7 +162,7 @@ export default function LocalizedContentPage() {
             <p>
               Fallback used for:{" "}
               {content.fallbackFields
-                .map((entry) => `${entry.field} from ${entry.fromLocale}`)
+                .map((entry) => `$entry.fieldfrom $entry.fromLocale`)
                 .join(", ")}
             </p>
           ) : null}
@@ -139,6 +174,27 @@ export default function LocalizedContentPage() {
               </div>
             ))}
           </dl>
+        </section>
+      ) : null}
+      {formatPreview ? (
+        <section aria-labelledby="formatting-heading" dir={formatPreview.direction}>
+          <h2 id="formatting-heading">Localized formatting preview</h2>
+          <p>
+            Direction: {formatPreview.direction} · locale: {formatPreview.locale}
+          </p>
+          <p>
+            Money: {formatPreview.money.formatted} (minor amount {formatPreview.money.minorAmount}{" "}
+            {formatPreview.money.currency})
+          </p>
+          <p>
+            Number: {formatPreview.number.formatted} (value {formatPreview.number.value})
+          </p>
+          <p>
+            Instant: {formatPreview.instant.isoUtc} · visitor {formatPreview.instant.visitor} (
+            {formatPreview.instant.visitorZone}) · branch {formatPreview.instant.branch} (
+            {formatPreview.instant.branchZone})
+          </p>
+          <p>{formatPreview.longTextSample}</p>
         </section>
       ) : null}
       <p>

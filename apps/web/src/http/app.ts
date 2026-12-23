@@ -110,6 +110,7 @@ import {
   localeResponseSchema,
   localeTagSchema,
   localeUpdateRequestSchema,
+  localizationFormatResponseSchema,
   localizationResolveResponseSchema,
   locationCreateRequestSchema,
   locationDepartmentsResponseSchema,
@@ -250,9 +251,14 @@ import {
   type CmsFieldDefinition,
   createObjectStorage,
   detectImageContentType,
+  formatLocalizedDateTime,
+  formatLocalizedMoney,
+  formatLocalizedNumber,
   inspectImageBytes,
   isValidTimeZone,
   localCalendarNow,
+  localeDirection,
+  localizedLongTextSample,
   MEDIA_THUMBNAIL_RECIPE,
   matchesCmsFilter,
   newId,
@@ -14237,6 +14243,184 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(catalogExtraResponseSchema.parse({ extra: result.extra }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/localization/format", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const minorRaw = c.req.query("minorAmount") ?? "1234";
+    const minorAmount = Number(minorRaw);
+    if (
+      !/^-?\d+$/.test(minorRaw) ||
+      !Number.isSafeInteger(minorAmount) ||
+      Math.abs(minorAmount) > 1_000_000_000_000
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "minorAmount must be a safe integer.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const currency = (c.req.query("currency") ?? "USD").trim();
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "currency must be a 3-letter uppercase code.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const numberRaw = c.req.query("number") ?? "1234.5";
+    const numberValue = Number(numberRaw);
+    if (
+      numberRaw.trim().length === 0 ||
+      !Number.isFinite(numberValue) ||
+      Math.abs(numberValue) > 1_000_000_000_000_000
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "number must be a finite number.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const instantRaw = c.req.query("instant");
+    const instantParam = instantRaw === undefined ? null : Number(instantRaw);
+    if (
+      instantParam !== null &&
+      (!Number.isSafeInteger(instantParam) ||
+        instantParam < 0 ||
+        instantParam > 8_640_000_000_000_000)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "instant must be a non-negative epoch millisecond timestamp.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const visitorZone = (c.req.query("visitorZone") ?? "UTC").trim();
+    if (!isValidTimeZone(visitorZone)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "visitorZone must be a valid IANA time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const branchZoneParam = c.req.query("branchZone");
+    if (branchZoneParam !== undefined && !isValidTimeZone(branchZoneParam.trim())) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "branchZone must be a valid IANA time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const instantMs = instantParam === null ? runtime.clock.nowMs() : instantParam;
+      const result = await runtime.database.transaction(async (tx) => {
+        const locales = await tx.localization.listLocales();
+        const locale =
+          localeParam ?? locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? null;
+        if (!locale || !locales.some((entry) => entry.tag === locale)) {
+          return { kind: "invalid_locale" as const };
+        }
+        let branchZone = branchZoneParam?.trim() ?? null;
+        if (branchZone === null) {
+          const locations = await tx.business.listLocations();
+          branchZone = locations.find((location) => location.active)?.zone ?? "UTC";
+        }
+        return {
+          kind: "ok" as const,
+          locale,
+          branchZone,
+        };
+      });
+      if (result.kind === "invalid_locale") {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const formattedInstant = new Date(instantMs);
+      return c.json(
+        localizationFormatResponseSchema.parse({
+          locale: result.locale,
+          direction: localeDirection(result.locale),
+          money: {
+            minorAmount,
+            currency,
+            formatted: formatLocalizedMoney({
+              minorAmount,
+              currency,
+              locale: result.locale,
+            }),
+          },
+          number: {
+            value: numberValue,
+            formatted: formatLocalizedNumber({
+              value: numberValue,
+              locale: result.locale,
+            }),
+          },
+          instant: {
+            epochMs: instantMs,
+            isoUtc: formattedInstant.toISOString(),
+            visitor: formatLocalizedDateTime({
+              epochMs: instantMs,
+              locale: result.locale,
+              timeZone: visitorZone,
+            }),
+            branch: formatLocalizedDateTime({
+              epochMs: instantMs,
+              locale: result.locale,
+              timeZone: result.branchZone,
+            }),
+            visitorZone,
+            branchZone: result.branchZone,
+          },
+          longTextSample: localizedLongTextSample(result.locale),
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
