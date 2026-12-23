@@ -397,7 +397,7 @@ async function scenario(dialect: Dialect): Promise<void> {
     );
     check(
       Number(policyCounts[0]?.roles) === 1 &&
-        Number(policyCounts[0]?.rules) === 7 &&
+        Number(policyCounts[0]?.rules) === 8 &&
         Number(policyCounts[0]?.grants) === 1 &&
         Number(policyCounts[0]?.revision) === 1,
       "owner bootstrap role/rule/grant policy mismatch",

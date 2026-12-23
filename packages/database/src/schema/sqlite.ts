@@ -724,6 +724,91 @@ export const timingSpan = sqliteTable(
   ],
 );
 
+export const business = sqliteTable(
+  "business",
+  {
+    singleton: integer("singleton", { mode: "boolean" }).primaryKey().notNull().default(true),
+    name: text("name").notNull(),
+    locale: text("locale").notNull(),
+    currency: text("currency").notNull(),
+    contact: text("contact", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("business_singleton_check", sql.raw("singleton = 1")),
+    check("business_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const location = sqliteTable(
+  "location",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    address: text("address", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    zone: text("zone").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    hoursVersion: integer("hours_version").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("location_active_idx").on(table.active),
+    check("location_hours_version_check", sql.raw("hours_version >= 0")),
+    check("location_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const department = sqliteTable(
+  "department",
+  {
+    id: text("id").primaryKey(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => location.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [uniqueIndex("department_location_name_uq").on(table.locationId, table.name)],
+);
+
+export const businessHours = sqliteTable(
+  "business_hours",
+  {
+    id: text("id").primaryKey(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => location.id, { onDelete: "cascade" }),
+    weekday: integer("weekday").notNull(),
+    startTime: text("start_time").notNull(),
+    endTime: text("end_time").notNull(),
+  },
+  (table) => [
+    index("business_hours_location_weekday_idx").on(table.locationId, table.weekday),
+    check("business_hours_weekday_check", sql.raw("weekday >= 0 AND weekday <= 6")),
+  ],
+);
+
+export const businessException = sqliteTable(
+  "business_exception",
+  {
+    id: text("id").primaryKey(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => location.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    intervals: text("intervals", { mode: "json" })
+      .$type<Array<{ start: string; end: string }>>()
+      .notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [uniqueIndex("business_exception_location_day_uq").on(table.locationId, table.day)],
+);
+
 export const moduleManifest = sqliteTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -815,6 +900,11 @@ export const sqliteSchema = {
   outboundSubscriptionSecret,
   loginThrottle,
   timingSpan,
+  business,
+  location,
+  department,
+  businessHours,
+  businessException,
   securityAlert,
   sessionWarning,
   connection,

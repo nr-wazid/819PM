@@ -56,6 +56,7 @@ export const apiErrorCodeSchema = z.enum([
   "JOB_NOT_FOUND",
   "JOB_NOT_RETRYABLE",
   "JOB_NOT_CANCELLABLE",
+  "LOCATION_NOT_FOUND",
   "STALE_ATTEMPT",
   "SCHEDULE_NOT_FOUND",
   "SCHEDULE_EXISTS",
@@ -952,3 +953,260 @@ export const diagnosticsExportResponseSchema = z
   .strict();
 
 export type DiagnosticsExportResponse = z.infer<typeof diagnosticsExportResponseSchema>;
+
+export const businessContactSchema = z
+  .object({
+    email: z.email().optional(),
+    phone: z.string().min(3).max(50).optional(),
+    website: z.url().max(300).optional(),
+  })
+  .strict();
+
+export type BusinessContact = z.infer<typeof businessContactSchema>;
+
+export const locationAddressSchema = z
+  .object({
+    line1: z.string().min(1).max(200),
+    line2: z.string().max(200).optional(),
+    city: z.string().min(1).max(120),
+    region: z.string().max(120).optional(),
+    postalCode: z.string().max(30).optional(),
+    country: z.string().max(80).optional(),
+    directions: z.string().max(500).optional(),
+  })
+  .strict();
+
+export type LocationAddress = z.infer<typeof locationAddressSchema>;
+
+export const businessUpdateRequestSchema = z
+  .object({
+    name: z.string().min(1).max(160),
+    locale: z
+      .string()
+      .min(2)
+      .max(35)
+      .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/),
+    currency: z
+      .string()
+      .length(3)
+      .regex(/^[A-Z]{3}$/),
+    contact: businessContactSchema,
+  })
+  .strict();
+
+export type BusinessUpdateRequest = z.infer<typeof businessUpdateRequestSchema>;
+
+export const businessSchema = z
+  .object({
+    singleton: z.boolean(),
+    name: z.string().min(1),
+    locale: z.string().min(2),
+    currency: z.string().length(3),
+    contact: businessContactSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type Business = z.infer<typeof businessSchema>;
+
+export const locationCreateRequestSchema = z
+  .object({
+    name: z.string().min(1).max(160),
+    address: locationAddressSchema,
+    zone: z.string().min(1).max(80),
+  })
+  .strict();
+
+export type LocationCreateRequest = z.infer<typeof locationCreateRequestSchema>;
+
+export const locationUpdateRequestSchema = z
+  .object({
+    name: z.string().min(1).max(160).optional(),
+    address: locationAddressSchema.optional(),
+    active: z.boolean().optional(),
+  })
+  .strict();
+
+export type LocationUpdateRequest = z.infer<typeof locationUpdateRequestSchema>;
+
+export const locationSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    address: locationAddressSchema,
+    zone: z.string().min(1),
+    active: z.boolean(),
+    hoursVersion: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export type Location = z.infer<typeof locationSchema>;
+
+export const businessProfileResponseSchema = z
+  .object({
+    business: businessSchema.nullable(),
+    locations: z.array(locationSchema),
+  })
+  .strict();
+
+export type BusinessProfileResponse = z.infer<typeof businessProfileResponseSchema>;
+
+export const locationResponseSchema = z
+  .object({
+    location: locationSchema,
+  })
+  .strict();
+
+export type LocationResponse = z.infer<typeof locationResponseSchema>;
+
+export const hoursTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const projectedHoursTimeSchema = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/);
+
+export const hoursIntervalSchema = z
+  .object({
+    start: hoursTimeSchema,
+    end: hoursTimeSchema,
+  })
+  .strict();
+
+export type HoursIntervalContract = z.infer<typeof hoursIntervalSchema>;
+
+export const projectedHoursIntervalSchema = z
+  .object({
+    start: projectedHoursTimeSchema,
+    end: projectedHoursTimeSchema,
+  })
+  .strict();
+
+export const weekDayHoursSchema = z
+  .object({
+    weekday: z.number().int().min(0).max(6),
+    intervals: z.array(hoursIntervalSchema).max(20),
+  })
+  .strict();
+
+export const exceptionHoursSchema = z
+  .object({
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    intervals: z.array(hoursIntervalSchema).max(20),
+  })
+  .strict();
+
+export const hoursUpdateRequestSchema = z
+  .object({
+    week: z.array(weekDayHoursSchema).length(7),
+    exceptions: z.array(exceptionHoursSchema).max(366),
+    zone: z.string().min(1).max(80),
+  })
+  .strict();
+
+export type HoursUpdateRequest = z.infer<typeof hoursUpdateRequestSchema>;
+
+export const hoursConflictSchema = z
+  .object({
+    kind: z.string().min(1),
+    reference: z.string().min(1),
+  })
+  .strict();
+
+export const hoursUpdateResponseSchema = z
+  .object({
+    version: z.number().int().positive(),
+    conflicts: z.array(hoursConflictSchema),
+  })
+  .strict();
+
+export type HoursUpdateResponse = z.infer<typeof hoursUpdateResponseSchema>;
+
+export const hoursConfigResponseSchema = z
+  .object({
+    location: locationSchema,
+    zone: z.string().min(1),
+    version: z.number().int().nonnegative(),
+    week: z.array(weekDayHoursSchema),
+    exceptions: z.array(exceptionHoursSchema),
+  })
+  .strict();
+
+export type HoursConfigResponse = z.infer<typeof hoursConfigResponseSchema>;
+
+export const publicBusinessResponseSchema = z
+  .object({
+    business: z
+      .object({
+        name: z.string().min(1),
+        locale: z.string().min(2),
+        currency: z.string().length(3),
+        contact: businessContactSchema,
+      })
+      .strict()
+      .nullable(),
+    locations: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          name: z.string().min(1),
+          address: locationAddressSchema,
+          zone: z.string().min(1),
+          active: z.boolean(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export const publicLocationHoursResponseSchema = z
+  .object({
+    location: z
+      .object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        address: locationAddressSchema,
+        zone: z.string().min(1),
+        active: z.boolean(),
+      })
+      .strict(),
+    version: z.number().int().nonnegative(),
+    zone: z.string().min(1),
+    configured: z.boolean(),
+    days: z.array(
+      z
+        .object({
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          weekday: z.number().int().min(0).max(6),
+          exceptionApplied: z.boolean(),
+          closure: z.boolean(),
+          intervals: z.array(projectedHoursIntervalSchema),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type PublicLocationHoursResponse = z.infer<typeof publicLocationHoursResponseSchema>;
+
+export const publicHoursPreviewResponseSchema = z
+  .object({
+    locationId: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: hoursTimeSchema,
+    zone: z.string().min(1),
+    status: z.enum(["open", "closed", "not_configured"]),
+    reason: z.enum([
+      "within_hours",
+      "outside_hours",
+      "exception_closure",
+      "day_closed",
+      "hours_not_configured",
+    ]),
+    intervals: z.array(projectedHoursIntervalSchema),
+    exceptionApplied: z.boolean(),
+  })
+  .strict();
+
+export type PublicHoursPreviewResponse = z.infer<typeof publicHoursPreviewResponseSchema>;

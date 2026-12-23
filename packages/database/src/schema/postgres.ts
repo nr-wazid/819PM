@@ -734,6 +734,89 @@ export const timingSpan = pgTable(
   ],
 );
 
+export const business = pgTable(
+  "business",
+  {
+    singleton: boolean("singleton").primaryKey().notNull().default(true),
+    name: text("name").notNull(),
+    locale: text("locale").notNull(),
+    currency: text("currency").notNull(),
+    contact: jsonb("contact").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("business_singleton_check", sql.raw("singleton = true")),
+    check("business_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const location = pgTable(
+  "location",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    address: jsonb("address").$type<Record<string, unknown>>().notNull(),
+    zone: text("zone").notNull(),
+    active: boolean("active").notNull().default(true),
+    hoursVersion: integer("hours_version").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("location_active_idx").on(table.active),
+    check("location_hours_version_check", sql.raw("hours_version >= 0")),
+    check("location_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const department = pgTable(
+  "department",
+  {
+    id: text("id").primaryKey(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => location.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("department_location_name_uq").on(table.locationId, table.name)],
+);
+
+export const businessHours = pgTable(
+  "business_hours",
+  {
+    id: text("id").primaryKey(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => location.id, { onDelete: "cascade" }),
+    weekday: integer("weekday").notNull(),
+    startTime: text("start_time").notNull(),
+    endTime: text("end_time").notNull(),
+  },
+  (table) => [
+    index("business_hours_location_weekday_idx").on(table.locationId, table.weekday),
+    check("business_hours_weekday_check", sql.raw("weekday >= 0 AND weekday <= 6")),
+  ],
+);
+
+export const businessException = pgTable(
+  "business_exception",
+  {
+    id: text("id").primaryKey(),
+    locationId: text("location_id")
+      .notNull()
+      .references(() => location.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    intervals: jsonb("intervals").$type<Array<{ start: string; end: string }>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("business_exception_location_day_uq").on(table.locationId, table.day)],
+);
+
 export const moduleManifest = pgTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -816,6 +899,11 @@ export const postgresSchema = {
   outboundSubscriptionSecret,
   loginThrottle,
   timingSpan,
+  business,
+  location,
+  department,
+  businessHours,
+  businessException,
   securityAlert,
   sessionWarning,
   connection,

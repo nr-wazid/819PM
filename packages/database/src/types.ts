@@ -1,10 +1,12 @@
 import type {
   AuditOutcome,
   Clock,
+  ExceptionHours,
   InstallationRecord,
   NewInstallation,
   ScheduleCatchUpPolicy,
   ScheduleRule,
+  WeekDayHours,
 } from "@sbp/core";
 import type { PolicyPort } from "@sbp/permissions";
 
@@ -547,6 +549,44 @@ export interface TimingSpanRecord {
   readonly createdAt: number;
 }
 
+export interface BusinessRecord {
+  readonly singleton: boolean;
+  readonly name: string;
+  readonly locale: string;
+  readonly currency: string;
+  readonly contact: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface LocationRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly address: Record<string, unknown>;
+  readonly zone: string;
+  readonly active: boolean;
+  readonly hoursVersion: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface DepartmentRecord {
+  readonly id: string;
+  readonly locationId: string;
+  readonly name: string;
+  readonly createdAt: number;
+}
+
+export interface LocationHoursConfig {
+  readonly location: LocationRecord;
+  readonly week: readonly WeekDayHours[];
+  readonly exceptions: readonly ExceptionHours[];
+  readonly zone: string;
+  readonly version: number;
+}
+
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -711,6 +751,44 @@ export interface UnitOfWorkContext {
       userId: string;
       at: number;
     }): Promise<SessionWarningRecord | null>;
+  };
+  readonly business: {
+    getBusiness(): Promise<BusinessRecord | null>;
+    upsertBusiness(input: {
+      name: string;
+      locale: string;
+      currency: string;
+      contact: Record<string, unknown>;
+      at: number;
+    }): Promise<BusinessRecord>;
+    listLocations(): Promise<readonly LocationRecord[]>;
+    getLocation(id: string): Promise<LocationRecord | null>;
+    createLocation(input: {
+      id?: string;
+      name: string;
+      address: Record<string, unknown>;
+      zone: string;
+      active?: boolean;
+      at: number;
+    }): Promise<LocationRecord>;
+    updateLocation(
+      id: string,
+      input: {
+        name?: string;
+        address?: Record<string, unknown>;
+        active?: boolean;
+        at: number;
+      },
+    ): Promise<LocationRecord | null>;
+    listDepartments(locationId: string): Promise<readonly DepartmentRecord[]>;
+    getHoursConfig(locationId: string): Promise<LocationHoursConfig | null>;
+    saveHours(input: {
+      locationId: string;
+      week: readonly WeekDayHours[];
+      exceptions: readonly ExceptionHours[];
+      zone: string;
+      at: number;
+    }): Promise<LocationHoursConfig | null>;
   };
   readonly telemetry: {
     recordSpan(input: TimingSpanInput): Promise<TimingSpanRecord>;

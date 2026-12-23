@@ -209,6 +209,7 @@ export default function AccountPage() {
           Signed in as <strong>{user.email}</strong>.{" "}
           <a href="/account/mfa">Manage two-factor authentication</a> ·{" "}
           <a href="/admin/roles">Manage roles and access</a> ·{" "}
+          <a href="/admin/business">Business profile and hours</a> ·{" "}
           <a href="/admin/security">Security alerts</a>
         </p>
       ) : null}

@@ -13,6 +13,9 @@ import {
   apiVersionResponseSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
+  businessProfileResponseSchema,
+  businessSchema,
+  businessUpdateRequestSchema,
   claimOwnerRequestSchema,
   claimOwnerResponseSchema,
   connectionCreateRequestSchema,
@@ -27,6 +30,9 @@ import {
   grantChangeResponseSchema,
   type HealthCheck,
   healthDetailResponseSchema,
+  hoursConfigResponseSchema,
+  hoursUpdateRequestSchema,
+  hoursUpdateResponseSchema,
   inboundResponseSchema,
   installationResponseSchema,
   integrationDeliveryRequestSchema,
@@ -36,6 +42,10 @@ import {
   jobListResponseSchema,
   jobRetryRequestSchema,
   jobRetryResponseSchema,
+  locationCreateRequestSchema,
+  locationResponseSchema,
+  locationSchema,
+  locationUpdateRequestSchema,
   markNoticeReadRequestSchema,
   markNoticeReadResponseSchema,
   moduleListResponseSchema,
@@ -53,6 +63,9 @@ import {
   preferencesListResponseSchema,
   preferenceUpdateRequestSchema,
   preferenceUpdateResponseSchema,
+  publicBusinessResponseSchema,
+  publicHoursPreviewResponseSchema,
+  publicLocationHoursResponseSchema,
   roleListResponseSchema,
   rolePreviewResponseSchema,
   roleUpsertRequestSchema,
@@ -71,10 +84,22 @@ import {
   sessionWarningSchema,
   setupStatusResponseSchema,
 } from "@sbp/contracts";
-import { isValidTimeZone, nextScheduleOccurrence, type ScheduleRule } from "@sbp/core";
+import {
+  isValidTimeZone,
+  localCalendarNow,
+  nextScheduleOccurrence,
+  parseCalendarDate,
+  parseHoursTime,
+  previewBusinessHours,
+  projectHoursRange,
+  type ScheduleRule,
+  validateBusinessHours,
+} from "@sbp/core";
 import {
   type ApiCredentialRecord,
+  type BusinessRecord,
   type ConnectionRecord,
+  type LocationRecord,
   type OutboundSubscriptionRecord,
   type ScheduleRecord,
   type ScopeRecord,
@@ -223,6 +248,47 @@ function scheduleBody(schedule: ScheduleRecord) {
     updatedAt: schedule.updatedAt,
     revision: schedule.revision,
   });
+}
+
+function projectLocalDate(nowMs: number, zone: string): string {
+  return localCalendarNow(nowMs, zone).date;
+}
+
+function businessBody(record: BusinessRecord) {
+  return businessSchema.parse({
+    singleton: record.singleton,
+    name: record.name,
+    locale: record.locale,
+    currency: record.currency,
+    contact: record.contact,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function locationBody(record: LocationRecord) {
+  return locationSchema.parse({
+    id: record.id,
+    name: record.name,
+    address: record.address,
+    zone: record.zone,
+    active: record.active,
+    hoursVersion: record.hoursVersion,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function publicLocationBody(record: LocationRecord) {
+  return {
+    id: record.id,
+    name: record.name,
+    address: record.address,
+    zone: record.zone,
+    active: record.active,
+  };
 }
 
 const SESSION_WARNING_MESSAGES: Record<string, string> = {
@@ -5229,6 +5295,806 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 404);
       }
       return c.json(outboundDeliveryDispositionSchema.parse(result.disposition), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/business", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const business = await tx.business.getBusiness();
+        const locations = await tx.business.listLocations();
+        return { business, locations };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        businessProfileResponseSchema.parse({
+          business: result.business ? businessBody(result.business) : null,
+          locations: result.locations.map(locationBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/business", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = businessUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check business name, locale, currency and contact channels.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const saved = await tx.business.upsertBusiness({
+          name: parsed.data.name,
+          locale: parsed.data.locale,
+          currency: parsed.data.currency,
+          contact: parsed.data.contact,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "business.updated",
+          targetKey: "business:singleton",
+          outcome: "success",
+          change: {
+            name: saved.name,
+            locale: saved.locale,
+            currency: saved.currency,
+            channelCount: Object.keys(saved.contact).length,
+            revision: saved.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        const locations = await tx.business.listLocations();
+        return { kind: "ok" as const, business: saved, locations };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        businessProfileResponseSchema.parse({
+          business: businessBody(result.business),
+          locations: result.locations.map(locationBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/locations", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = locationCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check location name, address and named time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (!isValidTimeZone(parsed.data.zone)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Choose a valid IANA time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const created = await tx.business.createLocation({
+          id: randomUUID(),
+          name: parsed.data.name,
+          address: parsed.data.address,
+          zone: parsed.data.zone,
+          active: true,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "location.created",
+          targetKey: `location:${created.id}`,
+          outcome: "success",
+          change: { locationId: created.id, zone: created.zone, active: created.active },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, location: created };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(locationResponseSchema.parse({ location: locationBody(result.location) }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/locations/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = locationUpdateRequestSchema.safeParse(payload);
+    if (
+      !parsed.success ||
+      (parsed.data.name === undefined &&
+        parsed.data.address === undefined &&
+        parsed.data.active === undefined)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check location name, address or active flag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = randomUUID();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.business.getLocation(id);
+        if (!existing) return { kind: "missing" as const };
+        const updated = await tx.business.updateLocation(id, {
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.address !== undefined ? { address: parsed.data.address } : {}),
+          ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        const fieldsChanged = [
+          ...(parsed.data.name !== undefined ? ["name"] : []),
+          ...(parsed.data.address !== undefined ? ["address"] : []),
+          ...(parsed.data.active !== undefined ? ["active"] : []),
+        ];
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "location.updated",
+          targetKey: `location:${id}`,
+          outcome: "success",
+          change: { locationId: id, active: updated.active, fieldsChanged },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, location: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(locationResponseSchema.parse({ location: locationBody(result.location) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/locations/:id/hours", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const config = await tx.business.getHoursConfig(id);
+        if (!config) return { kind: "missing" as const };
+        return { kind: "ok" as const, config };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        hoursConfigResponseSchema.parse({
+          location: locationBody(result.config.location),
+          zone: result.config.zone,
+          version: result.config.version,
+          week: result.config.week,
+          exceptions: result.config.exceptions,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/locations/:id/hours", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = hoursUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check week intervals, exception intervals and named time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (!isValidTimeZone(parsed.data.zone)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Choose a valid IANA time zone.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const validated = validateBusinessHours({
+      week: parsed.data.week,
+      exceptions: parsed.data.exceptions,
+    });
+    if (!validated.ok) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", validated.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "business.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.business.getLocation(id);
+        if (!existing) return { kind: "missing" as const };
+        const saved = await tx.business.saveHours({
+          locationId: id,
+          week: validated.week,
+          exceptions: validated.exceptions,
+          zone: parsed.data.zone,
+          at,
+        });
+        if (!saved) return { kind: "missing" as const };
+        const weekIntervalCount = validated.week.reduce(
+          (count, day) => count + day.intervals.length,
+          0,
+        );
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "hours.changed",
+          targetKey: `location:${id}`,
+          outcome: "success",
+          change: {
+            locationId: id,
+            version: saved.version,
+            weekIntervalCount,
+            exceptionCount: validated.exceptions.length,
+            zoneChanged: existing.zone !== saved.zone,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "location",
+          aggregateId: id,
+          streamSequence: saved.version,
+          eventType: "hours.changed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { locationId: id, version: saved.version },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, version: saved.version };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit the business profile.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        hoursUpdateResponseSchema.parse({ version: result.version, conflicts: [] }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/business", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const business = await tx.business.getBusiness();
+        const locations = await tx.business.listLocations();
+        return { business, locations };
+      });
+      return c.json(
+        publicBusinessResponseSchema.parse({
+          business: result.business
+            ? {
+                name: result.business.name,
+                locale: result.business.locale,
+                currency: result.business.currency,
+                contact: result.business.contact,
+              }
+            : null,
+          locations: result.locations.filter((location) => location.active).map(publicLocationBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/locations/:id/hours", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const daysParam = c.req.query("days");
+    let days = 7;
+    if (daysParam !== undefined) {
+      if (!/^[1-9]\d{0,2}$/.test(daysParam) || Number(daysParam) > 31) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "days must be between 1 and 31.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      days = Number(daysParam);
+    }
+    const fromParam = c.req.query("from");
+    if (fromParam !== undefined && !parseCalendarDate(fromParam)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "from must be a valid YYYY-MM-DD date.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const id = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const config = await tx.business.getHoursConfig(id);
+        if (!config) return null;
+        const now = runtime.clock.nowMs();
+        const from = fromParam ?? projectLocalDate(now, config.zone);
+        const configured =
+          config.version > 0 ||
+          config.week.some((day) => day.intervals.length > 0) ||
+          config.exceptions.length > 0;
+        return {
+          config,
+          configured,
+          days: projectHoursRange({
+            from,
+            days,
+            week: config.week,
+            exceptions: config.exceptions,
+          }),
+        };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        publicLocationHoursResponseSchema.parse({
+          location: publicLocationBody(result.config.location),
+          version: result.config.version,
+          zone: result.config.zone,
+          configured: result.configured,
+          days: result.days,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/locations/:id/preview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const dateParam = c.req.query("date");
+    const timeParam = c.req.query("time");
+    if (dateParam !== undefined && !parseCalendarDate(dateParam)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "date must be a valid YYYY-MM-DD date.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (timeParam !== undefined && parseHoursTime(timeParam) === null) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "time must be a valid HH:MM time.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const id = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const config = await tx.business.getHoursConfig(id);
+        if (!config) return null;
+        const configured =
+          config.version > 0 ||
+          config.week.some((day) => day.intervals.length > 0) ||
+          config.exceptions.length > 0;
+        const preview = previewBusinessHours({
+          ...(dateParam !== undefined ? { date: dateParam } : {}),
+          ...(timeParam !== undefined ? { time: timeParam } : {}),
+          nowMs: runtime.clock.nowMs(),
+          zone: config.zone,
+          week: config.week,
+          exceptions: config.exceptions,
+          configured,
+        });
+        return { config, preview };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "LOCATION_NOT_FOUND",
+          "That location does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        publicHoursPreviewResponseSchema.parse({
+          locationId: id,
+          date: result.preview.date,
+          time: result.preview.time,
+          zone: result.config.zone,
+          status: result.preview.status,
+          reason: result.preview.reason,
+          intervals: result.preview.intervals,
+          exceptionApplied: result.preview.exceptionApplied,
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
