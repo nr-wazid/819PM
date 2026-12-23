@@ -221,6 +221,7 @@ export async function decideQuoteRevision(
       quote,
       revision,
       input.userId,
+      evidenceId,
       input.at,
       input.traceId,
     );

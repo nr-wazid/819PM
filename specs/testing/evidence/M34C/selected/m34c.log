@@ -1,0 +1,7 @@
+PASS M34.C-1 sqlite: accepting a templated, evidenced quote created exactly one planned order assigned to the quote author with the frozen revision/template/approval/evidence snapshot; replay and template changes did not duplicate or mutate it, and a declined quote created no order
+PASS M34.C-2 sqlite: accepted quote order progress exposed the accepted quote summary, customer-visible Kickoff milestone and public facts to the linked customer while hiding private notes and internal agreement details; unrelated customers received 404
+PASS M34.C-3 sqlite: one accepted-quote order, one completed Kickoff milestone, three facts (two public), seven history entries, two quote decisions, exact audit/outbox counts and redaction persisted at schema 84
+PASS M34.C-1 postgres: accepting a templated, evidenced quote created exactly one planned order assigned to the quote author with the frozen revision/template/approval/evidence snapshot; replay and template changes did not duplicate or mutate it, and a declined quote created no order
+PASS M34.C-2 postgres: accepted quote order progress exposed the accepted quote summary, customer-visible Kickoff milestone and public facts to the linked customer while hiding private notes and internal agreement details; unrelated customers received 404
+PASS M34.C-3 postgres: one accepted-quote order, one completed Kickoff milestone, three facts (two public), seven history entries, two quote decisions, exact audit/outbox counts and redaction persisted at schema 84
+M34.C checks passed

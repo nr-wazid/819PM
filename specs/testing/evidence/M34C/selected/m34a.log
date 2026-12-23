@@ -1,0 +1,11 @@
+PASS M34.A-1 sqlite: quote authoring required quotes.decide, computed catalog/custom line amounts and totals server-side, froze descriptions and rejected unavailable or negative lines without side effects
+PASS M34.A-2 sqlite: sent revisions froze content and token hashes, a new draft stayed hidden, superseding invalidated the prior revision/token, and expired links could not commit a decision
+PASS M34.A-3 sqlite: accepted revision bound evidence and digest, replay returned the same receipt without duplicate events, catalog edits left approved description/price/total unchanged, and amendments required a separate quote
+PASS M34.A-4 sqlite: concurrent accept and decline on the same sent revision produced one decision (accepted), one audit and expected accepted event count
+PASS M34.A-5 sqlite: DB rows (2 quotes, 5 revisions, 2 decisions), audit/outbox counts and schema level 84 verified
+PASS M34.A-1 postgres: quote authoring required quotes.decide, computed catalog/custom line amounts and totals server-side, froze descriptions and rejected unavailable or negative lines without side effects
+PASS M34.A-2 postgres: sent revisions froze content and token hashes, a new draft stayed hidden, superseding invalidated the prior revision/token, and expired links could not commit a decision
+PASS M34.A-3 postgres: accepted revision bound evidence and digest, replay returned the same receipt without duplicate events, catalog edits left approved description/price/total unchanged, and amendments required a separate quote
+PASS M34.A-4 postgres: concurrent accept and decline on the same sent revision produced one decision (accepted), one audit and expected accepted event count
+PASS M34.A-5 postgres: DB rows (2 quotes, 5 revisions, 2 decisions), audit/outbox counts and schema level 84 verified
+M34.A checks passed

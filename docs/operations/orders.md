@@ -1,6 +1,13 @@
-# Service orders (M35.A + M35.B)
+# Service orders (M35.A + M35.B, M34.C conversion)
 
 M35.A provides quote-accepted and staff-authorized direct orders with milestones, required-document gates, reopening history, private/public progress projection and `order.completed` outbox events. M35.B adds staff assignment, follow-ups linked to M39 tasks, and document readiness blockers.
+
+## Quote conversion and customer-safe progress (M34.C)
+
+- Accepting the current, unexpired quote revision atomically creates exactly one planned order with `sourceKey = quote:<quoteId>:<revisionId>` (also returned idempotently if the same acceptance is replayed); declined/expired/superseded quotes create no order. The order is assigned to the quote author (`quote.created_by_user_id`, falling back to contact owner/acting user), starts at version 1 with a required customer-visible `Kickoff` milestone, records history `created` with reason `quote_accepted`, and audits `order.created`.
+- The order's frozen `agreement` snapshot includes quote/revision ids, revision number and content digest, currency, total, terms, copied lines, frozen `templateSnapshot`, `approvalRequirement`, `acceptedAt` and `decisionEvidenceId` (nullable). Updating a proposal template or later activity never changes the accepted order snapshot. Staff see the full agreement in `/admin/orders` and staff order responses.
+- `GET /api/v1/portal/orders` and `/api/v1/portal/orders/:id` expose a customer-safe projection of linked-contact orders only: `quote` summary `{quoteId,revisionId,revisionNumber,totalMinor,currency,acceptedAt}` (null for direct orders), only `customerVisible` milestones, only `public` progress facts, order state/version/timestamps. Internal agreement lines/terms/template snapshots, private facts and other customers' orders are excluded; other contacts receive `404 ORDER_NOT_FOUND`.
+- `/portal/orders` displays the source accepted quote summary/total/acceptance time, customer-visible milestones and public progress updates; `/admin/orders` displays the frozen agreement snapshot and public preview count. `bun run verify:m34c` covers conversion idempotency, frozen snapshots, declined quotes, portal projection/isolation and audit/outbox redaction on SQLite and PostgreSQL 19.0.
 
 ## Staff assignment
 

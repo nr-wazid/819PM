@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quoteApprovalRequirementSchema, quoteTemplateSnapshotSchema } from "./quotes";
 
 export const orderStateSchema = z.enum(["planned", "active", "waiting", "completed", "cancelled"]);
 export type OrderState = z.infer<typeof orderStateSchema>;
@@ -20,6 +21,10 @@ export const orderAgreementSchema = z
     terms: z.string().max(5000).optional(),
     lines: z.array(z.record(z.string(), z.unknown())).optional(),
     description: z.string().max(1000).optional(),
+    templateSnapshot: quoteTemplateSnapshotSchema.nullable().optional(),
+    approvalRequirement: quoteApprovalRequirementSchema.optional(),
+    acceptedAt: z.number().int().nonnegative().optional(),
+    decisionEvidenceId: z.string().min(1).nullable().optional(),
   })
   .strict();
 export type OrderAgreement = z.infer<typeof orderAgreementSchema>;
@@ -87,11 +92,23 @@ export const portalOrderProgressFactSchema = z
     createdAt: z.number().int().nonnegative(),
   })
   .strict();
+export const portalOrderQuoteSummarySchema = z
+  .object({
+    quoteId: z.string().min(1),
+    revisionId: z.string().min(1),
+    revisionNumber: z.number().int().positive(),
+    totalMinor: z.number().int().nonnegative(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    acceptedAt: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type PortalOrderQuoteSummary = z.infer<typeof portalOrderQuoteSummarySchema>;
 export const portalOrderSchema = z
   .object({
     id: z.string().min(1),
     state: orderStateSchema,
     version: z.number().int().positive(),
+    quote: portalOrderQuoteSummarySchema.nullable(),
     milestones: z.array(portalOrderMilestoneSchema),
     progressFacts: z.array(portalOrderProgressFactSchema),
     createdAt: z.number().int().nonnegative(),

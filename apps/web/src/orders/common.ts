@@ -99,6 +99,34 @@ export function historyView(record: OrderHistoryRecord) {
     at: record.at,
   };
 }
+function portalQuoteSummary(order: ServiceOrderRecord) {
+  const agreement = order.agreement;
+  if (
+    agreement.type !== "quote" ||
+    typeof agreement.quoteId !== "string" ||
+    typeof agreement.revisionId !== "string" ||
+    typeof agreement.revisionNumber !== "number" ||
+    !Number.isInteger(agreement.revisionNumber) ||
+    typeof agreement.totalMinor !== "number" ||
+    !Number.isInteger(agreement.totalMinor) ||
+    typeof agreement.currency !== "string" ||
+    !/^[A-Z]{3}$/.test(agreement.currency)
+  ) {
+    return null;
+  }
+  return {
+    quoteId: agreement.quoteId,
+    revisionId: agreement.revisionId,
+    revisionNumber: agreement.revisionNumber,
+    totalMinor: agreement.totalMinor,
+    currency: agreement.currency,
+    acceptedAt:
+      typeof agreement.acceptedAt === "number" && Number.isInteger(agreement.acceptedAt)
+        ? agreement.acceptedAt
+        : null,
+  };
+}
+
 export function buildPortalOrderProjection(
   order: ServiceOrderRecord,
   milestones: readonly OrderMilestoneRecord[],
@@ -108,6 +136,7 @@ export function buildPortalOrderProjection(
     id: order.id,
     state: order.state,
     version: order.version,
+    quote: portalQuoteSummary(order),
     milestones: milestones
       .filter((milestone) => milestone.customerVisible)
       .map((milestone) => ({

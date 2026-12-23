@@ -15,12 +15,25 @@ interface PortalFact {
   summary: string;
   createdAt: number;
 }
+interface PortalQuoteSummary {
+  quoteId: string;
+  revisionId: string;
+  revisionNumber: number;
+  totalMinor: number;
+  currency: string;
+  acceptedAt: number | null;
+}
 interface PortalOrder {
   id: string;
   state: string;
   version: number;
+  quote: PortalQuoteSummary | null;
   milestones: PortalMilestone[];
   progressFacts: PortalFact[];
+}
+
+function formatMinor(amount: number): string {
+  return (amount / 100).toFixed(2);
 }
 
 async function errorMessage(response: Response, fallback: string): Promise<string> {
@@ -100,6 +113,16 @@ export default function PortalOrdersPage() {
           <h2>
             Order {order.id} · {order.state}
           </h2>
+          {order.quote ? (
+            <p>
+              From accepted quote <a href="/portal/quotes">{order.quote.quoteId}</a> · revision{" "}
+              {order.quote.revisionNumber} · {formatMinor(order.quote.totalMinor)}{" "}
+              {order.quote.currency}
+              {order.quote.acceptedAt !== null
+                ? ` · accepted ${new Date(order.quote.acceptedAt).toLocaleString()}`
+                : ""}
+            </p>
+          ) : null}
           <h3>Milestones</h3>
           <ul>
             {order.milestones.map((milestone) => (

@@ -19,7 +19,7 @@
 ## UI and limits
 
 - `/admin/quotes` (linked from `/` and `/account`) creates quotes/revisions, sends draft revisions and displays frozen lines, totals, terms, expiry, statuses, approval link and decisions. `/portal/quotes` (linked from `/portal`) shows the customer's sent/prior revisions, previews totals/terms/expiry, accepts or declines the current sent revision with optional evidence and shows the receipt on repeat access.
-- Verification: `bun run verify:m34a` and `bun run verify:m34b` cover local production-build SQLite + PostgreSQL 19.0 scenarios. M34.C order conversion, full browser automation, independent verification/protected CI and remaining increments remain open.
+- Verification: `bun run verify:m34a`, `bun run verify:m34b` and `bun run verify:m34c` cover local production-build SQLite + PostgreSQL 19.0 scenarios. Full browser automation, independent verification/protected CI and later increments remain open.
 
 ## M34.B additions
 
@@ -42,3 +42,11 @@
 - Every export/download first recomputes the revision digest from stored immutable fields and checks the stored PDF row's revision digest, template version and approval requirement; every read re-verifies stored bytes against the recorded SHA-256, returning `409 QUOTE_PDF_INTEGRITY_FAILED` on missing/corrupt/mismatched data. Responses carry `content-type: application/pdf`, attachment `content-disposition`, `cache-control: private, no-store`, `x-content-type-options: nosniff`, `etag`, `x-quote-revision-digest`, `x-quote-pdf-digest` and trace id. First generation audits `quote.pdf_exported` once and each read audits `quote.pdf_downloaded` with ids/digests/size/channel only; repeated reads reuse the same stored bytes and digest.
 - `/admin/quotes` adds template create/edit UI, template selection/defaults, approval-requirement override selection, revision template/requirement metadata and private PDF download links. `/portal/quotes` shows template title/intro/footer, approval requirement, evidence guidance and proposal PDF download links; receipt/decision behavior is unchanged.
 - Verification: `bun run verify:m34b` covers local production-build SQLite + PostgreSQL 19.0 with worker evidence signing, template version freezing, PDF storage/headers/digests, superseded revision downloads and configurable approval enforcement.
+
+
+## M34.C additions
+
+- Accepting a quote revision creates exactly one planned M35 service order via the atomic acceptance transaction (`sourceKey quote:<quoteId>:<revisionId>`) assigned to the quote author. Replaying the acceptance does not duplicate the order, and declining/expired/superseded quotes create no order.
+- The order `agreement` freezes quote/revision ids, revision number and content digest, copied lines, currency, total, terms, the accepted revision's `templateSnapshot` and `approvalRequirement`, `acceptedAt` and nullable `decisionEvidenceId`. Later template edits do not mutate the accepted order.
+- Portal order responses expose only a customer-safe `quote` summary, customer-visible milestones and public progress facts; internal agreement details, private notes and other contacts' orders are excluded. `/portal/orders` links back to `/portal/quotes` and shows accepted total/currency/time plus progress.
+- Verification: `bun run verify:m34c` exercises the complete quote-accept → order → progress flow on SQLite and PostgreSQL 19.0; remaining limitations (default single Kickoff milestone, no rich ETA/timeline or browser proof) are tracked in `revisit-notes.md`.

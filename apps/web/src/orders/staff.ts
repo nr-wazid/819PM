@@ -122,6 +122,7 @@ export async function createOrderFromQuoteAcceptance(
   quote: QuoteRecord,
   revision: QuoteRevisionRecord,
   actingUserId: string,
+  decisionEvidenceId: string | null,
   at: number,
   traceId: string,
 ): Promise<ServiceOrderRecord> {
@@ -149,6 +150,10 @@ export async function createOrderFromQuoteAcceptance(
     totalMinor: revision.totalMinor,
     terms: revision.terms,
     lines: revision.lines.map((line) => ({ ...line })),
+    templateSnapshot: revision.templateSnapshot,
+    approvalRequirement: revision.approvalRequirement,
+    acceptedAt: at,
+    decisionEvidenceId,
   };
   const order = await tx.orders.createOrder({
     sourceKey,
@@ -177,7 +182,14 @@ export async function createOrderFromQuoteAcceptance(
     toState: "planned",
     reason: "quote_accepted",
     actorUserId: actingUserId,
-    change: { quoteId: quote.id, revisionId: revision.id, milestoneCount: milestones.length },
+    change: {
+      quoteId: quote.id,
+      revisionId: revision.id,
+      revisionDigest: revision.contentDigest,
+      templateVersion: revision.templateSnapshot?.version ?? null,
+      approvalRequirement: revision.approvalRequirement,
+      milestoneCount: milestones.length,
+    },
     at,
   });
   await tx.audit.append({
@@ -195,6 +207,10 @@ export async function createOrderFromQuoteAcceptance(
       revisionId: revision.id,
       totalMinor: revision.totalMinor,
       currency: revision.currency,
+      templateVersion: revision.templateSnapshot?.version ?? null,
+      approvalRequirement: revision.approvalRequirement,
+      decisionEvidenceBound: decisionEvidenceId !== null,
+      acceptedAt: at,
       milestoneCount: milestones.length,
     },
     trace: traceId,
