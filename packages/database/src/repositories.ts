@@ -47,6 +47,7 @@ import { createSecurityOperations } from "./security-ops";
 import { createSeoOperations } from "./seo-ops";
 import { createSetupOperations } from "./setup-ops";
 import { createSiteAdminOperations } from "./site-admin-ops";
+import { createSiteDiagnosticOperations } from "./site-diagnostics-ops";
 import { createSiteOperations } from "./site-ops";
 import { createStudioOperations } from "./studio-ops";
 import { createTelemetryOperations } from "./telemetry-ops";
@@ -1394,6 +1395,7 @@ export function createUnitOfWorkContext(
     presets: createPresetOperations(dialect, session),
     templates: createTemplateOperations(dialect, session),
     site: createSiteOperations(dialect, session),
+    siteDiagnostics: createSiteDiagnosticOperations(dialect, session),
     siteAdmin: createSiteAdminOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),

@@ -332,10 +332,17 @@
       "breakpoints": true
     },
     {
-      "idx": 46,
+      "idx": 47,
       "version": "6",
       "when": 1798025000000,
       "tag": "0047_help_localized",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1798027000000,
+      "tag": "0048_site_diagnostics",
       "breakpoints": true
     }
   ]

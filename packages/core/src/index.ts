@@ -245,6 +245,23 @@ export {
   verifySitePassword,
 } from "./site";
 export {
+  runSiteDiagnostics,
+  SITE_DIAGNOSTIC_CATEGORIES,
+  SITE_DIAGNOSTIC_LARGE_ASSET_BYTES,
+  SITE_DIAGNOSTIC_MAX_PAGE_NODES,
+  SITE_DIAGNOSTIC_MIN_CONTRAST,
+  SITE_DIAGNOSTIC_TOTAL_ASSET_BYTES,
+  SITE_MANUAL_CHECKS,
+  type SiteDiagnosticAssetInput,
+  type SiteDiagnosticBrandInput,
+  type SiteDiagnosticCategory,
+  type SiteDiagnosticFinding,
+  type SiteDiagnosticManifestInput,
+  type SiteDiagnosticPageInput,
+  type SiteDiagnosticSeverity,
+  type SiteDiagnosticSummary,
+} from "./site-diagnostics";
+export {
   adaptStudioTree,
   moveStudioNode,
   STUDIO_ALLOWED_CHILDREN,

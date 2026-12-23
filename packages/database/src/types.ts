@@ -1229,6 +1229,43 @@ export interface SiteErrorRecord {
   readonly revision: number;
 }
 
+export type SiteDiagnosticCategory = "contrast" | "alt_text" | "focus" | "performance";
+export type SiteDiagnosticSeverity = "info" | "warning" | "error";
+export type SiteManualCheckStatus = "pending" | "passed" | "failed";
+
+export interface SiteDiagnosticRunRecord {
+  readonly id: string;
+  readonly releaseId: string;
+  readonly generation: number;
+  readonly summary: Record<string, unknown>;
+  readonly createdByUserId: string | null;
+  readonly createdAt: number;
+}
+
+export interface SiteDiagnosticFindingRecord {
+  readonly id: string;
+  readonly runId: string;
+  readonly releaseId: string;
+  readonly category: SiteDiagnosticCategory;
+  readonly rule: string;
+  readonly severity: SiteDiagnosticSeverity;
+  readonly subject: string;
+  readonly nodeId: string | null;
+  readonly message: string;
+  readonly detail: Record<string, unknown>;
+  readonly createdAt: number;
+}
+
+export interface SiteManualCheckRecord {
+  readonly releaseId: string;
+  readonly key: string;
+  readonly label: string;
+  readonly status: SiteManualCheckStatus;
+  readonly note: string | null;
+  readonly updatedAt: number;
+  readonly updatedByUserId: string | null;
+}
+
 export interface SiteLiveRecord {
   readonly releaseId: string | null;
   readonly generation: number;
@@ -2369,6 +2406,42 @@ export interface UnitOfWorkContext {
       updatedByUserId: string | null;
       at: number;
     }): Promise<SeoPreviewProviderRecord>;
+  };
+  readonly siteDiagnostics: {
+    getRun(id: string): Promise<SiteDiagnosticRunRecord | null>;
+    getLatestRun(releaseId: string): Promise<SiteDiagnosticRunRecord | null>;
+    createRun(input: {
+      releaseId: string;
+      generation: number;
+      summary: Record<string, unknown>;
+      createdByUserId: string | null;
+      at: number;
+      findings: readonly {
+        readonly category: SiteDiagnosticCategory;
+        readonly rule: string;
+        readonly severity: SiteDiagnosticSeverity;
+        readonly subject: string;
+        readonly nodeId: string | null;
+        readonly message: string;
+        readonly detail: Record<string, unknown>;
+      }[];
+    }): Promise<SiteDiagnosticRunRecord>;
+    listFindings(runId: string): Promise<readonly SiteDiagnosticFindingRecord[]>;
+    ensureManualChecks(input: {
+      releaseId: string;
+      checks: readonly { readonly key: string; readonly label: string }[];
+      at: number;
+    }): Promise<readonly SiteManualCheckRecord[]>;
+    listManualChecks(releaseId: string): Promise<readonly SiteManualCheckRecord[]>;
+    upsertManualCheck(input: {
+      releaseId: string;
+      key: string;
+      label: string;
+      status: SiteManualCheckStatus;
+      note: string | null;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SiteManualCheckRecord>;
   };
   readonly siteAdmin: {
     listCookieCategories(): Promise<readonly SiteCookieCategoryRecord[]>;

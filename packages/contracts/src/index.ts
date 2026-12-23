@@ -149,6 +149,7 @@ export const apiErrorCodeSchema = z.enum([
   "MENU_NOT_FOUND",
   "MENU_UNRESOLVED_TARGETS",
   "SITE_PAGE_NOT_FOUND",
+  "SITE_DIAGNOSTIC_CHECK_NOT_FOUND",
   "SEO_PROVIDER_NOT_FOUND",
   "RELEASE_NOT_FOUND",
   "RELEASE_NOT_READY",
@@ -3075,6 +3076,106 @@ export const siteMaintenanceNoticeSchema = z
     retryAt: z.number().int().positive().nullable(),
   })
   .strict();
+
+export const siteDiagnosticCategorySchema = z.enum([
+  "contrast",
+  "alt_text",
+  "focus",
+  "performance",
+]);
+export type SiteDiagnosticCategory = z.infer<typeof siteDiagnosticCategorySchema>;
+
+export const siteDiagnosticSeveritySchema = z.enum(["info", "warning", "error"]);
+export type SiteDiagnosticSeverity = z.infer<typeof siteDiagnosticSeveritySchema>;
+
+export const siteDiagnosticFindingSchema = z
+  .object({
+    id: z.string().min(1),
+    category: siteDiagnosticCategorySchema,
+    rule: z.string().min(1).max(120),
+    severity: siteDiagnosticSeveritySchema,
+    subject: z.string().min(1).max(300),
+    nodeId: z.string().min(1).max(200).nullable(),
+    message: z.string().min(1).max(1000),
+    detail: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SiteDiagnosticFinding = z.infer<typeof siteDiagnosticFindingSchema>;
+
+export const siteDiagnosticSummarySchema = z
+  .object({
+    total: z.number().int().nonnegative(),
+    errors: z.number().int().nonnegative(),
+    warnings: z.number().int().nonnegative(),
+    infos: z.number().int().nonnegative(),
+    byCategory: z
+      .object({
+        contrast: z.number().int().nonnegative(),
+        alt_text: z.number().int().nonnegative(),
+        focus: z.number().int().nonnegative(),
+        performance: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export type SiteDiagnosticSummary = z.infer<typeof siteDiagnosticSummarySchema>;
+
+export const siteDiagnosticRunSchema = z
+  .object({
+    id: z.string().min(1),
+    releaseId: z.string().min(1),
+    generation: z.number().int().positive(),
+    summary: siteDiagnosticSummarySchema,
+    createdByUserId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SiteDiagnosticRun = z.infer<typeof siteDiagnosticRunSchema>;
+
+export const siteManualCheckStatusSchema = z.enum(["pending", "passed", "failed"]);
+export type SiteManualCheckStatus = z.infer<typeof siteManualCheckStatusSchema>;
+
+export const siteManualCheckSchema = z
+  .object({
+    releaseId: z.string().min(1),
+    key: z.string().min(1).max(120),
+    label: z.string().min(1).max(200),
+    status: siteManualCheckStatusSchema,
+    note: z.string().max(500).nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    updatedByUserId: z.string().min(1).nullable(),
+  })
+  .strict();
+export type SiteManualCheck = z.infer<typeof siteManualCheckSchema>;
+
+export const siteDiagnosticsResponseSchema = z
+  .object({
+    releaseId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+    latestRun: siteDiagnosticRunSchema.nullable(),
+    findings: z.array(siteDiagnosticFindingSchema),
+    manualChecks: z.array(siteManualCheckSchema),
+    manualPending: z.number().int().nonnegative(),
+    manualFailed: z.number().int().nonnegative(),
+    manualPassed: z.number().int().nonnegative(),
+    manualComplete: z.boolean(),
+  })
+  .strict();
+export type SiteDiagnosticsResponse = z.infer<typeof siteDiagnosticsResponseSchema>;
+
+export const siteManualCheckUpdateRequestSchema = z
+  .object({
+    status: siteManualCheckStatusSchema,
+    note: z.string().max(500).nullable().optional(),
+  })
+  .strict();
+export type SiteManualCheckUpdateRequest = z.infer<typeof siteManualCheckUpdateRequestSchema>;
+
+export const siteManualCheckResponseSchema = z
+  .object({ manualCheck: siteManualCheckSchema })
+  .strict();
+export type SiteManualCheckResponse = z.infer<typeof siteManualCheckResponseSchema>;
 
 export const sitePublicStatusSchema = z
   .object({

@@ -1476,6 +1476,75 @@ export const seoPreviewProvider = sqliteTable(
   ],
 );
 
+export const siteDiagnosticRun = sqliteTable(
+  "site_diagnostic_run",
+  {
+    id: text("id").primaryKey(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    generation: integer("generation").notNull(),
+    summary: text("summary", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdByUserId: text("created_by_user_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("site_diagnostic_run_release_created_idx").on(table.releaseId, table.createdAt),
+  ],
+);
+
+export const siteDiagnosticFinding = sqliteTable(
+  "site_diagnostic_finding",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => siteDiagnosticRun.id, { onDelete: "cascade" }),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    category: text("category").$type<"contrast" | "alt_text" | "focus" | "performance">().notNull(),
+    rule: text("rule").notNull(),
+    severity: text("severity").$type<"info" | "warning" | "error">().notNull(),
+    subject: text("subject").notNull(),
+    nodeId: text("node_id"),
+    message: text("message").notNull(),
+    detail: text("detail", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("site_diagnostic_finding_run_idx").on(table.runId),
+    index("site_diagnostic_finding_release_category_idx").on(table.releaseId, table.category),
+    check(
+      "site_diagnostic_finding_category_check",
+      sql.raw("category in ('contrast', 'alt_text', 'focus', 'performance')"),
+    ),
+    check(
+      "site_diagnostic_finding_severity_check",
+      sql.raw("severity in ('info', 'warning', 'error')"),
+    ),
+  ],
+);
+
+export const siteManualCheck = sqliteTable(
+  "site_manual_check",
+  {
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    status: text("status").$type<"pending" | "passed" | "failed">().notNull().default("pending"),
+    note: text("note"),
+    updatedAt: integer("updated_at").notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.releaseId, table.key] }),
+    check("site_manual_check_status_check", sql.raw("status in ('pending', 'passed', 'failed')")),
+  ],
+);
+
 export const crmContact = sqliteTable(
   "crm_contact",
   {

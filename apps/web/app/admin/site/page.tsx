@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import SiteAdminPanels from "./site-admin-panels";
+import SiteDiagnosticsPanel from "./site-diagnostics-panel";
 
 interface SitePage {
   key: string;
@@ -520,6 +521,7 @@ export default function SiteAdminPage() {
       <>
         <h1>Website releases</h1>
         <SiteAdminPanels />
+        <SiteDiagnosticsPanel />
         <p role="status">Loading website releases…</p>
       </>
     );
@@ -529,6 +531,7 @@ export default function SiteAdminPage() {
     <>
       <h1>Website releases</h1>
       <SiteAdminPanels />
+      <SiteDiagnosticsPanel />
       <p>
         Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
         <a href="/admin/seo">SEO metadata</a>

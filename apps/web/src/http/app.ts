@@ -324,9 +324,12 @@ import {
   siteActivateRequestSchema,
   siteActivateResponseSchema,
   siteCookieCategoryListResponseSchema,
+  siteDiagnosticsResponseSchema,
   siteErrorListResponseSchema,
   siteErrorResponseSchema,
   siteErrorUpdateRequestSchema,
+  siteManualCheckResponseSchema,
+  siteManualCheckUpdateRequestSchema,
   siteLegalPageCreateRequestSchema,
   siteLegalPageKindSchema,
   siteLegalPageListResponseSchema,
@@ -436,7 +439,9 @@ import {
   resolveContact,
   resolveLocalizedFields,
   resolveSiteLayoutChain,
+  runSiteDiagnostics,
   SEO_MAX_EXTERNAL_CHECKS,
+  SITE_MANUAL_CHECKS,
   SEO_PREVIEW_PROVIDERS,
   type ScheduleRule,
   sha256HexBytes,
@@ -25105,6 +25110,479 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(
         siteScheduleResponseSchema.parse({ schedule: siteScheduleBody(result.schedule) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/diagnostics", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        if (!live.releaseId) {
+          return {
+            kind: "ok" as const,
+            response: {
+              releaseId: null,
+              generation: live.generation,
+              latestRun: null,
+              findings: [],
+              manualChecks: [],
+              manualPending: 0,
+              manualFailed: 0,
+              manualPassed: 0,
+              manualComplete: false,
+            },
+          };
+        }
+        const latestRun = await tx.siteDiagnostics.getLatestRun(live.releaseId);
+        const findings = latestRun
+          ? await tx.siteDiagnostics.listFindings(latestRun.id)
+          : [];
+        const manualChecks = await tx.siteDiagnostics.listManualChecks(live.releaseId);
+        const order = new Map<string, number>(
+          SITE_MANUAL_CHECKS.map((check, index) => [check.key, index]),
+        );
+        const sortedChecks = [...manualChecks].sort(
+          (a, b) => (order.get(a.key) ?? 99) - (order.get(b.key) ?? 99),
+        );
+        return {
+          kind: "ok" as const,
+          response: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            latestRun: latestRun
+              ? {
+                  id: latestRun.id,
+                  releaseId: latestRun.releaseId,
+                  generation: latestRun.generation,
+                  summary: latestRun.summary,
+                  createdByUserId: latestRun.createdByUserId,
+                  createdAt: latestRun.createdAt,
+                }
+              : null,
+            findings: findings.map((finding) => ({
+              id: finding.id,
+              category: finding.category,
+              rule: finding.rule,
+              severity: finding.severity,
+              subject: finding.subject,
+              nodeId: finding.nodeId,
+              message: finding.message,
+              detail: finding.detail,
+              createdAt: finding.createdAt,
+            })),
+            manualChecks: sortedChecks.map((check) => ({
+              releaseId: check.releaseId,
+              key: check.key,
+              label: check.label,
+              status: check.status,
+              note: check.note,
+              updatedAt: check.updatedAt,
+              updatedByUserId: check.updatedByUserId,
+            })),
+            manualPending: sortedChecks.filter((check) => check.status === "pending").length,
+            manualFailed: sortedChecks.filter((check) => check.status === "failed").length,
+            manualPassed: sortedChecks.filter((check) => check.status === "passed").length,
+            manualComplete:
+              sortedChecks.length > 0 &&
+              sortedChecks.every((check) => check.status === "passed"),
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to run website diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(siteDiagnosticsResponseSchema.parse(result.response), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/diagnostics", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        if (!live.releaseId) return { kind: "missing" as const };
+        const release = await tx.site.getRelease(live.releaseId);
+        const rawManifest = release ? await tx.site.getReleaseManifest(live.releaseId) : null;
+        if (!release || !rawManifest) return { kind: "missing" as const };
+        if (release.state !== "active") return { kind: "not_ready" as const };
+        const parsed = siteManifestSchema.safeParse(rawManifest);
+        if (!parsed.success) return { kind: "missing" as const };
+        const manifest = parsed.data;
+        const outcome = runSiteDiagnostics({
+          pages: manifest.pages,
+          assets: manifest.assets,
+          brand: manifest.brand
+            ? { components: manifest.brand.revision.components }
+            : null,
+        });
+        const run = await tx.siteDiagnostics.createRun({
+          releaseId: live.releaseId,
+          generation: live.generation,
+          summary: {
+            total: outcome.summary.total,
+            errors: outcome.summary.errors,
+            warnings: outcome.summary.warnings,
+            infos: outcome.summary.infos,
+            byCategory: { ...outcome.summary.byCategory },
+          },
+          createdByUserId: session.user.id,
+          at,
+          findings: outcome.findings.map((finding) => ({
+            category: finding.category,
+            rule: finding.rule,
+            severity: finding.severity,
+            subject: finding.subject,
+            nodeId: finding.nodeId,
+            message: finding.message,
+            detail: finding.detail,
+          })),
+        });
+        await tx.siteDiagnostics.ensureManualChecks({
+          releaseId: live.releaseId,
+          checks: SITE_MANUAL_CHECKS.map((check) => ({ key: check.key, label: check.label })),
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.diagnostics.completed",
+          targetKey: `site_release:${live.releaseId}`,
+          outcome: "success",
+          change: {
+            runId: run.id,
+            releaseId: live.releaseId,
+            total: outcome.summary.total,
+            errors: outcome.summary.errors,
+            warnings: outcome.summary.warnings,
+            byCategory: { ...outcome.summary.byCategory },
+          },
+          trace: traceId,
+          at,
+        });
+        const sequence = await tx.outbox.nextStreamSequence(
+          "site_diagnostics",
+          live.releaseId,
+        );
+        await tx.outbox.append({
+          aggregateType: "site_diagnostics",
+          aggregateId: live.releaseId,
+          streamSequence: sequence,
+          eventType: "site.diagnostics.completed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            runId: run.id,
+            releaseId: live.releaseId,
+            total: outcome.summary.total,
+            errors: outcome.summary.errors,
+            warnings: outcome.summary.warnings,
+          },
+          availableAt: at,
+        });
+        const findings = await tx.siteDiagnostics.listFindings(run.id);
+        const manualChecks = await tx.siteDiagnostics.ensureManualChecks({
+          releaseId: live.releaseId,
+          checks: SITE_MANUAL_CHECKS.map((check) => ({ key: check.key, label: check.label })),
+          at,
+        });
+        const order = new Map<string, number>(
+          SITE_MANUAL_CHECKS.map((check, index) => [check.key, index]),
+        );
+        const sortedChecks = [...manualChecks].sort(
+          (a, b) => (order.get(a.key) ?? 99) - (order.get(b.key) ?? 99),
+        );
+        return {
+          kind: "ok" as const,
+          response: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            latestRun: {
+              id: run.id,
+              releaseId: run.releaseId,
+              generation: run.generation,
+              summary: run.summary,
+              createdByUserId: run.createdByUserId,
+              createdAt: run.createdAt,
+            },
+            findings: findings.map((finding) => ({
+              id: finding.id,
+              category: finding.category,
+              rule: finding.rule,
+              severity: finding.severity,
+              subject: finding.subject,
+              nodeId: finding.nodeId,
+              message: finding.message,
+              detail: finding.detail,
+              createdAt: finding.createdAt,
+            })),
+            manualChecks: sortedChecks.map((check) => ({
+              releaseId: check.releaseId,
+              key: check.key,
+              label: check.label,
+              status: check.status,
+              note: check.note,
+              updatedAt: check.updatedAt,
+              updatedByUserId: check.updatedByUserId,
+            })),
+            manualPending: sortedChecks.filter((check) => check.status === "pending").length,
+            manualFailed: sortedChecks.filter((check) => check.status === "failed").length,
+            manualPassed: sortedChecks.filter((check) => check.status === "passed").length,
+            manualComplete:
+              sortedChecks.length > 0 &&
+              sortedChecks.every((check) => check.status === "passed"),
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to run website diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_FOUND",
+          "No live site release is available for diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_READY",
+          "That site release is not active and cannot be diagnosed.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(siteDiagnosticsResponseSchema.parse(result.response), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/site/diagnostics/manual/:key", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteManualCheckUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide manual check status pending, passed or failed and an optional note.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const checkDefinition = SITE_MANUAL_CHECKS.find((check) => check.key === key);
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (!checkDefinition) return { kind: "unknown_check" as const };
+        const live = await tx.site.getLive();
+        if (!live.releaseId) return { kind: "missing" as const };
+        const existing = await tx.siteDiagnostics.listManualChecks(live.releaseId);
+        const prior = existing.find((check) => check.key === key);
+        const note =
+          parsed.data.note !== undefined ? parsed.data.note : (prior?.note ?? null);
+        const saved = await tx.siteDiagnostics.upsertManualCheck({
+          releaseId: live.releaseId,
+          key,
+          label: checkDefinition.label,
+          status: parsed.data.status,
+          note,
+          updatedByUserId: session.user.id,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.manual_check.updated",
+          targetKey: `site_manual_check:${live.releaseId}:${key}`,
+          outcome: "success",
+          change: {
+            releaseId: live.releaseId,
+            key,
+            status: saved.status,
+          },
+          trace: traceId,
+          at,
+        });
+        const sequence = await tx.outbox.nextStreamSequence(
+          "site_manual_check",
+          `${live.releaseId}:${key}`,
+        );
+        await tx.outbox.append({
+          aggregateType: "site_manual_check",
+          aggregateId: `${live.releaseId}:${key}`,
+          streamSequence: sequence,
+          eventType: "site.manual_check.updated",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { releaseId: live.releaseId, key, status: saved.status },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          manualCheck: {
+            releaseId: saved.releaseId,
+            key: saved.key,
+            label: saved.label,
+            status: saved.status,
+            note: saved.note,
+            updatedAt: saved.updatedAt,
+            updatedByUserId: saved.updatedByUserId,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to run website diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "unknown_check") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SITE_DIAGNOSTIC_CHECK_NOT_FOUND",
+          "That manual diagnostic check does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_FOUND",
+          "No live site release is available for diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteManualCheckResponseSchema.parse({ manualCheck: result.manualCheck }),
         200,
       );
     } catch {

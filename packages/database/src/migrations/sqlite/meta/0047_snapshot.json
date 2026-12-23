@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "14e02051-e2d8-4f00-a34f-8157bb97ffe9",
-  "prevId": "299578d9-b61b-41e8-a48e-f8430cf09e96",
+  "id": "c0e66f5d-eb27-40d9-8308-b962c25a7532",
+  "prevId": "14e02051-e2d8-4f00-a34f-8157bb97ffe9",
   "tables": {
     "api_credential": {
       "name": "api_credential",
