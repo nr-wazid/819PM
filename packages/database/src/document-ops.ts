@@ -5,6 +5,8 @@ import type {
   DocumentChecklistRecord,
   DocumentChecklistState,
   DocumentFileGrantRecord,
+  DocumentReminderRecord,
+  DocumentReminderState,
   DocumentRequirementItemRecord,
   DocumentRequirementState,
   DocumentVersionRecord,
@@ -46,7 +48,8 @@ function boolValue(dialect: DatabaseDialect, value: boolean): SQL | number {
 const CHECKLIST_COLUMNS = sql`id, contact_id, owner_user_id, due_at, state, created_at, updated_at, revision`;
 const ITEM_COLUMNS = sql`id, checklist_id, label, required, allowed_types, state, position, created_at, updated_at, revision`;
 const VERSION_COLUMNS = sql`id, item_id, number, filename, content_type, size, blob_key, digest, state, review_reason, reviewed_by_user_id, reviewed_at, uploaded_by, created_at, updated_at, revision`;
-const GRANT_COLUMNS = sql`id, version_id, subject, expires_at, revoked_at, created_at, updated_at, revision`;
+const GRANT_COLUMNS = sql`id, version_id, subject, expires_at, scope, note, revoked_at, created_at, updated_at, revision`;
+const REMINDER_COLUMNS = sql`id, checklist_id, source_key, scheduled_for, state, note, sent_at, created_at, updated_at, revision`;
 
 function mapChecklist(row: Record<string, unknown>): DocumentChecklistRecord {
   return {
@@ -103,6 +106,8 @@ function mapGrant(row: Record<string, unknown>): DocumentFileGrantRecord {
     versionId: String(row.version_id),
     subject: String(row.subject),
     expiresAt: toNumber(row.expires_at, "expires_at"),
+    scope: typeof row.scope === "string" && row.scope.length > 0 ? row.scope : "download",
+    note: nullableString(row.note),
     revokedAt: nullableNumber(row.revoked_at, "revoked_at"),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
@@ -110,6 +115,20 @@ function mapGrant(row: Record<string, unknown>): DocumentFileGrantRecord {
   };
 }
 
+function mapReminder(row: Record<string, unknown>): DocumentReminderRecord {
+  return {
+    id: String(row.id),
+    checklistId: String(row.checklist_id),
+    sourceKey: String(row.source_key),
+    scheduledFor: toNumber(row.scheduled_for, "scheduled_for"),
+    state: String(row.state) as DocumentReminderState,
+    note: nullableString(row.note),
+    sentAt: nullableNumber(row.sent_at, "sent_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
 export function createDocumentOperations(dialect: DatabaseDialect, session: DocumentSession) {
   const lockClause = dialect === "postgres" ? sql` FOR UPDATE` : sql``;
   const getChecklist = async (id: string): Promise<DocumentChecklistRecord | null> => {
@@ -135,6 +154,12 @@ export function createDocumentOperations(dialect: DatabaseDialect, session: Docu
       SELECT ${GRANT_COLUMNS} FROM document_file_grant WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapGrant(rows[0]) : null;
+  };
+  const getReminder = async (id: string): Promise<DocumentReminderRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${REMINDER_COLUMNS} FROM document_reminder WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapReminder(rows[0]) : null;
   };
 
   return {
@@ -324,7 +349,7 @@ export function createDocumentOperations(dialect: DatabaseDialect, session: Docu
     },
     async listGrantsForChecklist(checklistId: string): Promise<readonly DocumentFileGrantRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
-        SELECT g.id, g.version_id, g.subject, g.expires_at, g.revoked_at,
+        SELECT g.id, g.version_id, g.subject, g.expires_at, g.scope, g.note, g.revoked_at,
                g.created_at, g.updated_at, g.revision
         FROM document_file_grant g
         JOIN document_version v ON v.id = g.version_id
@@ -333,6 +358,63 @@ export function createDocumentOperations(dialect: DatabaseDialect, session: Docu
         ORDER BY g.created_at ASC, g.id ASC
       `);
       return rows.map(mapGrant);
+    },
+    async listGrantsForSubject(subject: string): Promise<readonly DocumentFileGrantRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${GRANT_COLUMNS} FROM document_file_grant
+        WHERE subject = ${subject}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapGrant);
+    },
+    async listReminders(checklistId: string): Promise<readonly DocumentReminderRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${REMINDER_COLUMNS} FROM document_reminder
+        WHERE checklist_id = ${checklistId}
+        ORDER BY scheduled_for ASC, id ASC
+      `);
+      return rows.map(mapReminder);
+    },
+    getReminder,
+    async getReminderBySourceKey(sourceKey: string): Promise<DocumentReminderRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${REMINDER_COLUMNS} FROM document_reminder WHERE source_key = ${sourceKey} LIMIT 1
+      `);
+      return rows[0] ? mapReminder(rows[0]) : null;
+    },
+    async createReminder(input: {
+      id?: string;
+      checklistId: string;
+      sourceKey: string;
+      scheduledFor: number;
+      note: string | null;
+      at: number;
+    }): Promise<DocumentReminderRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO document_reminder
+          (id, checklist_id, source_key, scheduled_for, state, note, sent_at, created_at, updated_at, revision)
+        VALUES
+          (${id}, ${input.checklistId}, ${input.sourceKey}, ${input.scheduledFor},
+           'scheduled', ${input.note}, NULL, ${input.at}, ${input.at}, 1)
+      `);
+      const created = await getReminder(id);
+      if (!created) throw new Error("Document reminder create failed");
+      return created;
+    },
+    async updateReminderState(input: {
+      id: string;
+      state: DocumentReminderState;
+      sentAt: number | null;
+      at: number;
+    }): Promise<DocumentReminderRecord | null> {
+      await session.run(sql`
+        UPDATE document_reminder
+        SET state = ${input.state}, sent_at = ${input.sentAt}, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getReminder(input.id);
     },
     getGrant,
     async getGrantForUpdate(id: string): Promise<DocumentFileGrantRecord | null> {
@@ -346,14 +428,17 @@ export function createDocumentOperations(dialect: DatabaseDialect, session: Docu
       versionId: string;
       subject: string;
       expiresAt: number;
+      scope?: string;
+      note?: string | null;
       at: number;
     }): Promise<DocumentFileGrantRecord> {
       const id = input.id ?? newId();
       await session.run(sql`
         INSERT INTO document_file_grant
-          (id, version_id, subject, expires_at, revoked_at, created_at, updated_at, revision)
+          (id, version_id, subject, expires_at, scope, note, revoked_at, created_at, updated_at, revision)
         VALUES
-          (${id}, ${input.versionId}, ${input.subject}, ${input.expiresAt}, NULL,
+          (${id}, ${input.versionId}, ${input.subject}, ${input.expiresAt},
+           ${input.scope ?? "download"}, ${input.note ?? null}, NULL,
            ${input.at}, ${input.at}, 1)
       `);
       const created = await getGrant(id);

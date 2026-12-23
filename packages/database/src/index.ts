@@ -129,6 +129,8 @@ export type {
   DocumentChecklistRecord,
   DocumentChecklistState,
   DocumentFileGrantRecord,
+  DocumentReminderRecord,
+  DocumentReminderState,
   DocumentRequirementItemRecord,
   DocumentRequirementState,
   DocumentVersionRecord,

@@ -817,6 +817,141 @@ async function finalizeInvoiceReminder(input: {
   });
 }
 
+async function finalizeDocumentReminder(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  maxAttempts: number;
+  logger: Logger;
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize document reminder",
+      );
+      return "lease_lost" as const;
+    }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
+    const checklistId =
+      typeof locked.payload.checklistId === "string" ? locked.payload.checklistId : "";
+    const reminderId =
+      typeof locked.payload.reminderId === "string" ? locked.payload.reminderId : "";
+    let outcome = "stale";
+    if (checklistId.length > 0 && reminderId.length > 0) {
+      const reminder = await tx.documents.getReminder(reminderId);
+      const checklist = await tx.documents.getChecklist(checklistId);
+      if (!reminder || reminder.checklistId !== checklistId || reminder.state !== "scheduled") {
+        outcome = "stale";
+      } else if (reminder.scheduledFor > input.now) {
+        outcome = "not_due";
+      } else {
+        const items = checklist ? await tx.documents.listItems(checklist.id) : [];
+        const outstanding = items.some((item) => item.required && item.state !== "accepted");
+        if (!checklist || checklist.state !== "open" || !outstanding) {
+          await tx.documents.updateReminderState({
+            id: reminder.id,
+            state: "cancelled",
+            sentAt: null,
+            at: input.now,
+          });
+          await tx.audit.append({
+            actorKey: `worker:${input.workerId}`,
+            action: "document.reminder_cancelled",
+            targetKey: `document_checklist:${checklistId}`,
+            outcome: "success",
+            change: { checklistId, reminderId, reason: "no_outstanding_items" },
+            trace: locked.trace,
+            at: input.now,
+          });
+          outcome = "ineligible";
+        } else {
+          await tx.notifications.fanOut({
+            sourceKey: `business.document_due:${checklist.id}:${reminder.id}`,
+            kind: "business.document_due",
+            target: `/admin/documents?checklist=${checklist.id}`,
+            severity: "warning",
+            at: input.now,
+            trace: locked.trace,
+          });
+          await tx.documents.updateReminderState({
+            id: reminder.id,
+            state: "sent",
+            sentAt: input.now,
+            at: input.now,
+          });
+          await tx.audit.append({
+            actorKey: `worker:${input.workerId}`,
+            action: "document.reminder_sent",
+            targetKey: `document_checklist:${checklist.id}`,
+            outcome: "success",
+            change: {
+              checklistId: checklist.id,
+              reminderId: reminder.id,
+              scheduledFor: reminder.scheduledFor,
+              dueAt: checklist.dueAt,
+              state: "sent",
+            },
+            trace: locked.trace,
+            at: input.now,
+          });
+          outcome = "sent";
+        }
+      }
+    }
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Document reminder job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "ok",
+    });
+    input.logger.info(
+      {
+        event: "document.reminder",
+        trace: locked.trace,
+        jobId: locked.id,
+        checklistId,
+        reminderId,
+        outcome,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "document reminder processed",
+    );
+    return "completed" as const;
+  });
+}
+
 async function finalizeTaskReminder(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -1639,6 +1774,25 @@ export async function runDueJobsOnce(
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
+
+    if (claimed.job.kind === "document.remind") {
+      const status = await finalizeDocumentReminder({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
       else leaseLost += 1;
       continue;

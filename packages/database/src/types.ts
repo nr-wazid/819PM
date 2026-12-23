@@ -2862,7 +2862,22 @@ export interface DocumentFileGrantRecord {
   readonly versionId: string;
   readonly subject: string;
   readonly expiresAt: number;
+  readonly scope: string;
+  readonly note: string | null;
   readonly revokedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type DocumentReminderState = "scheduled" | "sent" | "cancelled";
+export interface DocumentReminderRecord {
+  readonly id: string;
+  readonly checklistId: string;
+  readonly sourceKey: string;
+  readonly scheduledFor: number;
+  readonly state: DocumentReminderState;
+  readonly note: string | null;
+  readonly sentAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly revision: number;
@@ -5719,6 +5734,24 @@ export interface UnitOfWorkContext {
     }): Promise<DocumentVersionRecord | null>;
     listGrantsForVersion(versionId: string): Promise<readonly DocumentFileGrantRecord[]>;
     listGrantsForChecklist(checklistId: string): Promise<readonly DocumentFileGrantRecord[]>;
+    listGrantsForSubject(subject: string): Promise<readonly DocumentFileGrantRecord[]>;
+    listReminders(checklistId: string): Promise<readonly DocumentReminderRecord[]>;
+    getReminder(id: string): Promise<DocumentReminderRecord | null>;
+    getReminderBySourceKey(sourceKey: string): Promise<DocumentReminderRecord | null>;
+    createReminder(input: {
+      id?: string;
+      checklistId: string;
+      sourceKey: string;
+      scheduledFor: number;
+      note: string | null;
+      at: number;
+    }): Promise<DocumentReminderRecord>;
+    updateReminderState(input: {
+      id: string;
+      state: DocumentReminderState;
+      sentAt: number | null;
+      at: number;
+    }): Promise<DocumentReminderRecord | null>;
     getGrant(id: string): Promise<DocumentFileGrantRecord | null>;
     getGrantForUpdate(id: string): Promise<DocumentFileGrantRecord | null>;
     createGrant(input: {
@@ -5726,6 +5759,8 @@ export interface UnitOfWorkContext {
       versionId: string;
       subject: string;
       expiresAt: number;
+      scope?: string;
+      note?: string | null;
       at: number;
     }): Promise<DocumentFileGrantRecord>;
     revokeGrant(input: {

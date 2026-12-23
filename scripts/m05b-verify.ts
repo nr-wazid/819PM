@@ -626,9 +626,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 81, "schema level 81 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 82, "schema level 82 not recorded");
     pass(
-      `M05.B ${dialect}: both release manifests persisted their menu layouts/revisions, site.published stream 1-3 remained atomic and schema 81 verified`,
+      `M05.B ${dialect}: both release manifests persisted their menu layouts/revisions, site.published stream 1-3 remained atomic and schema 82 verified`,
     );
 
     // Restart persistence.

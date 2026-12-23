@@ -28,6 +28,24 @@ interface PortalChecklist {
   dueAt: number | null;
   items: PortalItem[];
 }
+interface SharedDocument {
+  grantId: string;
+  versionId: string;
+  checklistId: string;
+  itemLabel: string;
+  version: {
+    filename: string;
+    contentType: string;
+    state: string;
+  };
+  grant: {
+    expiresAt: number;
+    scope: string;
+    note: string | null;
+    revokedAt: number | null;
+  };
+  canDownload: boolean;
+}
 
 async function errorMessage(response: Response, fallback: string): Promise<string> {
   try {
@@ -42,6 +60,7 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
 export default function PortalDocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [checklists, setChecklists] = useState<PortalChecklist[]>([]);
+  const [sharedDocuments, setSharedDocuments] = useState<SharedDocument[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busyItem, setBusyItem] = useState("");
@@ -58,6 +77,14 @@ export default function PortalDocumentsPage() {
     }
     const body = (await response.json()) as { checklists: PortalChecklist[] };
     setChecklists(body.checklists);
+    const sharedResponse = await fetch("/api/v1/portal/shared-documents", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (sharedResponse.ok) {
+      const sharedBody = (await sharedResponse.json()) as { documents: SharedDocument[] };
+      setSharedDocuments(sharedBody.documents);
+    }
     setError("");
   }, []);
 
@@ -199,6 +226,40 @@ export default function PortalDocumentsPage() {
           ))}
         </section>
       ))}
+      <section aria-labelledby="shared-documents-heading">
+        <h2 id="shared-documents-heading">Documents shared with you</h2>
+        <p>
+          These expiring, scoped grants come from another customer&apos;s checklist. Revocation or
+          expiry takes effect on the next download attempt.
+        </p>
+        {sharedDocuments.length === 0 ? <p>No documents have been shared with you.</p> : null}
+        {sharedDocuments.map((shared) => (
+          <article key={shared.grantId}>
+            <h3>
+              {shared.itemLabel} · {shared.version.filename} · {shared.version.state}
+            </h3>
+            <p>
+              Scope {shared.grant.scope} · expires{" "}
+              {new Date(shared.grant.expiresAt).toLocaleString()}
+              {shared.grant.revokedAt !== null
+                ? " · revoked"
+                : shared.canDownload
+                  ? " · active"
+                  : " · unavailable"}
+              {shared.grant.note ? ` · ${shared.grant.note}` : ""}
+            </p>
+            {shared.canDownload ? (
+              <p>
+                <a
+                  href={`/api/v1/portal/document-versions/${encodeURIComponent(shared.versionId)}/download`}
+                >
+                  Download {shared.version.filename}
+                </a>
+              </p>
+            ) : null}
+          </article>
+        ))}
+      </section>
     </>
   );
 }

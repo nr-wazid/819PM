@@ -7,6 +7,7 @@ import {
   canAccessChecklist,
   DocumentError,
   documentGrantView,
+  documentReminderView,
   documentVersionView,
   loadChecklistAccess,
   loadVersionAccess,
@@ -264,6 +265,8 @@ export async function createDocumentGrant(
     readonly versionId: string;
     readonly subject: string;
     readonly expiresAt: number;
+    readonly scope?: "download";
+    readonly note?: string;
   },
   at: number,
   traceId: string,
@@ -281,21 +284,35 @@ export async function createDocumentGrant(
       409,
     );
   }
-  const expectedSubject = `contact:${checklist.contactId}`;
-  if (input.subject !== expectedSubject) {
+  const subjectContactId = input.subject.startsWith("contact:")
+    ? input.subject.slice("contact:".length)
+    : "";
+  if (!subjectContactId || /\s/.test(subjectContactId)) {
     throw new DocumentError(
       "INVALID_REQUEST",
-      "Document grants must target the checklist contact.",
+      "Document grants must target contact:<contactId>.",
       400,
+    );
+  }
+  const targetContact = await tx.crm.getContact(subjectContactId);
+  if (!targetContact || targetContact.state === "merged" || targetContact.mergedIntoId !== null) {
+    throw new DocumentError(
+      "DOCUMENT_SHARE_SUBJECT_INVALID",
+      "That share recipient contact does not exist.",
+      404,
     );
   }
   if (input.expiresAt <= at) {
     throw new DocumentError("INVALID_REQUEST", "Grant expiry must be in the future.", 400);
   }
+  const scope = input.scope ?? "download";
+  const note = input.note?.trim() ? input.note.trim() : null;
   const grant = await tx.documents.createGrant({
     versionId: version.id,
     subject: input.subject,
     expiresAt: input.expiresAt,
+    scope,
+    note,
     at,
   });
   await tx.audit.append({
@@ -308,6 +325,10 @@ export async function createDocumentGrant(
       versionId: version.id,
       subject: grant.subject,
       expiresAt: grant.expiresAt,
+      scope: grant.scope,
+      noteProvided: grant.note !== null,
+      sharedRecipient: subjectContactId !== checklist.contactId,
+      checklistId: checklist.id,
     },
     trace: traceId,
     at,
@@ -349,4 +370,145 @@ export async function revokeDocumentGrant(
     at,
   });
   return documentGrantView(updated);
+}
+
+export async function scheduleDocumentReminder(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  checklistId: string,
+  input: { readonly sourceKey: string; readonly scheduledFor: number; readonly note?: string },
+  at: number,
+  traceId: string,
+) {
+  const { checklist } = await loadChecklistAccess(tx, snapshot, actorUserId, checklistId);
+  if (checklist.state !== "open") {
+    throw new DocumentError(
+      "DOCUMENT_REMINDER_STATE_INVALID",
+      "Only open checklists can receive deadline reminders.",
+      409,
+    );
+  }
+  if (checklist.dueAt === null) {
+    throw new DocumentError(
+      "DOCUMENT_REMINDER_NO_DEADLINE",
+      "Set a checklist deadline before scheduling reminders.",
+      409,
+    );
+  }
+  if (input.scheduledFor < at) {
+    throw new DocumentError(
+      "DOCUMENT_REMINDER_STATE_INVALID",
+      "Reminder scheduledFor must not be in the past.",
+      400,
+    );
+  }
+  const note = input.note?.trim() ? input.note.trim() : null;
+  const existing = await tx.documents.getReminderBySourceKey(input.sourceKey);
+  if (existing) {
+    if (
+      existing.checklistId !== checklist.id ||
+      existing.scheduledFor !== input.scheduledFor ||
+      existing.note !== note
+    ) {
+      throw new DocumentError(
+        "DOCUMENT_REMINDER_SOURCE_CONFLICT",
+        "sourceKey already belongs to a different document reminder.",
+        409,
+      );
+    }
+    return {
+      checklist: await buildDocumentChecklistView(tx, checklist),
+      reminder: documentReminderView(existing),
+      replayed: true,
+    };
+  }
+  const reminder = await tx.documents.createReminder({
+    checklistId: checklist.id,
+    sourceKey: input.sourceKey,
+    scheduledFor: input.scheduledFor,
+    note,
+    at,
+  });
+  await tx.jobs.enqueue({
+    kind: "document.remind",
+    dedupeKey: `document.remind:${reminder.id}`,
+    dueAt: reminder.scheduledFor,
+    payload: { checklistId: checklist.id, reminderId: reminder.id },
+    trace: traceId,
+    now: at,
+  });
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "document.reminder_scheduled",
+    targetKey: `document_checklist:${checklist.id}`,
+    outcome: "success",
+    change: {
+      checklistId: checklist.id,
+      reminderId: reminder.id,
+      scheduledFor: reminder.scheduledFor,
+      dueAt: checklist.dueAt,
+      state: reminder.state,
+    },
+    trace: traceId,
+    at,
+  });
+  return {
+    checklist: await buildDocumentChecklistView(tx, checklist),
+    reminder: documentReminderView(reminder),
+    replayed: false,
+  };
+}
+
+export async function cancelDocumentReminder(
+  tx: UnitOfWorkContext,
+  snapshot: PolicySnapshot,
+  actorUserId: string,
+  checklistId: string,
+  reminderId: string,
+  at: number,
+  traceId: string,
+) {
+  const { checklist } = await loadChecklistAccess(tx, snapshot, actorUserId, checklistId);
+  const reminder = await tx.documents.getReminder(reminderId);
+  if (!reminder || reminder.checklistId !== checklist.id) {
+    throw new DocumentError(
+      "DOCUMENT_REMINDER_NOT_FOUND",
+      "That document reminder does not exist.",
+      404,
+    );
+  }
+  if (reminder.state === "sent") {
+    throw new DocumentError(
+      "DOCUMENT_REMINDER_STATE_INVALID",
+      "Sent reminders cannot be cancelled.",
+      409,
+    );
+  }
+  if (reminder.state === "cancelled") {
+    return { reminder: documentReminderView(reminder), replayed: true };
+  }
+  const updated = await tx.documents.updateReminderState({
+    id: reminder.id,
+    state: "cancelled",
+    sentAt: null,
+    at,
+  });
+  if (!updated) {
+    throw new DocumentError(
+      "DOCUMENT_REMINDER_NOT_FOUND",
+      "That document reminder does not exist.",
+      404,
+    );
+  }
+  await tx.audit.append({
+    actorKey: `user:${actorUserId}`,
+    action: "document.reminder_cancelled",
+    targetKey: `document_checklist:${checklist.id}`,
+    outcome: "success",
+    change: { checklistId: checklist.id, reminderId: reminder.id, state: "cancelled" },
+    trace: traceId,
+    at,
+  });
+  return { reminder: documentReminderView(updated), replayed: false };
 }

@@ -3803,6 +3803,26 @@ export const invoiceReminder = pgTable(
   ],
 );
 
+export const documentReminder = pgTable(
+  "document_reminder",
+  {
+    id: text("id").primaryKey(),
+    checklistId: text("checklist_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    scheduledFor: bigint("scheduled_for", { mode: "number" }).notNull(),
+    state: text("state").$type<"scheduled" | "sent" | "cancelled">().notNull().default("scheduled"),
+    note: text("note"),
+    sentAt: bigint("sent_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("document_reminder_source_key_uq").on(table.sourceKey),
+    index("document_reminder_checklist_state_idx").on(table.checklistId, table.state),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3894,6 +3914,7 @@ export const postgresSchema = {
   documentItem,
   documentVersion,
   documentFileGrant,
+  documentReminder,
   quote,
   quoteRevision,
   quoteDecision,

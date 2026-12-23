@@ -51,6 +51,8 @@ export const documentFileGrantViewSchema = z
     versionId: z.string().min(1),
     subject: z.string().min(1).max(160),
     expiresAt: z.number().int().nonnegative(),
+    scope: z.string().min(1),
+    note: z.string().max(500).nullable(),
     revokedAt: z.number().int().nonnegative().nullable(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
@@ -58,6 +60,22 @@ export const documentFileGrantViewSchema = z
   })
   .strict();
 export type DocumentFileGrantView = z.infer<typeof documentFileGrantViewSchema>;
+export const documentReminderStateSchema = z.enum(["scheduled", "sent", "cancelled"]);
+export const documentReminderSchema = z
+  .object({
+    id: z.string().min(1),
+    checklistId: z.string().min(1),
+    sourceKey: z.string().min(1),
+    scheduledFor: z.number().int().nonnegative(),
+    state: documentReminderStateSchema,
+    note: z.string().max(500).nullable(),
+    sentAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type DocumentReminderView = z.infer<typeof documentReminderSchema>;
 
 export const documentItemViewSchema = z
   .object({
@@ -85,6 +103,7 @@ export const documentChecklistViewSchema = z
     state: documentChecklistStateSchema,
     items: z.array(documentItemViewSchema),
     grants: z.array(documentFileGrantViewSchema),
+    reminders: z.array(documentReminderSchema),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
@@ -149,6 +168,8 @@ export const documentGrantCreateRequestSchema = z
       .max(160)
       .regex(/^contact:[^\s]+$/),
     expiresAt: z.number().int().positive(),
+    scope: z.literal("download").optional(),
+    note: z.string().trim().max(500).optional(),
   })
   .strict();
 export type DocumentGrantCreateRequest = z.infer<typeof documentGrantCreateRequestSchema>;
@@ -206,4 +227,36 @@ export const portalDocumentUploadResponseSchema = z
     version: documentVersionViewSchema,
     itemState: documentRequirementItemStateSchema,
   })
+  .strict();
+
+export const documentReminderCreateRequestSchema = z
+  .object({
+    sourceKey: z.string().trim().min(1).max(160),
+    scheduledFor: z.number().int().nonnegative(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export const documentReminderMutationResponseSchema = z
+  .object({
+    checklist: documentChecklistViewSchema,
+    reminder: documentReminderSchema,
+    replayed: z.boolean(),
+  })
+  .strict();
+export const documentReminderResponseSchema = z
+  .object({ reminder: documentReminderSchema, replayed: z.boolean() })
+  .strict();
+export const portalSharedDocumentSchema = z
+  .object({
+    grantId: z.string().min(1),
+    versionId: z.string().min(1),
+    checklistId: z.string().min(1),
+    itemLabel: z.string().min(1).max(200),
+    version: documentVersionViewSchema,
+    grant: documentFileGrantViewSchema,
+    canDownload: z.boolean(),
+  })
+  .strict();
+export const portalSharedDocumentsResponseSchema = z
+  .object({ documents: z.array(portalSharedDocumentSchema) })
   .strict();

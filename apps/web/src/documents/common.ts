@@ -3,6 +3,7 @@ import type {
   CrmContactRecord,
   DocumentChecklistRecord,
   DocumentFileGrantRecord,
+  DocumentReminderRecord,
   DocumentRequirementItemRecord,
   DocumentVersionRecord,
   UnitOfWorkContext,
@@ -46,10 +47,26 @@ export function documentGrantView(grant: DocumentFileGrantRecord) {
     versionId: grant.versionId,
     subject: grant.subject,
     expiresAt: grant.expiresAt,
+    scope: grant.scope,
+    note: grant.note,
     revokedAt: grant.revokedAt,
     createdAt: grant.createdAt,
     updatedAt: grant.updatedAt,
     revision: grant.revision,
+  };
+}
+export function documentReminderView(reminder: DocumentReminderRecord) {
+  return {
+    id: reminder.id,
+    checklistId: reminder.checklistId,
+    sourceKey: reminder.sourceKey,
+    scheduledFor: reminder.scheduledFor,
+    state: reminder.state,
+    note: reminder.note,
+    sentAt: reminder.sentAt,
+    createdAt: reminder.createdAt,
+    updatedAt: reminder.updatedAt,
+    revision: reminder.revision,
   };
 }
 
@@ -164,6 +181,7 @@ export async function buildDocumentChecklistView(
     });
   }
   const grants = await tx.documents.listGrantsForChecklist(checklist.id);
+  const reminders = await tx.documents.listReminders(checklist.id);
   return {
     id: checklist.id,
     contactId: checklist.contactId,
@@ -173,6 +191,7 @@ export async function buildDocumentChecklistView(
     state: checklist.state,
     items: itemViews,
     grants: grants.map(documentGrantView),
+    reminders: reminders.map(documentReminderView),
     createdAt: checklist.createdAt,
     updatedAt: checklist.updatedAt,
     revision: checklist.revision,

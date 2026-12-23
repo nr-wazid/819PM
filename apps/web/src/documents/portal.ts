@@ -7,7 +7,12 @@ import {
   validateDocumentBytes,
 } from "@sbp/core";
 import type { DocumentVersionRecord, PortalLinkRecord, UnitOfWorkContext } from "@sbp/database";
-import { DocumentError, documentVersionView, readVerifiedDocumentBytes } from "./common";
+import {
+  DocumentError,
+  documentGrantView,
+  documentVersionView,
+  readVerifiedDocumentBytes,
+} from "./common";
 
 function portalVersionView(
   version: DocumentVersionRecord,
@@ -50,6 +55,7 @@ export async function portalDocumentsView(
           const activeGrant = grants.some(
             (grant) =>
               grant.subject === `contact:${contact.id}` &&
+              grant.scope === "download" &&
               grant.revokedAt === null &&
               grant.expiresAt > at,
           );
@@ -279,22 +285,6 @@ export async function readPortalDocumentVersion(
       404,
     );
   }
-  const link = input.links.find((candidate) => candidate.contactId === checklist.contactId);
-  if (!link) {
-    throw new DocumentError(
-      "DOCUMENT_VERSION_NOT_FOUND",
-      "That document version does not exist.",
-      404,
-    );
-  }
-  const contact = await tx.crm.getContact(checklist.contactId);
-  if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) {
-    throw new DocumentError(
-      "DOCUMENT_VERSION_NOT_FOUND",
-      "That document version does not exist.",
-      404,
-    );
-  }
   if (version.state === "quarantined") {
     throw new DocumentError(
       "DOCUMENT_VERSION_QUARANTINED",
@@ -302,11 +292,28 @@ export async function readPortalDocumentVersion(
       409,
     );
   }
-  const subject = `contact:${contact.id}`;
-  const grants = (await tx.documents.listGrantsForVersion(version.id)).filter(
-    (grant) => grant.subject === subject,
+  const allGrants = await tx.documents.listGrantsForVersion(version.id);
+  const ownerLink = input.links.find((candidate) => candidate.contactId === checklist.contactId);
+  let linkedSubject: string | null = null;
+  if (ownerLink) {
+    linkedSubject = `contact:${checklist.contactId}`;
+  } else {
+    const sharedLink = input.links.find((candidate) =>
+      allGrants.some((grant) => grant.subject === `contact:${candidate.contactId}`),
+    );
+    if (!sharedLink) {
+      throw new DocumentError(
+        "DOCUMENT_VERSION_NOT_FOUND",
+        "That document version does not exist.",
+        404,
+      );
+    }
+    linkedSubject = `contact:${sharedLink.contactId}`;
+  }
+  const grants = allGrants.filter((grant) => grant.subject === linkedSubject);
+  const active = grants.some(
+    (grant) => grant.scope === "download" && grant.revokedAt === null && grant.expiresAt > input.at,
   );
-  const active = grants.some((grant) => grant.revokedAt === null && grant.expiresAt > input.at);
   if (!active) {
     const latest = [...grants].sort(
       (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
@@ -349,4 +356,39 @@ export async function readPortalDocumentVersion(
     version,
     disposition: documentContentDisposition(version.filename),
   };
+}
+
+export async function portalSharedDocumentsView(
+  tx: UnitOfWorkContext,
+  links: readonly PortalLinkRecord[],
+  at: number,
+) {
+  const documents = [];
+  for (const link of links) {
+    const contact = await tx.crm.getContact(link.contactId);
+    if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) continue;
+    const grants = await tx.documents.listGrantsForSubject(`contact:${contact.id}`);
+    for (const grant of grants) {
+      const version = await tx.documents.getVersion(grant.versionId);
+      if (!version) continue;
+      const item = await tx.documents.getItem(version.itemId);
+      if (!item) continue;
+      const checklist = await tx.documents.getChecklist(item.checklistId);
+      if (!checklist || checklist.contactId === contact.id) continue;
+      documents.push({
+        grantId: grant.id,
+        versionId: version.id,
+        checklistId: checklist.id,
+        itemLabel: item.label,
+        version: documentVersionView(version),
+        grant: documentGrantView(grant),
+        canDownload:
+          version.state !== "quarantined" &&
+          grant.scope === "download" &&
+          grant.revokedAt === null &&
+          grant.expiresAt > at,
+      });
+    }
+  }
+  return documents;
 }

@@ -25,7 +25,17 @@ interface DocumentGrant {
   versionId: string;
   subject: string;
   expiresAt: number;
+  scope: string;
+  note: string | null;
   revokedAt: number | null;
+}
+interface DocumentReminder {
+  id: string;
+  sourceKey: string;
+  scheduledFor: number;
+  state: string;
+  note: string | null;
+  sentAt: number | null;
 }
 interface DocumentChecklist {
   id: string;
@@ -36,6 +46,7 @@ interface DocumentChecklist {
   state: string;
   items: DocumentItem[];
   grants: DocumentGrant[];
+  reminders: DocumentReminder[];
   createdAt: number;
   updatedAt: number;
   revision: number;
@@ -72,6 +83,11 @@ export default function DocumentsAdminPage() {
   });
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [grantExpiry, setGrantExpiry] = useState<Record<string, string>>({});
+  const [grantSubject, setGrantSubject] = useState<Record<string, string>>({});
+  const [grantNote, setGrantNote] = useState<Record<string, string>>({});
+  const [reminderForms, setReminderForms] = useState<
+    Record<string, { sourceKey: string; scheduledLocal: string; note: string }>
+  >({});
 
   const load = useCallback(async () => {
     const response = await fetch("/api/v1/document-checklists", {
@@ -118,8 +134,8 @@ export default function DocumentsAdminPage() {
     };
   }, [load]);
 
-  async function runAction(action: () => Promise<Response>, success: string) {
-    if (busy) return;
+  async function runAction(action: () => Promise<Response>, success: string): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     setError("");
     setMessage("");
@@ -127,12 +143,14 @@ export default function DocumentsAdminPage() {
       const response = await action();
       if (!response.ok) {
         setError(await errorMessage(response, "The document action failed."));
-        return;
+        return false;
       }
       setMessage(success);
       await load();
+      return true;
     } catch {
       setError("The document action failed. Retry keeps saved state.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -179,6 +197,7 @@ export default function DocumentsAdminPage() {
   async function createGrant(checklist: DocumentChecklist, versionId: string) {
     const expiry = grantExpiry[versionId] ?? "";
     const expiresAt = expiry ? new Date(expiry).getTime() : Date.now() + 24 * 60 * 60_000;
+    const subject = grantSubject[versionId]?.trim() || `contact:${checklist.contactId}`;
     await runAction(
       () =>
         fetch(`/api/v1/document-versions/${encodeURIComponent(versionId)}/grants`, {
@@ -186,11 +205,62 @@ export default function DocumentsAdminPage() {
           credentials: "same-origin",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            subject: `contact:${checklist.contactId}`,
+            subject,
             expiresAt,
+            scope: "download",
+            ...(grantNote[versionId]?.trim() ? { note: grantNote[versionId]?.trim() } : {}),
           }),
         }),
       "Document share grant created.",
+    );
+  }
+
+  async function scheduleReminder(checklist: DocumentChecklist) {
+    const draft = reminderForms[checklist.id] ?? {
+      sourceKey: "",
+      scheduledLocal: "",
+      note: "",
+    };
+    const scheduledFor = draft.scheduledLocal ? Date.parse(draft.scheduledLocal) : Number.NaN;
+    if (!draft.sourceKey.trim() || !Number.isFinite(scheduledFor)) {
+      setError("Reminder needs sourceKey and a scheduled date/time.");
+      return;
+    }
+    const ok = await runAction(
+      () =>
+        fetch(`/api/v1/document-checklists/${encodeURIComponent(checklist.id)}/reminders`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            sourceKey: draft.sourceKey.trim(),
+            scheduledFor,
+            ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+          }),
+        }),
+      "Deadline reminder scheduled.",
+    );
+    if (ok) {
+      setReminderForms({
+        ...reminderForms,
+        [checklist.id]: { sourceKey: "", scheduledLocal: "", note: "" },
+      });
+    }
+  }
+
+  async function cancelReminder(checklistId: string, reminderId: string) {
+    await runAction(
+      () =>
+        fetch(
+          `/api/v1/document-checklists/${encodeURIComponent(checklistId)}/reminders/${encodeURIComponent(reminderId)}/cancel`,
+          {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          },
+        ),
+      "Deadline reminder cancelled.",
     );
   }
 
@@ -357,12 +427,34 @@ export default function DocumentsAdminPage() {
                               }
                             />
                           </label>
+                          <label>
+                            Share subject (contact ID; defaults to checklist contact)
+                            <input
+                              placeholder={`contact:${checklist.contactId}`}
+                              value={grantSubject[version.id] ?? ""}
+                              onChange={(event) =>
+                                setGrantSubject({
+                                  ...grantSubject,
+                                  [version.id]: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Share note (optional)
+                            <input
+                              value={grantNote[version.id] ?? ""}
+                              onChange={(event) =>
+                                setGrantNote({ ...grantNote, [version.id]: event.target.value })
+                              }
+                            />
+                          </label>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => void createGrant(checklist, version.id)}
                           >
-                            Share with customer
+                            Share scoped download
                           </button>
                         </div>
                       ) : null}
@@ -376,8 +468,9 @@ export default function DocumentsAdminPage() {
             <ul>
               {checklist.grants.map((grant) => (
                 <li key={grant.id}>
-                  {grant.subject} · expires {dateTimeValue(grant.expiresAt)} ·{" "}
+                  {grant.subject} · scope {grant.scope} · expires {dateTimeValue(grant.expiresAt)} ·{" "}
                   {grant.revokedAt !== null ? "revoked" : "active"}
+                  {grant.note ? ` · ${grant.note}` : ""}
                   {grant.revokedAt === null ? (
                     <>
                       {" "}
@@ -393,6 +486,89 @@ export default function DocumentsAdminPage() {
                 </li>
               ))}
             </ul>
+            <h4>Deadline reminders</h4>
+            {checklist.dueAt === null ? (
+              <p>Set a checklist deadline to enable reminders.</p>
+            ) : (
+              <>
+                {checklist.reminders.length === 0 ? <p>No reminders scheduled.</p> : null}
+                <ul>
+                  {checklist.reminders.map((reminder) => (
+                    <li key={reminder.id}>
+                      {reminder.sourceKey} · {reminder.state} · scheduled{" "}
+                      {dateTimeValue(reminder.scheduledFor)}
+                      {reminder.sentAt ? ` · sent ${dateTimeValue(reminder.sentAt)}` : ""}
+                      {reminder.note ? ` · ${reminder.note}` : ""}{" "}
+                      {reminder.state === "scheduled" ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void cancelReminder(checklist.id, reminder.id)}
+                        >
+                          Cancel reminder
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                <label>
+                  Reminder source key
+                  <input
+                    value={reminderForms[checklist.id]?.sourceKey ?? ""}
+                    onChange={(event) =>
+                      setReminderForms({
+                        ...reminderForms,
+                        [checklist.id]: {
+                          sourceKey: event.target.value,
+                          scheduledLocal: reminderForms[checklist.id]?.scheduledLocal ?? "",
+                          note: reminderForms[checklist.id]?.note ?? "",
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Reminder scheduled for
+                  <input
+                    type="datetime-local"
+                    value={reminderForms[checklist.id]?.scheduledLocal ?? ""}
+                    onChange={(event) =>
+                      setReminderForms({
+                        ...reminderForms,
+                        [checklist.id]: {
+                          sourceKey: reminderForms[checklist.id]?.sourceKey ?? "",
+                          scheduledLocal: event.target.value,
+                          note: reminderForms[checklist.id]?.note ?? "",
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Reminder note (optional)
+                  <input
+                    value={reminderForms[checklist.id]?.note ?? ""}
+                    onChange={(event) =>
+                      setReminderForms({
+                        ...reminderForms,
+                        [checklist.id]: {
+                          sourceKey: reminderForms[checklist.id]?.sourceKey ?? "",
+                          scheduledLocal: reminderForms[checklist.id]?.scheduledLocal ?? "",
+                          note: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void scheduleReminder(checklist)}
+                >
+                  Schedule deadline reminder
+                </button>
+              </>
+            )}
           </article>
         ))}
       </section>

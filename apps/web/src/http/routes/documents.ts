@@ -6,23 +6,30 @@ import {
   documentGrantCreateRequestSchema,
   documentGrantCreateResponseSchema,
   documentGrantRevokeResponseSchema,
+  documentReminderCreateRequestSchema,
+  documentReminderMutationResponseSchema,
+  documentReminderResponseSchema,
   documentVersionReviewRequestSchema,
   documentVersionReviewResponseSchema,
   portalDocumentsResponseSchema,
   portalDocumentUploadResponseSchema,
+  portalSharedDocumentsResponseSchema,
 } from "@sbp/contracts";
 import type { Hono } from "hono";
 import {
+  cancelDocumentReminder,
   createDocumentChecklist,
   createDocumentGrant,
   DocumentError,
   getDocumentChecklist,
   listDocumentChecklists,
   portalDocumentsView,
+  portalSharedDocumentsView,
   readPortalDocumentVersion,
   readStaffDocumentVersion,
   reviewDocumentVersion,
   revokeDocumentGrant,
+  scheduleDocumentReminder,
   uploadPortalDocumentVersion,
 } from "../../documents";
 import { PortalError, requirePortalAbility, requirePortalLinks } from "../../portal";
@@ -207,6 +214,8 @@ export function registerDocumentRoutes(app: Hono, deps?: Partial<ApiDependencies
               versionId: c.req.param("id"),
               subject: parsed.data.subject,
               expiresAt: parsed.data.expiresAt,
+              ...(parsed.data.scope ? { scope: parsed.data.scope } : {}),
+              ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
             },
             at,
             traceId,
@@ -238,6 +247,107 @@ export function registerDocumentRoutes(app: Hono, deps?: Partial<ApiDependencies
         return c.json(documentGrantRevokeResponseSchema.parse({ grant }), 200);
       } catch (error) {
         if (error instanceof DocumentError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/document-checklists/:id/reminders", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      documentReminderCreateRequestSchema,
+      "Provide sourceKey, scheduledFor and optional note.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return scheduleDocumentReminder(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(
+          documentReminderMutationResponseSchema.parse(result),
+          result.replayed ? 200 : 201,
+        );
+      } catch (error) {
+        if (error instanceof DocumentError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/document-checklists/:id/reminders/:reminderId/cancel", async (c) => {
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return cancelDocumentReminder(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            c.req.param("reminderId"),
+            at,
+            traceId,
+          );
+        });
+        return c.json(documentReminderResponseSchema.parse(result), 200);
+      } catch (error) {
+        if (error instanceof DocumentError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/portal/shared-documents", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const documents = await runtime.database.transaction(async (tx) => {
+          await requirePortalAbility(tx, session.user.id);
+          const links = await requirePortalLinks(tx, {
+            userId: session.user.id,
+            userEmail: session.user.email,
+          });
+          return portalSharedDocumentsView(tx, links, at);
+        });
+        return c.json(portalSharedDocumentsResponseSchema.parse({ documents }), 200);
+      } catch (error) {
+        if (error instanceof PortalError || error instanceof DocumentError) {
+          return sendKnownError(c, traceId, error);
+        }
         throw error;
       }
     } catch {

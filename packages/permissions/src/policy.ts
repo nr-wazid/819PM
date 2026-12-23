@@ -516,6 +516,7 @@ export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.fr
   "business.task_due": "tasks.assign",
   "business.appointment_changed": "booking.confirm",
   "business.invoice_due": "billing.issue",
+  "business.document_due": "documents.review",
 });
 
 export const NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;

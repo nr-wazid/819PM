@@ -1,0 +1,11 @@
+PASS M38.A-1 sqlite: staff created a scoped checklist, portal exposed only the linked customer's requested items/allowed types and staff routes rejected unauthenticated/no-role callers
+PASS M38.A-2 sqlite: invalid uploads created nothing; scanner outage left version/item quarantined with failed scan audit; recheck moved it to ready_for_review and stored bytes matched digest
+PASS M38.A-3 sqlite: rejected v1 stayed needs_changes while replacement v2 was inspected; only accepted v2 completed the required item and checklist with two replay-safe document.reviewed outbox events
+PASS M38.A-4 sqlite: staff and granted customer downloaded verified bytes with private attachment headers; other clients got 404; revoked, expired and missing grants plus revoked portal link blocked later reads
+PASS M38.A-5 sqlite: DB rows/audit/outbox counts stayed exact (2 versions, 3 grants, 2 reviewed events, no job exhaustion), audit/outbox redaction held, grant revoke replay was idempotent, and schema level 82 verified
+PASS M38.A-1 postgres: staff created a scoped checklist, portal exposed only the linked customer's requested items/allowed types and staff routes rejected unauthenticated/no-role callers
+PASS M38.A-2 postgres: invalid uploads created nothing; scanner outage left version/item quarantined with failed scan audit; recheck moved it to ready_for_review and stored bytes matched digest
+PASS M38.A-3 postgres: rejected v1 stayed needs_changes while replacement v2 was inspected; only accepted v2 completed the required item and checklist with two replay-safe document.reviewed outbox events
+PASS M38.A-4 postgres: staff and granted customer downloaded verified bytes with private attachment headers; other clients got 404; revoked, expired and missing grants plus revoked portal link blocked later reads
+PASS M38.A-5 postgres: DB rows/audit/outbox counts stayed exact (2 versions, 3 grants, 2 reviewed events, no job exhaustion), audit/outbox redaction held, grant revoke replay was idempotent, and schema level 82 verified
+M38.A checks passed
