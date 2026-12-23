@@ -3703,6 +3703,47 @@ export const orderFollowUp = pgTable(
   ],
 );
 
+export const paymentProviderEvent = pgTable(
+  "payment_provider_event",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    type: text("type")
+      .$type<"payment.settled" | "refund.succeeded" | "dispute.opened" | "dispute.resolved">()
+      .notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    state: text("state").$type<"deferred" | "applied" | "failed">().notNull().default("deferred"),
+    receivedAt: bigint("received_at", { mode: "number" }).notNull(),
+    appliedAt: bigint("applied_at", { mode: "number" }),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("payment_provider_event_provider_uq").on(table.providerId),
+    index("payment_provider_event_payment_state_idx").on(table.paymentId, table.state),
+  ],
+);
+export const paymentDispute = pgTable(
+  "payment_dispute",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    providerDisputeId: text("provider_dispute_id").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    currency: text("currency").notNull(),
+    state: text("state").$type<"opened" | "won" | "lost">().notNull().default("opened"),
+    reason: text("reason"),
+    openedAt: bigint("opened_at", { mode: "number" }).notNull(),
+    resolvedAt: bigint("resolved_at", { mode: "number" }),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("payment_dispute_provider_uq").on(table.paymentId, table.providerDisputeId),
+    index("payment_dispute_payment_state_idx").on(table.paymentId, table.state),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3807,6 +3848,8 @@ export const postgresSchema = {
   paymentAttemptRef,
   paymentMovement,
   paymentRefund,
+  paymentProviderEvent,
+  paymentDispute,
   billingSeries,
   invoice,
   invoiceApplication,

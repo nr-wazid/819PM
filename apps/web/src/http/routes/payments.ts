@@ -81,10 +81,11 @@ export function registerPaymentRoutes(app: Hono, deps?: Partial<ApiDependencies>
       const session = await sessionForRequest(c, runtime);
       if (session instanceof Response) return session;
       const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
       try {
         const payments = await runtime.database.transaction(async (tx) => {
           const snapshot = await tx.policy.getSnapshot();
-          return listPayments(tx, snapshot, session.user.id);
+          return listPayments(tx, snapshot, session.user.id, at);
         });
         return c.json(paymentListResponseSchema.parse({ payments }), 200);
       } catch (error) {
@@ -103,10 +104,11 @@ export function registerPaymentRoutes(app: Hono, deps?: Partial<ApiDependencies>
       const session = await sessionForRequest(c, runtime);
       if (session instanceof Response) return session;
       const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
       try {
         const payment = await runtime.database.transaction(async (tx) => {
           const snapshot = await tx.policy.getSnapshot();
-          return getPayment(tx, snapshot, session.user.id, c.req.param("id"));
+          return getPayment(tx, snapshot, session.user.id, c.req.param("id"), at);
         });
         return c.json(paymentResponseSchema.parse({ payment }), 200);
       } catch (error) {

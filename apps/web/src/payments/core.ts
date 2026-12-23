@@ -76,9 +76,10 @@ export async function computeBalance(tx: UnitOfWorkContext, paymentId: string) {
     refundableMinor: Math.max(0, netMinor - pendingRefundMinor),
   };
 }
-export async function buildPaymentView(tx: UnitOfWorkContext, payment: PaymentRecord) {
+export async function buildPaymentView(tx: UnitOfWorkContext, payment: PaymentRecord, now: number) {
   const attempts = await tx.payments.listAttempts(payment.id);
   const balance = await computeBalance(tx, payment.id);
+  const disputes = await tx.payments.listDisputes(payment.id);
   return {
     id: payment.id,
     sourceKey: payment.sourceKey,
@@ -89,10 +90,24 @@ export async function buildPaymentView(tx: UnitOfWorkContext, payment: PaymentRe
     state: payment.state,
     reconciliationReason: payment.reconciliationReason,
     checkoutExpiresAt: payment.expiresAt,
+    checkoutExpired: payment.expiresAt <= now,
     version: payment.version,
     attempts: attempts.map(attemptView),
     movements: balance.movements.map(movementView),
     refunds: balance.refunds.map(refundView),
+    disputes: disputes.map((dispute) => ({
+      id: dispute.id,
+      paymentId: dispute.paymentId,
+      providerDisputeId: dispute.providerDisputeId,
+      amountMinor: dispute.amountMinor,
+      currency: dispute.currency,
+      state: dispute.state,
+      reason: dispute.reason,
+      openedAt: dispute.openedAt,
+      resolvedAt: dispute.resolvedAt,
+      updatedAt: dispute.updatedAt,
+      revision: dispute.revision,
+    })),
     netMinor: balance.netMinor,
     refundableMinor: balance.refundableMinor,
     createdAt: payment.createdAt,
@@ -178,6 +193,53 @@ export async function resolvePayable(
       );
     }
     return { purposeType: "booking_deposit", amountMinor, currency, pricingVersion: expected };
+  }
+  if (purpose.startsWith("booking_full:")) {
+    const bookingId = purpose.slice("booking_full:".length);
+    const booking = bookingId ? await tx.booking.getBooking(bookingId) : null;
+    if (!booking)
+      throw new PaymentError("PAYMENT_PAYABLE_NOT_FOUND", "That booking does not exist.", 404);
+    if (booking.status !== "confirmed") {
+      throw new PaymentError(
+        "PAYMENT_PAYABLE_INVALID",
+        "Only confirmed bookings can pay in full.",
+        409,
+      );
+    }
+    const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
+    if (!offering || offering.amount === null || offering.amount <= 0) {
+      throw new PaymentError(
+        "PAYMENT_PAYABLE_INVALID",
+        "That booking has no full-payment price snapshot.",
+        409,
+      );
+    }
+    const amountMinor = offering.amount;
+    const currency = offering.currency.toUpperCase();
+    const expected = `full:${amountMinor}:${currency}`;
+    if (pricingVersion !== expected) {
+      const [kind, amountPart, currencyPart] = pricingVersion.split(":");
+      if (kind === "full" && Number(amountPart) !== amountMinor) {
+        throw new PaymentError(
+          "PAYMENT_AMOUNT_MISMATCH",
+          "The full payment amount does not match the payable snapshot.",
+          400,
+        );
+      }
+      if (kind === "full" && currencyPart && currencyPart.toUpperCase() !== currency) {
+        throw new PaymentError(
+          "PAYMENT_CURRENCY_MISMATCH",
+          "The full payment currency does not match the payable snapshot.",
+          400,
+        );
+      }
+      throw new PaymentError(
+        "PAYMENT_PRICING_MISMATCH",
+        "The pricing version does not match the payable snapshot.",
+        409,
+      );
+    }
+    return { purposeType: "booking_full", amountMinor, currency, pricingVersion: expected };
   }
   if (purpose.startsWith("order_payment:")) {
     const orderId = purpose.slice("order_payment:".length);

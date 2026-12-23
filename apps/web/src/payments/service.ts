@@ -19,7 +19,12 @@ export async function createPayment(
   tx: UnitOfWorkContext,
   snapshot: PolicySnapshot,
   actorUserId: string,
-  input: { readonly sourceKey: string; readonly purpose: string; readonly pricingVersion: string },
+  input: {
+    readonly sourceKey: string;
+    readonly purpose: string;
+    readonly pricingVersion: string;
+    readonly ttlSeconds?: number;
+  },
   appUrl: string,
   at: number,
   traceId: string,
@@ -33,7 +38,7 @@ export async function createPayment(
   const connection = await selectPaymentConnection(tx);
   const checkoutToken = `paytok_${randomBytes(32).toString("base64url")}`;
   const providerRef = `payref_${randomUUID()}`;
-  const expiresAt = at + 30 * 60_000;
+  const expiresAt = at + (input.ttlSeconds ?? 30 * 60) * 1000;
   const payment = await tx.payments.createPayment({
     sourceKey: input.sourceKey,
     purpose: input.purpose,
@@ -79,11 +84,12 @@ export async function listPayments(
   tx: UnitOfWorkContext,
   snapshot: PolicySnapshot,
   actorUserId: string,
+  now: number,
 ) {
   requirePaymentsAbility(snapshot, actorUserId);
   const records = await tx.payments.listPayments();
   const views = [];
-  for (const record of records) views.push(await buildPaymentView(tx, record));
+  for (const record of records) views.push(await buildPaymentView(tx, record, now));
   return views;
 }
 export async function getPayment(
@@ -91,11 +97,12 @@ export async function getPayment(
   snapshot: PolicySnapshot,
   actorUserId: string,
   paymentId: string,
+  now: number,
 ) {
   requirePaymentsAbility(snapshot, actorUserId);
   const payment = await tx.payments.getPayment(paymentId);
   if (!payment) throw new PaymentError("PAYMENT_NOT_FOUND", "That payment does not exist.", 404);
-  return buildPaymentView(tx, payment);
+  return buildPaymentView(tx, payment, now);
 }
 export async function getPublicPayment(tx: UnitOfWorkContext, token: string, now: number) {
   const payment = await tx.payments.getCheckoutByTokenHash(sha256(token));
@@ -114,13 +121,19 @@ export async function refundPreview(
   const payment = await tx.payments.getPayment(paymentId);
   if (!payment) throw new PaymentError("PAYMENT_NOT_FOUND", "That payment does not exist.", 404);
   const balance = await computeBalance(tx, payment.id);
-  const allowed = amountMinor <= balance.refundableMinor;
+  const stateReason =
+    payment.state === "disputed"
+      ? "payment_disputed"
+      : payment.state !== "settled" && payment.state !== "partially_refunded"
+        ? "payment_not_refundable"
+        : null;
+  const allowed = stateReason === null && amountMinor <= balance.refundableMinor;
   return {
     paymentId: payment.id,
     amountMinor,
     refundableMinor: balance.refundableMinor,
     allowed,
-    reason: allowed ? null : "exceeds_refundable",
+    reason: stateReason ?? (allowed ? null : "exceeds_refundable"),
   };
 }
 export async function requestRefund(
@@ -150,6 +163,20 @@ export async function requestRefund(
       refundableMinor: balance.refundableMinor,
       replayed: true,
     };
+  }
+  if (payment.state === "disputed") {
+    throw new PaymentError(
+      "PAYMENT_DISPUTED",
+      "Refunds are blocked while a provider dispute is open or unresolved.",
+      409,
+    );
+  }
+  if (payment.state !== "settled" && payment.state !== "partially_refunded") {
+    throw new PaymentError(
+      "PAYMENT_NOT_REFUNDABLE",
+      "Only settled or partially refunded payments can be refunded.",
+      409,
+    );
   }
   const balance = await computeBalance(tx, payment.id);
   if (input.amountMinor > balance.refundableMinor) {

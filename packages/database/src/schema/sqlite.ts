@@ -3737,6 +3737,47 @@ export const orderFollowUp = sqliteTable(
   ],
 );
 
+export const paymentProviderEvent = sqliteTable(
+  "payment_provider_event",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    type: text("type")
+      .$type<"payment.settled" | "refund.succeeded" | "dispute.opened" | "dispute.resolved">()
+      .notNull(),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    state: text("state").$type<"deferred" | "applied" | "failed">().notNull().default("deferred"),
+    receivedAt: integer("received_at").notNull(),
+    appliedAt: integer("applied_at"),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("payment_provider_event_provider_uq").on(table.providerId),
+    index("payment_provider_event_payment_state_idx").on(table.paymentId, table.state),
+  ],
+);
+export const paymentDispute = sqliteTable(
+  "payment_dispute",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    providerDisputeId: text("provider_dispute_id").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull(),
+    state: text("state").$type<"opened" | "won" | "lost">().notNull().default("opened"),
+    reason: text("reason"),
+    openedAt: integer("opened_at").notNull(),
+    resolvedAt: integer("resolved_at"),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("payment_dispute_provider_uq").on(table.paymentId, table.providerDisputeId),
+    index("payment_dispute_payment_state_idx").on(table.paymentId, table.state),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3841,6 +3882,8 @@ export const sqliteSchema = {
   paymentAttemptRef,
   paymentMovement,
   paymentRefund,
+  paymentProviderEvent,
+  paymentDispute,
   billingSeries,
   invoice,
   invoiceApplication,

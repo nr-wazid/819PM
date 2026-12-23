@@ -82,13 +82,29 @@ export default function HostedPaymentPage() {
           {payment.reconciliationReason ? (
             <p>Action required: {payment.reconciliationReason}</p>
           ) : null}
-          {payment.state === "pending" ? (
+          {payment.state === "pending" && !payment.expired ? (
             <p>Waiting for verified provider confirmation. You may safely reload this page.</p>
           ) : null}
+          {payment.state === "pending" && payment.expired ? (
+            <p role="alert">
+              This payment link has expired. Ask staff to create a new link; refreshing this page
+              cannot revive or confirm it.
+            </p>
+          ) : null}
           {payment.state === "requires_action" ? (
-            <p>Additional action is required before the payment can complete.</p>
+            <p>Additional action or reconciliation is required before the payment can complete.</p>
+          ) : null}
+          {payment.state === "disputed" ? (
+            <p role="alert">
+              This payment is under provider dispute review. Staff must reconcile it before any
+              refund or further action.
+            </p>
           ) : null}
           {payment.state === "settled" ? <p>Payment confirmed.</p> : null}
+          {payment.state === "partially_refunded" ? (
+            <p>Payment confirmed and partially refunded.</p>
+          ) : null}
+          {payment.state === "refunded" ? <p>Payment fully refunded.</p> : null}
           <button type="button" onClick={() => void load()}>
             Refresh status
           </button>

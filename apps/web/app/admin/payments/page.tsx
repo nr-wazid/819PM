@@ -18,10 +18,18 @@ interface PaymentView {
   state: string;
   reconciliationReason: string | null;
   checkoutExpiresAt: number;
+  checkoutExpired: boolean;
   version: number;
   attempts: Array<{ id: string; connectionId: string; providerRef: string | null }>;
   movements: Array<{ id: string; kind: string; amountMinor: number; postedAt: number }>;
   refunds: PaymentRefund[];
+  disputes: Array<{
+    id: string;
+    providerDisputeId: string;
+    amountMinor: number;
+    state: string;
+    reason: string | null;
+  }>;
   netMinor: number;
   refundableMinor: number;
 }
@@ -181,7 +189,8 @@ export default function PaymentsAdminPage() {
             />
           </label>
           <label>
-            Purpose (booking_deposit:&lt;bookingId&gt; or order_payment:&lt;orderId&gt;)
+            Purpose (booking_deposit:&lt;bookingId&gt;, booking_full:&lt;bookingId&gt;,
+            order_payment:&lt;orderId&gt; or membership:&lt;planId&gt;:&lt;contactId&gt;)
             <input
               required
               value={form.purpose}
@@ -217,7 +226,27 @@ export default function PaymentsAdminPage() {
               Net {payment.netMinor} · refundable {payment.refundableMinor} · version{" "}
               {payment.version} · link expires{" "}
               {new Date(payment.checkoutExpiresAt).toLocaleString()}
+              {payment.checkoutExpired ? " (expired)" : ""}
             </p>
+            {payment.reconciliationReason ? (
+              <p role="alert">
+                Reconciliation required: <strong>{payment.reconciliationReason}</strong>
+              </p>
+            ) : null}
+            {payment.disputes.length > 0 ? (
+              <div>
+                <h4>Disputes</h4>
+                <ul>
+                  {payment.disputes.map((dispute) => (
+                    <li key={dispute.id}>
+                      {dispute.providerDisputeId} · {dispute.amountMinor} {payment.currency} ·{" "}
+                      {dispute.state}
+                      {dispute.reason ? ` — ${dispute.reason}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {payment.reconciliationReason ? (
               <p>Reconciliation: {payment.reconciliationReason}</p>
             ) : null}

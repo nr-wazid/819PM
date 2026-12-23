@@ -727,11 +727,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.milestones) === 4 &&
         Number(dbState[0]?.facts) === 2 &&
         Number(dbState[0]?.completed_events) === 1 &&
-        Number(dbState[0]?.schema_level) === 79,
+        Number(dbState[0]?.schema_level) === 80,
       `order DB invariants mismatch: ${JSON.stringify(dbState)}`,
     );
     pass(
-      `M35.A-4 ${dialect}: incomplete required document checklist blocked completion without mutation, audit kept notes/titles out, and DB counts/schema 79 verified`,
+      `M35.A-4 ${dialect}: incomplete required document checklist blocked completion without mutation, audit kept notes/titles out, and DB counts/schema 80 verified`,
     );
   } finally {
     await server.stop();

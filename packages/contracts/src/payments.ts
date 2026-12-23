@@ -47,6 +47,22 @@ export const paymentRefundSchema = z
     revision: z.number().int().positive(),
   })
   .strict();
+export const paymentDisputeSchema = z
+  .object({
+    id: z.string().min(1),
+    paymentId: z.string().min(1),
+    providerDisputeId: z.string().min(1),
+    amountMinor: z.number().int().positive(),
+    currency: z.string().length(3),
+    state: z.enum(["opened", "won", "lost"]),
+    reason: z.string().max(300).nullable(),
+    openedAt: z.number().int().nonnegative(),
+    resolvedAt: z.number().int().nonnegative().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type PaymentDisputeView = z.infer<typeof paymentDisputeSchema>;
 export const paymentSchema = z
   .object({
     id: z.string().min(1),
@@ -58,10 +74,12 @@ export const paymentSchema = z
     state: paymentStateSchema,
     reconciliationReason: z.string().min(1).max(120).nullable(),
     checkoutExpiresAt: z.number().int().nonnegative(),
+    checkoutExpired: z.boolean(),
     version: z.number().int().positive(),
     attempts: z.array(paymentAttemptSchema),
     movements: z.array(paymentMovementSchema),
     refunds: z.array(paymentRefundSchema),
+    disputes: z.array(paymentDisputeSchema),
     netMinor: z.number().int(),
     refundableMinor: z.number().int().nonnegative(),
     createdAt: z.number().int().nonnegative(),
@@ -74,6 +92,7 @@ export const paymentCreateRequestSchema = z
     sourceKey: z.string().trim().min(1).max(200),
     purpose: z.string().trim().min(1).max(300),
     pricingVersion: z.string().trim().min(1).max(160),
+    ttlSeconds: z.number().int().min(1).max(3600).optional(),
   })
   .strict();
 export type PaymentCreateRequest = z.infer<typeof paymentCreateRequestSchema>;

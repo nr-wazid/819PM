@@ -3,8 +3,13 @@ import { type SQL, sql } from "drizzle-orm";
 import type {
   DatabaseDialect,
   PaymentAttemptRecord,
+  PaymentDisputeRecord,
+  PaymentDisputeState,
   PaymentMovementKind,
   PaymentMovementRecord,
+  PaymentProviderEventRecord,
+  PaymentProviderEventState,
+  PaymentProviderEventType,
   PaymentRecord,
   PaymentRefundRecord,
   PaymentRefundState,
@@ -21,6 +26,9 @@ function toNumber(value: unknown, field: string): number {
     return Number(value);
   throw new Error(`Expected numeric database value for ${field}`);
 }
+function nullableNumber(value: unknown, field: string): number | null {
+  return value === null || value === undefined ? null : toNumber(value, field);
+}
 function nullableString(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
 }
@@ -28,6 +36,8 @@ const PAYMENT_COLUMNS = sql`id, source_key, purpose, pricing_version, amount_min
 const ATTEMPT_COLUMNS = sql`id, payment_id, connection_id, key, provider_ref, created_at`;
 const MOVEMENT_COLUMNS = sql`id, payment_id, external_key, kind, amount_minor, posted_at, created_at`;
 const REFUND_COLUMNS = sql`id, payment_id, request_key, amount_minor, state, created_at, updated_at, revision`;
+const EVENT_COLUMNS = sql`id, payment_id, provider_id, type, payload, state, received_at, applied_at, revision`;
+const DISPUTE_COLUMNS = sql`id, payment_id, provider_dispute_id, amount_minor, currency, state, reason, opened_at, resolved_at, updated_at, revision`;
 function mapPayment(row: Record<string, unknown>): PaymentRecord {
   return {
     id: String(row.id),
@@ -64,6 +74,41 @@ function mapMovement(row: Record<string, unknown>): PaymentMovementRecord {
     amountMinor: toNumber(row.amount_minor, "amount_minor"),
     postedAt: toNumber(row.posted_at, "posted_at"),
     createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+  const serialized = JSON.stringify(value);
+  return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+}
+function mapProviderEvent(row: Record<string, unknown>): PaymentProviderEventRecord {
+  return {
+    id: String(row.id),
+    paymentId: String(row.payment_id),
+    providerId: String(row.provider_id),
+    type: String(row.type) as PaymentProviderEventType,
+    payload:
+      typeof row.payload === "string"
+        ? (JSON.parse(row.payload) as Record<string, unknown>)
+        : ((row.payload ?? {}) as Record<string, unknown>),
+    state: String(row.state) as PaymentProviderEventState,
+    receivedAt: toNumber(row.received_at, "received_at"),
+    appliedAt: nullableNumber(row.applied_at, "applied_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapDispute(row: Record<string, unknown>): PaymentDisputeRecord {
+  return {
+    id: String(row.id),
+    paymentId: String(row.payment_id),
+    providerDisputeId: String(row.provider_dispute_id),
+    amountMinor: toNumber(row.amount_minor, "amount_minor"),
+    currency: String(row.currency),
+    state: String(row.state) as PaymentDisputeState,
+    reason: nullableString(row.reason),
+    openedAt: toNumber(row.opened_at, "opened_at"),
+    resolvedAt: nullableNumber(row.resolved_at, "resolved_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
   };
 }
 function mapRefund(row: Record<string, unknown>): PaymentRefundRecord {
@@ -258,6 +303,106 @@ export function createPaymentOperations(dialect: DatabaseDialect, session: Payme
         sql`UPDATE payment_refund SET state = ${input.state}, updated_at = ${input.at}, revision = revision + 1 WHERE id = ${input.id}`,
       );
       return getRefund(input.id);
+    },
+    async createProviderEvent(input: {
+      id?: string;
+      paymentId: string;
+      providerId: string;
+      type: PaymentProviderEventType;
+      payload: Record<string, unknown>;
+      receivedAt: number;
+    }): Promise<PaymentProviderEventRecord> {
+      const id = input.id ?? newId();
+      await session.run(
+        sql`INSERT INTO payment_provider_event (id, payment_id, provider_id, type, payload, state, received_at, applied_at, revision) VALUES (${id}, ${input.paymentId}, ${input.providerId}, ${input.type}, ${jsonValue(dialect, input.payload)}, 'deferred', ${input.receivedAt}, NULL, 1)`,
+      );
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${EVENT_COLUMNS} FROM payment_provider_event WHERE id = ${id} LIMIT 1`,
+      );
+      if (!rows[0]) throw new Error("Payment provider event create failed");
+      return mapProviderEvent(rows[0]);
+    },
+    async getProviderEventByProviderId(
+      providerId: string,
+    ): Promise<PaymentProviderEventRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${EVENT_COLUMNS} FROM payment_provider_event WHERE provider_id = ${providerId} LIMIT 1`,
+      );
+      return rows[0] ? mapProviderEvent(rows[0]) : null;
+    },
+    async listProviderEvents(
+      paymentId: string,
+      state?: PaymentProviderEventState,
+    ): Promise<readonly PaymentProviderEventRecord[]> {
+      const rows = state
+        ? await session.all<Record<string, unknown>>(
+            sql`SELECT ${EVENT_COLUMNS} FROM payment_provider_event WHERE payment_id = ${paymentId} AND state = ${state} ORDER BY received_at ASC, id ASC`,
+          )
+        : await session.all<Record<string, unknown>>(
+            sql`SELECT ${EVENT_COLUMNS} FROM payment_provider_event WHERE payment_id = ${paymentId} ORDER BY received_at ASC, id ASC`,
+          );
+      return rows.map(mapProviderEvent);
+    },
+    async updateProviderEventState(input: {
+      id: string;
+      state: PaymentProviderEventState;
+      appliedAt: number | null;
+    }): Promise<PaymentProviderEventRecord | null> {
+      await session.run(
+        sql`UPDATE payment_provider_event SET state = ${input.state}, applied_at = ${input.appliedAt}, revision = revision + 1 WHERE id = ${input.id}`,
+      );
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${EVENT_COLUMNS} FROM payment_provider_event WHERE id = ${input.id} LIMIT 1`,
+      );
+      return rows[0] ? mapProviderEvent(rows[0]) : null;
+    },
+    async createDispute(input: {
+      id?: string;
+      paymentId: string;
+      providerDisputeId: string;
+      amountMinor: number;
+      currency: string;
+      reason: string | null;
+      openedAt: number;
+    }): Promise<PaymentDisputeRecord> {
+      const id = input.id ?? newId();
+      await session.run(
+        sql`INSERT INTO payment_dispute (id, payment_id, provider_dispute_id, amount_minor, currency, state, reason, opened_at, resolved_at, updated_at, revision) VALUES (${id}, ${input.paymentId}, ${input.providerDisputeId}, ${input.amountMinor}, ${input.currency}, 'opened', ${input.reason}, ${input.openedAt}, NULL, ${input.openedAt}, 1)`,
+      );
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${DISPUTE_COLUMNS} FROM payment_dispute WHERE id = ${id} LIMIT 1`,
+      );
+      if (!rows[0]) throw new Error("Payment dispute create failed");
+      return mapDispute(rows[0]);
+    },
+    async getDisputeByProviderId(
+      paymentId: string,
+      providerDisputeId: string,
+    ): Promise<PaymentDisputeRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${DISPUTE_COLUMNS} FROM payment_dispute WHERE payment_id = ${paymentId} AND provider_dispute_id = ${providerDisputeId} LIMIT 1`,
+      );
+      return rows[0] ? mapDispute(rows[0]) : null;
+    },
+    async listDisputes(paymentId: string): Promise<readonly PaymentDisputeRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${DISPUTE_COLUMNS} FROM payment_dispute WHERE payment_id = ${paymentId} ORDER BY opened_at ASC, id ASC`,
+      );
+      return rows.map(mapDispute);
+    },
+    async updateDisputeState(input: {
+      id: string;
+      state: PaymentDisputeState;
+      resolvedAt: number | null;
+      at: number;
+    }): Promise<PaymentDisputeRecord | null> {
+      await session.run(
+        sql`UPDATE payment_dispute SET state = ${input.state}, resolved_at = ${input.resolvedAt}, updated_at = ${input.at}, revision = revision + 1 WHERE id = ${input.id}`,
+      );
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${DISPUTE_COLUMNS} FROM payment_dispute WHERE id = ${input.id} LIMIT 1`,
+      );
+      return rows[0] ? mapDispute(rows[0]) : null;
     },
   };
 }

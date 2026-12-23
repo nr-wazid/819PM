@@ -3256,6 +3256,34 @@ export interface OrderFollowUpRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export type PaymentProviderEventType =
+  "payment.settled" | "refund.succeeded" | "dispute.opened" | "dispute.resolved";
+export type PaymentProviderEventState = "deferred" | "applied" | "failed";
+export interface PaymentProviderEventRecord {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly providerId: string;
+  readonly type: PaymentProviderEventType;
+  readonly payload: Record<string, unknown>;
+  readonly state: PaymentProviderEventState;
+  readonly receivedAt: number;
+  readonly appliedAt: number | null;
+  readonly revision: number;
+}
+export type PaymentDisputeState = "opened" | "won" | "lost";
+export interface PaymentDisputeRecord {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly providerDisputeId: string;
+  readonly amountMinor: number;
+  readonly currency: string;
+  readonly state: PaymentDisputeState;
+  readonly reason: string | null;
+  readonly openedAt: number;
+  readonly resolvedAt: number | null;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5857,6 +5885,44 @@ export interface UnitOfWorkContext {
       connectionId: string,
       providerRef: string,
     ): Promise<PaymentAttemptRecord | null>;
+    createProviderEvent(input: {
+      id?: string;
+      paymentId: string;
+      providerId: string;
+      type: PaymentProviderEventType;
+      payload: Record<string, unknown>;
+      receivedAt: number;
+    }): Promise<PaymentProviderEventRecord>;
+    getProviderEventByProviderId(providerId: string): Promise<PaymentProviderEventRecord | null>;
+    listProviderEvents(
+      paymentId: string,
+      state?: PaymentProviderEventState,
+    ): Promise<readonly PaymentProviderEventRecord[]>;
+    updateProviderEventState(input: {
+      id: string;
+      state: PaymentProviderEventState;
+      appliedAt: number | null;
+    }): Promise<PaymentProviderEventRecord | null>;
+    createDispute(input: {
+      id?: string;
+      paymentId: string;
+      providerDisputeId: string;
+      amountMinor: number;
+      currency: string;
+      reason: string | null;
+      openedAt: number;
+    }): Promise<PaymentDisputeRecord>;
+    getDisputeByProviderId(
+      paymentId: string,
+      providerDisputeId: string,
+    ): Promise<PaymentDisputeRecord | null>;
+    listDisputes(paymentId: string): Promise<readonly PaymentDisputeRecord[]>;
+    updateDisputeState(input: {
+      id: string;
+      state: PaymentDisputeState;
+      resolvedAt: number | null;
+      at: number;
+    }): Promise<PaymentDisputeRecord | null>;
     getMovement(id: string): Promise<PaymentMovementRecord | null>;
     createMovement(input: {
       id?: string;
