@@ -1081,6 +1081,22 @@ export const sitePolicy = sqliteTable(
   () => [check("site_policy_revision_check", sql.raw("revision > 0"))],
 );
 
+export const siteCookieCategory = sqliteTable(
+  "site_cookie_category",
+  {
+    key: text("key").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    required: integer("required", { mode: "boolean" }).notNull().default(false),
+    defaultEnabled: integer("default_enabled", { mode: "boolean" }).notNull().default(false),
+    purpose: text("purpose"),
+    channel: text("channel"),
+    version: integer("version").notNull().default(1),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [check("site_cookie_category_version_check", sql.raw("version > 0"))],
+);
+
 export const siteScript = sqliteTable(
   "site_script",
   {
@@ -1088,6 +1104,8 @@ export const siteScript = sqliteTable(
     provider: text("provider").notNull(),
     purpose: text("purpose").notNull(),
     placement: text("placement").$type<"head" | "body_start" | "body_end">().notNull(),
+    origin: text("origin").notNull().default(""),
+    consentCategory: text("consent_category").notNull().default("analytics"),
     digest: text("digest").notNull(),
     approvedByUserId: text("approved_by_user_id"),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
@@ -1109,6 +1127,8 @@ export const siteLegalPage = sqliteTable(
     kind: text("kind").notNull(),
     locale: text("locale").notNull(),
     pageKey: text("page_key").notNull(),
+    title: text("title").notNull().default(""),
+    body: text("body").notNull().default(""),
     version: integer("version").notNull(),
     createdAt: integer("created_at").notNull(),
   },
@@ -2075,6 +2095,7 @@ export const sqliteSchema = {
   seoMeta,
   seoScan,
   sitePolicy,
+  siteCookieCategory,
   siteScript,
   siteLegalPage,
   siteFinding,

@@ -71,6 +71,9 @@ export default function HomePage() {
           <a href="/admin/help">Help center</a>
         </li>
         <li>
+          <a href="/cookies">Cookie preferences</a>
+        </li>
+        <li>
           <a href="/admin/catalog">Service catalog</a>
         </li>
         <li>

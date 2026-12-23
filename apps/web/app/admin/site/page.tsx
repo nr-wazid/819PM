@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import SiteAdminPanels from "./site-admin-panels";
 
 interface SitePage {
   key: string;
@@ -331,6 +332,7 @@ export default function SiteAdminPage() {
     return (
       <>
         <h1>Website releases</h1>
+        <SiteAdminPanels />
         <p role="status">Loading website releases…</p>
       </>
     );
@@ -339,6 +341,7 @@ export default function SiteAdminPage() {
   return (
     <>
       <h1>Website releases</h1>
+      <SiteAdminPanels />
       <p>
         Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
         <a href="/admin/seo">SEO metadata</a>

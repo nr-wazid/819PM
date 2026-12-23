@@ -218,6 +218,13 @@
       "when": 1797995427166,
       "tag": "0030_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797996652097,
+      "tag": "0031_site_admin_cookies",
+      "breakpoints": true
     }
   ]
 }

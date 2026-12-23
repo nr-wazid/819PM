@@ -116,6 +116,10 @@ export const apiErrorCodeSchema = z.enum([
   "CATALOG_SERVICE_NOT_FOUND",
   "CATALOG_PACKAGE_CYCLE",
   "CATALOG_OFFERING_NOT_FOUND",
+  "COOKIE_CATEGORY_NOT_FOUND",
+  "SCRIPT_NOT_FOUND",
+  "SCRIPT_NOT_APPROVED",
+  "LEGAL_PAGE_NOT_FOUND",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -3747,3 +3751,124 @@ export const localizationLinksResponseSchema = z
   })
   .strict();
 export type LocalizationLinksResponse = z.infer<typeof localizationLinksResponseSchema>;
+
+export const siteCookieCategorySchema = z
+  .object({
+    key: z.string().min(1).max(80),
+    name: z.string().min(1).max(120),
+    description: z.string().min(1).max(500),
+    required: z.boolean(),
+    defaultEnabled: z.boolean(),
+    purpose: z.string().min(1).max(80).nullable(),
+    channel: z.string().min(1).max(80).nullable(),
+    version: z.number().int().positive(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SiteCookieCategory = z.infer<typeof siteCookieCategorySchema>;
+
+export const siteCookieCategoryListResponseSchema = z
+  .object({ categories: z.array(siteCookieCategorySchema) })
+  .strict();
+
+export const siteScriptPlacementSchema = z.enum(["head", "body_start", "body_end"]);
+export type SiteScriptPlacement = z.infer<typeof siteScriptPlacementSchema>;
+
+export const siteScriptSchema = z
+  .object({
+    id: z.string().min(1),
+    provider: z.string().min(1).max(120),
+    purpose: z.string().min(1).max(300),
+    placement: siteScriptPlacementSchema,
+    origin: z.string().min(1).max(300),
+    consentCategory: z.string().min(1).max(80),
+    digest: z.string().length(64),
+    approved: z.boolean(),
+    approvedByUserId: z.string().min(1).nullable(),
+    enabled: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SiteScript = z.infer<typeof siteScriptSchema>;
+
+export const siteScriptCreateRequestSchema = z
+  .object({
+    provider: z.string().trim().min(1).max(120),
+    purpose: z.string().trim().min(1).max(300),
+    placement: siteScriptPlacementSchema,
+    origin: z.string().trim().min(1).max(300),
+    consentCategory: z.string().min(1).max(80),
+  })
+  .strict();
+
+export const siteScriptApprovalRequestSchema = z.object({ approved: z.boolean() }).strict();
+
+export const siteScriptUpdateRequestSchema = z.object({ enabled: z.boolean() }).strict();
+
+export const siteScriptResponseSchema = z.object({ script: siteScriptSchema }).strict();
+export const siteScriptListResponseSchema = z
+  .object({ scripts: z.array(siteScriptSchema) })
+  .strict();
+
+export const siteLegalPageKindSchema = z.enum(["privacy", "terms", "cookies", "accessibility"]);
+export type SiteLegalPageKind = z.infer<typeof siteLegalPageKindSchema>;
+
+export const siteLegalPageSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: siteLegalPageKindSchema,
+    locale: localeTagSchema,
+    pageKey: sitePageKeySchema,
+    title: z.string().min(1).max(200),
+    body: z.string().min(1).max(20000),
+    version: z.number().int().positive(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type SiteLegalPage = z.infer<typeof siteLegalPageSchema>;
+
+export const siteLegalPageCreateRequestSchema = z
+  .object({
+    kind: siteLegalPageKindSchema,
+    locale: localeTagSchema.optional(),
+    pageKey: sitePageKeySchema,
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().min(1).max(20000),
+  })
+  .strict();
+
+export const siteLegalPageResponseSchema = z.object({ page: siteLegalPageSchema }).strict();
+export const siteLegalPageListResponseSchema = z
+  .object({ pages: z.array(siteLegalPageSchema) })
+  .strict();
+
+export const publicSiteLegalPageResponseSchema = z.object({ page: siteLegalPageSchema }).strict();
+
+export const publicSiteScriptSchema = z
+  .object({
+    id: z.string().min(1),
+    provider: z.string().min(1),
+    purpose: z.string().min(1),
+    placement: siteScriptPlacementSchema,
+    origin: z.string().min(1),
+    digest: z.string().length(64),
+    consentCategory: z.string().min(1),
+  })
+  .strict();
+
+export const publicSiteScriptConsentSchema = z
+  .object({
+    category: z.string().min(1),
+    purpose: z.string().min(1).nullable(),
+    effective: z.enum(["granted", "denied"]),
+  })
+  .strict();
+
+export const publicSiteScriptsResponseSchema = z
+  .object({
+    privileged: z.boolean(),
+    scripts: z.array(publicSiteScriptSchema),
+    consent: z.array(publicSiteScriptConsentSchema),
+  })
+  .strict();

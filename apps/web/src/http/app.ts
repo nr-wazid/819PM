@@ -156,6 +156,8 @@ import {
   publicHoursPreviewResponseSchema,
   publicLocaleListResponseSchema,
   publicLocationHoursResponseSchema,
+  publicSiteLegalPageResponseSchema,
+  publicSiteScriptsResponseSchema,
   roleListResponseSchema,
   rolePreviewResponseSchema,
   roleUpsertRequestSchema,
@@ -203,6 +205,11 @@ import {
   setupStatusResponseSchema,
   siteActivateRequestSchema,
   siteActivateResponseSchema,
+  siteCookieCategoryListResponseSchema,
+  siteLegalPageCreateRequestSchema,
+  siteLegalPageKindSchema,
+  siteLegalPageListResponseSchema,
+  siteLegalPageResponseSchema,
   siteLiveResponseSchema,
   siteMaintenanceNoticeSchema,
   siteMaintenancePolicyResponseSchema,
@@ -222,6 +229,12 @@ import {
   siteReleaseDetailResponseSchema,
   siteReleaseListResponseSchema,
   siteReleaseSchema,
+  siteScriptApprovalRequestSchema,
+  siteScriptCreateRequestSchema,
+  siteScriptListResponseSchema,
+  siteScriptPlacementSchema,
+  siteScriptResponseSchema,
+  siteScriptUpdateRequestSchema,
   templateApplyRequestSchema,
   templateApplyResponseSchema,
   templateCreateRequestSchema,
@@ -256,6 +269,7 @@ import {
   formatLocalizedMoney,
   formatLocalizedNumber,
   inspectImageBytes,
+  isReservedSitePath,
   isValidTimeZone,
   localCalendarNow,
   localeDirection,
@@ -361,6 +375,14 @@ import {
   skipSetupStep,
   verifyDomainChallenge,
 } from "../setup";
+import {
+  computeScriptDigest,
+  cookieCategoryToContract,
+  normalizeScriptOrigin,
+  publicSiteScript,
+  siteLegalPageToContract,
+  siteScriptToContract,
+} from "../site-admin";
 import { buildSiteCandidate } from "../site-build";
 import {
   applyTemplateInstantiation,
@@ -16943,6 +16965,837 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           retryAt: result.policy.retryAt,
           releaseId: result.live.releaseId,
           generation: result.live.generation,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/cookie-categories", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const categories = await runtime.database.transaction(async (tx) => {
+        const records = await tx.siteAdmin.listCookieCategories();
+        return records.map(cookieCategoryToContract);
+      });
+      return c.json(siteCookieCategoryListResponseSchema.parse({ categories }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/scripts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const scripts = (await tx.siteAdmin.listScripts()).map(siteScriptToContract);
+        return { kind: "ok" as const, scripts };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure site scripts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(siteScriptListResponseSchema.parse({ scripts: result.scripts }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/scripts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteScriptCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide provider, purpose, placement, origin and consentCategory.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const origin = normalizeScriptOrigin(parsed.data.origin);
+    if (!origin) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "origin must be an https origin without credentials, path, query or fragment.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const category = await tx.siteAdmin.getCookieCategory(parsed.data.consentCategory);
+        if (!category) return { kind: "category_missing" as const };
+        if (category.required) return { kind: "consent_required" as const };
+        const digest = computeScriptDigest({
+          provider: parsed.data.provider,
+          purpose: parsed.data.purpose,
+          placement: parsed.data.placement,
+          origin,
+          consentCategory: category.key,
+        });
+        const created = await tx.siteAdmin.createScript({
+          provider: parsed.data.provider,
+          purpose: parsed.data.purpose,
+          placement: parsed.data.placement,
+          origin,
+          consentCategory: category.key,
+          digest,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.script.created",
+          targetKey: `site_script:${created.id}`,
+          outcome: "success",
+          change: {
+            scriptId: created.id,
+            placement: created.placement,
+            consentCategory: created.consentCategory,
+            origin: created.origin,
+            digestPrefix: created.digest.slice(0, 12),
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          script: siteScriptToContract(created),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure site scripts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "category_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "COOKIE_CATEGORY_NOT_FOUND",
+          "That cookie consent category does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "consent_required") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Custom scripts must use an optional consent category.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(siteScriptResponseSchema.parse({ script: result.script }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/scripts/:id/approve", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteScriptApprovalRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide approved boolean.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const updated = await tx.siteAdmin.setScriptApproval({
+          id,
+          approvedByUserId: parsed.data.approved ? session.user.id : null,
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.script.approval",
+          targetKey: `site_script:${id}`,
+          outcome: "success",
+          change: {
+            scriptId: id,
+            approved: parsed.data.approved,
+            enabled: updated.enabled,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          script: siteScriptToContract(updated),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure site scripts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCRIPT_NOT_FOUND",
+          "That site script does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(siteScriptResponseSchema.parse({ script: result.script }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/site/scripts/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteScriptUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide enabled boolean.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.siteAdmin.getScript(id);
+        if (!existing) return { kind: "missing" as const };
+        if (parsed.data.enabled && existing.approvedByUserId === null) {
+          return { kind: "not_approved" as const };
+        }
+        const updated = await tx.siteAdmin.setScriptEnabled({
+          id,
+          enabled: parsed.data.enabled,
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.script.updated",
+          targetKey: `site_script:${id}`,
+          outcome: "success",
+          change: { scriptId: id, enabled: updated.enabled },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          script: siteScriptToContract(updated),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure site scripts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCRIPT_NOT_FOUND",
+          "That site script does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_approved") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCRIPT_NOT_APPROVED",
+          "A script must be approved before it can be enabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(siteScriptResponseSchema.parse({ script: result.script }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/legal-pages", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const kindParam = c.req.query("kind");
+    if (kindParam !== undefined && !siteLegalPageKindSchema.safeParse(kindParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "kind is not a supported legal page kind.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        let pages = await tx.siteAdmin.listLegalPages();
+        if (kindParam !== undefined) pages = pages.filter((page) => page.kind === kindParam);
+        if (localeParam !== undefined) pages = pages.filter((page) => page.locale === localeParam);
+        return {
+          kind: "ok" as const,
+          pages: pages.map(siteLegalPageToContract),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure legal pages.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(siteLegalPageListResponseSchema.parse({ pages: result.pages }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/legal-pages", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteLegalPageCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide kind, pageKey, title and body.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const locale =
+          parsed.data.locale ??
+          locales.find((entry) => entry.isDefault)?.tag ??
+          locales[0]?.tag ??
+          null;
+        if (!locale || !locales.some((entry) => entry.tag === locale)) {
+          return { kind: "invalid_locale" as const };
+        }
+        const created = await tx.siteAdmin.createLegalPage({
+          kind: parsed.data.kind,
+          locale,
+          pageKey: parsed.data.pageKey,
+          title: parsed.data.title,
+          body: parsed.data.body,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.legal.published",
+          targetKey: `site_legal_page:${created.id}`,
+          outcome: "success",
+          change: {
+            legalPageId: created.id,
+            kind: created.kind,
+            locale: created.locale,
+            version: created.version,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          page: siteLegalPageToContract(created),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure legal pages.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid_locale") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(siteLegalPageResponseSchema.parse({ page: result.page }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/site/legal/:kind", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const kindParsed = siteLegalPageKindSchema.safeParse(c.req.param("kind"));
+    if (!kindParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "That legal page kind is not supported.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const locales = await tx.localization.listLocales();
+        const defaultLocale =
+          locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? "en";
+        const locale = localeParam ?? defaultLocale;
+        if (localeParam !== undefined && !locales.some((entry) => entry.tag === locale)) {
+          return { kind: "invalid_locale" as const };
+        }
+        let page = await tx.siteAdmin.getLatestLegalPage(kindParsed.data, locale);
+        if (!page && locale !== defaultLocale) {
+          page = await tx.siteAdmin.getLatestLegalPage(kindParsed.data, defaultLocale);
+        }
+        if (!page) return { kind: "missing" as const };
+        return { kind: "ok" as const, page: siteLegalPageToContract(page) };
+      });
+      if (result.kind === "invalid_locale") {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LEGAL_PAGE_NOT_FOUND",
+          "No legal page has been published for that kind.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(publicSiteLegalPageResponseSchema.parse({ page: result.page }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/site/scripts", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const placementParsed = siteScriptPlacementSchema.safeParse(c.req.query("placement"));
+    if (!placementParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "placement must be head, body_start or body_end.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const pathParam = c.req.query("path") ?? "/";
+    const normalizedPath = normalizeSitePath(pathParam);
+    if (normalizedPath === null) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "path must be a valid normalized site path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (session || isReservedSitePath(normalizedPath)) {
+        return c.json(
+          publicSiteScriptsResponseSchema.parse({
+            privileged: true,
+            scripts: [],
+            consent: [],
+          }),
+          200,
+        );
+      }
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const result = await runtime.database.transaction(async (tx) => {
+        const policy = await tx.site.getPolicy();
+        if (policy.maintenance) {
+          return { kind: "privileged" as const };
+        }
+        const live = await tx.site.getLive();
+        if (live.releaseId) {
+          const release = await tx.site.getRelease(live.releaseId);
+          if (release?.state === "active") {
+            const rawManifest = await tx.site.getReleaseManifest(live.releaseId);
+            const parsedManifest = rawManifest ? siteManifestSchema.safeParse(rawManifest) : null;
+            if (
+              parsedManifest?.success &&
+              parsedManifest.data.pages.some(
+                (page) => page.access === "protected" && page.path === normalizedPath,
+              )
+            ) {
+              return { kind: "privileged" as const };
+            }
+          }
+        }
+        const categories = await tx.siteAdmin.listCookieCategories();
+        const consentEntries: {
+          category: string;
+          purpose: string | null;
+          effective: "granted" | "denied";
+        }[] = [];
+        const consentMap = new Map<string, "granted" | "denied">();
+        for (const category of categories) {
+          let effective: "granted" | "denied";
+          if (category.required) {
+            effective = "granted";
+          } else if (category.purpose !== null) {
+            const decision = await tx.privacy.getDecision({
+              subject: resolved.subject,
+              purpose: category.purpose,
+              channel: category.channel ?? "web",
+            });
+            effective = decision.effective;
+          } else {
+            effective = category.defaultEnabled ? "granted" : "denied";
+          }
+          consentMap.set(category.key, effective);
+          consentEntries.push({
+            category: category.key,
+            purpose: category.purpose,
+            effective,
+          });
+        }
+        const scripts = (await tx.siteAdmin.listScripts())
+          .filter(
+            (script) =>
+              script.enabled &&
+              script.approvedByUserId !== null &&
+              script.placement === placementParsed.data &&
+              consentMap.get(script.consentCategory) === "granted",
+          )
+          .map(publicSiteScript);
+        return {
+          kind: "ok" as const,
+          privileged: false,
+          scripts,
+          consent: consentEntries,
+        };
+      });
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      return c.json(
+        publicSiteScriptsResponseSchema.parse({
+          privileged: result.privileged,
+          scripts: result.kind === "ok" ? result.scripts : [],
+          consent: result.kind === "ok" ? result.consent : [],
         }),
         200,
       );

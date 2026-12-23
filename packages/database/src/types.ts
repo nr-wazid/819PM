@@ -603,6 +603,43 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface SiteCookieCategoryRecord {
+  readonly key: string;
+  readonly name: string;
+  readonly description: string;
+  readonly required: boolean;
+  readonly defaultEnabled: boolean;
+  readonly purpose: string | null;
+  readonly channel: string | null;
+  readonly version: number;
+  readonly updatedAt: number;
+}
+
+export interface SiteScriptRecord {
+  readonly id: string;
+  readonly provider: string;
+  readonly purpose: string;
+  readonly placement: "head" | "body_start" | "body_end";
+  readonly origin: string;
+  readonly consentCategory: string;
+  readonly digest: string;
+  readonly approvedByUserId: string | null;
+  readonly enabled: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface SiteLegalPageRecord {
+  readonly id: string;
+  readonly kind: "privacy" | "terms" | "cookies" | "accessibility";
+  readonly locale: string;
+  readonly pageKey: string;
+  readonly title: string;
+  readonly body: string;
+  readonly version: number;
+  readonly createdAt: number;
+}
+
 export type CatalogKind = "menu_item" | "service" | "package";
 export type CatalogPricing = "fixed" | "starting" | "free" | "quote";
 
@@ -1808,6 +1845,41 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<readonly SeoScanRecord[]>;
     listScans(releaseId: string): Promise<readonly SeoScanRecord[]>;
+  };
+  readonly siteAdmin: {
+    listCookieCategories(): Promise<readonly SiteCookieCategoryRecord[]>;
+    getCookieCategory(key: string): Promise<SiteCookieCategoryRecord | null>;
+    listScripts(): Promise<readonly SiteScriptRecord[]>;
+    getScript(id: string): Promise<SiteScriptRecord | null>;
+    createScript(input: {
+      provider: string;
+      purpose: string;
+      placement: "head" | "body_start" | "body_end";
+      origin: string;
+      consentCategory: string;
+      digest: string;
+      at: number;
+    }): Promise<SiteScriptRecord>;
+    setScriptApproval(input: {
+      id: string;
+      approvedByUserId: string | null;
+      at: number;
+    }): Promise<SiteScriptRecord | null>;
+    setScriptEnabled(input: {
+      id: string;
+      enabled: boolean;
+      at: number;
+    }): Promise<SiteScriptRecord | null>;
+    listLegalPages(): Promise<readonly SiteLegalPageRecord[]>;
+    getLatestLegalPage(kind: string, locale: string): Promise<SiteLegalPageRecord | null>;
+    createLegalPage(input: {
+      kind: string;
+      locale: string;
+      pageKey: string;
+      title: string;
+      body: string;
+      at: number;
+    }): Promise<SiteLegalPageRecord>;
   };
   readonly site: {
     listPages(): Promise<readonly SitePageRecord[]>;

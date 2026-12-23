@@ -1083,6 +1083,22 @@ export const sitePolicy = pgTable(
   () => [check("site_policy_revision_check", sql.raw("revision > 0"))],
 );
 
+export const siteCookieCategory = pgTable(
+  "site_cookie_category",
+  {
+    key: text("key").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    required: boolean("required").notNull().default(false),
+    defaultEnabled: boolean("default_enabled").notNull().default(false),
+    purpose: text("purpose"),
+    channel: text("channel"),
+    version: integer("version").notNull().default(1),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [check("site_cookie_category_version_check", sql.raw("version > 0"))],
+);
+
 export const siteScript = pgTable(
   "site_script",
   {
@@ -1090,6 +1106,8 @@ export const siteScript = pgTable(
     provider: text("provider").notNull(),
     purpose: text("purpose").notNull(),
     placement: text("placement").$type<"head" | "body_start" | "body_end">().notNull(),
+    origin: text("origin").notNull().default(""),
+    consentCategory: text("consent_category").notNull().default("analytics"),
     digest: text("digest").notNull(),
     approvedByUserId: text("approved_by_user_id"),
     enabled: boolean("enabled").notNull().default(false),
@@ -1111,6 +1129,8 @@ export const siteLegalPage = pgTable(
     kind: text("kind").notNull(),
     locale: text("locale").notNull(),
     pageKey: text("page_key").notNull(),
+    title: text("title").notNull().default(""),
+    body: text("body").notNull().default(""),
     version: integer("version").notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
@@ -2066,6 +2086,7 @@ export const postgresSchema = {
   seoMeta,
   seoScan,
   sitePolicy,
+  siteCookieCategory,
   siteScript,
   siteLegalPage,
   siteFinding,
