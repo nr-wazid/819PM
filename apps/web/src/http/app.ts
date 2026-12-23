@@ -111,6 +111,7 @@ import {
   localeTagSchema,
   localeUpdateRequestSchema,
   localizationFormatResponseSchema,
+  localizationLinksResponseSchema,
   localizationResolveResponseSchema,
   locationCreateRequestSchema,
   locationDepartmentsResponseSchema,
@@ -338,6 +339,7 @@ import {
 } from "../catalog";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
+import { resolvePublishedLanguageLinks } from "../localization-links";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
 import type { AppRuntime } from "../runtime";
 import { decodeSearchCursor, runAuthorizedSearch, searchDayKey, searchTermKey } from "../search";
@@ -14243,6 +14245,73 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(catalogExtraResponseSchema.parse({ extra: result.extra }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/localization/links", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const subjectParam = c.req.query("subject");
+    const subjectParsed = translationSubjectSchema.safeParse(subjectParam);
+    if (!subjectParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "subject query parameter is required and must be valid.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const locales = await tx.localization.listLocales();
+        const locale =
+          localeParam ?? locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? null;
+        if (!locale || !locales.some((entry) => entry.tag === locale)) {
+          return { kind: "invalid_locale" as const };
+        }
+        const links = await resolvePublishedLanguageLinks(tx, {
+          subject: subjectParsed.data,
+          locale,
+        });
+        return { kind: "ok" as const, links };
+      });
+      if (result.kind === "invalid_locale") {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      return c.json(localizationLinksResponseSchema.parse(result.links), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

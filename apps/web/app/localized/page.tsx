@@ -24,6 +24,12 @@ interface FormatPreview {
   longTextSample: string;
 }
 
+interface PublishedLanguageLink {
+  locale: string;
+  path: string;
+  direction: "ltr" | "rtl";
+}
+
 interface ResolvedContent {
   subject: string;
   locale: string;
@@ -43,7 +49,6 @@ function displayValue(value: unknown): string {
 }
 
 export default function LocalizedContentPage() {
-  const [locales, setLocales] = useState<PublicLocale[]>([]);
   const [defaultLocale, setDefaultLocale] = useState("en");
   const [content, setContent] = useState<ResolvedContent | null>(null);
   const [error, setError] = useState("");
@@ -51,6 +56,7 @@ export default function LocalizedContentPage() {
   const [requestedSubject, setRequestedSubject] = useState("");
   const [requestedLocale, setRequestedLocale] = useState("");
   const [formatPreview, setFormatPreview] = useState<FormatPreview | null>(null);
+  const [languageLinks, setLanguageLinks] = useState<PublishedLanguageLink[]>([]);
 
   useEffect(() => {
     async function load() {
@@ -67,7 +73,6 @@ export default function LocalizedContentPage() {
             locales: PublicLocale[];
             defaultLocale: string;
           };
-          setLocales(localeData.locales);
           setDefaultLocale(localeData.defaultLocale);
           defaultLocaleTag = localeData.defaultLocale;
         }
@@ -86,6 +91,21 @@ export default function LocalizedContentPage() {
         );
         if (formatResponse.ok) {
           setFormatPreview((await formatResponse.json()) as FormatPreview);
+        }
+        const linkParams = new URLSearchParams({
+          subject: subject || "home",
+          locale: formatLocale,
+        });
+        const linkResponse = await fetch(
+          `/api/v1/public/localization/links?${linkParams.toString()}`,
+        );
+        if (linkResponse.ok) {
+          const linkData = (await linkResponse.json()) as {
+            links: PublishedLanguageLink[];
+          };
+          setLanguageLinks(linkData.links);
+        } else {
+          setLanguageLinks([]);
         }
         const query = new URLSearchParams();
         if (locale) query.set("locale", locale);
@@ -128,22 +148,26 @@ export default function LocalizedContentPage() {
     <>
       <h1>Localized content</h1>
       <nav aria-label="Language switcher">
-        {locales.map((locale) => {
-          const query = new URLSearchParams();
-          query.set("locale", locale.tag);
-          if (activeSubject) query.set("subject", activeSubject);
-          return (
-            <span key={locale.tag}>
-              <a
-                href={`/localized?${query.toString()}`}
-                aria-current={locale.tag === activeLocale ? "page" : undefined}
-              >
-                {locale.tag}
-                {locale.default ? " (default)" : ""}
-              </a>{" "}
-            </span>
-          );
-        })}
+        {languageLinks.length === 0 ? (
+          <p>No published language alternatives for this subject.</p>
+        ) : (
+          languageLinks.map((link) => {
+            const query = new URLSearchParams();
+            query.set("locale", link.locale);
+            query.set("subject", activeSubject || "home");
+            return (
+              <span key={link.locale}>
+                <a
+                  href={`/localized?${query.toString()}`}
+                  dir={link.direction}
+                  aria-current={link.locale === activeLocale ? "page" : undefined}
+                >
+                  {link.locale} ({link.direction})
+                </a>{" "}
+              </span>
+            );
+          })
+        )}
       </nav>
       {error ? (
         <p className="error" role="alert">

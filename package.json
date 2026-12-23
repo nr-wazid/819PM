@@ -56,7 +56,8 @@
     "verify:m47a": "bun scripts/m47a-verify.ts",
     "verify:m61a": "bun scripts/m61a-verify.ts",
     "verify:m14a": "bun scripts/m14a-verify.ts",
-    "verify:m08b": "bun scripts/m08b-verify.ts"
+    "verify:m08b": "bun scripts/m08b-verify.ts",
+    "verify:m08c": "bun scripts/m08c-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

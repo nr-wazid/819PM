@@ -3728,3 +3728,22 @@ export const localizationFormatResponseSchema = z
   })
   .strict();
 export type LocalizationFormatResponse = z.infer<typeof localizationFormatResponseSchema>;
+
+export const localizedLinkSchema = z
+  .object({
+    locale: localeTagSchema,
+    path: z.string().min(1).max(500),
+    direction: localizedDirectionSchema,
+  })
+  .strict();
+
+export const localizationLinksResponseSchema = z
+  .object({
+    subject: translationSubjectSchema,
+    locale: localeTagSchema,
+    revisionId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+    links: z.array(localizedLinkSchema),
+  })
+  .strict();
+export type LocalizationLinksResponse = z.infer<typeof localizationLinksResponseSchema>;
