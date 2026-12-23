@@ -1246,6 +1246,73 @@ export const searchMetric = sqliteTable(
   ],
 );
 
+export const template = sqliteTable(
+  "template",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").$type<"section">().notNull(),
+    key: text("key").notNull().unique(),
+    title: text("title").notNull(),
+    purpose: text("purpose").notNull().default("general"),
+    industry: text("industry").notNull().default("general"),
+    ownerUserId: text("owner_user_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("template_kind_check", sql.raw("kind in ('section')")),
+    check("template_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const templateVersion = sqliteTable(
+  "template_version",
+  {
+    id: text("id").primaryKey(),
+    templateId: text("template_id")
+      .notNull()
+      .references(() => template.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    content: text("content", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    requires: text("requires", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    rights: text("rights").notNull(),
+    createdByUserId: text("created_by_user_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("template_version_template_number_uq").on(table.templateId, table.number),
+    check("template_version_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const templateImportMap = sqliteTable(
+  "template_import_map",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id").notNull(),
+    source: text("source").notNull(),
+    destination: text("destination").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [uniqueIndex("template_import_map_run_source_uq").on(table.runId, table.source)],
+);
+
+export const templateImportResult = sqliteTable(
+  "template_import_result",
+  {
+    runId: text("run_id").primaryKey(),
+    templateVersionId: text("template_version_id")
+      .notNull()
+      .references(() => templateVersion.id, { onDelete: "cascade" }),
+    targetDesignId: text("target_design_id").notNull(),
+    mode: text("mode").$type<"copy" | "linked">().notNull(),
+    result: text("result", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  () => [check("template_import_result_mode_check", sql.raw("mode in ('copy', 'linked')"))],
+);
+
 export const menu = sqliteTable(
   "menu",
   {
@@ -1755,6 +1822,10 @@ export const sqliteSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  template,
+  templateVersion,
+  templateImportMap,
+  templateImportResult,
   searchIndexState,
   searchRow,
   searchMetric,

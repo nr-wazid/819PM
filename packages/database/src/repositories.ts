@@ -41,6 +41,7 @@ import { createSeoOperations } from "./seo-ops";
 import { createSiteOperations } from "./site-ops";
 import { createStudioOperations } from "./studio-ops";
 import { createTelemetryOperations } from "./telemetry-ops";
+import { createTemplateOperations } from "./template-ops";
 import type {
   AuditInput,
   AuditRecord,
@@ -1291,6 +1292,7 @@ export function createUnitOfWorkContext(
     navigation: createNavigationOperations(dialect, session),
     seo: createSeoOperations(dialect, session),
     search: createSearchOperations(dialect, session),
+    templates: createTemplateOperations(dialect, session),
     site: createSiteOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),

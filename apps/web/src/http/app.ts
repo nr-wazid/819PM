@@ -186,6 +186,15 @@ import {
   siteReleaseDetailResponseSchema,
   siteReleaseListResponseSchema,
   siteReleaseSchema,
+  templateApplyRequestSchema,
+  templateApplyResponseSchema,
+  templateCreateRequestSchema,
+  templateCreateResponseSchema,
+  templateDetailResponseSchema,
+  templateListResponseSchema,
+  templatePreviewResponseSchema,
+  templateVersionCreateRequestSchema,
+  templateVersionResponseSchema,
   translationApproveRequestSchema,
   translationApproveResponseSchema,
   translationQueueResponseSchema,
@@ -288,6 +297,13 @@ import {
   resolveSeoEntry,
 } from "../seo";
 import { buildSiteCandidate } from "../site-build";
+import {
+  applyTemplateInstantiation,
+  buildTemplatePreview,
+  templateSummaryFromRecord,
+  validateTemplatePayload,
+  versionToContract,
+} from "../templates";
 
 export const API_BASE_PATH = "/api/v1";
 export const TRACE_HEADER = "x-trace-id";
@@ -12381,6 +12397,721 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/templates", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = templateCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide key, kind, title, rights, content and requires for the template.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const validated = validateTemplatePayload(
+      parsed.data.content,
+      parsed.data.requires as unknown as Record<string, unknown>,
+    );
+    if (!validated.ok) {
+      const { traceId, body } = errorBody(validated.code, validated.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const created = await tx.templates.createTemplate({
+          key: parsed.data.key,
+          kind: parsed.data.kind,
+          title: parsed.data.title,
+          purpose: parsed.data.purpose ?? "general",
+          industry: parsed.data.industry ?? "general",
+          ownerUserId: session.user.id,
+          content: parsed.data.content as unknown as Record<string, unknown>,
+          requires: parsed.data.requires as unknown as Record<string, unknown>,
+          rights: parsed.data.rights,
+          createdByUserId: session.user.id,
+          at,
+        });
+        if (created.status === "key_conflict") return { kind: "conflict" as const };
+        const summary = await templateSummaryFromRecord(tx, created.template);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "template.created",
+          targetKey: `template:${created.template.id}`,
+          outcome: "success",
+          change: {
+            templateId: created.template.id,
+            versionId: created.version.id,
+            kind: created.template.kind,
+            purpose: created.template.purpose,
+            industry: created.template.industry,
+            nodeCount: validated.componentTypes.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          response: templateCreateResponseSchema.parse({
+            template: summary,
+            version: versionToContract(created.version),
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage templates.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "TEMPLATE_KEY_CONFLICT",
+          "A template with this key already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/templates/:id/versions", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const templateId = c.req.param("id");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = templateVersionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide rights, content and requires for the new template version.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const validated = validateTemplatePayload(
+      parsed.data.content,
+      parsed.data.requires as unknown as Record<string, unknown>,
+    );
+    if (!validated.ok) {
+      const { traceId, body } = errorBody(validated.code, validated.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const created = await tx.templates.createVersion({
+          templateId,
+          content: parsed.data.content as unknown as Record<string, unknown>,
+          requires: parsed.data.requires as unknown as Record<string, unknown>,
+          rights: parsed.data.rights,
+          createdByUserId: session.user.id,
+          at,
+        });
+        if (created.status === "template_missing") return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "template.version.created",
+          targetKey: `template_version:${created.version.id}`,
+          outcome: "success",
+          change: {
+            templateId,
+            versionId: created.version.id,
+            number: created.version.number,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          response: templateVersionResponseSchema.parse({
+            version: versionToContract(created.version),
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage templates.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "TEMPLATE_NOT_FOUND",
+          "That template does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/templates", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const purpose = c.req.query("purpose");
+        const industry = c.req.query("industry");
+        const records = await tx.templates.listTemplates();
+        const filtered = records.filter(
+          (record) =>
+            (purpose === undefined || record.purpose === purpose) &&
+            (industry === undefined || record.industry === industry),
+        );
+        const summaries = [];
+        for (const record of filtered) {
+          summaries.push(await templateSummaryFromRecord(tx, record));
+        }
+        return {
+          kind: "ok" as const,
+          templates: templateListResponseSchema.parse({ templates: summaries }).templates,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to browse templates.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(templateListResponseSchema.parse({ templates: result.templates }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/templates/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const id = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const template = await tx.templates.getTemplate(id);
+        if (!template) return { kind: "missing" as const };
+        const versions = await tx.templates.listVersions(id);
+        return {
+          kind: "ok" as const,
+          detail: templateDetailResponseSchema.parse({
+            template: await templateSummaryFromRecord(tx, template),
+            versions: versions.map(versionToContract),
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to browse templates.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "TEMPLATE_NOT_FOUND",
+          "That template does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(result.detail, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/templates/:id/versions/:number/preview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const id = c.req.param("id");
+    const number = Number(c.req.param("number"));
+    if (!Number.isInteger(number) || number < 1) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Template version number must be a positive integer.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const template = await tx.templates.getTemplate(id);
+        if (!template) return { kind: "template_missing" as const };
+        const version = await tx.templates.getVersionByNumber(id, number);
+        if (!version) return { kind: "version_missing" as const };
+        return {
+          kind: "ok" as const,
+          preview: await buildTemplatePreview(tx, template, version),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to preview templates.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "template_missing") {
+        const { traceId, body } = errorBody(
+          "TEMPLATE_NOT_FOUND",
+          "That template does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "version_missing") {
+        const { traceId, body } = errorBody(
+          "TEMPLATE_VERSION_NOT_FOUND",
+          "That template version does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(templatePreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/templates/:version/apply", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const versionId = c.req.param("version");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = templateApplyRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide target, mode (copy|linked) and optional idempotencyKey.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const headerKey = c.req.header("idempotency-key");
+    const idempotencyKey = parsed.data.idempotencyKey ?? headerKey ?? null;
+    if (
+      idempotencyKey !== null &&
+      (idempotencyKey.length < 1 ||
+        idempotencyKey.length > 120 ||
+        !/^[A-Za-z0-9._:-]+$/.test(idempotencyKey))
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "idempotencyKey must be 1 to 120 letters, digits, dots, underscores, colons or hyphens.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const version = await tx.templates.getVersion(versionId);
+        if (!version) return { kind: "version_missing" as const };
+        const template = await tx.templates.getTemplate(version.templateId);
+        if (!template) return { kind: "version_missing" as const };
+        const runId = idempotencyKey ?? newId();
+        const existing = await tx.templates.getImportResult(runId);
+        if (existing) {
+          if (
+            existing.templateVersionId !== version.id ||
+            existing.targetDesignId !== parsed.data.target ||
+            existing.mode !== parsed.data.mode
+          ) {
+            return { kind: "run_conflict" as const };
+          }
+          const replay = templateApplyResponseSchema.safeParse(existing.result);
+          if (!replay.success) return { kind: "run_conflict" as const };
+          return { kind: "replayed" as const, response: replay.data };
+        }
+        const outcome = await applyTemplateInstantiation(tx, {
+          template,
+          version,
+          mode: parsed.data.mode,
+          target: parsed.data.target,
+          runId,
+          userId: session.user.id,
+          at,
+        });
+        if (outcome.status === "invalid") {
+          return { kind: "invalid" as const, code: outcome.code, message: outcome.message };
+        }
+        if (outcome.status === "missing") {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "template.apply.rejected",
+            targetKey: `template_version:${version.id}`,
+            outcome: "failure",
+            change: {
+              versionId: version.id,
+              runId,
+              mode: parsed.data.mode,
+              missingCount: outcome.missing.length,
+              missingPaths: outcome.missing.map((entry) => entry.path),
+            },
+            trace: traceId,
+            at,
+          });
+          return { kind: "missing" as const, missing: outcome.missing };
+        }
+        if (outcome.status === "target_missing") return { kind: "target_missing" as const };
+        if (outcome.status === "conflict") return { kind: "conflict" as const };
+        if (outcome.status === "apply_failed") {
+          return { kind: "apply_failed" as const, message: outcome.message };
+        }
+        await tx.templates.recordImport({
+          runId,
+          templateVersionId: version.id,
+          targetDesignId: parsed.data.target,
+          mode: parsed.data.mode,
+          result: outcome.response as unknown as Record<string, unknown>,
+          mappings: outcome.mappings,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "template.applied",
+          targetKey: `template_version:${version.id}`,
+          outcome: "success",
+          change: {
+            versionId: version.id,
+            templateId: template.id,
+            runId,
+            mode: parsed.data.mode,
+            designId: outcome.designId,
+            revisionId: outcome.revisionId,
+            copiedNodeCount: outcome.response.report.copiedNodeCount,
+            linkedNodeCount: outcome.response.report.linkedNodeIds.length,
+            componentCount: outcome.response.report.dependencies.components,
+            schemaCount: outcome.response.report.dependencies.collections,
+            assetCount: outcome.response.report.dependencies.assets,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("template_version", version.id);
+        await tx.outbox.append({
+          aggregateType: "template_version",
+          aggregateId: version.id,
+          streamSequence,
+          eventType: "template.applied",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { versionId: version.id, runId },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, response: outcome.response };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to apply templates.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "version_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "TEMPLATE_VERSION_NOT_FOUND",
+          "That template version does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "run_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "TEMPLATE_RUN_CONFLICT",
+          "That idempotencyKey was already used for a different template, target or mode.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(result.code, result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "missing") {
+        const details = result.missing
+          .map((entry) => `${entry.path} (${entry.kind}=${entry.key})`)
+          .join(", ");
+        const { traceId: errorTrace, body } = errorBody(
+          "TEMPLATE_MISSING_DEPENDENCY",
+          `Missing template dependencies: ${details}. No partial copy was created.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "target_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DESIGN_NOT_FOUND",
+          "That target Studio design does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "REVISION_CONFLICT",
+          "The target design head changed; retry the import.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "apply_failed") {
+        const { traceId: errorTrace, body } = errorBody(
+          "TEMPLATE_APPLY_FAILED",
+          result.message,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      const response = templateApplyResponseSchema.parse(result.response);
+      return c.json(response, result.kind === "replayed" ? 200 : 201);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

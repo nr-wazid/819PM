@@ -30,6 +30,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "site.configure",
   "seo.edit",
   "search.query",
+  "templates.use",
 ] as const;
 
 export interface RolePreset {
@@ -72,6 +73,7 @@ export const DELEGABLE_ABILITIES = [
   "site.configure",
   "seo.edit",
   "search.query",
+  "templates.use",
   "contacts.read",
   "appointments.read",
   "appointments.manage",

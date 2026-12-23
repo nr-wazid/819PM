@@ -93,6 +93,15 @@ export const apiErrorCodeSchema = z.enum([
   "SITE_PAGE_NOT_FOUND",
   "RELEASE_NOT_FOUND",
   "RELEASE_NOT_READY",
+  "TEMPLATE_KEY_CONFLICT",
+  "TEMPLATE_NOT_FOUND",
+  "TEMPLATE_VERSION_NOT_FOUND",
+  "TEMPLATE_UNSUPPORTED_VERSION",
+  "TEMPLATE_FORBIDDEN_CONTENT",
+  "TEMPLATE_INVALID",
+  "TEMPLATE_MISSING_DEPENDENCY",
+  "TEMPLATE_RUN_CONFLICT",
+  "TEMPLATE_APPLY_FAILED",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -2790,3 +2799,193 @@ export const searchClickRequestSchema = z
   .strict();
 
 export const searchClickResponseSchema = z.object({ recorded: z.literal(true) }).strict();
+
+export const templateKeySchema = z
+  .string()
+  .min(2)
+  .max(80)
+  .regex(/^[a-z0-9][a-z0-9._-]*$/);
+
+export const templateKindSchema = z.enum(["section"]);
+export type TemplateKind = z.infer<typeof templateKindSchema>;
+
+export const templateRequiresAssetSchema = z
+  .object({
+    assetVersionId: z.string().min(1).max(120),
+    path: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+export const templateContentSchema = z
+  .object({
+    schemaVersion: z.number().int().positive(),
+    node: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+export const templateRequiresSchema = z
+  .object({
+    schemaVersion: z.number().int().positive(),
+    components: z.array(z.string().min(1).max(80)).max(100).optional(),
+    collections: z.array(z.string().min(1).max(120)).max(50).optional(),
+    assets: z.array(templateRequiresAssetSchema).max(50).optional(),
+  })
+  .strict();
+export type TemplateRequires = z.infer<typeof templateRequiresSchema>;
+
+export const templateCreateRequestSchema = z
+  .object({
+    key: templateKeySchema,
+    kind: templateKindSchema,
+    title: z.string().trim().min(1).max(160),
+    purpose: z.string().trim().min(1).max(80).optional(),
+    industry: z.string().trim().min(1).max(80).optional(),
+    rights: z.string().trim().min(1).max(200),
+    content: templateContentSchema,
+    requires: templateRequiresSchema,
+  })
+  .strict();
+export type TemplateCreateRequest = z.infer<typeof templateCreateRequestSchema>;
+
+export const templateVersionCreateRequestSchema = z
+  .object({
+    rights: z.string().trim().min(1).max(200),
+    content: templateContentSchema,
+    requires: templateRequiresSchema,
+  })
+  .strict();
+
+export const templateVersionSchema = z
+  .object({
+    id: z.string().min(1),
+    templateId: z.string().min(1),
+    number: z.number().int().positive(),
+    content: templateContentSchema,
+    requires: templateRequiresSchema,
+    rights: z.string().min(1).max(200),
+    createdByUserId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type TemplateVersion = z.infer<typeof templateVersionSchema>;
+
+export const templateSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    key: templateKeySchema,
+    kind: templateKindSchema,
+    title: z.string().min(1),
+    purpose: z.string().min(1),
+    industry: z.string().min(1),
+    ownerUserId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+    latestVersion: templateVersionSchema.nullable(),
+    versionCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type TemplateSummary = z.infer<typeof templateSummarySchema>;
+
+export const templateCreateResponseSchema = z
+  .object({
+    template: templateSummarySchema,
+    version: templateVersionSchema,
+  })
+  .strict();
+export type TemplateCreateResponse = z.infer<typeof templateCreateResponseSchema>;
+
+export const templateVersionResponseSchema = z.object({ version: templateVersionSchema }).strict();
+
+export const templateListResponseSchema = z
+  .object({ templates: z.array(templateSummarySchema) })
+  .strict();
+
+export const templateDetailResponseSchema = z
+  .object({
+    template: templateSummarySchema,
+    versions: z.array(templateVersionSchema),
+  })
+  .strict();
+
+export const templateMissingDependencySchema = z
+  .object({
+    kind: z.enum(["component", "schema", "asset"]),
+    path: z.string().min(1).max(200),
+    key: z.string().min(1).max(160),
+  })
+  .strict();
+export type TemplateMissingDependency = z.infer<typeof templateMissingDependencySchema>;
+
+export const templateBrandPreviewSchema = z
+  .object({
+    revisionId: z.string().min(1).nullable(),
+    resolvedTokens: z.record(z.string(), z.unknown()),
+    components: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .strict();
+
+export const templatePreviewResponseSchema = z
+  .object({
+    template: templateSummarySchema,
+    version: templateVersionSchema,
+    brand: templateBrandPreviewSchema,
+    missing: z.array(templateMissingDependencySchema),
+    modes: z
+      .object({
+        copy: z.string().min(1),
+        linked: z.string().min(1),
+      })
+      .strict(),
+    valid: z.boolean(),
+  })
+  .strict();
+export type TemplatePreviewResponse = z.infer<typeof templatePreviewResponseSchema>;
+
+export const templateApplyRequestSchema = z
+  .object({
+    target: z.string().min(1).max(120),
+    mode: z.enum(["copy", "linked"]),
+    idempotencyKey: z
+      .string()
+      .min(1)
+      .max(120)
+      .regex(/^[A-Za-z0-9._:-]+$/)
+      .optional(),
+  })
+  .strict();
+export type TemplateApplyRequest = z.infer<typeof templateApplyRequestSchema>;
+
+export const templateApplyReportSchema = z
+  .object({
+    templateId: z.string().min(1),
+    templateKey: z.string().min(1),
+    versionId: z.string().min(1),
+    versionNumber: z.number().int().positive(),
+    target: z.string().min(1),
+    mode: z.enum(["copy", "linked"]),
+    designId: z.string().min(1),
+    revisionId: z.string().min(1),
+    draftIds: z.array(z.string().min(1)),
+    nodeIds: z.array(z.string().min(1)),
+    copiedNodeCount: z.number().int().nonnegative(),
+    linkedNodeIds: z.array(z.string().min(1)),
+    dependencies: z
+      .object({
+        components: z.number().int().nonnegative(),
+        collections: z.number().int().nonnegative(),
+        assets: z.number().int().nonnegative(),
+      })
+      .strict(),
+    runId: z.string().min(1),
+  })
+  .strict();
+export type TemplateApplyReport = z.infer<typeof templateApplyReportSchema>;
+
+export const templateApplyResponseSchema = z
+  .object({
+    draftIds: z.array(z.string().min(1)),
+    report: templateApplyReportSchema,
+  })
+  .strict();
+export type TemplateApplyResponse = z.infer<typeof templateApplyResponseSchema>;

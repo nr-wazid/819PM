@@ -163,3 +163,15 @@ export {
   type StudioValidationResult,
   validateStudioTree,
 } from "./studio";
+export {
+  collectTemplateAssetVersionIds,
+  collectTemplateComponentTypes,
+  collectTemplateNodeIds,
+  instantiateTemplateNode,
+  scanTemplateForbiddenData,
+  TEMPLATE_CONTENT_SCHEMA_VERSION,
+  TEMPLATE_REQUIRES_SCHEMA_VERSION,
+  type TemplateForbiddenIssue,
+  templateComponentSupported,
+  validateTemplateSectionNode,
+} from "./templates";

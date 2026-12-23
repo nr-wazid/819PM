@@ -59,6 +59,9 @@ export default function HomePage() {
           <a href="/admin/seo">SEO metadata</a>
         </li>
         <li>
+          <a href="/admin/templates">Template library</a>
+        </li>
+        <li>
           <a href="/search">Search</a>
         </li>
         <li>

@@ -603,6 +603,41 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type TemplateKind = "section";
+
+export interface TemplateRecord {
+  readonly id: string;
+  readonly kind: TemplateKind;
+  readonly key: string;
+  readonly title: string;
+  readonly purpose: string;
+  readonly industry: string;
+  readonly ownerUserId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface TemplateVersionRecord {
+  readonly id: string;
+  readonly templateId: string;
+  readonly number: number;
+  readonly content: Readonly<Record<string, unknown>>;
+  readonly requires: Readonly<Record<string, unknown>>;
+  readonly rights: string;
+  readonly createdByUserId: string | null;
+  readonly createdAt: number;
+}
+
+export interface TemplateImportResultRecord {
+  readonly runId: string;
+  readonly templateVersionId: string;
+  readonly targetDesignId: string;
+  readonly mode: "copy" | "linked";
+  readonly result: Readonly<Record<string, unknown>>;
+  readonly createdAt: number;
+}
+
 export type SearchAudience = "public" | "staff";
 
 export interface SearchIndexStateRecord {
@@ -1388,6 +1423,53 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly templates: {
+    getTemplate(id: string): Promise<TemplateRecord | null>;
+    getTemplateByKey(key: string): Promise<TemplateRecord | null>;
+    listTemplates(): Promise<readonly TemplateRecord[]>;
+    createTemplate(input: {
+      key: string;
+      kind: TemplateKind;
+      title: string;
+      purpose: string;
+      industry: string;
+      ownerUserId: string | null;
+      content: Record<string, unknown>;
+      requires: Record<string, unknown>;
+      rights: string;
+      createdByUserId: string | null;
+      at: number;
+    }): Promise<
+      | {
+          status: "ok";
+          template: TemplateRecord;
+          version: TemplateVersionRecord;
+        }
+      | { status: "key_conflict" }
+    >;
+    getVersion(id: string): Promise<TemplateVersionRecord | null>;
+    getVersionByNumber(templateId: string, number: number): Promise<TemplateVersionRecord | null>;
+    listVersions(templateId: string): Promise<readonly TemplateVersionRecord[]>;
+    getLatestVersion(templateId: string): Promise<TemplateVersionRecord | null>;
+    createVersion(input: {
+      templateId: string;
+      content: Record<string, unknown>;
+      requires: Record<string, unknown>;
+      rights: string;
+      createdByUserId: string | null;
+      at: number;
+    }): Promise<{ status: "ok"; version: TemplateVersionRecord } | { status: "template_missing" }>;
+    getImportResult(runId: string): Promise<TemplateImportResultRecord | null>;
+    recordImport(input: {
+      runId: string;
+      templateVersionId: string;
+      targetDesignId: string;
+      mode: "copy" | "linked";
+      result: Record<string, unknown>;
+      mappings: readonly { source: string; destination: string }[];
+      at: number;
+    }): Promise<void>;
   };
   readonly search: {
     getIndexState(audience: SearchAudience): Promise<SearchIndexStateRecord>;

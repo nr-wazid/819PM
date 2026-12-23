@@ -1248,6 +1248,73 @@ export const searchMetric = pgTable(
   ],
 );
 
+export const template = pgTable(
+  "template",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").$type<"section">().notNull(),
+    key: text("key").notNull().unique(),
+    title: text("title").notNull(),
+    purpose: text("purpose").notNull().default("general"),
+    industry: text("industry").notNull().default("general"),
+    ownerUserId: text("owner_user_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("template_kind_check", sql.raw("kind in ('section')")),
+    check("template_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const templateVersion = pgTable(
+  "template_version",
+  {
+    id: text("id").primaryKey(),
+    templateId: text("template_id")
+      .notNull()
+      .references(() => template.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    content: jsonb("content").$type<Record<string, unknown>>().notNull(),
+    requires: jsonb("requires").$type<Record<string, unknown>>().notNull(),
+    rights: text("rights").notNull(),
+    createdByUserId: text("created_by_user_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("template_version_template_number_uq").on(table.templateId, table.number),
+    check("template_version_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const templateImportMap = pgTable(
+  "template_import_map",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id").notNull(),
+    source: text("source").notNull(),
+    destination: text("destination").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("template_import_map_run_source_uq").on(table.runId, table.source)],
+);
+
+export const templateImportResult = pgTable(
+  "template_import_result",
+  {
+    runId: text("run_id").primaryKey(),
+    templateVersionId: text("template_version_id")
+      .notNull()
+      .references(() => templateVersion.id, { onDelete: "cascade" }),
+    targetDesignId: text("target_design_id").notNull(),
+    mode: text("mode").$type<"copy" | "linked">().notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  () => [check("template_import_result_mode_check", sql.raw("mode in ('copy', 'linked')"))],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1746,6 +1813,10 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  template,
+  templateVersion,
+  templateImportMap,
+  templateImportResult,
   searchIndexState,
   searchRow,
   searchMetric,
