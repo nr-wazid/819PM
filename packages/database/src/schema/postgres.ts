@@ -1070,6 +1070,81 @@ export const siteDependency = pgTable(
   (table) => [index("site_dependency_release_source_idx").on(table.releaseId, table.sourceKey)],
 );
 
+export const sitePolicy = pgTable(
+  "site_policy",
+  {
+    revision: integer("revision").primaryKey(),
+    maintenance: boolean("maintenance").notNull(),
+    message: text("message").notNull().default(""),
+    retryAt: bigint("retry_at", { mode: "number" }),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+  },
+  () => [check("site_policy_revision_check", sql.raw("revision > 0"))],
+);
+
+export const siteScript = pgTable(
+  "site_script",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider").notNull(),
+    purpose: text("purpose").notNull(),
+    placement: text("placement").$type<"head" | "body_start" | "body_end">().notNull(),
+    digest: text("digest").notNull(),
+    approvedByUserId: text("approved_by_user_id"),
+    enabled: boolean("enabled").notNull().default(false),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [
+    check(
+      "site_script_placement_check",
+      sql.raw("placement in ('head', 'body_start', 'body_end')"),
+    ),
+  ],
+);
+
+export const siteLegalPage = pgTable(
+  "site_legal_page",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    locale: text("locale").notNull(),
+    pageKey: text("page_key").notNull(),
+    version: integer("version").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("site_legal_page_kind_locale_version_uq").on(
+      table.kind,
+      table.locale,
+      table.version,
+    ),
+    check("site_legal_page_version_check", sql.raw("version > 0")),
+  ],
+);
+
+export const siteFinding = pgTable(
+  "site_finding",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    rule: text("rule").notNull(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    status: text("status").$type<"open" | "resolved" | "manual_check_required">().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("site_finding_release_idx").on(table.releaseId),
+    check(
+      "site_finding_status_check",
+      sql.raw("status in ('open', 'resolved', 'manual_check_required')"),
+    ),
+  ],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1568,6 +1643,10 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  sitePolicy,
+  siteScript,
+  siteLegalPage,
+  siteFinding,
   brandRevision,
   fontFace,
   icon,

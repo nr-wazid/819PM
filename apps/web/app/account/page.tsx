@@ -214,7 +214,8 @@ export default function AccountPage() {
           <a href="/admin/media">Media library</a> · <a href="/admin/brand">Brand management</a> ·{" "}
           <a href="/admin/cms">CMS collections</a> · <a href="/admin/studio">Studio designs</a> ·{" "}
           <a href="/admin/navigation">Navigation menus</a> ·{" "}
-          <a href="/admin/site">Website releases</a> · <a href="/admin/security">Security alerts</a>
+          <a href="/admin/site">Website releases</a> · <a href="/maintenance">Maintenance status</a>{" "}
+          · <a href="/admin/security">Security alerts</a>
         </p>
       ) : null}
       {error ? (

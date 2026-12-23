@@ -152,6 +152,10 @@ import {
   siteActivateRequestSchema,
   siteActivateResponseSchema,
   siteLiveResponseSchema,
+  siteMaintenanceNoticeSchema,
+  siteMaintenancePolicyResponseSchema,
+  siteMaintenanceUpdateRequestSchema,
+  siteMaintenanceUpdateResponseSchema,
   siteManifestSchema,
   sitePageKeySchema,
   sitePageListResponseSchema,
@@ -160,6 +164,7 @@ import {
   sitePreviewRequestSchema,
   sitePreviewResponseSchema,
   sitePublicPageResponseSchema,
+  sitePublicStatusSchema,
   siteReleaseCreateRequestSchema,
   siteReleaseCreateResponseSchema,
   siteReleaseDetailResponseSchema,
@@ -12361,6 +12366,238 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/site/maintenance", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const policy = await tx.site.getPolicy();
+        return { kind: "ok" as const, policy };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        siteMaintenancePolicyResponseSchema.parse({
+          policy: {
+            revision: result.policy.revision,
+            maintenance: result.policy.maintenance,
+            message: result.policy.message,
+            retryAt: result.policy.retryAt,
+            updatedAt: result.policy.updatedAt,
+            updatedByUserId: result.policy.updatedByUserId,
+          },
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/site/maintenance", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteMaintenanceUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide active and optionally message/retryAt.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.configure",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.site.getPolicy();
+        const message =
+          parsed.data.message !== undefined ? parsed.data.message.trim() : existing.message;
+        if (parsed.data.active && message.length === 0) {
+          return { kind: "invalid" as const };
+        }
+        const retryAt = parsed.data.active
+          ? parsed.data.retryAt === undefined
+            ? existing.retryAt
+            : parsed.data.retryAt
+          : parsed.data.retryAt === undefined
+            ? null
+            : parsed.data.retryAt;
+        const policy = await tx.site.updatePolicy({
+          maintenance: parsed.data.active,
+          message,
+          retryAt: parsed.data.active ? retryAt : null,
+          updatedByUserId: session.user.id,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.policy.changed",
+          targetKey: `site_policy:${policy.revision}`,
+          outcome: "success",
+          change: {
+            version: policy.revision,
+            maintenance: policy.maintenance,
+            retryAt: policy.retryAt,
+            messageLength: policy.message.length,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "site_policy",
+          aggregateId: "global",
+          streamSequence: policy.revision,
+          eventType: "site.policyChanged",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { version: policy.revision, maintenance: policy.maintenance },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, policy };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to configure the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "An active maintenance policy requires a non-empty message.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteMaintenanceUpdateResponseSchema.parse({ version: result.policy.revision }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/site/status", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const policy = await tx.site.getPolicy();
+        const live = await tx.site.getLive();
+        return { policy, live };
+      });
+      return c.json(
+        sitePublicStatusSchema.parse({
+          maintenance: result.policy.maintenance,
+          message: result.policy.message,
+          retryAt: result.policy.retryAt,
+          releaseId: result.live.releaseId,
+          generation: result.live.generation,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/site", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -13179,6 +13416,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   });
 
   app.get("/public/site/page", async (c) => {
+    c.header("Cache-Control", "no-store");
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -13213,6 +13451,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const runtime = await deps.getRuntime();
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
       const result = await runtime.database.transaction(async (tx) => {
+        const policy = await tx.site.getPolicy();
+        if (policy.maintenance) {
+          return {
+            kind: "maintenance" as const,
+            message: policy.message,
+            retryAt: policy.retryAt,
+          };
+        }
         const live = await tx.site.getLive();
         if (!live.releaseId) return { kind: "not_found" as const };
         const release = await tx.site.getRelease(live.releaseId);
@@ -13253,6 +13499,21 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           menus: manifest.menus.filter((menu) => menu.locale === localeTag),
         };
       });
+      if (result.kind === "maintenance") {
+        const now = runtime.clock.nowMs();
+        if (result.retryAt !== null && result.retryAt > now) {
+          c.header("Retry-After", String(Math.max(1, Math.ceil((result.retryAt - now) / 1000))));
+        }
+        c.header(TRACE_HEADER, requestTraceId(c));
+        return c.json(
+          siteMaintenanceNoticeSchema.parse({
+            status: "maintenance",
+            message: result.message.length > 0 ? result.message : "The site is under maintenance.",
+            retryAt: result.retryAt,
+          }),
+          503,
+        );
+      }
       if (result.kind === "unauthenticated") {
         const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
         c.header(TRACE_HEADER, traceId);

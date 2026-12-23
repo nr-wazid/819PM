@@ -67,6 +67,10 @@ export default function SiteAdminPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [policyRevision, setPolicyRevision] = useState(1);
+  const [maintenanceActive, setMaintenanceActive] = useState(false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState("");
+  const [maintenanceRetryAt, setMaintenanceRetryAt] = useState("");
 
   const loadDetail = useCallback(async (releaseId: string) => {
     if (!releaseId) {
@@ -97,16 +101,37 @@ export default function SiteAdminPage() {
         return;
       }
       setEmail(session.user.email ?? "");
-      const [liveResponse, pagesResponse, releasesResponse, designsResponse] = await Promise.all([
-        fetch("/api/v1/site", { credentials: "same-origin" }),
-        fetch("/api/v1/site/pages", { credentials: "same-origin" }),
-        fetch("/api/v1/site/releases", { credentials: "same-origin" }),
-        fetch("/api/v1/designs", { credentials: "same-origin" }),
-      ]);
-      if (!liveResponse.ok || !pagesResponse.ok || !releasesResponse.ok) {
-        setError("You do not have access to publish the site.");
+      const [liveResponse, pagesResponse, releasesResponse, designsResponse, maintenanceResponse] =
+        await Promise.all([
+          fetch("/api/v1/site", { credentials: "same-origin" }),
+          fetch("/api/v1/site/pages", { credentials: "same-origin" }),
+          fetch("/api/v1/site/releases", { credentials: "same-origin" }),
+          fetch("/api/v1/designs", { credentials: "same-origin" }),
+          fetch("/api/v1/site/maintenance", { credentials: "same-origin" }),
+        ]);
+      if (
+        !liveResponse.ok ||
+        !pagesResponse.ok ||
+        !releasesResponse.ok ||
+        !maintenanceResponse.ok
+      ) {
+        setError("You do not have access to publish or configure the site.");
         return;
       }
+      const maintenanceData = (await maintenanceResponse.json()) as {
+        policy: {
+          revision: number;
+          maintenance: boolean;
+          message: string;
+          retryAt: number | null;
+        };
+      };
+      setPolicyRevision(maintenanceData.policy.revision);
+      setMaintenanceActive(maintenanceData.policy.maintenance);
+      setMaintenanceMessage(maintenanceData.policy.message);
+      setMaintenanceRetryAt(
+        maintenanceData.policy.retryAt === null ? "" : String(maintenanceData.policy.retryAt),
+      );
       const liveData = (await liveResponse.json()) as {
         generation: number;
         releaseId: string | null;
@@ -184,6 +209,49 @@ export default function SiteAdminPage() {
       await load();
     } catch {
       setError("Page configuration could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveMaintenance(active: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const body: { active: boolean; message?: string; retryAt?: number | null } = { active };
+      const trimmedMessage = maintenanceMessage.trim();
+      if (trimmedMessage.length > 0) body.message = trimmedMessage;
+      const retryText = maintenanceRetryAt.trim();
+      if (retryText.length > 0) {
+        const retryAt = Number(retryText);
+        if (!Number.isInteger(retryAt) || retryAt <= 0) {
+          setError("Retry time must be a positive epoch millisecond timestamp.");
+          return;
+        }
+        body.retryAt = retryAt;
+      }
+      const response = await fetch("/api/v1/site/maintenance", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(failure?.message ?? "Maintenance policy could not be saved.");
+        return;
+      }
+      const data = (await response.json()) as { version: number };
+      setMessage(
+        active
+          ? `Maintenance enabled at policy revision ${data.version}. Public pages now return 503 with retry guidance.`
+          : `Maintenance turned off at policy revision ${data.version}. Previous live release remains published.`,
+      );
+      await load();
+    } catch {
+      setError("Maintenance policy could not be saved. Check the connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -290,6 +358,54 @@ export default function SiteAdminPage() {
         <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>
           Refresh site state
         </button>
+      </section>
+
+      <section aria-labelledby="maintenance-heading">
+        <h2 id="maintenance-heading">Maintenance mode</h2>
+        <p>
+          Policy revision <strong>{policyRevision}</strong> ·{" "}
+          {maintenanceActive ? "maintenance active" : "public site open"}
+        </p>
+        {maintenanceActive ? (
+          <p className="error" role="alert">
+            Maintenance preview: public site pages return 503 with retry guidance while
+            authenticated administration, policy and account paths remain available.
+          </p>
+        ) : null}
+        <div>
+          <label htmlFor="maintenance-message">Maintenance message</label>
+          <textarea
+            id="maintenance-message"
+            maxLength={500}
+            rows={3}
+            value={maintenanceMessage}
+            onChange={(event) => setMaintenanceMessage(event.target.value)}
+          />
+          <label htmlFor="maintenance-retry">Retry after (epoch ms, optional)</label>
+          <input
+            id="maintenance-retry"
+            type="number"
+            min={1}
+            value={maintenanceRetryAt}
+            onChange={(event) => setMaintenanceRetryAt(event.target.value)}
+          />
+          <button
+            type="button"
+            disabled={busy || maintenanceMessage.trim().length === 0}
+            onClick={() => void saveMaintenance(true)}
+          >
+            Preview and enable maintenance
+          </button>{" "}
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !maintenanceActive}
+            onClick={() => void saveMaintenance(false)}
+          >
+            Turn maintenance off
+          </button>{" "}
+          <a href="/maintenance">Open maintenance status page</a>
+        </div>
       </section>
 
       <section aria-labelledby="pages-heading">

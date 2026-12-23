@@ -133,6 +133,7 @@ export type {
   SiteDependencyRecord,
   SiteLiveRecord,
   SitePageRecord,
+  SitePolicyRecord,
   SiteReleaseRecord,
   SiteRouteRecord,
   SubscriptionSecretRecord,

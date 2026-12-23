@@ -7,6 +7,7 @@ import type {
   SiteDependencyRecord,
   SiteLiveRecord,
   SitePageRecord,
+  SitePolicyRecord,
   SiteReleaseRecord,
   SiteRouteRecord,
 } from "./types";
@@ -69,6 +70,19 @@ function mapRelease(row: Record<string, unknown>): SiteReleaseRecord {
     activatedAt: nullableNumber(row.activated_at, "activated_at"),
   };
 }
+function mapPolicy(row: Record<string, unknown>): SitePolicyRecord {
+  const raw = row.maintenance;
+  const maintenance = typeof raw === "string" ? raw === "true" || raw === "1" : Boolean(raw);
+  return {
+    revision: toNumber(row.revision, "revision"),
+    maintenance,
+    message: String(row.message ?? ""),
+    retryAt: nullableNumber(row.retry_at, "retry_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    updatedByUserId: nullableString(row.updated_by_user_id),
+  };
+}
+
 function mapLive(row: Record<string, unknown>): SiteLiveRecord {
   return {
     releaseId: nullableString(row.release_id),
@@ -89,6 +103,16 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
       SELECT ${PAGE_COLUMNS} FROM site_page WHERE key = ${key} LIMIT 1
     `);
     return rows[0] ? mapPage(rows[0]) : null;
+  };
+  const POLICY_COLUMNS = sql`revision, maintenance, message, retry_at, updated_at, updated_by_user_id`;
+  const getPolicy = async (lock: boolean): Promise<SitePolicyRecord> => {
+    const lockClause = dialect === "postgres" && lock ? sql` FOR UPDATE` : sql``;
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${POLICY_COLUMNS} FROM site_policy ORDER BY revision DESC LIMIT 1${lockClause}
+    `);
+    const row = rows[0];
+    if (!row) throw new Error("Site policy row is missing");
+    return mapPolicy(row);
   };
   const getRelease = async (id: string): Promise<SiteReleaseRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -319,6 +343,32 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
         generation,
         previousReleaseId: live.releaseId,
       };
+    },
+    async getPolicy(): Promise<SitePolicyRecord> {
+      return getPolicy(false);
+    },
+    async updatePolicy(input: {
+      maintenance: boolean;
+      message: string;
+      retryAt: number | null;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SitePolicyRecord> {
+      const current = await getPolicy(true);
+      const revision = current.revision + 1;
+      await session.run(sql`
+        INSERT INTO site_policy (
+          revision, maintenance, message, retry_at, updated_at, updated_by_user_id
+        ) VALUES (
+          ${revision}, ${boolValue(dialect, input.maintenance)}, ${input.message},
+          ${input.retryAt}, ${input.at}, ${input.updatedByUserId}
+        )
+      `);
+      const saved = await session.all<Record<string, unknown>>(sql`
+        SELECT ${POLICY_COLUMNS} FROM site_policy WHERE revision = ${revision} LIMIT 1
+      `);
+      if (!saved[0]) throw new Error("Site policy insert failed");
+      return mapPolicy(saved[0]);
     },
   };
 }

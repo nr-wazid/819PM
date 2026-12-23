@@ -603,6 +603,15 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface SitePolicyRecord {
+  revision: number;
+  maintenance: boolean;
+  message: string;
+  retryAt: number | null;
+  updatedAt: number;
+  updatedByUserId: string | null;
+}
+
 export interface SitePageRecord {
   readonly key: string;
   readonly access: "public" | "protected";
@@ -1338,6 +1347,14 @@ export interface UnitOfWorkContext {
   };
   readonly site: {
     listPages(): Promise<readonly SitePageRecord[]>;
+    getPolicy(): Promise<SitePolicyRecord>;
+    updatePolicy(input: {
+      maintenance: boolean;
+      message: string;
+      retryAt: number | null;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SitePolicyRecord>;
     getPage(key: string): Promise<SitePageRecord | null>;
     upsertPage(input: {
       key: string;

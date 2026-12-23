@@ -2506,3 +2506,49 @@ export const sitePublicPageResponseSchema = z
   })
   .strict();
 export type SitePublicPageResponse = z.infer<typeof sitePublicPageResponseSchema>;
+
+export const siteMaintenancePolicySchema = z
+  .object({
+    revision: z.number().int().positive(),
+    maintenance: z.boolean(),
+    message: z.string(),
+    retryAt: z.number().int().positive().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    updatedByUserId: z.string().min(1).nullable(),
+  })
+  .strict();
+export type SiteMaintenancePolicy = z.infer<typeof siteMaintenancePolicySchema>;
+
+export const siteMaintenanceUpdateRequestSchema = z
+  .object({
+    active: z.boolean(),
+    message: z.string().max(500).optional(),
+    retryAt: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
+export const siteMaintenanceUpdateResponseSchema = z
+  .object({ version: z.number().int().positive() })
+  .strict();
+
+export const siteMaintenancePolicyResponseSchema = z
+  .object({ policy: siteMaintenancePolicySchema })
+  .strict();
+
+export const siteMaintenanceNoticeSchema = z
+  .object({
+    status: z.literal("maintenance"),
+    message: z.string().min(1),
+    retryAt: z.number().int().positive().nullable(),
+  })
+  .strict();
+
+export const sitePublicStatusSchema = z
+  .object({
+    maintenance: z.boolean(),
+    message: z.string(),
+    retryAt: z.number().int().positive().nullable(),
+    releaseId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+  })
+  .strict();

@@ -1068,6 +1068,81 @@ export const siteDependency = sqliteTable(
   (table) => [index("site_dependency_release_source_idx").on(table.releaseId, table.sourceKey)],
 );
 
+export const sitePolicy = sqliteTable(
+  "site_policy",
+  {
+    revision: integer("revision").primaryKey(),
+    maintenance: integer("maintenance", { mode: "boolean" }).notNull(),
+    message: text("message").notNull().default(""),
+    retryAt: integer("retry_at"),
+    updatedAt: integer("updated_at").notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+  },
+  () => [check("site_policy_revision_check", sql.raw("revision > 0"))],
+);
+
+export const siteScript = sqliteTable(
+  "site_script",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider").notNull(),
+    purpose: text("purpose").notNull(),
+    placement: text("placement").$type<"head" | "body_start" | "body_end">().notNull(),
+    digest: text("digest").notNull(),
+    approvedByUserId: text("approved_by_user_id"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [
+    check(
+      "site_script_placement_check",
+      sql.raw("placement in ('head', 'body_start', 'body_end')"),
+    ),
+  ],
+);
+
+export const siteLegalPage = sqliteTable(
+  "site_legal_page",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    locale: text("locale").notNull(),
+    pageKey: text("page_key").notNull(),
+    version: integer("version").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("site_legal_page_kind_locale_version_uq").on(
+      table.kind,
+      table.locale,
+      table.version,
+    ),
+    check("site_legal_page_version_check", sql.raw("version > 0")),
+  ],
+);
+
+export const siteFinding = sqliteTable(
+  "site_finding",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    rule: text("rule").notNull(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    status: text("status").$type<"open" | "resolved" | "manual_check_required">().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("site_finding_release_idx").on(table.releaseId),
+    check(
+      "site_finding_status_check",
+      sql.raw("status in ('open', 'resolved', 'manual_check_required')"),
+    ),
+  ],
+);
+
 export const menu = sqliteTable(
   "menu",
   {
@@ -1577,6 +1652,10 @@ export const sqliteSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  sitePolicy,
+  siteScript,
+  siteLegalPage,
+  siteFinding,
   brandRevision,
   fontFace,
   icon,
