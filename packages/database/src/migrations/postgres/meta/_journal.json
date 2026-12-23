@@ -582,6 +582,13 @@
       "when": 1798063001000,
       "tag": "0082_document_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798064001000,
+      "tag": "0083_quote_proposals",
+      "breakpoints": true
     }
   ]
 }

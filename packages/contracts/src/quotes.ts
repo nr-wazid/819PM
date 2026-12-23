@@ -13,6 +13,55 @@ export const quoteRevisionStateSchema = z.enum([
 ]);
 export type QuoteRevisionState = z.infer<typeof quoteRevisionStateSchema>;
 export const quoteDecisionOutcomeSchema = z.enum(["accepted", "declined"]);
+export const quoteApprovalRequirementSchema = z.enum([
+  "none",
+  "document_evidence",
+  "signed_document_evidence",
+]);
+export type QuoteApprovalRequirement = z.infer<typeof quoteApprovalRequirementSchema>;
+export const quoteTemplateSnapshotSchema = z
+  .object({
+    id: z.string().min(1),
+    version: z.number().int().positive(),
+    name: z.string().min(1).max(120),
+    title: z.string().min(1).max(200),
+    intro: z.string().max(3000),
+    footer: z.string().max(1000),
+  })
+  .strict();
+export type QuoteTemplateSnapshot = z.infer<typeof quoteTemplateSnapshotSchema>;
+export const quoteTemplateSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1).max(120),
+    title: z.string().min(1).max(200),
+    intro: z.string().max(3000),
+    footer: z.string().max(1000),
+    defaultTerms: z.string().min(1).max(5000),
+    validityDays: z.number().int().min(1).max(365),
+    approvalRequirement: quoteApprovalRequirementSchema,
+    version: z.number().int().positive(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type QuoteTemplate = z.infer<typeof quoteTemplateSchema>;
+export const quoteTemplateUpsertRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    title: z.string().trim().min(1).max(200),
+    intro: z.string().trim().max(3000).optional(),
+    footer: z.string().trim().max(1000).optional(),
+    defaultTerms: z.string().trim().min(1).max(5000),
+    validityDays: z.number().int().min(1).max(365),
+    approvalRequirement: quoteApprovalRequirementSchema.optional(),
+  })
+  .strict();
+export type QuoteTemplateUpsertRequest = z.infer<typeof quoteTemplateUpsertRequestSchema>;
+export const quoteTemplateResponseSchema = z.object({ template: quoteTemplateSchema }).strict();
+export const quoteTemplateListResponseSchema = z
+  .object({ templates: z.array(quoteTemplateSchema) })
+  .strict();
 
 export const quoteLineInputSchema = z
   .object({
@@ -84,6 +133,9 @@ export const quoteRevisionSchema = z
     state: quoteRevisionStateSchema,
     contentDigest: z.string().regex(/^[0-9a-f]{64}$/),
     sentAt: z.number().int().nonnegative().nullable(),
+    templateId: z.string().min(1).nullable(),
+    templateSnapshot: quoteTemplateSnapshotSchema.nullable(),
+    approvalRequirement: quoteApprovalRequirementSchema,
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
@@ -114,19 +166,41 @@ export const quoteCreateRequestSchema = z
     contactId: z.string().min(1).max(120),
     currency: quoteCurrencySchema,
     lines: z.array(quoteLineInputSchema).min(1).max(50),
-    validUntil: z.number().int().positive(),
-    terms: z.string().trim().min(1).max(5000),
+    validUntil: z.number().int().positive().optional(),
+    terms: z.string().trim().min(1).max(5000).optional(),
+    templateId: z.string().min(1).max(120).optional(),
+    approvalRequirement: quoteApprovalRequirementSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.templateId && (value.validUntil === undefined || value.terms === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["validUntil"],
+        message: "Provide validUntil and terms or select a quote template.",
+      });
+    }
+  });
 export type QuoteCreateRequest = z.infer<typeof quoteCreateRequestSchema>;
 
 export const quoteRevisionCreateRequestSchema = z
   .object({
     lines: z.array(quoteLineInputSchema).min(1).max(50),
-    validUntil: z.number().int().positive(),
-    terms: z.string().trim().min(1).max(5000),
+    validUntil: z.number().int().positive().optional(),
+    terms: z.string().trim().min(1).max(5000).optional(),
+    templateId: z.string().min(1).max(120).optional(),
+    approvalRequirement: quoteApprovalRequirementSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.templateId && (value.validUntil === undefined || value.terms === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["validUntil"],
+        message: "Provide validUntil and terms or select a quote template.",
+      });
+    }
+  });
 export type QuoteRevisionCreateRequest = z.infer<typeof quoteRevisionCreateRequestSchema>;
 
 export const quoteResponseSchema = z.object({ quote: quoteSchema }).strict();

@@ -1,6 +1,6 @@
-# Quotes and approvals (M34.A)
+# Quotes and approvals (M34.A–M34.B)
 
-`quotes.decide` is an owner bootstrap ability (owner role now has 41 explicit rules; delegable at installation scope). Migration `0070_quotes` (schema level 71) adds `quote`, `quote_revision` and `quote_decision` in SQLite and PostgreSQL.
+`quotes.decide` is an owner bootstrap ability (owner role currently has 48 explicit bootstrap rules; delegable at installation scope). Migration `0070_quotes` adds `quote`, `quote_revision` and `quote_decision`; M34.B adds `0083_quote_proposals` (current schema level 84) adding `quote_template`, `quote_pdf` and frozen template/approval columns on `quote_revision` in SQLite and PostgreSQL.
 
 ## Authoring and frozen revisions
 
@@ -19,4 +19,26 @@
 ## UI and limits
 
 - `/admin/quotes` (linked from `/` and `/account`) creates quotes/revisions, sends draft revisions and displays frozen lines, totals, terms, expiry, statuses, approval link and decisions. `/portal/quotes` (linked from `/portal`) shows the customer's sent/prior revisions, previews totals/terms/expiry, accepts or declines the current sent revision with optional evidence and shows the receipt on repeat access.
-- Verification: `bun run verify:m34a` covers local production-build SQLite + PostgreSQL 19.0. M34.B templates/PDF exports, M34.C order conversion, full browser automation, independent verification/protected CI and remaining increments remain open.
+- Verification: `bun run verify:m34a` and `bun run verify:m34b` cover local production-build SQLite + PostgreSQL 19.0 scenarios. M34.C order conversion, full browser automation, independent verification/protected CI and remaining increments remain open.
+
+## M34.B additions
+
+### Proposal templates and frozen snapshots
+
+- `POST /api/v1/quote-templates` body `{name,title,intro?,footer?,defaultTerms,validityDays,approvalRequirement?}` requires `quotes.decide`; names are unique (`409 QUOTE_TEMPLATE_NAME_CONFLICT`), validity must be 1–365 days, and defaults start at version 1 with `approvalRequirement:"none"`. `GET /api/v1/quote-templates` lists templates and `PUT /api/v1/quote-templates/:id` replaces fields and increments `version` (`404 QUOTE_TEMPLATE_NOT_FOUND` when missing). Audits `quote.template_created`/`quote.template_updated` record only ids/version/validity/approval requirement.
+- `POST /api/v1/quotes` and `POST /api/v1/quotes/:id/revisions` now accept optional `templateId` and `approvalRequirement`, with `validUntil` and `terms` optional when a template supplies them. A template supplies its latest frozen snapshot `{id,version,name,title,intro,footer}`, default terms, validity window (`validityDays`) and default `approvalRequirement`; an explicit `approvalRequirement` overrides the template. Revision creation without `templateId` inherits the previous revision's template snapshot/id and approval requirement while using explicit new lines/terms/expiry. Missing template references return `404 QUOTE_TEMPLATE_NOT_FOUND`; invalid/missing terms or expiry returns `400 INVALID_REQUEST`.
+- Each revision persists `templateId`, `templateSnapshot` and `approvalRequirement`. These fields are returned in staff and portal quote views. The revision `contentDigest` includes the snapshot/approval requirement when non-default while preserving the original M34.A digest shape for plain no-template/none revisions. Updating a template after revisions exist never mutates those revisions or their PDFs; later quotes/revisions selected with that template capture the new version.
+
+### Configurable approval requirements
+
+- `approvalRequirement` values are `none` (existing optional evidence behavior), `document_evidence` and `signed_document_evidence`; the choice is frozen per revision.
+- For acceptance under `document_evidence`, the portal recipient must supply an accepted M38 document version belonging to the quote contact (`evidenceId`); omission returns `409 QUOTE_EVIDENCE_REQUIRED`, invalid/cross-contact evidence keeps `400 QUOTE_EVIDENCE_INVALID`.
+- For acceptance under `signed_document_evidence`, the accepted evidence document must additionally have an M38.C signature by the quote contact (`contact:<contactId>`) matching that exact document digest; without it acceptance returns `409 QUOTE_SIGNATURE_EVIDENCE_REQUIRED`. Declines do not require evidence. Same-outcome decision replay still returns the stored receipt without duplicate audit/outbox; audit `quote.decision_recorded` records the approval requirement and whether signature evidence was required without exposing evidence text or terms.
+
+### Private PDF export
+
+- `GET /api/v1/quotes/:id/revisions/:revisionId/pdf` requires session + `quotes.decide` and exact quote/revision ownership (`404 QUOTE_REVISION_NOT_FOUND` for mismatches). `GET /api/v1/portal/quote-revisions/:id/pdf` requires portal session + verified link for the quote contact; other customers receive `403 QUOTE_FORBIDDEN` and unreleased drafts return `409 QUOTE_NOT_SENT`, while superseded/accepted/declined historical revisions remain downloadable to that contact.
+- The PDF is generated deterministically as a minimal valid PDF 1.4 document from the immutable revision fields, frozen template snapshot (title/intro/footer/version), customer display, line descriptions/quantities/unit prices/adjustments/amounts, currency/expiry/total, terms and approval-requirement label, and embeds `Revision content digest: <contentDigest>`. Bytes are stored privately under `quotes/<revisionId>/<pdfDigest>.pdf` (never public media/blob tables) with a storage round-trip digest check and a `quote_pdf` row recording `revision_id`, `revision_digest`, `template_version`, `approval_requirement`, `blob_key`, `digest`, `size`, `generated_by_key` and timestamps.
+- Every export/download first recomputes the revision digest from stored immutable fields and checks the stored PDF row's revision digest, template version and approval requirement; every read re-verifies stored bytes against the recorded SHA-256, returning `409 QUOTE_PDF_INTEGRITY_FAILED` on missing/corrupt/mismatched data. Responses carry `content-type: application/pdf`, attachment `content-disposition`, `cache-control: private, no-store`, `x-content-type-options: nosniff`, `etag`, `x-quote-revision-digest`, `x-quote-pdf-digest` and trace id. First generation audits `quote.pdf_exported` once and each read audits `quote.pdf_downloaded` with ids/digests/size/channel only; repeated reads reuse the same stored bytes and digest.
+- `/admin/quotes` adds template create/edit UI, template selection/defaults, approval-requirement override selection, revision template/requirement metadata and private PDF download links. `/portal/quotes` shows template title/intro/footer, approval requirement, evidence guidance and proposal PDF download links; receipt/decision behavior is unchanged.
+- Verification: `bun run verify:m34b` covers local production-build SQLite + PostgreSQL 19.0 with worker evidence signing, template version freezing, PDF storage/headers/digests, superseded revision downloads and configurable approval enforcement.

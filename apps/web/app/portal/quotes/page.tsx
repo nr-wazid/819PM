@@ -21,6 +21,15 @@ interface QuoteRevision {
   terms: string;
   state: string;
   contentDigest: string;
+  templateSnapshot: {
+    id: string;
+    version: number;
+    name: string;
+    title: string;
+    intro: string;
+    footer: string;
+  } | null;
+  approvalRequirement: string;
 }
 interface QuoteDecision {
   revisionId: string;
@@ -154,9 +163,14 @@ export default function PortalQuotesPage() {
       ) : null}
       {message ? <p role="status">{message}</p> : null}
       <label>
-        Optional accepted document evidence ID
+        Accepted document evidence ID (required when the quote approval requirement asks for it)
         <input value={evidenceId} onChange={(event) => setEvidenceId(event.target.value)} />
       </label>
+      <p>
+        Requirements: <code>document_evidence</code> needs an accepted document version for your
+        contact; <code>signed_document_evidence</code> also needs your signature on that exact
+        document version.
+      </p>
       {quotes.length === 0 && !error ? <p>No quotes sent yet.</p> : null}
       {quotes.map((quote) => (
         <section key={quote.id} aria-label={`Quote ${quote.id}`}>
@@ -169,6 +183,18 @@ export default function PortalQuotesPage() {
                 Revision {revision.number} · {revision.state} · total {revision.totalMinor}{" "}
                 {revision.currency}
               </h3>
+              <p>
+                {revision.templateSnapshot
+                  ? `${revision.templateSnapshot.title} · template ${revision.templateSnapshot.name} v${revision.templateSnapshot.version}`
+                  : "Standard proposal"}
+                {revision.templateSnapshot?.intro ? ` · ${revision.templateSnapshot.intro}` : ""}
+              </p>
+              <p>
+                Approval requirement: {revision.approvalRequirement} ·{" "}
+                <a href={`/api/v1/portal/quote-revisions/${encodeURIComponent(revision.id)}/pdf`}>
+                  Download proposal PDF
+                </a>
+              </p>
               <ul>
                 {revision.lines.map((line) => (
                   <li
@@ -183,6 +209,7 @@ export default function PortalQuotesPage() {
                 Valid until {new Date(revision.validUntil).toLocaleString()} · Terms:{" "}
                 {revision.terms}
               </p>
+              {revision.templateSnapshot?.footer ? <p>{revision.templateSnapshot.footer}</p> : null}
               {revision.id === quote.revisions.find((entry) => entry.state === "sent")?.id &&
               revision.state === "sent" ? (
                 <div>

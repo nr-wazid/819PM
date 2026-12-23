@@ -8,6 +8,7 @@ import {
   quoteRevisionView,
   requireQuotesAbility,
   resolveQuoteLines,
+  resolveQuoteProposalInput,
 } from "./common";
 
 export async function createQuote(
@@ -25,21 +26,21 @@ export async function createQuote(
       readonly unitPriceMinor?: number;
       readonly adjustmentMinor?: number;
     }[];
-    readonly validUntil: number;
-    readonly terms: string;
+    readonly validUntil?: number;
+    readonly terms?: string;
+    readonly templateId?: string;
+    readonly approvalRequirement?: "none" | "document_evidence" | "signed_document_evidence";
   },
   at: number,
   traceId: string,
 ) {
   requireQuotesAbility(snapshot, actorUserId);
-  if (input.validUntil <= at) {
-    throw new QuoteError("INVALID_REQUEST", "validUntil must be in the future.", 400);
-  }
   const contact = await tx.crm.getContact(input.contactId);
   if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) {
     throw new QuoteError("CRM_CONTACT_NOT_FOUND", "That contact does not exist.", 404);
   }
   const currency = input.currency.toUpperCase();
+  const proposal = await resolveQuoteProposalInput(tx, input, at);
   const resolved = await resolveQuoteLines(tx, currency, input.lines);
   const quote = await tx.quotes.createQuote({
     contactId: contact.id,
@@ -51,8 +52,10 @@ export async function createQuote(
     lines: resolved.lines,
     currency,
     totalMinor: resolved.totalMinor,
-    validUntil: input.validUntil,
-    terms: input.terms,
+    validUntil: proposal.validUntil,
+    terms: proposal.terms,
+    templateSnapshot: proposal.templateSnapshot,
+    approvalRequirement: proposal.approvalRequirement,
   });
   const revision = await tx.quotes.createRevision({
     quoteId: quote.id,
@@ -60,9 +63,12 @@ export async function createQuote(
     lines: resolved.lines,
     currency,
     totalMinor: resolved.totalMinor,
-    validUntil: input.validUntil,
-    terms: input.terms,
+    validUntil: proposal.validUntil,
+    terms: proposal.terms,
     contentDigest,
+    templateId: proposal.templateId,
+    templateSnapshot: proposal.templateSnapshot,
+    approvalRequirement: proposal.approvalRequirement,
     at,
   });
   await tx.audit.append({
@@ -77,9 +83,11 @@ export async function createQuote(
       contactId: contact.id,
       currency,
       totalMinor: resolved.totalMinor,
-      validUntil: input.validUntil,
+      validUntil: proposal.validUntil,
       lineCount: resolved.lines.length,
       revisionDigest: contentDigest,
+      templateVersion: proposal.templateSnapshot?.version ?? null,
+      approvalRequirement: proposal.approvalRequirement,
     },
     trace: traceId,
     at,
@@ -101,16 +109,15 @@ export async function createQuoteRevision(
       readonly unitPriceMinor?: number;
       readonly adjustmentMinor?: number;
     }[];
-    readonly validUntil: number;
-    readonly terms: string;
+    readonly validUntil?: number;
+    readonly terms?: string;
+    readonly templateId?: string;
+    readonly approvalRequirement?: "none" | "document_evidence" | "signed_document_evidence";
   },
   at: number,
   traceId: string,
 ) {
   requireQuotesAbility(snapshot, actorUserId);
-  if (input.validUntil <= at) {
-    throw new QuoteError("INVALID_REQUEST", "validUntil must be in the future.", 400);
-  }
   const quote = await tx.quotes.getQuoteForUpdate(quoteId);
   if (!quote) throw new QuoteError("QUOTE_NOT_FOUND", "That quote does not exist.", 404);
   if (quote.status === "accepted") {
@@ -126,13 +133,16 @@ export async function createQuoteRevision(
   }
   const existing = await tx.quotes.listRevisions(quote.id);
   const number = (existing[0]?.number ?? 0) + 1;
+  const proposal = await resolveQuoteProposalInput(tx, input, at, existing[0] ?? null);
   const resolved = await resolveQuoteLines(tx, quote.currency, input.lines);
   const contentDigest = quoteRevisionDigest({
     lines: resolved.lines,
     currency: quote.currency,
     totalMinor: resolved.totalMinor,
-    validUntil: input.validUntil,
-    terms: input.terms,
+    validUntil: proposal.validUntil,
+    terms: proposal.terms,
+    templateSnapshot: proposal.templateSnapshot,
+    approvalRequirement: proposal.approvalRequirement,
   });
   const revision = await tx.quotes.createRevision({
     quoteId: quote.id,
@@ -140,9 +150,12 @@ export async function createQuoteRevision(
     lines: resolved.lines,
     currency: quote.currency,
     totalMinor: resolved.totalMinor,
-    validUntil: input.validUntil,
-    terms: input.terms,
+    validUntil: proposal.validUntil,
+    terms: proposal.terms,
     contentDigest,
+    templateId: proposal.templateId,
+    templateSnapshot: proposal.templateSnapshot,
+    approvalRequirement: proposal.approvalRequirement,
     at,
   });
   await tx.audit.append({
@@ -156,9 +169,11 @@ export async function createQuoteRevision(
       revisionNumber: revision.number,
       currency: quote.currency,
       totalMinor: resolved.totalMinor,
-      validUntil: input.validUntil,
+      validUntil: proposal.validUntil,
       lineCount: resolved.lines.length,
       revisionDigest: contentDigest,
+      templateVersion: proposal.templateSnapshot?.version ?? null,
+      approvalRequirement: proposal.approvalRequirement,
     },
     trace: traceId,
     at,
@@ -232,6 +247,8 @@ export async function sendQuoteRevision(
       totalMinor: revision.totalMinor,
       validUntil: revision.validUntil,
       revisionDigest: revision.contentDigest,
+      templateVersion: revision.templateSnapshot?.version ?? null,
+      approvalRequirement: revision.approvalRequirement,
     },
     trace: traceId,
     at,

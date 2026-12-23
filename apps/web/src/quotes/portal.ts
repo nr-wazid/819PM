@@ -131,9 +131,31 @@ export async function decideQuoteRevision(
       );
     }
   }
+  const approvalRequirement = revision.approvalRequirement ?? "none";
+  if (
+    targetOutcome === "accepted" &&
+    approvalRequirement !== "none" &&
+    input.evidenceId === undefined
+  ) {
+    throw new QuoteError(
+      "QUOTE_EVIDENCE_REQUIRED",
+      "This quote requires accepted document evidence for approval.",
+      409,
+    );
+  }
   let evidenceId: string | null = null;
   if (input.evidenceId !== undefined) {
     const evidence = await validateQuoteEvidence(tx, quote, input.evidenceId);
+    if (targetOutcome === "accepted" && approvalRequirement === "signed_document_evidence") {
+      const signature = await tx.documents.getSignature(evidence.id, `contact:${quote.contactId}`);
+      if (!signature || signature.digest !== evidence.digest) {
+        throw new QuoteError(
+          "QUOTE_SIGNATURE_EVIDENCE_REQUIRED",
+          "This quote requires customer signature evidence on the accepted document.",
+          409,
+        );
+      }
+    }
     evidenceId = evidence.id;
   }
   const targetState = targetOutcome;
@@ -172,6 +194,8 @@ export async function decideQuoteRevision(
       revisionId: revision.id,
       outcome: targetOutcome,
       hasEvidence: evidenceId !== null,
+      approvalRequirement,
+      signatureEvidenceRequired: approvalRequirement === "signed_document_evidence",
       revisionDigest: revision.contentDigest,
       totalMinor: revision.totalMinor,
       currency: revision.currency,

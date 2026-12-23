@@ -11,6 +11,14 @@ interface QuoteLine {
   adjustmentMinor: number;
   amountMinor: number;
 }
+interface QuoteTemplateSnapshot {
+  id: string;
+  version: number;
+  name: string;
+  title: string;
+  intro: string;
+  footer: string;
+}
 interface QuoteRevision {
   id: string;
   number: number;
@@ -21,6 +29,20 @@ interface QuoteRevision {
   terms: string;
   state: string;
   contentDigest: string;
+  templateId: string | null;
+  templateSnapshot: QuoteTemplateSnapshot | null;
+  approvalRequirement: string;
+}
+interface QuoteTemplate {
+  id: string;
+  name: string;
+  title: string;
+  intro: string;
+  footer: string;
+  defaultTerms: string;
+  validityDays: number;
+  approvalRequirement: string;
+  version: number;
 }
 interface QuoteDecision {
   revisionId: string;
@@ -59,6 +81,17 @@ function dateTimeValue(value: number): string {
 export default function QuotesAdminPage() {
   const [loading, setLoading] = useState(true);
   const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [templates, setTemplates] = useState<QuoteTemplate[]>([]);
+  const [editingTemplateId, setEditingTemplateId] = useState("");
+  const [templateForm, setTemplateForm] = useState({
+    name: "",
+    title: "",
+    intro: "",
+    footer: "",
+    defaultTerms: "Valid until the stated expiry date.",
+    validityDays: "14",
+    approvalRequirement: "none",
+  });
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,6 +99,8 @@ export default function QuotesAdminPage() {
   const [form, setForm] = useState({
     contactId: "",
     currency: "USD",
+    templateId: "",
+    approvalRequirement: "",
     serviceId: "",
     locationId: "",
     description: "",
@@ -77,16 +112,22 @@ export default function QuotesAdminPage() {
   });
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/v1/quotes", {
-      credentials: "same-origin",
-      cache: "no-store",
-    });
+    const [response, templateResponse] = await Promise.all([
+      fetch("/api/v1/quotes", { credentials: "same-origin", cache: "no-store" }),
+      fetch("/api/v1/quote-templates", { credentials: "same-origin", cache: "no-store" }),
+    ]);
     if (!response.ok) {
       setError(await errorMessage(response, "Quotes could not be loaded."));
       return;
     }
+    if (!templateResponse.ok) {
+      setError(await errorMessage(templateResponse, "Proposal templates could not be loaded."));
+      return;
+    }
     const body = (await response.json()) as { quotes: Quote[] };
+    const templateBody = (await templateResponse.json()) as { templates: QuoteTemplate[] };
     setQuotes(body.quotes);
+    setTemplates(templateBody.templates);
     setError("");
   }, []);
 
@@ -123,8 +164,8 @@ export default function QuotesAdminPage() {
     };
   }, [load]);
 
-  async function runAction(action: () => Promise<Response>, success: string) {
-    if (busy) return;
+  async function runAction(action: () => Promise<Response>, success: string): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     setError("");
     setMessage("");
@@ -132,18 +173,91 @@ export default function QuotesAdminPage() {
       const response = await action();
       if (!response.ok) {
         setError(await errorMessage(response, "The quote action failed."));
-        return;
+        return false;
       }
       const body = (await response.json().catch(() => ({}))) as {
         approvalPath?: string;
       };
       setMessage(body.approvalPath ? `${success} Approval link: ${body.approvalPath}` : success);
       await load();
+      return true;
     } catch {
       setError("The quote action failed. Retry keeps saved state.");
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submitTemplate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const payload = {
+      name: templateForm.name,
+      title: templateForm.title,
+      intro: templateForm.intro,
+      footer: templateForm.footer,
+      defaultTerms: templateForm.defaultTerms,
+      validityDays: Number(templateForm.validityDays),
+      approvalRequirement: templateForm.approvalRequirement,
+    };
+    const editing = editingTemplateId.trim().length > 0;
+    const ok = await runAction(
+      () =>
+        fetch(
+          editing
+            ? `/api/v1/quote-templates/${encodeURIComponent(editingTemplateId)}`
+            : "/api/v1/quote-templates",
+          {
+            method: editing ? "PUT" : "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          },
+        ),
+      editing ? "Proposal template updated as a new version." : "Proposal template created.",
+    );
+    if (ok) {
+      setEditingTemplateId("");
+      setTemplateForm({
+        name: "",
+        title: "",
+        intro: "",
+        footer: "",
+        defaultTerms: "Valid until the stated expiry date.",
+        validityDays: "14",
+        approvalRequirement: "none",
+      });
+    }
+  }
+
+  function editTemplate(template: QuoteTemplate) {
+    setEditingTemplateId(template.id);
+    setTemplateForm({
+      name: template.name,
+      title: template.title,
+      intro: template.intro,
+      footer: template.footer,
+      defaultTerms: template.defaultTerms,
+      validityDays: String(template.validityDays),
+      approvalRequirement: template.approvalRequirement,
+    });
+    setMessage(
+      `Editing ${template.name} (current version ${template.version}). Saving creates version ${template.version + 1}.`,
+    );
+  }
+
+  function chooseTemplate(templateId: string) {
+    const template = templates.find((entry) => entry.id === templateId);
+    setForm((current) => {
+      if (!template) return { ...current, templateId };
+      return {
+        ...current,
+        templateId,
+        terms: template.defaultTerms,
+        validUntil: dateTimeValue(Date.now() + template.validityDays * 86_400_000),
+        approvalRequirement: "",
+      };
+    });
   }
 
   async function submitQuote(event: FormEvent<HTMLFormElement>) {
@@ -165,7 +279,13 @@ export default function QuotesAdminPage() {
             adjustmentMinor,
           };
     const validUntil = new Date(form.validUntil).getTime();
-    const body = { lines: [line], validUntil, terms: form.terms };
+    const body = {
+      lines: [line],
+      validUntil,
+      terms: form.terms,
+      ...(form.templateId ? { templateId: form.templateId } : {}),
+      ...(form.approvalRequirement ? { approvalRequirement: form.approvalRequirement } : {}),
+    };
     if (revisionQuoteId.trim()) {
       await runAction(
         () =>
@@ -237,6 +357,121 @@ export default function QuotesAdminPage() {
         </p>
       ) : null}
       {message ? <p role="status">{message}</p> : null}
+      <section aria-labelledby="quote-templates-heading">
+        <h2 id="quote-templates-heading">Proposal templates</h2>
+        <p>
+          Templates freeze their version, title, intro, footer and default approval requirement into
+          each revision. Updating a template creates a new version without changing prior revisions.
+        </p>
+        {templates.length === 0 ? <p>No proposal templates yet.</p> : null}
+        <ul>
+          {templates.map((template) => (
+            <li key={template.id}>
+              {template.name} · version {template.version} · {template.title} · validity{" "}
+              {template.validityDays} days · approval {template.approvalRequirement}{" "}
+              <button type="button" disabled={busy} onClick={() => editTemplate(template)}>
+                Edit template
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={submitTemplate}>
+          <label>
+            Template name
+            <input
+              required
+              value={templateForm.name}
+              onChange={(event) => setTemplateForm({ ...templateForm, name: event.target.value })}
+            />
+          </label>
+          <label>
+            Proposal title
+            <input
+              required
+              value={templateForm.title}
+              onChange={(event) => setTemplateForm({ ...templateForm, title: event.target.value })}
+            />
+          </label>
+          <label>
+            Intro text
+            <textarea
+              rows={2}
+              value={templateForm.intro}
+              onChange={(event) => setTemplateForm({ ...templateForm, intro: event.target.value })}
+            />
+          </label>
+          <label>
+            Footer text
+            <textarea
+              rows={2}
+              value={templateForm.footer}
+              onChange={(event) => setTemplateForm({ ...templateForm, footer: event.target.value })}
+            />
+          </label>
+          <label>
+            Default terms
+            <textarea
+              required
+              rows={3}
+              value={templateForm.defaultTerms}
+              onChange={(event) =>
+                setTemplateForm({ ...templateForm, defaultTerms: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Default validity days
+            <input
+              type="number"
+              min={1}
+              max={365}
+              required
+              value={templateForm.validityDays}
+              onChange={(event) =>
+                setTemplateForm({ ...templateForm, validityDays: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            Default approval requirement
+            <select
+              value={templateForm.approvalRequirement}
+              onChange={(event) =>
+                setTemplateForm({ ...templateForm, approvalRequirement: event.target.value })
+              }
+            >
+              <option value="none">No evidence required</option>
+              <option value="document_evidence">Accepted document evidence</option>
+              <option value="signed_document_evidence">
+                Accepted document evidence with signature
+              </option>
+            </select>
+          </label>
+          <button type="submit" disabled={busy}>
+            {editingTemplateId ? "Save new template version" : "Create template"}
+          </button>
+          {editingTemplateId ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setEditingTemplateId("");
+                setTemplateForm({
+                  name: "",
+                  title: "",
+                  intro: "",
+                  footer: "",
+                  defaultTerms: "Valid until the stated expiry date.",
+                  validityDays: "14",
+                  approvalRequirement: "none",
+                });
+              }}
+            >
+              Cancel template edit
+            </button>
+          ) : null}
+        </form>
+      </section>
       <section aria-labelledby="quote-create-heading">
         <h2 id="quote-create-heading">Create quote or revision</h2>
         <form onSubmit={submitQuote}>
@@ -268,6 +503,34 @@ export default function QuotesAdminPage() {
               </label>
             </>
           ) : null}
+          <label>
+            Proposal template (optional)
+            <select
+              value={form.templateId}
+              onChange={(event) => chooseTemplate(event.target.value)}
+            >
+              <option value="">No template (blank proposal)</option>
+              {templates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name} · version {template.version} · {template.approvalRequirement}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Approval requirement override
+            <select
+              value={form.approvalRequirement}
+              onChange={(event) => setForm({ ...form, approvalRequirement: event.target.value })}
+            >
+              <option value="">Use template or default requirement</option>
+              <option value="none">No evidence required</option>
+              <option value="document_evidence">Accepted document evidence</option>
+              <option value="signed_document_evidence">
+                Accepted document evidence with signature
+              </option>
+            </select>
+          </label>
           <label>
             Catalog service ID (optional)
             <input
@@ -356,6 +619,17 @@ export default function QuotesAdminPage() {
                 <p>
                   Revision {revision.number} · {revision.state} · total {revision.totalMinor} ·{" "}
                   {revision.currency} · content {revision.contentDigest.slice(0, 12)}
+                </p>
+                <p>
+                  {revision.templateSnapshot
+                    ? `Template ${revision.templateSnapshot.name} v${revision.templateSnapshot.version}: ${revision.templateSnapshot.title}`
+                    : "Blank proposal template"}{" "}
+                  · approval requirement {revision.approvalRequirement} ·{" "}
+                  <a
+                    href={`/api/v1/quotes/${encodeURIComponent(quote.id)}/revisions/${encodeURIComponent(revision.id)}/pdf`}
+                  >
+                    Download private PDF
+                  </a>
                 </p>
                 <ul>
                   {revision.lines.map((line) => (

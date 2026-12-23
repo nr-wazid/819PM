@@ -2,12 +2,16 @@ import { newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   DatabaseDialect,
+  QuoteApprovalRequirement,
   QuoteDecisionOutcome,
   QuoteDecisionRecord,
+  QuotePdfRecord,
   QuoteRecord,
   QuoteRevisionRecord,
   QuoteRevisionState,
   QuoteStatus,
+  QuoteTemplateRecord,
+  QuoteTemplateSnapshot,
 } from "./types";
 
 export interface QuoteSession {
@@ -38,8 +42,10 @@ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
 }
 
 const QUOTE_COLUMNS = sql`id, contact_id, currency, created_by_user_id, status, current_revision_id, created_at, updated_at, revision`;
-const REVISION_COLUMNS = sql`id, quote_id, number, lines, currency, total_minor, valid_until, terms, state, content_digest, sent_at, approval_token_hash, created_at, updated_at, revision`;
+const REVISION_COLUMNS = sql`id, quote_id, number, lines, currency, total_minor, valid_until, terms, state, content_digest, sent_at, approval_token_hash, template_id, template_snapshot, approval_requirement, created_at, updated_at, revision`;
 const DECISION_COLUMNS = sql`revision_id, quote_id, actor_key, outcome, evidence_id, revision_digest, at`;
+const TEMPLATE_COLUMNS = sql`id, name, title, intro, footer, default_terms, validity_days, approval_requirement, version, created_at, updated_at`;
+const PDF_COLUMNS = sql`id, revision_id, revision_digest, template_version, approval_requirement, blob_key, digest, size, generated_by_key, generated_at, created_at`;
 
 function mapQuote(row: Record<string, unknown>): QuoteRecord {
   return {
@@ -74,9 +80,58 @@ function mapRevision(row: Record<string, unknown>): QuoteRevisionRecord {
     contentDigest: String(row.content_digest),
     sentAt: nullableNumber(row.sent_at, "sent_at"),
     approvalTokenHash: nullableString(row.approval_token_hash),
+    templateId: nullableString(row.template_id),
+    templateSnapshot:
+      row.template_snapshot === null || row.template_snapshot === undefined
+        ? null
+        : toJson<QuoteTemplateSnapshot>(row.template_snapshot),
+    approvalRequirement: (() => {
+      const value = String(row.approval_requirement ?? "none");
+      return value === "document_evidence" || value === "signed_document_evidence"
+        ? value
+        : ("none" as const);
+    })(),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapTemplate(row: Record<string, unknown>): QuoteTemplateRecord {
+  const requirement = String(row.approval_requirement ?? "none");
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    title: String(row.title),
+    intro: String(row.intro ?? ""),
+    footer: String(row.footer ?? ""),
+    defaultTerms: String(row.default_terms),
+    validityDays: toNumber(row.validity_days, "validity_days"),
+    approvalRequirement:
+      requirement === "document_evidence" || requirement === "signed_document_evidence"
+        ? requirement
+        : "none",
+    version: toNumber(row.version, "version"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+function mapPdf(row: Record<string, unknown>): QuotePdfRecord {
+  const requirement = String(row.approval_requirement ?? "none");
+  return {
+    id: String(row.id),
+    revisionId: String(row.revision_id),
+    revisionDigest: String(row.revision_digest),
+    templateVersion: nullableNumber(row.template_version, "template_version"),
+    approvalRequirement:
+      requirement === "document_evidence" || requirement === "signed_document_evidence"
+        ? requirement
+        : "none",
+    blobKey: String(row.blob_key),
+    digest: String(row.digest),
+    size: toNumber(row.size, "size"),
+    generatedByKey: String(row.generated_by_key),
+    generatedAt: toNumber(row.generated_at, "generated_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
   };
 }
 function mapDecision(row: Record<string, unknown>): QuoteDecisionRecord {
@@ -110,6 +165,18 @@ export function createQuoteOperations(dialect: DatabaseDialect, session: QuoteSe
       SELECT ${DECISION_COLUMNS} FROM quote_decision WHERE revision_id = ${revisionId} LIMIT 1
     `);
     return rows[0] ? mapDecision(rows[0]) : null;
+  };
+  const getTemplate = async (id: string): Promise<QuoteTemplateRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${TEMPLATE_COLUMNS} FROM quote_template WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapTemplate(rows[0]) : null;
+  };
+  const getPdf = async (revisionId: string): Promise<QuotePdfRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${PDF_COLUMNS} FROM quote_pdf WHERE revision_id = ${revisionId} LIMIT 1
+    `);
+    return rows[0] ? mapPdf(rows[0]) : null;
   };
   return {
     async listQuotes(filter: { contactId?: string } = {}): Promise<readonly QuoteRecord[]> {
@@ -189,17 +256,26 @@ export function createQuoteOperations(dialect: DatabaseDialect, session: QuoteSe
       validUntil: number;
       terms: string;
       contentDigest: string;
+      templateId?: string | null;
+      templateSnapshot?: QuoteTemplateSnapshot | null;
+      approvalRequirement?: QuoteApprovalRequirement;
       at: number;
     }): Promise<QuoteRevisionRecord> {
       const id = input.id ?? newId();
+      const templateSnapshot = input.templateSnapshot
+        ? jsonValue(dialect, input.templateSnapshot)
+        : sql`NULL`;
       await session.run(sql`
         INSERT INTO quote_revision
           (id, quote_id, number, lines, currency, total_minor, valid_until, terms,
-           state, content_digest, sent_at, approval_token_hash, created_at, updated_at, revision)
+           state, content_digest, sent_at, approval_token_hash, template_id, template_snapshot,
+           approval_requirement, created_at, updated_at, revision)
         VALUES
           (${id}, ${input.quoteId}, ${input.number}, ${jsonValue(dialect, input.lines)},
            ${input.currency}, ${input.totalMinor}, ${input.validUntil}, ${input.terms},
-           'draft', ${input.contentDigest}, NULL, NULL, ${input.at}, ${input.at}, 1)
+           'draft', ${input.contentDigest}, NULL, NULL, ${input.templateId ?? null},
+           ${templateSnapshot}, ${input.approvalRequirement ?? "none"},
+           ${input.at}, ${input.at}, 1)
       `);
       const created = await getRevision(id);
       if (!created) throw new Error("Quote revision create failed");
@@ -269,6 +345,97 @@ export function createQuoteOperations(dialect: DatabaseDialect, session: QuoteSe
         ORDER BY at ASC, revision_id ASC
       `);
       return rows.map(mapDecision);
+    },
+    async listQuoteTemplates(): Promise<readonly QuoteTemplateRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${TEMPLATE_COLUMNS} FROM quote_template
+        ORDER BY name ASC, id ASC
+      `);
+      return rows.map(mapTemplate);
+    },
+    getQuoteTemplate: getTemplate,
+    async getQuoteTemplateByName(name: string): Promise<QuoteTemplateRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${TEMPLATE_COLUMNS} FROM quote_template WHERE name = ${name} LIMIT 1
+      `);
+      return rows[0] ? mapTemplate(rows[0]) : null;
+    },
+    async createQuoteTemplate(input: {
+      id?: string;
+      name: string;
+      title: string;
+      intro: string;
+      footer: string;
+      defaultTerms: string;
+      validityDays: number;
+      approvalRequirement: QuoteApprovalRequirement;
+      at: number;
+    }): Promise<QuoteTemplateRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO quote_template
+          (id, name, title, intro, footer, default_terms, validity_days,
+           approval_requirement, version, created_at, updated_at)
+        VALUES
+          (${id}, ${input.name}, ${input.title}, ${input.intro}, ${input.footer},
+           ${input.defaultTerms}, ${input.validityDays}, ${input.approvalRequirement},
+           1, ${input.at}, ${input.at})
+      `);
+      const created = await getTemplate(id);
+      if (!created) throw new Error("Quote template create failed");
+      return created;
+    },
+    async updateQuoteTemplate(input: {
+      id: string;
+      name: string;
+      title: string;
+      intro: string;
+      footer: string;
+      defaultTerms: string;
+      validityDays: number;
+      approvalRequirement: QuoteApprovalRequirement;
+      at: number;
+    }): Promise<QuoteTemplateRecord | null> {
+      const existing = await getTemplate(input.id);
+      if (!existing) return null;
+      await session.run(sql`
+        UPDATE quote_template
+        SET name = ${input.name}, title = ${input.title}, intro = ${input.intro},
+            footer = ${input.footer}, default_terms = ${input.defaultTerms},
+            validity_days = ${input.validityDays},
+            approval_requirement = ${input.approvalRequirement},
+            version = version + 1, updated_at = ${input.at}
+        WHERE id = ${input.id}
+      `);
+      return getTemplate(input.id);
+    },
+    getQuotePdf: getPdf,
+    async createQuotePdf(input: {
+      id?: string;
+      revisionId: string;
+      revisionDigest: string;
+      templateVersion: number | null;
+      approvalRequirement: QuoteApprovalRequirement;
+      blobKey: string;
+      digest: string;
+      size: number;
+      generatedByKey: string;
+      generatedAt: number;
+      at: number;
+    }): Promise<QuotePdfRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO quote_pdf
+          (id, revision_id, revision_digest, template_version, approval_requirement,
+           blob_key, digest, size, generated_by_key, generated_at, created_at)
+        VALUES
+          (${id}, ${input.revisionId}, ${input.revisionDigest}, ${input.templateVersion},
+           ${input.approvalRequirement}, ${input.blobKey}, ${input.digest},
+           ${input.size}, ${input.generatedByKey}, ${input.generatedAt}, ${input.at})
+      `);
+      const created = await getPdf(input.revisionId);
+      if (!created) throw new Error("Quote PDF create failed");
+      return created;
     },
   };
 }

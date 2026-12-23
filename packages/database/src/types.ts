@@ -2885,6 +2885,41 @@ export interface DocumentReminderRecord {
 export type QuoteStatus = "draft" | "sent" | "accepted" | "declined";
 export type QuoteRevisionState = "draft" | "sent" | "superseded" | "accepted" | "declined";
 export type QuoteDecisionOutcome = "accepted" | "declined";
+export type QuoteApprovalRequirement = "none" | "document_evidence" | "signed_document_evidence";
+export interface QuoteTemplateRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly intro: string;
+  readonly footer: string;
+  readonly defaultTerms: string;
+  readonly validityDays: number;
+  readonly approvalRequirement: QuoteApprovalRequirement;
+  readonly version: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+export interface QuoteTemplateSnapshot {
+  readonly id: string;
+  readonly version: number;
+  readonly name: string;
+  readonly title: string;
+  readonly intro: string;
+  readonly footer: string;
+}
+export interface QuotePdfRecord {
+  readonly id: string;
+  readonly revisionId: string;
+  readonly revisionDigest: string;
+  readonly templateVersion: number | null;
+  readonly approvalRequirement: QuoteApprovalRequirement;
+  readonly blobKey: string;
+  readonly digest: string;
+  readonly size: number;
+  readonly generatedByKey: string;
+  readonly generatedAt: number;
+  readonly createdAt: number;
+}
 export interface QuoteRecord {
   readonly id: string;
   readonly contactId: string;
@@ -2909,6 +2944,9 @@ export interface QuoteRevisionRecord {
   readonly contentDigest: string;
   readonly sentAt: number | null;
   readonly approvalTokenHash: string | null;
+  readonly templateId: string | null;
+  readonly templateSnapshot: QuoteTemplateSnapshot | null;
+  readonly approvalRequirement: QuoteApprovalRequirement;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly revision: number;
@@ -5824,6 +5862,9 @@ export interface UnitOfWorkContext {
       validUntil: number;
       terms: string;
       contentDigest: string;
+      templateId?: string | null;
+      templateSnapshot?: QuoteTemplateSnapshot | null;
+      approvalRequirement?: QuoteApprovalRequirement;
       at: number;
     }): Promise<QuoteRevisionRecord>;
     updateRevisionState(input: {
@@ -5845,6 +5886,45 @@ export interface UnitOfWorkContext {
     }): Promise<QuoteDecisionRecord>;
     getDecision(revisionId: string): Promise<QuoteDecisionRecord | null>;
     listDecisions(quoteId: string): Promise<readonly QuoteDecisionRecord[]>;
+    listQuoteTemplates(): Promise<readonly QuoteTemplateRecord[]>;
+    getQuoteTemplate(id: string): Promise<QuoteTemplateRecord | null>;
+    getQuoteTemplateByName(name: string): Promise<QuoteTemplateRecord | null>;
+    createQuoteTemplate(input: {
+      id?: string;
+      name: string;
+      title: string;
+      intro: string;
+      footer: string;
+      defaultTerms: string;
+      validityDays: number;
+      approvalRequirement: QuoteApprovalRequirement;
+      at: number;
+    }): Promise<QuoteTemplateRecord>;
+    updateQuoteTemplate(input: {
+      id: string;
+      name: string;
+      title: string;
+      intro: string;
+      footer: string;
+      defaultTerms: string;
+      validityDays: number;
+      approvalRequirement: QuoteApprovalRequirement;
+      at: number;
+    }): Promise<QuoteTemplateRecord | null>;
+    getQuotePdf(revisionId: string): Promise<QuotePdfRecord | null>;
+    createQuotePdf(input: {
+      id?: string;
+      revisionId: string;
+      revisionDigest: string;
+      templateVersion: number | null;
+      approvalRequirement: QuoteApprovalRequirement;
+      blobKey: string;
+      digest: string;
+      size: number;
+      generatedByKey: string;
+      generatedAt: number;
+      at: number;
+    }): Promise<QuotePdfRecord>;
   };
   readonly orders: {
     listOrders(filter?: {

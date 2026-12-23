@@ -7,18 +7,26 @@ import {
   quoteResponseSchema,
   quoteRevisionCreateRequestSchema,
   quoteSendResponseSchema,
+  quoteTemplateListResponseSchema,
+  quoteTemplateResponseSchema,
+  quoteTemplateUpsertRequestSchema,
 } from "@sbp/contracts";
 import type { Hono } from "hono";
 import { PortalError, requirePortalAbility, requirePortalLinks } from "../../portal";
 import {
   createQuote,
   createQuoteRevision,
+  createQuoteTemplate,
   decideQuoteRevision,
+  exportQuoteRevisionPdf,
   getQuote,
   listPortalQuotes,
   listQuotes,
+  listQuoteTemplates,
   QuoteError,
+  readPortalQuoteRevisionPdf,
   sendQuoteRevision,
+  updateQuoteTemplate,
 } from "../../quotes";
 import {
   type ApiDependencies,
@@ -28,9 +36,124 @@ import {
   sendError,
   sendKnownError,
   sessionForRequest,
+  storageForRuntimeConfig,
+  TRACE_HEADER,
 } from "../core";
 
+function quotePdfResponse(
+  result: {
+    readonly bytes: Uint8Array;
+    readonly disposition: string;
+    readonly revision: { readonly contentDigest: string };
+    readonly pdf: { readonly digest: string };
+  },
+  traceId: string,
+): Response {
+  return new Response(result.bytes as unknown as BodyInit, {
+    status: 200,
+    headers: {
+      "content-type": "application/pdf",
+      "content-length": String(result.bytes.byteLength),
+      "content-disposition": result.disposition,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      etag: `"sha256:${result.pdf.digest}"`,
+      "x-quote-revision-digest": result.revision.contentDigest,
+      "x-quote-pdf-digest": result.pdf.digest,
+      [TRACE_HEADER]: traceId,
+    },
+  });
+}
+
 export function registerQuoteRoutes(app: Hono, deps?: Partial<ApiDependencies>): void {
+  app.post("/quote-templates", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      quoteTemplateUpsertRequestSchema,
+      "Provide a valid proposal template.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const template = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return createQuoteTemplate(tx, snapshot, session.user.id, parsed.data, at, traceId);
+        });
+        return c.json(quoteTemplateResponseSchema.parse({ template }), 201);
+      } catch (error) {
+        if (error instanceof QuoteError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/quote-templates", async (c) => {
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      try {
+        const templates = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return listQuoteTemplates(tx, snapshot, session.user.id);
+        });
+        return c.json(quoteTemplateListResponseSchema.parse({ templates }), 200);
+      } catch (error) {
+        if (error instanceof QuoteError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/quote-templates/:id", async (c) => {
+    const parsed = await readValidatedJson(
+      c,
+      quoteTemplateUpsertRequestSchema,
+      "Provide a valid proposal template.",
+    );
+    if (!parsed.ok) return parsed.response;
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const template = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return updateQuoteTemplate(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            parsed.data,
+            at,
+            traceId,
+          );
+        });
+        return c.json(quoteTemplateResponseSchema.parse({ template }), 200);
+      } catch (error) {
+        if (error instanceof QuoteError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
   app.post("/quotes", async (c) => {
     const parsed = await readValidatedJson(
       c,
@@ -178,6 +301,39 @@ export function registerQuoteRoutes(app: Hono, deps?: Partial<ApiDependencies>):
     }
   });
 
+  app.get("/quotes/:id/revisions/:revisionId/pdf", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          return exportQuoteRevisionPdf(
+            tx,
+            snapshot,
+            session.user.id,
+            c.req.param("id"),
+            c.req.param("revisionId"),
+            storageForRuntimeConfig(runtime.config),
+            at,
+            traceId,
+          );
+        });
+        return quotePdfResponse(result, traceId);
+      } catch (error) {
+        if (error instanceof QuoteError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
   app.get("/portal/quotes", async (c) => {
     c.header("Cache-Control", "private, no-store");
     try {
@@ -197,6 +353,43 @@ export function registerQuoteRoutes(app: Hono, deps?: Partial<ApiDependencies>):
           return listPortalQuotes(tx, links, at);
         });
         return c.json(portalQuotesResponseSchema.parse({ quotes }), 200);
+      } catch (error) {
+        if (error instanceof PortalError || error instanceof QuoteError) {
+          return sendKnownError(c, traceId, error);
+        }
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/portal/quote-revisions/:id/pdf", async (c) => {
+    c.header("Cache-Control", "private, no-store");
+    try {
+      const runtime = await runtimeForRequest(c, deps);
+      if (runtime instanceof Response) return runtime;
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const result = await runtime.database.transaction(async (tx) => {
+          await requirePortalAbility(tx, session.user.id);
+          const links = await requirePortalLinks(tx, {
+            userId: session.user.id,
+            userEmail: session.user.email,
+          });
+          return readPortalQuoteRevisionPdf(tx, {
+            links,
+            userId: session.user.id,
+            revisionId: c.req.param("id"),
+            storage: storageForRuntimeConfig(runtime.config),
+            at,
+            traceId,
+          });
+        });
+        return quotePdfResponse(result, traceId);
       } catch (error) {
         if (error instanceof PortalError || error instanceof QuoteError) {
           return sendKnownError(c, traceId, error);

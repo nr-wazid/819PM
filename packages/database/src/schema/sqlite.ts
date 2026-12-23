@@ -3148,6 +3148,12 @@ export const quoteRevision = sqliteTable(
     contentDigest: text("content_digest").notNull(),
     sentAt: integer("sent_at"),
     approvalTokenHash: text("approval_token_hash"),
+    templateId: text("template_id"),
+    templateSnapshot: text("template_snapshot", { mode: "json" }).$type<Record<string, unknown>>(),
+    approvalRequirement: text("approval_requirement")
+      .$type<"none" | "document_evidence" | "signed_document_evidence">()
+      .notNull()
+      .default("none"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     revision: integer("revision").notNull().default(1),
@@ -3161,7 +3167,69 @@ export const quoteRevision = sqliteTable(
       sql.raw("state in ('draft', 'sent', 'superseded', 'accepted', 'declined')"),
     ),
     check("quote_revision_revision_check", sql.raw("revision > 0")),
+    check(
+      "quote_revision_approval_requirement_check",
+      sql.raw("approval_requirement in ('none', 'document_evidence', 'signed_document_evidence')"),
+    ),
     uniqueIndex("quote_revision_quote_number_uq").on(table.quoteId, table.number),
+  ],
+);
+export const quoteTemplate = sqliteTable(
+  "quote_template",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    title: text("title").notNull(),
+    intro: text("intro").notNull().default(""),
+    footer: text("footer").notNull().default(""),
+    defaultTerms: text("default_terms").notNull(),
+    validityDays: integer("validity_days").notNull(),
+    approvalRequirement: text("approval_requirement")
+      .$type<"none" | "document_evidence" | "signed_document_evidence">()
+      .notNull()
+      .default("none"),
+    version: integer("version").notNull().default(1),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    check("quote_template_validity_check", sql.raw("validity_days between 1 and 365")),
+    check("quote_template_version_check", sql.raw("version > 0")),
+    check(
+      "quote_template_approval_check",
+      sql.raw("approval_requirement in ('none', 'document_evidence', 'signed_document_evidence')"),
+    ),
+    uniqueIndex("quote_template_name_uq").on(table.name),
+  ],
+);
+export const quotePdf = sqliteTable(
+  "quote_pdf",
+  {
+    id: text("id").primaryKey(),
+    revisionId: text("revision_id").notNull(),
+    revisionDigest: text("revision_digest").notNull(),
+    templateVersion: integer("template_version"),
+    approvalRequirement: text("approval_requirement")
+      .$type<"none" | "document_evidence" | "signed_document_evidence">()
+      .notNull(),
+    blobKey: text("blob_key").notNull(),
+    digest: text("digest").notNull(),
+    size: integer("size").notNull(),
+    generatedByKey: text("generated_by_key").notNull(),
+    generatedAt: integer("generated_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    check("quote_pdf_size_check", sql.raw("size >= 0")),
+    check(
+      "quote_pdf_template_version_check",
+      sql.raw("template_version is null or template_version > 0"),
+    ),
+    check(
+      "quote_pdf_approval_check",
+      sql.raw("approval_requirement in ('none', 'document_evidence', 'signed_document_evidence')"),
+    ),
+    uniqueIndex("quote_pdf_revision_uq").on(table.revisionId),
   ],
 );
 export const quoteDecision = sqliteTable(
@@ -3971,6 +4039,8 @@ export const sqliteSchema = {
   documentSignature,
   quote,
   quoteRevision,
+  quoteTemplate,
+  quotePdf,
   quoteDecision,
   serviceOrder,
   serviceOrderMilestone,

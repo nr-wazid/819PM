@@ -991,7 +991,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.granted) === 4 &&
         Number(dbState[0]?.points) === 4 &&
         Number(dbState[0]?.qualified_events) === 2 &&
-        Number(dbState[0]?.schema_level) === 83 &&
+        Number(dbState[0]?.schema_level) === 84 &&
         actionCounts.get("referral.rule_configured") === 2 &&
         actionCounts.get("referral.invite_created") === 4 &&
         actionCounts.get("referral.qualified") === 2 &&
@@ -1012,7 +1012,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M31.A-5 ${dialect}: 4 invites, 3 attributions (1 rejected self-referral), 4 granted rewards, 4 loyalty entries and 2 referral.qualified events persisted at schema 83 with frozen rules and no customer email/display in referral audit`,
+      `M31.A-5 ${dialect}: 4 invites, 3 attributions (1 rejected self-referral), 4 granted rewards, 4 loyalty entries and 2 referral.qualified events persisted at schema 84 with frozen rules and no customer email/display in referral audit`,
     );
   } finally {
     await server.stop();

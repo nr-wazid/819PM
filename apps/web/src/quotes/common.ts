@@ -2,9 +2,12 @@ import { createHash } from "node:crypto";
 import type { QuoteRevisionState as ContractRevisionState, QuoteLine } from "@sbp/contracts";
 import type {
   DocumentVersionRecord,
+  QuoteApprovalRequirement,
   QuoteDecisionRecord,
   QuoteRecord,
   QuoteRevisionRecord,
+  QuoteTemplateRecord,
+  QuoteTemplateSnapshot,
   UnitOfWorkContext,
 } from "@sbp/database";
 import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY, type PolicySnapshot } from "@sbp/permissions";
@@ -46,8 +49,101 @@ export function quoteRevisionDigest(input: {
   readonly totalMinor: number;
   readonly validUntil: number;
   readonly terms: string;
+  readonly templateSnapshot?: QuoteTemplateSnapshot | null;
+  readonly approvalRequirement?: QuoteApprovalRequirement;
 }): string {
-  return createHash("sha256").update(canonicalJson(input)).digest("hex");
+  const payload: Record<string, unknown> = {
+    lines: input.lines,
+    currency: input.currency,
+    totalMinor: input.totalMinor,
+    validUntil: input.validUntil,
+    terms: input.terms,
+  };
+  if (input.templateSnapshot) payload.templateSnapshot = input.templateSnapshot;
+  if (input.approvalRequirement && input.approvalRequirement !== "none") {
+    payload.approvalRequirement = input.approvalRequirement;
+  }
+  return createHash("sha256").update(canonicalJson(payload)).digest("hex");
+}
+
+export function quoteTemplateSnapshot(template: QuoteTemplateRecord): QuoteTemplateSnapshot {
+  return {
+    id: template.id,
+    version: template.version,
+    name: template.name,
+    title: template.title,
+    intro: template.intro,
+    footer: template.footer,
+  };
+}
+
+export function quoteTemplateView(template: QuoteTemplateRecord) {
+  return {
+    id: template.id,
+    name: template.name,
+    title: template.title,
+    intro: template.intro,
+    footer: template.footer,
+    defaultTerms: template.defaultTerms,
+    validityDays: template.validityDays,
+    approvalRequirement: template.approvalRequirement,
+    version: template.version,
+    createdAt: template.createdAt,
+    updatedAt: template.updatedAt,
+  };
+}
+
+export function quoteApprovalRequirementLabel(requirement: QuoteApprovalRequirement): string {
+  if (requirement === "document_evidence") {
+    return "Accepted document evidence required for approval";
+  }
+  if (requirement === "signed_document_evidence") {
+    return "Accepted document evidence with a customer signature required for approval";
+  }
+  return "No additional approval evidence required";
+}
+
+export async function resolveQuoteProposalInput(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly validUntil?: number;
+    readonly terms?: string;
+    readonly templateId?: string;
+    readonly approvalRequirement?: QuoteApprovalRequirement;
+  },
+  at: number,
+  previous?: QuoteRevisionRecord | null,
+) {
+  let template: QuoteTemplateRecord | null = null;
+  if (input.templateId !== undefined) {
+    template = await tx.quotes.getQuoteTemplate(input.templateId);
+    if (!template) {
+      throw new QuoteError("QUOTE_TEMPLATE_NOT_FOUND", "That quote template does not exist.", 404);
+    }
+  }
+  const templateSnapshot = template
+    ? quoteTemplateSnapshot(template)
+    : (previous?.templateSnapshot ?? null);
+  const templateId = template ? template.id : (previous?.templateId ?? null);
+  const terms = input.terms ?? template?.defaultTerms;
+  const validUntil =
+    input.validUntil ?? (template ? at + template.validityDays * 86_400_000 : undefined);
+  if (validUntil === undefined || terms === undefined) {
+    throw new QuoteError(
+      "INVALID_REQUEST",
+      "Provide validUntil and terms or select a quote template.",
+      400,
+    );
+  }
+  if (validUntil <= at) {
+    throw new QuoteError("INVALID_REQUEST", "validUntil must be in the future.", 400);
+  }
+  const approvalRequirement =
+    input.approvalRequirement ??
+    template?.approvalRequirement ??
+    previous?.approvalRequirement ??
+    "none";
+  return { terms, validUntil, templateId, templateSnapshot, approvalRequirement };
 }
 
 export function effectiveRevisionState(
@@ -90,6 +186,9 @@ export function quoteRevisionView(revision: QuoteRevisionRecord, now: number) {
     state: effectiveRevisionState(revision, now),
     contentDigest: revision.contentDigest,
     sentAt: revision.sentAt,
+    templateId: revision.templateId,
+    templateSnapshot: revision.templateSnapshot,
+    approvalRequirement: revision.approvalRequirement,
     createdAt: revision.createdAt,
     updatedAt: revision.updatedAt,
     revision: revision.revision,

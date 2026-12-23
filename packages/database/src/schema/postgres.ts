@@ -3116,6 +3116,12 @@ export const quoteRevision = pgTable(
     contentDigest: text("content_digest").notNull(),
     sentAt: bigint("sent_at", { mode: "number" }),
     approvalTokenHash: text("approval_token_hash"),
+    templateId: text("template_id"),
+    templateSnapshot: jsonb("template_snapshot").$type<Record<string, unknown>>(),
+    approvalRequirement: text("approval_requirement")
+      .$type<"none" | "document_evidence" | "signed_document_evidence">()
+      .notNull()
+      .default("none"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
     revision: integer("revision").notNull().default(1),
@@ -3129,7 +3135,69 @@ export const quoteRevision = pgTable(
       sql.raw("state in ('draft', 'sent', 'superseded', 'accepted', 'declined')"),
     ),
     check("quote_revision_revision_check", sql.raw("revision > 0")),
+    check(
+      "quote_revision_approval_requirement_check",
+      sql.raw("approval_requirement in ('none', 'document_evidence', 'signed_document_evidence')"),
+    ),
     uniqueIndex("quote_revision_quote_number_uq").on(table.quoteId, table.number),
+  ],
+);
+export const quoteTemplate = pgTable(
+  "quote_template",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    title: text("title").notNull(),
+    intro: text("intro").notNull().default(""),
+    footer: text("footer").notNull().default(""),
+    defaultTerms: text("default_terms").notNull(),
+    validityDays: integer("validity_days").notNull(),
+    approvalRequirement: text("approval_requirement")
+      .$type<"none" | "document_evidence" | "signed_document_evidence">()
+      .notNull()
+      .default("none"),
+    version: integer("version").notNull().default(1),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check("quote_template_validity_check", sql.raw("validity_days between 1 and 365")),
+    check("quote_template_version_check", sql.raw("version > 0")),
+    check(
+      "quote_template_approval_check",
+      sql.raw("approval_requirement in ('none', 'document_evidence', 'signed_document_evidence')"),
+    ),
+    uniqueIndex("quote_template_name_uq").on(table.name),
+  ],
+);
+export const quotePdf = pgTable(
+  "quote_pdf",
+  {
+    id: text("id").primaryKey(),
+    revisionId: text("revision_id").notNull(),
+    revisionDigest: text("revision_digest").notNull(),
+    templateVersion: integer("template_version"),
+    approvalRequirement: text("approval_requirement")
+      .$type<"none" | "document_evidence" | "signed_document_evidence">()
+      .notNull(),
+    blobKey: text("blob_key").notNull(),
+    digest: text("digest").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    generatedByKey: text("generated_by_key").notNull(),
+    generatedAt: bigint("generated_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    check("quote_pdf_size_check", sql.raw("size >= 0")),
+    check(
+      "quote_pdf_template_version_check",
+      sql.raw("template_version is null or template_version > 0"),
+    ),
+    check(
+      "quote_pdf_approval_check",
+      sql.raw("approval_requirement in ('none', 'document_evidence', 'signed_document_evidence')"),
+    ),
+    uniqueIndex("quote_pdf_revision_uq").on(table.revisionId),
   ],
 );
 export const quoteDecision = pgTable(
@@ -3937,6 +4005,8 @@ export const postgresSchema = {
   documentSignature,
   quote,
   quoteRevision,
+  quoteTemplate,
+  quotePdf,
   quoteDecision,
   serviceOrder,
   serviceOrderMilestone,
