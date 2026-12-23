@@ -73,6 +73,9 @@ import {
   grantChangeResponseSchema,
   type HealthCheck,
   healthDetailResponseSchema,
+  helpProgressRequestSchema,
+  helpProgressResponseSchema,
+  helpResponseSchema,
   hoursConfigResponseSchema,
   hoursUpdateRequestSchema,
   hoursUpdateResponseSchema,
@@ -298,6 +301,7 @@ import {
   type PolicyResourceContext,
 } from "@sbp/permissions";
 import { Hono } from "hono";
+import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
 import type { AppRuntime } from "../runtime";
@@ -12911,6 +12915,209 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/help", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const contextRaw = (c.req.query("context") ?? "general").trim();
+    if (
+      contextRaw.length === 0 ||
+      contextRaw.length > 120 ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(contextRaw)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "context must be 1 to 120 letters, digits, dots, underscores, colons or hyphens.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "help.read",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const locale =
+          localeParam ?? locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? null;
+        if (!locale || !locales.some((entry) => entry.tag === locale)) {
+          return { kind: "invalid_locale" as const };
+        }
+        const help = await resolveHelp(tx, {
+          userId: session.user.id,
+          context: contextRaw,
+          requestedLocale: locale,
+        });
+        return { kind: "ok" as const, help };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to local help.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid_locale") {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      return c.json(helpResponseSchema.parse(result.help), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/help/progress", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = helpProgressRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide guideKey, step and action advance/skip/reset.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "help.read",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await advanceHelpProgress(tx, {
+          userId: session.user.id,
+          request: parsed.data,
+          at,
+          traceId,
+        });
+        if (outcome.status === "ok") {
+          return { kind: "ok" as const, response: outcome.response };
+        }
+        return { kind: outcome.status };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to local help.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "not_found") {
+        const { traceId: errorTrace, body } = errorBody(
+          "GUIDE_NOT_FOUND",
+          "That help guide is not available for your permissions and enabled modules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "outdated") {
+        const { traceId: errorTrace, body } = errorBody(
+          "GUIDE_STEP_OUTDATED",
+          "That guide step is no longer the current step; reload local help.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "unverified") {
+        const { traceId: errorTrace, body } = errorBody(
+          "GUIDE_STEP_UNVERIFIED",
+          "Complete the real action for this step or explicitly skip it.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(helpProgressResponseSchema.parse(result.response), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

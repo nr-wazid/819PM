@@ -204,6 +204,13 @@
       "when": 1797994247808,
       "tag": "0028_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797994812820,
+      "tag": "0029_help",
+      "breakpoints": true
     }
   ]
 }

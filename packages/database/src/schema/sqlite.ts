@@ -1380,6 +1380,43 @@ export const setupCheck = sqliteTable(
   () => [check("setup_check_status_check", sql.raw("status in ('passed', 'blocked', 'warning')"))],
 );
 
+export const helpArticle = sqliteTable(
+  "help_article",
+  {
+    key: text("key").notNull(),
+    locale: text("locale").notNull(),
+    releaseRange: text("release_range").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    surface: text("surface").notNull().default("any"),
+    errorCode: text("error_code"),
+    requiresModules: text("requires_modules", { mode: "json" }).$type<string[]>().notNull(),
+    requiresAbilities: text("requires_abilities", { mode: "json" }).$type<string[]>().notNull(),
+    actions: text("actions", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.locale, table.releaseRange] })],
+);
+
+export const helpWalkthrough = sqliteTable("help_walkthrough", {
+  key: text("key").primaryKey(),
+  title: text("title").notNull(),
+  steps: text("steps", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+  requires: text("requires", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const helpProgress = sqliteTable(
+  "help_progress",
+  {
+    userId: text("user_id").notNull(),
+    guideKey: text("guide_key").notNull(),
+    step: text("step").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.guideKey] })],
+);
+
 export const menu = sqliteTable(
   "menu",
   {
@@ -1889,6 +1926,9 @@ export const sqliteSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  helpArticle,
+  helpWalkthrough,
+  helpProgress,
   setup,
   setupCheck,
   preset,

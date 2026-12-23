@@ -603,6 +603,35 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface HelpArticleRecord {
+  readonly key: string;
+  readonly locale: string;
+  readonly releaseRange: string;
+  readonly title: string;
+  readonly body: string;
+  readonly surface: string;
+  readonly errorCode: string | null;
+  readonly requiresModules: readonly string[];
+  readonly requiresAbilities: readonly string[];
+  readonly actions: readonly Readonly<Record<string, unknown>>[];
+  readonly createdAt: number;
+}
+
+export interface HelpGuideRecord {
+  readonly key: string;
+  readonly title: string;
+  readonly steps: readonly Readonly<Record<string, unknown>>[];
+  readonly requires: Readonly<Record<string, unknown>>;
+  readonly createdAt: number;
+}
+
+export interface HelpProgressRecord {
+  readonly userId: string;
+  readonly guideKey: string;
+  readonly step: string;
+  readonly updatedAt: number;
+}
+
 export interface SetupRecord {
   readonly singleton: boolean;
   readonly presetKey: string | null;
@@ -1468,6 +1497,18 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly help: {
+    listArticles(): Promise<readonly HelpArticleRecord[]>;
+    listGuides(): Promise<readonly HelpGuideRecord[]>;
+    getGuide(key: string): Promise<HelpGuideRecord | null>;
+    getProgress(userId: string, guideKey: string): Promise<HelpProgressRecord | null>;
+    saveProgress(input: {
+      userId: string;
+      guideKey: string;
+      step: string;
+      at: number;
+    }): Promise<HelpProgressRecord>;
   };
   readonly setup: {
     getSingleton(): Promise<SetupRecord>;

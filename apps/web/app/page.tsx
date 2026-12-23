@@ -68,6 +68,9 @@ export default function HomePage() {
           <a href="/admin/setup">Setup and readiness</a>
         </li>
         <li>
+          <a href="/admin/help">Help center</a>
+        </li>
+        <li>
           <a href="/search">Search</a>
         </li>
         <li>

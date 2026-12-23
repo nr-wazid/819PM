@@ -1382,6 +1382,43 @@ export const setupCheck = pgTable(
   () => [check("setup_check_status_check", sql.raw("status in ('passed', 'blocked', 'warning')"))],
 );
 
+export const helpArticle = pgTable(
+  "help_article",
+  {
+    key: text("key").notNull(),
+    locale: text("locale").notNull(),
+    releaseRange: text("release_range").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    surface: text("surface").notNull().default("any"),
+    errorCode: text("error_code"),
+    requiresModules: jsonb("requires_modules").$type<string[]>().notNull(),
+    requiresAbilities: jsonb("requires_abilities").$type<string[]>().notNull(),
+    actions: jsonb("actions").$type<Record<string, unknown>[]>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.locale, table.releaseRange] })],
+);
+
+export const helpWalkthrough = pgTable("help_walkthrough", {
+  key: text("key").primaryKey(),
+  title: text("title").notNull(),
+  steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull(),
+  requires: jsonb("requires").$type<Record<string, unknown>>().notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+});
+
+export const helpProgress = pgTable(
+  "help_progress",
+  {
+    userId: text("user_id").notNull(),
+    guideKey: text("guide_key").notNull(),
+    step: text("step").notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.guideKey] })],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1880,6 +1917,9 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  helpArticle,
+  helpWalkthrough,
+  helpProgress,
   setup,
   setupCheck,
   preset,

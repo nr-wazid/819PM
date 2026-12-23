@@ -109,6 +109,9 @@ export const apiErrorCodeSchema = z.enum([
   "PRESET_APPLY_FAILED",
   "DOMAIN_UNVERIFIED",
   "SETUP_STEP_REQUIRED",
+  "GUIDE_NOT_FOUND",
+  "GUIDE_STEP_UNVERIFIED",
+  "GUIDE_STEP_OUTDATED",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -3324,5 +3327,100 @@ export const setupDomainsResponseSchema = z
   .object({
     domains: z.array(setupDomainSchema),
     siteAddress: z.string().min(1).max(500),
+  })
+  .strict();
+
+export const helpArticleActionSchema = z
+  .object({
+    label: z.string().min(1).max(160),
+    href: z.string().min(1).max(300),
+  })
+  .strict();
+export type HelpArticleAction = z.infer<typeof helpArticleActionSchema>;
+
+export const helpArticleSchema = z
+  .object({
+    key: z.string().min(1).max(120),
+    locale: localeTagSchema,
+    releaseRange: z.string().min(1).max(60),
+    surface: z.string().min(1).max(80),
+    errorCode: z.string().min(1).max(120).nullable(),
+    title: z.string().min(1).max(200),
+    body: z.string().min(1).max(5000),
+    source: z.enum(["library", "local-fallback"]),
+    missingTranslation: z.boolean(),
+    fallbackLocale: localeTagSchema.nullable(),
+    actions: z.array(helpArticleActionSchema),
+  })
+  .strict();
+export type HelpArticle = z.infer<typeof helpArticleSchema>;
+
+export const helpGuideVerifySchema = z.enum([
+  "acknowledge",
+  "setup_preview_passed",
+  "live_release_active",
+]);
+
+export const helpGuideStepSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    title: z.string().min(1).max(200),
+    instruction: z.string().min(1).max(1000),
+    verify: helpGuideVerifySchema,
+    action: helpArticleActionSchema.nullable(),
+  })
+  .strict();
+export type HelpGuideStep = z.infer<typeof helpGuideStepSchema>;
+
+export const helpGuideProgressSchema = z
+  .object({
+    step: z.string().min(1).max(120),
+    completed: z.boolean(),
+  })
+  .strict();
+
+export const helpGuideSchema = z
+  .object({
+    key: z.string().min(1).max(120),
+    title: z.string().min(1).max(200),
+    requires: z
+      .object({
+        modules: z.array(z.string().min(1).max(80)),
+        abilities: z.array(z.string().min(1).max(80)),
+      })
+      .strict(),
+    steps: z.array(helpGuideStepSchema),
+    progress: helpGuideProgressSchema,
+  })
+  .strict();
+export type HelpGuide = z.infer<typeof helpGuideSchema>;
+
+export const helpResponseSchema = z
+  .object({
+    context: z.string().min(1).max(120),
+    locale: localeTagSchema,
+    requestedLocale: localeTagSchema,
+    missingTranslation: z.boolean(),
+    articles: z.array(helpArticleSchema),
+    guides: z.array(helpGuideSchema),
+  })
+  .strict();
+export type HelpResponse = z.infer<typeof helpResponseSchema>;
+
+export const helpProgressRequestSchema = z
+  .object({
+    guideKey: z.string().min(1).max(120),
+    step: z.string().min(1).max(120),
+    action: z.enum(["advance", "skip", "reset"]),
+  })
+  .strict();
+export type HelpProgressRequest = z.infer<typeof helpProgressRequestSchema>;
+
+export const helpProgressResponseSchema = z
+  .object({
+    guideKey: z.string().min(1).max(120),
+    step: z.string().min(1).max(120),
+    completed: z.boolean(),
+    nextStep: helpGuideStepSchema.nullable(),
   })
   .strict();

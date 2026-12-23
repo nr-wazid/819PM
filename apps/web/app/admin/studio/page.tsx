@@ -2,6 +2,7 @@
 
 import { StudioHistory, type StudioNode, type StudioTree } from "@sbp/core/studio";
 import { useCallback, useEffect, useState } from "react";
+import HelpSidePanel from "./help-panel";
 
 interface Design {
   id: string;
@@ -464,6 +465,7 @@ export default function StudioAdminPage() {
     return (
       <>
         <h1>Studio designs</h1>
+        <HelpSidePanel context="publish:path_unresolved" />
         <p role="status">Loading Studio designs…</p>
       </>
     );
@@ -475,6 +477,7 @@ export default function StudioAdminPage() {
       <p>
         Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a>
       </p>
+      <HelpSidePanel context="publish:path_unresolved" />
       {error ? (
         <p className="error" role="alert">
           {error}
