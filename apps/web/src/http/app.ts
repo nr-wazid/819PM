@@ -156,6 +156,12 @@ import {
   offerReserveRequestSchema,
   offerResponseSchema,
   publicOfferListResponseSchema,
+  funnelFactRequestSchema,
+  funnelFactResponseSchema,
+  funnelListResponseSchema,
+  funnelReportResponseSchema,
+  funnelVersionCreateRequestSchema,
+  funnelVersionResponseSchema,
   bookingEmbedListResponseSchema,
   bookingEmbedRevokeResponseSchema,
   queueCallNextRequestSchema,
@@ -608,6 +614,7 @@ import {
   normalizeCrmChannelValue,
   normalizeOfferCode,
   normalizeOfferRuleInput,
+  validateFunnelDefinition,
   normalizeDomainHostname,
   normalizeLocalPath,
   normalizeShortLinkSlug,
@@ -752,6 +759,12 @@ import {
   requireBookingEmbed,
   slotToUtc,
 } from "../booking";
+import {
+  FunnelError,
+  buildFunnelReport,
+  funnelVersionToContract,
+  ingestFunnelFact,
+} from "../funnels";
 import {
   OfferError,
   buildOfferQuote,
@@ -35436,6 +35449,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             holdId: c.req.param("id"),
             contactProof: parsed.data.contactProof,
             termsVersion: parsed.data.termsVersion,
+            ...(parsed.data.correlation ? { correlation: parsed.data.correlation } : {}),
             at,
             traceId,
             actorKey: "public:booking",
@@ -42398,6 +42412,223 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           }));
       });
       return c.json(publicOfferListResponseSchema.parse({ offers: result }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  // M21.A · Funnel versions, verified fact ingestion and reports.
+  const funnelAccess = async (runtime: AppRuntime, c: Context, ability: string) => {
+    const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) return { kind: "unauthenticated" as const };
+    return { kind: "session" as const, userId: session.user.id, ability };
+  };
+
+  app.post("/funnels/:key/versions", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = funnelVersionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check steps, goal and inactivityMin.");
+    }
+    const key = c.req.param("key");
+    if (!/^[a-z][a-z0-9_-]{1,63}$/.test(key)) {
+      return sendError(c, 400, "INVALID_REQUEST", "Funnel key must use lowercase letters, digits, underscores or hyphens.");
+    }
+    const validated = validateFunnelDefinition({
+      steps: parsed.data.steps,
+      goal: parsed.data.goal,
+      inactivityMin: parsed.data.inactivityMin,
+    });
+    if (!validated.ok) {
+      return sendError(c, 400, "FUNNEL_INVALID_GRAPH", validated.errors.slice(0, 8).join("; "));
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await funnelAccess(runtime, c, "funnels.publish");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "funnels.publish",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const version = await tx.funnels.createVersion({
+          key,
+          steps: validated.definition.steps as unknown as Record<string, unknown>[],
+          goal: validated.definition.goal,
+          inactivityMin: validated.definition.inactivityMin,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "funnel.version_published",
+          targetKey: `funnel_version:${version.id}`,
+          outcome: "success",
+          change: {
+            key: version.key,
+            versionId: version.id,
+            version: version.version,
+            goal: version.goal,
+            inactivityMin: version.inactivityMin,
+            stepCount: validated.definition.steps.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, version };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to publish funnels.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        funnelVersionResponseSchema.parse({
+          version: funnelVersionToContract(result.version),
+        }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/funnels", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await funnelAccess(runtime, c, "funnels.publish");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "funnels.publish",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const versions = await tx.funnels.listAllVersions();
+        const byKey = new Map<string, ReturnType<typeof funnelVersionToContract>[]>();
+        for (const version of versions) {
+          const list = byKey.get(version.key) ?? [];
+          list.push(funnelVersionToContract(version));
+          byKey.set(version.key, list);
+        }
+        return {
+          kind: "ok" as const,
+          funnels: [...byKey.entries()]
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([key, list]) => ({ key, versions: list })),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to publish funnels.");
+      return c.json(funnelListResponseSchema.parse({ funnels: result.funnels }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/funnels/:key/report", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const fromRaw = c.req.query("from");
+    const toRaw = c.req.query("to");
+    const from = fromRaw === undefined ? 0 : Number(fromRaw);
+    const to = toRaw === undefined ? Number.MAX_SAFE_INTEGER : Number(toRaw);
+    if (!Number.isSafeInteger(from) || from < 0 || !Number.isSafeInteger(to) || to <= from) {
+      return sendError(c, 400, "INVALID_REQUEST", "from and to must define a positive integer window.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await funnelAccess(runtime, c, "funnels.publish");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const versionId = c.req.query("versionId");
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "funnels.publish",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const report = await buildFunnelReport(tx, {
+            key: c.req.param("key"),
+            ...(versionId ? { versionId } : {}),
+            from,
+            to,
+            now: at,
+          });
+          return { kind: "ok" as const, report };
+        });
+      } catch (error) {
+        if (error instanceof FunnelError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to publish funnels.");
+      return c.json(funnelReportResponseSchema.parse(result.report), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/funnels/:key/facts", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = funnelFactRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check correlation, stepKey, sourceKey and verified entity fields.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) =>
+          ingestFunnelFact(tx, {
+            key: c.req.param("key"),
+            correlationRaw: parsed.data.correlation,
+            stepKey: parsed.data.stepKey,
+            sourceKeyRaw: parsed.data.sourceKey,
+            ...(parsed.data.path ? { path: parsed.data.path } : {}),
+            ...(parsed.data.submissionId ? { submissionId: parsed.data.submissionId } : {}),
+            ...(parsed.data.bookingId ? { bookingId: parsed.data.bookingId } : {}),
+            traceId,
+            now: at,
+          }),
+        );
+      } catch (error) {
+        if (error instanceof FunnelError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "invalid") {
+        return sendError(c, 409, "FUNNEL_FACT_INVALID", result.message);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(funnelFactResponseSchema.parse(result.response), result.httpStatus);
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }

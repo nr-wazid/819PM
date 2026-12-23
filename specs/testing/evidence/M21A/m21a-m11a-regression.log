@@ -1,0 +1,9 @@
+PASS M11.A-1 sqlite: owner interactive.evaluate rule, pages, published-form binding, typed rule validation (unit mismatch/key/version conflicts) and instrument v1 persisted
+PASS M11.A-2 sqlite: inclusive threshold chose high at 10, moderate at 5 and low below 5; 19/3 rounded half-up to 6.33; reasons/assumptions/indicative/human routing returned; admin/public previews wrote zero results/events
+PASS M11.A-3 sqlite: zero divisor, missing input and non-numeric input returned 400 field errors; invalid form submission wrote no submission, result, CRM contact, audit or event
+PASS M11.A-4 sqlite: saved submission without marketing consent persisted result, assessment.saved outbox, redacted audit and approved M16 summary; retry stayed idempotent; rubric v2 left v1 result reproducible and new submission used v2; schema 67 verified
+PASS M11.A-1 postgres: owner interactive.evaluate rule, pages, published-form binding, typed rule validation (unit mismatch/key/version conflicts) and instrument v1 persisted
+PASS M11.A-2 postgres: inclusive threshold chose high at 10, moderate at 5 and low below 5; 19/3 rounded half-up to 6.33; reasons/assumptions/indicative/human routing returned; admin/public previews wrote zero results/events
+PASS M11.A-3 postgres: zero divisor, missing input and non-numeric input returned 400 field errors; invalid form submission wrote no submission, result, CRM contact, audit or event
+PASS M11.A-4 postgres: saved submission without marketing consent persisted result, assessment.saved outbox, redacted audit and approved M16 summary; retry stayed idempotent; rubric v2 left v1 result reproducible and new submission used v2; schema 67 verified
+M11.A checks passed

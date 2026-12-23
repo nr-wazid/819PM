@@ -81,6 +81,7 @@ export {
 export * from "./engagement";
 export { PlatformError } from "./errors";
 export * from "./forms";
+export * from "./funnels";
 export { newId } from "./ids";
 export {
   AUDIT_OUTCOMES,

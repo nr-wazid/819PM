@@ -385,6 +385,7 @@ export async function confirmBookingHold(
     readonly actorKey: string;
     readonly source?: "booking" | "waitlist";
     readonly knownContactId?: string;
+    readonly correlation?: string;
   },
 ): Promise<BookingHoldConfirmation> {
   const hold = await tx.booking.getHoldForUpdate(input.holdId);
@@ -510,6 +511,10 @@ export async function confirmBookingHold(
       409,
     );
   }
+  const policy =
+    input.correlation && input.correlation.trim().length > 0
+      ? { ...(hold.terms as Record<string, unknown>), correlation: input.correlation.trim() }
+      : hold.terms;
   const booking = await tx.booking.createBooking({
     holdId: hold.id,
     contactId: outcome.contact.id,
@@ -522,7 +527,7 @@ export async function confirmBookingHold(
     zone: hold.zone,
     status: "confirmed",
     seriesId: null,
-    policy: hold.terms,
+    policy,
     identityStatus: outcome.resolution,
     reviewId: outcome.reviewId,
     activityId: outcome.activity.id,

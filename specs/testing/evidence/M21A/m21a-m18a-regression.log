@@ -1,0 +1,9 @@
+PASS M18.A-1 sqlite: walk-in #1 and advance-booking #2 received distinct ordered numbers, duplicate check-in reused #2, urgent #3 followed, public display showed numbers/states only
+PASS M18.A-2 sqlite: two desks calling head #3 concurrently yielded one call and one version conflict; refreshes called #1 then #2; serving/completed/skipped states and audit overrides verified
+PASS M18.A-3 sqlite: vacancy offered a real expiring staff+room hold; expired invitation released hold/allocations before offering next entry; staff notices fanned out while unauthorized user saw none
+PASS M18.A-4 sqlite: waitlist accept created exactly one confirmed booking with converted allocations and replay was idempotent; decline released hold/slot; booking cancellation offered the freed slot to waitlist; schema 67 verified
+PASS M18.A-1 postgres: walk-in #1 and advance-booking #2 received distinct ordered numbers, duplicate check-in reused #2, urgent #3 followed, public display showed numbers/states only
+PASS M18.A-2 postgres: two desks calling head #3 concurrently yielded one call and one version conflict; refreshes called #1 then #2; serving/completed/skipped states and audit overrides verified
+PASS M18.A-3 postgres: vacancy offered a real expiring staff+room hold; expired invitation released hold/allocations before offering next entry; staff notices fanned out while unauthorized user saw none
+PASS M18.A-4 postgres: waitlist accept created exactly one confirmed booking with converted allocations and replay was idempotent; decline released hold/slot; booking cancellation offered the freed slot to waitlist; schema 67 verified
+M18.A checks passed

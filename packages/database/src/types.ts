@@ -319,6 +319,39 @@ export interface SnapshotInspection {
   readonly configVersions: Readonly<Record<string, unknown>>;
 }
 
+export type FunnelJourneyState = "active" | "completed" | "abandoned";
+export interface FunnelVersionRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly version: number;
+  readonly steps: Record<string, unknown>[];
+  readonly goal: string;
+  readonly inactivityMin: number;
+  readonly createdAt: number;
+}
+export interface FunnelJourneyRecord {
+  readonly id: string;
+  readonly versionId: string;
+  readonly correlation: string;
+  readonly state: FunnelJourneyState;
+  readonly lastAt: number;
+  readonly completedAt: number | null;
+  readonly abandonedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface FunnelStepFactRecord {
+  readonly id: string;
+  readonly journeyId: string;
+  readonly stepKey: string;
+  readonly sourceKey: string;
+  readonly kind: string;
+  readonly entityId: string;
+  readonly occurredAt: number;
+  readonly createdAt: number;
+}
+
 export type OfferKind = "percent" | "fixed";
 export type OfferRedemptionState = "reserved" | "consumed" | "released" | "expired";
 export interface OfferRecord {
@@ -4943,6 +4976,58 @@ export interface UnitOfWorkContext {
     consumeRedemption(input: { id: string; at: number }): Promise<OfferRedemptionRecord | null>;
     releaseRedemption(input: { id: string; at: number }): Promise<OfferRedemptionRecord | null>;
     expireRedemption(input: { id: string; at: number }): Promise<OfferRedemptionRecord | null>;
+  };
+  readonly funnels: {
+    createVersion(input: {
+      key: string;
+      steps: readonly Record<string, unknown>[];
+      goal: string;
+      inactivityMin: number;
+      at: number;
+    }): Promise<FunnelVersionRecord>;
+    getVersion(id: string): Promise<FunnelVersionRecord | null>;
+    getVersionByKeyVersion(key: string, version: number): Promise<FunnelVersionRecord | null>;
+    getLatestVersion(key: string): Promise<FunnelVersionRecord | null>;
+    listAllVersions(): Promise<readonly FunnelVersionRecord[]>;
+    listVersionsByKey(key: string): Promise<readonly FunnelVersionRecord[]>;
+    createJourney(input: {
+      versionId: string;
+      correlation: string;
+      at: number;
+    }): Promise<FunnelJourneyRecord>;
+    getJourney(id: string): Promise<FunnelJourneyRecord | null>;
+    getJourneyForUpdate(id: string): Promise<FunnelJourneyRecord | null>;
+    getJourneyByVersionCorrelation(
+      versionId: string,
+      correlation: string,
+    ): Promise<FunnelJourneyRecord | null>;
+    getJourneyByKeyCorrelation(
+      key: string,
+      correlation: string,
+    ): Promise<FunnelJourneyRecord | null>;
+    listJourneys(versionId?: string): Promise<readonly FunnelJourneyRecord[]>;
+    updateJourney(input: {
+      id: string;
+      state: FunnelJourneyState;
+      lastAt: number;
+      completedAt: number | null;
+      abandonedAt: number | null;
+      at: number;
+    }): Promise<FunnelJourneyRecord | null>;
+    getStepFactBySourceKey(
+      journeyId: string,
+      sourceKey: string,
+    ): Promise<FunnelStepFactRecord | null>;
+    createStepFact(input: {
+      journeyId: string;
+      stepKey: string;
+      sourceKey: string;
+      kind: string;
+      entityId: string;
+      occurredAt: number;
+      at: number;
+    }): Promise<FunnelStepFactRecord>;
+    listStepFacts(journeyId: string): Promise<readonly FunnelStepFactRecord[]>;
   };
   readonly backup: {
     createBackup(input: {

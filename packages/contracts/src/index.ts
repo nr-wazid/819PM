@@ -285,6 +285,10 @@ export const apiErrorCodeSchema = z.enum([
   "OFFER_RESERVATION_CONSUMED",
   "OFFER_RESERVATION_RELEASED",
   "OFFER_PRICE_UNAVAILABLE",
+  "FUNNEL_NOT_FOUND",
+  "FUNNEL_STEP_NOT_FOUND",
+  "FUNNEL_INVALID_GRAPH",
+  "FUNNEL_FACT_INVALID",
   "QUEUE_TICKET_NOT_FOUND",
   "QUEUE_TICKET_NOT_CALLABLE",
   "QUEUE_VERSION_CONFLICT",
@@ -7659,6 +7663,7 @@ export const formSourceSchema = z
     referrer: z.string().trim().max(500).optional(),
     locale: z.string().trim().max(35).optional(),
     submissionKey: z.string().trim().min(8).max(120).optional(),
+    correlation: z.string().trim().min(8).max(120).optional(),
     trap: z.string().max(200).optional(),
   })
   .strict();
@@ -8272,6 +8277,7 @@ export const bookingConfirmRequestSchema = z
   .object({
     contactProof: z.string().min(1).max(200),
     termsVersion: z.number().int().positive(),
+    correlation: z.string().trim().min(8).max(120).optional(),
   })
   .strict();
 export const bookingConfirmResponseSchema = z
@@ -9380,3 +9386,149 @@ export const publicOfferSchema = z
 export const publicOfferListResponseSchema = z
   .object({ offers: z.array(publicOfferSchema) })
   .strict();
+
+export const funnelStepKindSchema = z.enum(["page", "form_submission", "booking", "confirmation"]);
+export type FunnelStepKind = z.infer<typeof funnelStepKindSchema>;
+export const funnelJourneyStateSchema = z.enum(["active", "completed", "abandoned"]);
+export type FunnelJourneyState = z.infer<typeof funnelJourneyStateSchema>;
+export const funnelStepSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    label: z.string().trim().min(1).max(160),
+    kind: funnelStepKindSchema,
+    source: z.string().trim().min(1).max(200),
+    optional: z.boolean().optional(),
+    next: z.array(z.string().min(1).max(80)).max(30).optional(),
+  })
+  .strict();
+export type FunnelStep = z.infer<typeof funnelStepSchema>;
+export const funnelVersionCreateRequestSchema = z
+  .object({
+    steps: z.array(funnelStepSchema).min(2).max(30),
+    goal: z.string().trim().min(1).max(80),
+    inactivityMin: z.number().int().min(1).max(10_080),
+  })
+  .strict();
+export type FunnelVersionCreateRequest = z.infer<typeof funnelVersionCreateRequestSchema>;
+export const funnelVersionSchema = z
+  .object({
+    id: z.string().min(1),
+    key: z.string().min(1),
+    version: z.number().int().positive(),
+    steps: z.array(funnelStepSchema),
+    goal: z.string().min(1),
+    inactivityMin: z.number().int().positive(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type FunnelVersion = z.infer<typeof funnelVersionSchema>;
+export const funnelVersionResponseSchema = z.object({ version: funnelVersionSchema }).strict();
+export type FunnelVersionResponse = z.infer<typeof funnelVersionResponseSchema>;
+export const funnelListResponseSchema = z
+  .object({
+    funnels: z.array(
+      z
+        .object({
+          key: z.string().min(1),
+          versions: z.array(funnelVersionSchema),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type FunnelListResponse = z.infer<typeof funnelListResponseSchema>;
+export const funnelJourneySchema = z
+  .object({
+    id: z.string().min(1),
+    versionId: z.string().min(1),
+    correlation: z.string().min(1),
+    state: funnelJourneyStateSchema,
+    lastAt: z.number().int().nonnegative(),
+    completedAt: z.number().int().nonnegative().nullable(),
+    abandonedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type FunnelJourney = z.infer<typeof funnelJourneySchema>;
+export const funnelFactSchema = z
+  .object({
+    id: z.string().min(1),
+    stepKey: z.string().min(1),
+    sourceKey: z.string().min(1),
+    kind: z.string().min(1),
+    entityId: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const funnelFactRequestSchema = z
+  .object({
+    correlation: z.string().trim().min(8).max(120),
+    stepKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    sourceKey: z.string().trim().min(1).max(200),
+    path: z.string().trim().min(1).max(500).optional(),
+    submissionId: z.string().min(1).max(120).optional(),
+    bookingId: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+export type FunnelFactRequest = z.infer<typeof funnelFactRequestSchema>;
+export const funnelFactResponseSchema = z
+  .object({
+    journey: funnelJourneySchema,
+    fact: funnelFactSchema,
+    state: funnelJourneyStateSchema,
+    completed: z.boolean(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export type FunnelFactResponse = z.infer<typeof funnelFactResponseSchema>;
+export const funnelReportStepSchema = z
+  .object({
+    stepKey: z.string().min(1),
+    label: z.string().min(1),
+    kind: funnelStepKindSchema,
+    source: z.string().min(1),
+    optional: z.boolean(),
+    reached: z.number().int().nonnegative(),
+    dropOff: z.number().int().nonnegative(),
+    conversionBps: z.number().int().min(0).max(10_000).nullable(),
+  })
+  .strict();
+export const funnelReportResponseSchema = z
+  .object({
+    key: z.string().min(1),
+    versionId: z.string().min(1),
+    version: z.number().int().positive(),
+    window: z
+      .object({ from: z.number().int().nonnegative(), to: z.number().int().nonnegative() })
+      .strict(),
+    denominator: z.number().int().nonnegative(),
+    completed: z.number().int().nonnegative(),
+    abandoned: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+    completionBps: z.number().int().min(0).max(10_000).nullable(),
+    steps: z.array(funnelReportStepSchema),
+    privacy: z
+      .object({
+        journeys: z.number().int().nonnegative(),
+        correlatedJourneys: z.number().int().nonnegative(),
+        pageFacts: z.number().int().nonnegative(),
+        verifiedEntityFacts: z.number().int().nonnegative(),
+        totalFacts: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export type FunnelReportResponse = z.infer<typeof funnelReportResponseSchema>;

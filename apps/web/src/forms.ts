@@ -460,6 +460,9 @@ export async function submitForm(
     ...(safeUrl(source.pageUrl) ? { pageUrl: safeUrl(source.pageUrl) } : {}),
     ...(safeUrl(source.referrer) ? { referrer: safeUrl(source.referrer) } : {}),
     ...(source.locale ? { locale: source.locale } : {}),
+    ...(typeof source.correlation === "string" && source.correlation.trim().length > 0
+      ? { correlation: source.correlation.trim() }
+      : {}),
     versionNumber: version.number,
   };
   await tx.forms.createFormSubmission({

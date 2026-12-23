@@ -1,0 +1,13 @@
+PASS M05-1 sqlite: bilingual menus created; three items reordered, reloaded with stable IDs/targets and nested external target preserved
+PASS M05.A sqlite: collection targets resolve per locale and report missing translation/target in unresolved list
+PASS M05-2 sqlite: drag cycle rejected with full chain and depth/action/URL validation left saved menu intact
+PASS M05-3 sqlite: missing locale target blocked only fr release until translation fixed, while en published
+PASS M05.A sqlite: menu audit/outbox traces match and redact labels/targets; targets/publication persisted
+PASS M05.A sqlite: bilingual menus, published revisions, nested tree and resolved targets persisted after reload
+PASS M05-1 postgres: bilingual menus created; three items reordered, reloaded with stable IDs/targets and nested external target preserved
+PASS M05.A postgres: collection targets resolve per locale and report missing translation/target in unresolved list
+PASS M05-2 postgres: drag cycle rejected with full chain and depth/action/URL validation left saved menu intact
+PASS M05-3 postgres: missing locale target blocked only fr release until translation fixed, while en published
+PASS M05.A postgres: menu audit/outbox traces match and redact labels/targets; targets/publication persisted
+PASS M05.A postgres: bilingual menus, published revisions, nested tree and resolved targets persisted after reload
+M05.A checks passed
