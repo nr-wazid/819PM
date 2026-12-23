@@ -1860,9 +1860,11 @@ export interface HelpArticleRecord {
 
 export interface HelpGuideRecord {
   readonly key: string;
+  readonly version: number;
   readonly title: string;
   readonly steps: readonly Readonly<Record<string, unknown>>[];
   readonly requires: Readonly<Record<string, unknown>>;
+  readonly releaseRange: string;
   readonly createdAt: number;
 }
 

@@ -2312,13 +2312,19 @@ export const helpArticle = sqliteTable(
   (table) => [primaryKey({ columns: [table.key, table.locale, table.releaseRange] })],
 );
 
-export const helpWalkthrough = sqliteTable("help_walkthrough", {
-  key: text("key").primaryKey(),
-  title: text("title").notNull(),
-  steps: text("steps", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
-  requires: text("requires", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const helpWalkthrough = sqliteTable(
+  "help_walkthrough",
+  {
+    key: text("key").notNull(),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    steps: text("steps", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    requires: text("requires", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    releaseRange: text("release_range").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.version] })],
+);
 
 export const helpProgress = sqliteTable(
   "help_progress",

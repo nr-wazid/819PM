@@ -1647,9 +1647,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 68, "schema 68 mismatch");
+    check(Number(schemaRow[0]?.schema_level) === 69, "schema 69 mismatch");
     pass(
-      `M09.B ${dialect}: load/delay/scroll/inactivity/click/exit triggers, UTM rule mismatch, analytics consent gate, session/visitor caps, cooldown, persistent-rule skip, link/missing action handling and paused placement/creative blocking verified; schema 68 verified`,
+      `M09.B ${dialect}: load/delay/scroll/inactivity/click/exit triggers, UTM rule mismatch, analytics consent gate, session/visitor caps, cooldown, persistent-rule skip, link/missing action handling and paused placement/creative blocking verified; schema 69 verified`,
     );
   } finally {
     await server.stop();

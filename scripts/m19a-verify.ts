@@ -928,7 +928,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 68, "schema level 68 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 69, "schema level 69 not recorded");
     const linkRows = await db.inspector.query<{
       user_id: string;
       contact_id: string;
@@ -951,7 +951,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       `portal link rows mismatch: ${JSON.stringify(linkRows)}`,
     );
     pass(
-      `M19.A-4 ${dialect}: revoked portal link stopped access with safe reauthentication code, channel change forced reverification, customer B remained isolated, audit actions redacted and schema 68 verified`,
+      `M19.A-4 ${dialect}: revoked portal link stopped access with safe reauthentication code, channel change forced reverification, customer B remained isolated, audit actions redacted and schema 69 verified`,
     );
   } finally {
     await server.stop();

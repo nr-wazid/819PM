@@ -1,0 +1,11 @@
+PASS M44.C sqlite: active release1 froze brand A tokens, logo A identity and dependency; public page and public brand both returned brand A/logo A with reachable matching PNG bytes
+PASS M44.C sqlite: publishing brand B left live release1 on brand A/logo A while admin showed B; release2 then captured Home B plus brand B/logo B with distinct PNG bytes
+PASS M44.C sqlite: rollback to release1 restored Home A plus brand A/logo A and bytes together at gen3 while admin remained on current published B; reactivating release2 restored B at gen4
+PASS M44.C sqlite: both release manifests persisted frozen brand revisions/logo snapshots; brand rows/audit/outbox redacted and schemas 47 verified
+PASS M44.C sqlite: after restart live release2 still served Home B/brand B; rolling back to release1 restored brand A/logo A and page A while admin brand stayed B
+PASS M44.C postgres: active release1 froze brand A tokens, logo A identity and dependency; public page and public brand both returned brand A/logo A with reachable matching PNG bytes
+PASS M44.C postgres: publishing brand B left live release1 on brand A/logo A while admin showed B; release2 then captured Home B plus brand B/logo B with distinct PNG bytes
+PASS M44.C postgres: rollback to release1 restored Home A plus brand A/logo A and bytes together at gen3 while admin remained on current published B; reactivating release2 restored B at gen4
+PASS M44.C postgres: both release manifests persisted frozen brand revisions/logo snapshots; brand rows/audit/outbox redacted and schemas 47 verified
+PASS M44.C postgres: after restart live release2 still served Home B/brand B; rolling back to release1 restored brand A/logo A and page A while admin brand stayed B
+M44.C checks passed

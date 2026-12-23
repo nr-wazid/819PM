@@ -2289,13 +2289,19 @@ export const helpArticle = pgTable(
   (table) => [primaryKey({ columns: [table.key, table.locale, table.releaseRange] })],
 );
 
-export const helpWalkthrough = pgTable("help_walkthrough", {
-  key: text("key").primaryKey(),
-  title: text("title").notNull(),
-  steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull(),
-  requires: jsonb("requires").$type<Record<string, unknown>>().notNull(),
-  createdAt: bigint("created_at", { mode: "number" }).notNull(),
-});
+export const helpWalkthrough = pgTable(
+  "help_walkthrough",
+  {
+    key: text("key").notNull(),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull(),
+    requires: jsonb("requires").$type<Record<string, unknown>>().notNull(),
+    releaseRange: text("release_range").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.key, table.version] })],
+);
 
 export const helpProgress = pgTable(
   "help_progress",

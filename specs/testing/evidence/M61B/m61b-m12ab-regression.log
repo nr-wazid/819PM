@@ -1,0 +1,7 @@
+PASS M12.A-1 sqlite: experiments.launch auth, draft/preview, invalid weights/window, unpublished form blocking activation, frozen weights after start and previews without audience writes verified
+PASS M12.A-2 sqlite: deterministic assignment across refreshes, assignment/exposure separation, one conversion per goal/window, exposure replay idempotency, conversion-window expiry and consent withdrawal verified
+PASS M12.B sqlite: headline/form/offer published-content validation, previews, exclusion-group concurrent resolve produced one assignment, restore_control/release_variant endings and schema 69 verified
+PASS M12.A-1 postgres: experiments.launch auth, draft/preview, invalid weights/window, unpublished form blocking activation, frozen weights after start and previews without audience writes verified
+PASS M12.A-2 postgres: deterministic assignment across refreshes, assignment/exposure separation, one conversion per goal/window, exposure replay idempotency, conversion-window expiry and consent withdrawal verified
+PASS M12.B postgres: headline/form/offer published-content validation, previews, exclusion-group concurrent resolve produced one assignment, restore_control/release_variant endings and schema 69 verified
+M12.A/M12.B checks passed

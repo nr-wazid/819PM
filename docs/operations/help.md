@@ -26,5 +26,15 @@
 ## UI and limits
 
 - `/admin/help` (linked from `/` and `/account`) provides context search, locale input, missing-translation notice, articles with related actions and guides with verify/advance, skip and resume/reset controls. `/admin/studio` embeds a dismissible help side panel (`Open help panel`/`Dismiss`) with search, related actions, guide controls, Escape close and focus restoration to its opener; opening the panel does not touch the Studio draft state so unsaved content stays intact.
-- SSR 200/headings and API/progress/audit/outbox/draft-preservation/offline-proxy restart checks are local evidence only; keyboard/browser interaction automation remains unavailable. M61.B versioned walkthroughs for publishing/booking/restore remain open, along with external-network integrations, independent verifier and protected CI.
+## Versioned walkthroughs (M61.B)
+
+Migration `0068_help_walkthrough_versions` (schema level 69) versions `help_walkthrough` by `(key, version)` with `release_range`. Existing guides become version 1 with `*`. New seeded guides:
+
+- `publish-release` v1 (`*`, requires module `website`): prepare Studio draft (`/admin/studio`), verified setup preview (`setup_preview_passed`), verified live release (`live_release_active`). A v2 row with release range `>=2.0.0` is excluded on platform 1.0.0 to prove release-aware version selection.
+- `receive-booking` v1 (`*`): configure branch hours (`/admin/business`), publish a bookable service (`/admin/catalog`), then verified `booking_confirmed` completion at `/admin/bookings`.
+- `restore-backups` v1 (`*`): capture recovery point (`/admin/backups`), verified `backup_verified_restore` via latest verified restore at `/admin/backups`, then confirm health (`/admin/health`).
+
+Guide resolution selects the highest version whose `release_range` matches the platform version; response guides include `version` and `releaseRange`. Progress/replay/outbox/audit semantics are unchanged and keyed by guide key. Route-filtered actions hide renamed or removed controls (`action:null`) while `routeAudit` reports `route_not_found`; steps remain advanceable/skippable so a renamed control cannot trap the user. New verification types `booking_confirmed` and `backup_verified_restore` check domain records without performing business actions or granting access.
+
+- SSR 200/headings and API/progress/audit/outbox/draft-preservation/offline-proxy restart checks are local evidence only; keyboard/browser interaction automation remains unavailable. M61.B is covered by `verify:m61b`; M61.C localized route audit remains available, along with external-network integrations, independent verifier and protected CI.
 - **Verification:** `bun run verify:m61a` and `bun run verify:m61c` run local production-build SQLite + PostgreSQL 19.0 checks; see `specs/testing/evidence/M61A.md` and `specs/testing/evidence/M61C.md`.

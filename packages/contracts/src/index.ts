@@ -4547,6 +4547,8 @@ export const helpGuideVerifySchema = z.enum([
   "acknowledge",
   "setup_preview_passed",
   "live_release_active",
+  "booking_confirmed",
+  "backup_verified_restore",
 ]);
 
 export const helpGuideStepSchema = z
@@ -4570,6 +4572,8 @@ export const helpGuideProgressSchema = z
 export const helpGuideSchema = z
   .object({
     key: z.string().min(1).max(120),
+    version: z.number().int().positive(),
+    releaseRange: z.string().min(1).max(80),
     title: z.string().min(1).max(200),
     requires: z
       .object({

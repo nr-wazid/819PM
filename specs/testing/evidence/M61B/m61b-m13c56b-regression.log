@@ -1,0 +1,5 @@
+PASS M13.C sqlite: closure flagged only the conflicting future paid appointment with booking history/audit, left bookings confirmed, removed closed-date availability and reopened cleanly
+PASS M56.B sqlite: new lead, due task and appointment change alerts fanned out only to entitled staff, emitted one notice.created each, targets/severities verified and replay/worker reruns kept counts stable; schema 69 verified
+PASS M13.C postgres: closure flagged only the conflicting future paid appointment with booking history/audit, left bookings confirmed, removed closed-date availability and reopened cleanly
+PASS M56.B postgres: new lead, due task and appointment change alerts fanned out only to entitled staff, emitted one notice.created each, targets/severities verified and replay/worker reruns kept counts stable; schema 69 verified
+M13.C/M56.B checks passed

@@ -31,7 +31,7 @@ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
 }
 
 const ARTICLE_COLUMNS = sql`key, locale, release_range, title, body, surface, error_code, requires_modules, requires_abilities, actions, created_at`;
-const GUIDE_COLUMNS = sql`key, title, steps, requires, created_at`;
+const GUIDE_COLUMNS = sql`key, version, title, steps, requires, release_range, created_at`;
 
 function mapArticle(row: Record<string, unknown>): HelpArticleRecord {
   return {
@@ -51,9 +51,11 @@ function mapArticle(row: Record<string, unknown>): HelpArticleRecord {
 function mapGuide(row: Record<string, unknown>): HelpGuideRecord {
   return {
     key: String(row.key),
+    version: toNumber(row.version, "version"),
     title: String(row.title),
     steps: toJson<readonly Record<string, unknown>[]>(row.steps),
     requires: toJson<Readonly<Record<string, unknown>>>(row.requires),
+    releaseRange: String(row.release_range),
     createdAt: toNumber(row.created_at, "created_at"),
   };
 }
@@ -69,13 +71,13 @@ export function createHelpOperations(dialect: DatabaseDialect, session: HelpSess
     },
     async listGuides(): Promise<readonly HelpGuideRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
-        SELECT ${GUIDE_COLUMNS} FROM help_walkthrough ORDER BY key ASC
+        SELECT ${GUIDE_COLUMNS} FROM help_walkthrough ORDER BY key ASC, version DESC
       `);
       return rows.map(mapGuide);
     },
     async getGuide(key: string): Promise<HelpGuideRecord | null> {
       const rows = await session.all<Record<string, unknown>>(sql`
-        SELECT ${GUIDE_COLUMNS} FROM help_walkthrough WHERE key = ${key} LIMIT 1
+        SELECT ${GUIDE_COLUMNS} FROM help_walkthrough WHERE key = ${key} ORDER BY version DESC LIMIT 1
       `);
       return rows[0] ? mapGuide(rows[0]) : null;
     },

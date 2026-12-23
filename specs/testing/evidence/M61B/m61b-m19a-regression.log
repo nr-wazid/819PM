@@ -1,0 +1,9 @@
+PASS M19.A-1 sqlite: portal invite stored hashed single-use grant, wrong email rejected without consuming, claim created verified link+CRM verification+portal.linked event, reuse failed, audit redacted
+PASS M19.A-2 sqlite: customer B could not list/detail/move/cancel customer A's visit and received the same not-found response as a missing id; private cache headers verified
+PASS M19.A-3 sqlite: portal availability and failed move preserved old slot; authenticated move updated customer itinerary and staff calendar with allocation swap, history, audit and event; portal cancellation freed the slot
+PASS M19.A-4 sqlite: revoked portal link stopped access with safe reauthentication code, channel change forced reverification, customer B remained isolated, audit actions redacted and schema 69 verified
+PASS M19.A-1 postgres: portal invite stored hashed single-use grant, wrong email rejected without consuming, claim created verified link+CRM verification+portal.linked event, reuse failed, audit redacted
+PASS M19.A-2 postgres: customer B could not list/detail/move/cancel customer A's visit and received the same not-found response as a missing id; private cache headers verified
+PASS M19.A-3 postgres: portal availability and failed move preserved old slot; authenticated move updated customer itinerary and staff calendar with allocation swap, history, audit and event; portal cancellation freed the slot
+PASS M19.A-4 postgres: revoked portal link stopped access with safe reauthentication code, channel change forced reverification, customer B remained isolated, audit actions redacted and schema 69 verified
+M19.A checks passed

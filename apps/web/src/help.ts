@@ -79,6 +79,7 @@ const KNOWN_ADMIN_ROUTES = new Set([
   "/account",
   "/account/mfa",
   "/admin/backups",
+  "/admin/bookings",
   "/admin/brand",
   "/admin/business",
   "/admin/catalog",
@@ -245,7 +246,10 @@ function parseGuideSteps(record: HelpGuideRecord): ParsedGuideStep[] {
     }
     const verifyRaw = entry.verify;
     const verify =
-      verifyRaw === "setup_preview_passed" || verifyRaw === "live_release_active"
+      verifyRaw === "setup_preview_passed" ||
+      verifyRaw === "live_release_active" ||
+      verifyRaw === "booking_confirmed" ||
+      verifyRaw === "backup_verified_restore"
         ? verifyRaw
         : "acknowledge";
     const rawAction =
@@ -404,6 +408,15 @@ function guideRequiresSatisfied(
   );
 }
 
+export function selectActiveGuides(records: readonly HelpGuideRecord[]): HelpGuideRecord[] {
+  const chosen = new Map<string, HelpGuideRecord>();
+  for (const record of records) {
+    if (!matchesReleaseRange(record.releaseRange, PLATFORM_VERSION)) continue;
+    if (!chosen.has(record.key)) chosen.set(record.key, record);
+  }
+  return [...chosen.values()];
+}
+
 export async function resolveHelp(
   tx: UnitOfWorkContext,
   input: {
@@ -419,7 +432,10 @@ export async function resolveHelp(
   const locales = await tx.localization.listLocales();
   const defaultLocale = locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? "en";
   const articleRecords = await tx.help.listArticles();
-  const guideRecords = await tx.help.listGuides();
+  const activeGuideRecords = selectActiveGuides(await tx.help.listGuides());
+  const guideRecords = activeGuideRecords.filter((record) =>
+    guideRequiresSatisfied(guideRequires(record), filter),
+  );
   const routeAudit = collectHelpRouteAudit(articleRecords, guideRecords, filter, routeState);
   const candidates = articleRecords.filter(
     (record) =>
@@ -508,6 +524,8 @@ export async function resolveHelp(
     guides.push(
       helpGuideSchema.parse({
         key: record.key,
+        version: record.version,
+        releaseRange: record.releaseRange,
         title: record.title,
         requires,
         steps,
@@ -548,10 +566,13 @@ export async function advanceHelpProgress(
     readonly traceId: string;
   },
 ): Promise<HelpProgressOutcome> {
-  const record = await tx.help.getGuide(input.request.guideKey);
-  if (!record) return { status: "not_found" };
   const filter = await loadAccessFilter(tx, input.userId);
   const routeState = await loadHelpRouteState(tx);
+  const record =
+    selectActiveGuides(await tx.help.listGuides()).find(
+      (guide) => guide.key === input.request.guideKey,
+    ) ?? null;
+  if (!record) return { status: "not_found" };
   const requires = guideRequires(record);
   if (!guideRequiresSatisfied(requires, filter)) return { status: "not_found" };
   const steps = parseGuideSteps(record);
@@ -607,6 +628,12 @@ export async function advanceHelpProgress(
           Array.isArray(raw.pages) &&
           raw.pages.length > 0;
       }
+    } else if (currentStep.verify === "booking_confirmed") {
+      const confirmed = await tx.booking.listBookings({ status: "confirmed", limit: 1 });
+      verified = confirmed.length > 0;
+    } else if (currentStep.verify === "backup_verified_restore") {
+      const restore = await tx.backup.latestVerifiedRestore();
+      verified = restore !== null;
     }
     if (!verified) return { status: "unverified" };
   }

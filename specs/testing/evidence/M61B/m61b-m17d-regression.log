@@ -1,0 +1,7 @@
+PASS M17.D-1 sqlite: auth/origin validation, location/service existence checks, hashed embed key persistence, redacted audit and key-free embed list verified
+PASS M17.D-2 sqlite: scoped origin/key checks enforced on availability and hold starts; wrong origin, missing origin, invalid key and location/service scope mismatch all 403 with zero hold writes; valid embedded hold and normal hold succeeded once
+PASS M17.D-3 sqlite: revoked embed blocked new holds and availability without extra rows/audits; revoke replay idempotent; existing embedded hold still confirmed into a booking; schema 69 verified
+PASS M17.D-1 postgres: auth/origin validation, location/service existence checks, hashed embed key persistence, redacted audit and key-free embed list verified
+PASS M17.D-2 postgres: scoped origin/key checks enforced on availability and hold starts; wrong origin, missing origin, invalid key and location/service scope mismatch all 403 with zero hold writes; valid embedded hold and normal hold succeeded once
+PASS M17.D-3 postgres: revoked embed blocked new holds and availability without extra rows/audits; revoke replay idempotent; existing embedded hold still confirmed into a booking; schema 69 verified
+M17.D checks passed
