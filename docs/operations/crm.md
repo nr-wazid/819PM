@@ -1,0 +1,34 @@
+# CRM contacts and enquiries (M16.A)
+
+`crm.manage` is an owner bootstrap ability (the owner role now has 25 explicit rules; delegable at `installation` scope). Migration `0038_crm` (schema level 39) adds `crm_contact`, `crm_channel`, `crm_stage` (seeded `default` / `New` at position 1), `crm_lead`, `crm_activity`, `crm_note`, `crm_review` and `crm_merge`. Shared channel normalization lives in `@sbp/core` (`packages/core/src/crm.ts`), durable CRM operations in `packages/database/src/crm-ops.ts` and intake/merge/reverse behavior in `apps/web/src/crm.ts`.
+
+## Enquiry intake and duplicate quarantine
+
+- **Staff intake:** `POST /api/v1/contacts/intake` (session + `crm.manage`) body `{display?, verifiedSubject?, channels?, source?, activity:{sourceKey,kind?,at?,summary?}}` normalizes email (trim/lowercase/validate), phone (strip formatting, keep leading `+`, require 5–20 digits) and subject values (trim/remove spaces, lowercase email subjects, preserve case for `user:<id>` subjects). At least one of `display`, `verifiedSubject` or `channels` is required.
+  - Verified subject links resolve first: a single canonical active/candidate match attaches the activity to that contact, adds deduplicated channels and returns `resolution:"verified"` (`200`). Unmatched contacts are created `active` with an initial lead in the default stage and outbox `crm.contact.created` (`201`, `resolution:"created"`).
+  - Unverified channel matches create a **separate** `candidate` contact with its own channels, activity and lead and open a `crm_review` (`duplicate_candidate` for one candidate, `ambiguous_channel` for multiple or conflicting verified subjects); nothing is merged automatically. The response returns `resolution:"candidate"`, `reviewId` and `candidateCount`.
+  - Activities are deduplicated globally by `sourceKey` (`crm_activity_source_key_unique`). Replaying a source key returns `resolution:"replayed"` and resolves the activity's current canonical contact after merges; no second activity, lead, review or consent change is created. Client-supplied activity times are clamped to the server clock.
+- **Public enquiry:** `POST /api/v1/public/enquiries` (unauthenticated) accepts only optional `display`, `email`/`phone` channels (no subject or verified claims), optional `source` and `activity:{sourceKey,kind?,summary?}`. It runs the same intake path with public actor attribution, but responds only `{status:"recorded"|"candidate", replayed, reviewQueued}`; it never discloses an existing contact, channel value or candidate count. Duplicate submissions are replayed by `sourceKey`.
+
+## Searching, timeline, notes and pipeline
+
+- `GET /api/v1/contacts?q=` (session + `crm.manage`) lists non-merged contacts with their channels; `q` (max 100 chars) searches display names and normalized channel values, so a merged alias's channel finds the canonical contact. Merged rows are hidden; opening a merged id resolves through `mergedIntoId` to the canonical contact.
+- `GET /api/v1/contacts/{id}` returns `{contact, channels, leads, activities, notes}` in timeline order. Private notes (`visibility:"private"`) are returned only to their author; team notes are visible to all `crm.manage` staff.
+- `POST /api/v1/contacts/{id}/notes` body `{body, visibility:"team"|"private"}` saves a note and audits `crm.note_created` with ids/visibility only (never note text).
+- `GET /api/v1/crm/pipeline` returns stages ordered by pipeline/position with their leads (default seeded stage `default`/`New`).
+- `GET /api/v1/crm/reviews?status=open|resolved|dismissed` lists duplicate reviews. `POST /api/v1/crm/reviews/{id}/resolve` body `{status:"resolved"|"dismissed"}` closes an open review (same-status retry is idempotent; conflicting repeat returns `409 CRM_REVIEW_CONFLICT`; missing `404 CRM_REVIEW_NOT_FOUND`) and audits `crm.review_resolved`.
+
+## Merge, consent preservation and reversal
+
+- `POST /api/v1/contacts/{id}/merge` body `{sourceId, sourceVersion, choices}` requires `crm.manage` and two non-merged contacts. Both contacts are locked in sorted id order; the source revision must match (`409 CRM_MERGE_CONFLICT` otherwise) and missing contacts return `404 CRM_CONTACT_NOT_FOUND`. The merge keeps aliases/source attribution: all source channels, activities, leads and notes move to the canonical contact, fields merge (`source` then `canonical`), display defaults to canonical unless `choices.display === "source"`, and the source becomes `state:"merged"` with `mergedIntoId` pointing at the canonical contact.
+- Consent preservation (M52 integration): when either contact carries a verified `subject` channel whose explicit current privacy decision is `denied` for a purpose/channel and the canonical subject is currently `granted`, the canonical preference is rewritten to `denied` with source `crm.merge`, appending a `consent.changed` consent decision, audit and outbox event. A missing preference is default denied and does not rewrite a grant.
+- The merge writes a `crm_merge` row with a reversible mapping (moved ids, previous contact state/display/fields/revisions, subjects and consent adjustment count), audits `crm.contact_merged` with ids/counts only and emits outbox `contact.merged` v1 `{sourceId, canonicalId, mergeId}` on the canonical `crm_contact` stream.
+- `POST /api/v1/contacts/merges/{mergeId}/reverse` restores the previous canonical display/fields and source display/fields/state, moves mapped channels/activities/leads/notes back, marks the merge reversed, audits `crm.contact_merge_reversed` and emits `contact.merge_reversed`. Reversal is refused with `409 CRM_MERGE_CONFLICT` if either contact changed since the merge or the merge was already reversed (`404 CRM_MERGE_NOT_FOUND` if missing). Consent changes stay restrictive after reversal—withdrawn consent is never revived by undoing a merge.
+
+## UI and limits
+
+- `/admin/crm` (linked from `/` and `/account`) provides contact search, enquiry recording with source key, contact timeline/channels/leads, team/private notes, merge/reverse controls, pipeline list and open duplicate review dismissal with explicit empty/error/status states.
+- Audit changes record ids, counts, states and safe configuration keys only; names, channel values, note text and activity summaries never enter audit rows.
+- **Open:** M16.B (configurable stages, lead scoring, staff assignment, dynamic segments, reassignment visibility), M16.C (multi-channel import/export, tags, custom fields, bulk preview and per-row outcomes), merge diff preview UI, tags/filters and form-module webhook triggers, rich browser/Playwright interaction evidence, independent verifier/protected CI and remaining P1 B/C/P2–P8 increments.
+
+**Verification:** `bun run verify:m16a` runs the local production-build SQLite + PostgreSQL 19.0 checks; see `specs/testing/evidence/M16A.md`.

@@ -14,4 +14,4 @@ The worker's `delivery` job kind takes `{subject, purpose, channel}` and re-read
 
 ## Limits
 
-M52.B (request identity verification, scoped export links), M52.C (retention/deletion/holds/restore replay), contact merge preservation (M16), staff provenance/request status UI, and Playwright browser automation remain open. `data_request` table exists for later increments; no request workflow API yet.
+M52.B (request identity verification, scoped export links), M52.C (retention/deletion/holds/restore replay), staff provenance/request status UI, and Playwright browser automation remain open. `data_request` table exists for later increments; no request workflow API yet. M16.A contact merges preserve explicit restrictive consent and emit `consent.changed` audit/outbox events (see `crm.md`); missing preferences stay default-denied without rewriting a grant.

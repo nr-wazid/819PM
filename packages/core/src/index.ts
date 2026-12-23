@@ -47,6 +47,11 @@ export {
   parseCmsFilter,
   validateCmsValues,
 } from "./cms";
+export {
+  CRM_CHANNEL_KINDS,
+  type CrmChannelKind,
+  normalizeCrmChannelValue,
+} from "./crm";
 export { PlatformError } from "./errors";
 export { newId } from "./ids";
 export {

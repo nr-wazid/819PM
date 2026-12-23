@@ -93,6 +93,12 @@ export const apiErrorCodeSchema = z.enum([
   "COLLECTION_NOT_FOUND",
   "CMS_TEMPLATE_NOT_FOUND",
   "CMS_PUBLICATION_NOT_FOUND",
+  "CRM_CONTACT_NOT_FOUND",
+  "CRM_CHANNEL_CONFLICT",
+  "CRM_MERGE_CONFLICT",
+  "CRM_REVIEW_NOT_FOUND",
+  "CRM_MERGE_NOT_FOUND",
+  "CRM_REVIEW_CONFLICT",
   "COLLECTION_EXISTS",
   "SCHEMA_NOT_FOUND",
   "ENTRY_NOT_FOUND",
@@ -4514,3 +4520,341 @@ export const cmsPublicationListResponseSchema = z
   .object({ publications: z.array(cmsPublicationSchema) })
   .strict();
 export type CmsPublicationListResponse = z.infer<typeof cmsPublicationListResponseSchema>;
+
+export const crmChannelKindSchema = z.enum(["email", "phone", "subject"]);
+export type CrmChannelKind = z.infer<typeof crmChannelKindSchema>;
+
+export const crmContactStateSchema = z.enum(["active", "candidate", "merged"]);
+export type CrmContactState = z.infer<typeof crmContactStateSchema>;
+
+export const crmChannelSchema = z
+  .object({
+    id: z.string().min(1),
+    contactId: z.string().min(1),
+    kind: crmChannelKindSchema,
+    normalized: z.string().min(1),
+    verifiedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmChannel = z.infer<typeof crmChannelSchema>;
+
+export const crmChannelInputSchema = z
+  .object({
+    kind: crmChannelKindSchema,
+    value: z.string().trim().min(1).max(300),
+    verified: z.boolean().optional(),
+  })
+  .strict();
+export type CrmChannelInput = z.infer<typeof crmChannelInputSchema>;
+
+export const crmContactSchema = z
+  .object({
+    id: z.string().min(1),
+    display: z.string().min(1).max(200),
+    ownerUserId: z.string().min(1).nullable(),
+    state: crmContactStateSchema,
+    mergedIntoId: z.string().min(1).nullable(),
+    fields: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmContact = z.infer<typeof crmContactSchema>;
+
+export const crmStageSchema = z
+  .object({
+    id: z.string().min(1),
+    pipeline: z.string().min(1),
+    label: z.string().min(1),
+    position: z.number().int().positive(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmStage = z.infer<typeof crmStageSchema>;
+
+export const crmLeadSchema = z
+  .object({
+    id: z.string().min(1),
+    contactId: z.string().min(1),
+    stageId: z.string().min(1),
+    source: z.string().min(1).max(120),
+    score: z.number().int().nonnegative(),
+    assignedUserId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmLead = z.infer<typeof crmLeadSchema>;
+
+export const crmActivitySchema = z
+  .object({
+    id: z.string().min(1),
+    contactId: z.string().min(1),
+    sourceKey: z.string().min(1),
+    kind: z.string().min(1),
+    at: z.number().int().nonnegative(),
+    summary: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmActivity = z.infer<typeof crmActivitySchema>;
+
+export const crmNoteSchema = z
+  .object({
+    id: z.string().min(1),
+    contactId: z.string().min(1),
+    authorUserId: z.string().min(1),
+    visibility: z.enum(["team", "private"]),
+    body: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmNote = z.infer<typeof crmNoteSchema>;
+
+export const crmReviewSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.enum(["duplicate_candidate", "ambiguous_channel"]),
+    status: z.enum(["open", "resolved", "dismissed"]),
+    candidateContactIds: z.array(z.string().min(1)),
+    newContactId: z.string().min(1).nullable(),
+    sourceKey: z.string().min(1).nullable(),
+    detail: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    resolvedAt: z.number().int().nonnegative().nullable(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmReview = z.infer<typeof crmReviewSchema>;
+
+export const crmMergeSchema = z
+  .object({
+    id: z.string().min(1),
+    canonicalContactId: z.string().min(1),
+    sourceContactId: z.string().min(1),
+    choices: z.record(z.string(), z.unknown()),
+    mapping: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    reversedAt: z.number().int().nonnegative().nullable(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export const crmContactCreateRequestSchema = z
+  .object({
+    display: z.string().trim().min(1).max(200),
+    ownerUserId: z.string().min(1).nullable().optional(),
+    fields: z.record(z.string(), z.unknown()).optional(),
+    channels: z.array(crmChannelInputSchema).max(20).optional(),
+    source: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+export type CrmContactCreateRequest = z.infer<typeof crmContactCreateRequestSchema>;
+
+export const crmContactResponseSchema = z
+  .object({
+    contact: crmContactSchema,
+    channels: z.array(crmChannelSchema),
+    leads: z.array(crmLeadSchema),
+  })
+  .strict();
+export type CrmContactResponse = z.infer<typeof crmContactResponseSchema>;
+
+export const crmContactDetailResponseSchema = z
+  .object({
+    contact: crmContactSchema,
+    channels: z.array(crmChannelSchema),
+    leads: z.array(crmLeadSchema),
+    activities: z.array(crmActivitySchema),
+    notes: z.array(crmNoteSchema),
+  })
+  .strict();
+export type CrmContactDetailResponse = z.infer<typeof crmContactDetailResponseSchema>;
+
+export const crmContactListResponseSchema = z
+  .object({
+    contacts: z.array(
+      z
+        .object({
+          contact: crmContactSchema,
+          channels: z.array(crmChannelSchema),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type CrmContactListResponse = z.infer<typeof crmContactListResponseSchema>;
+
+export const crmIntakeRequestSchema = z
+  .object({
+    display: z.string().trim().min(1).max(200).optional(),
+    verifiedSubject: z.string().trim().min(1).max(200).optional(),
+    channels: z.array(crmChannelInputSchema).max(20).optional(),
+    source: z.string().trim().min(1).max(80).optional(),
+    activity: z
+      .object({
+        sourceKey: z.string().trim().min(1).max(200),
+        kind: z.string().trim().min(1).max(80).optional(),
+        at: z.number().int().nonnegative().optional(),
+        summary: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.display === undefined &&
+      value.verifiedSubject === undefined &&
+      (value.channels === undefined || value.channels.length === 0)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["channels"],
+        message: "Provide display, verifiedSubject or channels.",
+      });
+    }
+  });
+export type CrmIntakeRequest = z.infer<typeof crmIntakeRequestSchema>;
+
+export const crmIntakeResponseSchema = z
+  .object({
+    resolution: z.enum(["verified", "created", "candidate", "replayed"]),
+    replayed: z.boolean(),
+    contact: crmContactSchema,
+    channels: z.array(crmChannelSchema),
+    activity: crmActivitySchema,
+    leads: z.array(crmLeadSchema),
+    reviewId: z.string().min(1).nullable(),
+    candidateCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmIntakeResponse = z.infer<typeof crmIntakeResponseSchema>;
+
+export const crmPublicChannelInputSchema = z
+  .object({
+    kind: z.enum(["email", "phone"]),
+    value: z.string().trim().min(1).max(300),
+  })
+  .strict();
+export type CrmPublicChannelInput = z.infer<typeof crmPublicChannelInputSchema>;
+
+export const crmPublicEnquiryRequestSchema = z
+  .object({
+    display: z.string().trim().min(1).max(200).optional(),
+    channels: z.array(crmPublicChannelInputSchema).max(20).optional(),
+    source: z.string().trim().min(1).max(80).optional(),
+    activity: z
+      .object({
+        sourceKey: z.string().trim().min(1).max(200),
+        kind: z.string().trim().min(1).max(80).optional(),
+        summary: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.display === undefined &&
+      (value.channels === undefined || value.channels.length === 0)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["channels"],
+        message: "Provide display or channels.",
+      });
+    }
+  });
+export type CrmPublicEnquiryRequest = z.infer<typeof crmPublicEnquiryRequestSchema>;
+
+export const crmPublicEnquiryResponseSchema = z
+  .object({
+    status: z.enum(["recorded", "candidate"]),
+    replayed: z.boolean(),
+    reviewQueued: z.boolean(),
+  })
+  .strict();
+export type CrmPublicEnquiryResponse = z.infer<typeof crmPublicEnquiryResponseSchema>;
+
+export const crmNoteCreateRequestSchema = z
+  .object({
+    body: z.string().trim().min(1).max(5000),
+    visibility: z.enum(["team", "private"]),
+  })
+  .strict();
+export type CrmNoteCreateRequest = z.infer<typeof crmNoteCreateRequestSchema>;
+
+export const crmNoteResponseSchema = z.object({ note: crmNoteSchema }).strict();
+export type CrmNoteResponse = z.infer<typeof crmNoteResponseSchema>;
+
+export const crmReviewResolveRequestSchema = z
+  .object({ status: z.enum(["resolved", "dismissed"]) })
+  .strict();
+export const crmReviewResponseSchema = z.object({ review: crmReviewSchema }).strict();
+export const crmReviewListResponseSchema = z.object({ reviews: z.array(crmReviewSchema) }).strict();
+
+export const crmMergeRequestSchema = z
+  .object({
+    sourceId: z.string().min(1),
+    sourceVersion: z.number().int().positive(),
+    choices: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type CrmMergeRequest = z.infer<typeof crmMergeRequestSchema>;
+
+export const crmMergeResponseSchema = z
+  .object({
+    mergeId: z.string().min(1),
+    canonicalId: z.string().min(1),
+    sourceId: z.string().min(1),
+    canonical: crmContactSchema,
+    source: crmContactSchema,
+    moved: z
+      .object({
+        channels: z.number().int().nonnegative(),
+        activities: z.number().int().nonnegative(),
+        leads: z.number().int().nonnegative(),
+        notes: z.number().int().nonnegative(),
+      })
+      .strict(),
+    consentAdjusted: z.number().int().nonnegative(),
+    mapping: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type CrmMergeResponse = z.infer<typeof crmMergeResponseSchema>;
+
+export const crmMergeReverseResponseSchema = z
+  .object({
+    mergeId: z.string().min(1),
+    canonical: crmContactSchema,
+    source: crmContactSchema,
+    restored: z
+      .object({
+        channels: z.number().int().nonnegative(),
+        activities: z.number().int().nonnegative(),
+        leads: z.number().int().nonnegative(),
+        notes: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const crmPipelineResponseSchema = z
+  .object({
+    stages: z.array(
+      z
+        .object({
+          stage: crmStageSchema,
+          leads: z.array(crmLeadSchema),
+        })
+        .strict(),
+    ),
+  })
+  .strict();

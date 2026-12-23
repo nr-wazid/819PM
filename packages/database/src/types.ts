@@ -221,6 +221,97 @@ export interface ModuleFailureRecord {
   readonly detail: Record<string, unknown>;
 }
 
+export type CrmContactState = "active" | "candidate" | "merged";
+
+export interface CrmContactRecord {
+  readonly id: string;
+  readonly display: string;
+  readonly ownerUserId: string | null;
+  readonly state: CrmContactState;
+  readonly mergedIntoId: string | null;
+  readonly fields: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CrmChannelRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly kind: "email" | "phone" | "subject";
+  readonly normalized: string;
+  readonly verifiedAt: number | null;
+  readonly createdAt: number;
+}
+
+export interface CrmStageRecord {
+  readonly id: string;
+  readonly pipeline: string;
+  readonly label: string;
+  readonly position: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CrmLeadRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly stageId: string;
+  readonly source: string;
+  readonly score: number;
+  readonly assignedUserId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CrmActivityRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly sourceKey: string;
+  readonly kind: string;
+  readonly at: number;
+  readonly summary: Record<string, unknown>;
+  readonly createdAt: number;
+}
+
+export interface CrmNoteRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly authorUserId: string;
+  readonly visibility: "team" | "private";
+  readonly body: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CrmReviewRecord {
+  readonly id: string;
+  readonly kind: "duplicate_candidate" | "ambiguous_channel";
+  readonly status: "open" | "resolved" | "dismissed";
+  readonly candidateContactIds: readonly string[];
+  readonly newContactId: string | null;
+  readonly sourceKey: string | null;
+  readonly detail: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly resolvedAt: number | null;
+  readonly revision: number;
+}
+
+export interface CrmMergeRecord {
+  readonly id: string;
+  readonly canonicalContactId: string;
+  readonly sourceContactId: string;
+  readonly choices: Record<string, unknown>;
+  readonly mapping: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly reversedAt: number | null;
+  readonly revision: number;
+}
+
 export type ConnectionState = "configured" | "connected" | "error" | "disconnected";
 export interface ConnectionRecord {
   readonly id: string;
@@ -2489,6 +2580,105 @@ export interface UnitOfWorkContext {
     }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly crm: {
+    createContact(input: {
+      display: string;
+      ownerUserId: string | null;
+      state: CrmContactState;
+      fields: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmContactRecord>;
+    getContact(id: string): Promise<CrmContactRecord | null>;
+    getContactForUpdate(id: string): Promise<CrmContactRecord | null>;
+    updateContact(input: {
+      id: string;
+      display?: string;
+      ownerUserId?: string | null;
+      state?: CrmContactState;
+      mergedIntoId?: string | null;
+      fields?: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmContactRecord | null>;
+    listContacts(): Promise<readonly CrmContactRecord[]>;
+    searchContacts(query: string): Promise<readonly CrmContactRecord[]>;
+    addChannel(input: {
+      contactId: string;
+      kind: "email" | "phone" | "subject";
+      normalized: string;
+      verifiedAt: number | null;
+      at: number;
+    }): Promise<CrmChannelRecord>;
+    listChannels(contactId: string): Promise<readonly CrmChannelRecord[]>;
+    findChannelMatches(
+      kind: "email" | "phone" | "subject",
+      normalized: string,
+    ): Promise<
+      readonly { readonly contact: CrmContactRecord; readonly channel: CrmChannelRecord }[]
+    >;
+    listStages(): Promise<readonly CrmStageRecord[]>;
+    getStage(id: string): Promise<CrmStageRecord | null>;
+    getDefaultStage(): Promise<CrmStageRecord | null>;
+    createLead(input: {
+      contactId: string;
+      stageId: string;
+      source: string;
+      score: number;
+      assignedUserId: string | null;
+      at: number;
+    }): Promise<CrmLeadRecord>;
+    listLeads(): Promise<readonly CrmLeadRecord[]>;
+    listLeadsForContact(contactId: string): Promise<readonly CrmLeadRecord[]>;
+    createActivityIfAbsent(input: {
+      contactId: string;
+      sourceKey: string;
+      kind: string;
+      at: number;
+      summary: Record<string, unknown>;
+      createdAt: number;
+    }): Promise<{ readonly activity: CrmActivityRecord; readonly created: boolean }>;
+    getActivityBySourceKey(sourceKey: string): Promise<CrmActivityRecord | null>;
+    listActivitiesForContact(contactId: string): Promise<readonly CrmActivityRecord[]>;
+    createNote(input: {
+      contactId: string;
+      authorUserId: string;
+      visibility: "team" | "private";
+      body: string;
+      at: number;
+    }): Promise<CrmNoteRecord>;
+    listNotesForContact(contactId: string): Promise<readonly CrmNoteRecord[]>;
+    createReview(input: {
+      kind: "duplicate_candidate" | "ambiguous_channel";
+      candidateContactIds: readonly string[];
+      newContactId: string | null;
+      sourceKey: string | null;
+      detail: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmReviewRecord>;
+    listReviews(status?: "open" | "resolved" | "dismissed"): Promise<readonly CrmReviewRecord[]>;
+    getReview(id: string): Promise<CrmReviewRecord | null>;
+    resolveReview(input: {
+      id: string;
+      status: "resolved" | "dismissed";
+      at: number;
+    }): Promise<CrmReviewRecord | null>;
+    createMerge(input: {
+      canonicalContactId: string;
+      sourceContactId: string;
+      choices: Record<string, unknown>;
+      mapping: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmMergeRecord>;
+    getMerge(id: string): Promise<CrmMergeRecord | null>;
+    markMergeReversed(id: string, at: number): Promise<CrmMergeRecord | null>;
+    reassignChannels(fromContactId: string, toContactId: string): Promise<string[]>;
+    reassignActivities(fromContactId: string, toContactId: string): Promise<string[]>;
+    reassignLeads(fromContactId: string, toContactId: string): Promise<string[]>;
+    reassignNotes(fromContactId: string, toContactId: string): Promise<string[]>;
+    moveChannelsByIds(ids: readonly string[], toContactId: string): Promise<number>;
+    moveActivitiesByIds(ids: readonly string[], toContactId: string): Promise<number>;
+    moveLeadsByIds(ids: readonly string[], toContactId: string): Promise<number>;
+    moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number>;
   };
   readonly developer: {
     listClients(): Promise<readonly DeveloperClientRecord[]>;

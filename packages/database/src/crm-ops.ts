@@ -1,0 +1,599 @@
+import { newId } from "@sbp/core";
+import { type SQL, sql } from "drizzle-orm";
+import type {
+  CrmActivityRecord,
+  CrmChannelRecord,
+  CrmContactRecord,
+  CrmContactState,
+  CrmLeadRecord,
+  CrmMergeRecord,
+  CrmNoteRecord,
+  CrmReviewRecord,
+  CrmStageRecord,
+  DatabaseDialect,
+} from "./types";
+
+export interface CrmSession {
+  all<T extends Record<string, unknown>>(query: SQL): Promise<T[]>;
+  run(query: SQL): Promise<void>;
+}
+
+function toNumber(value: unknown, field: string): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && value.length > 0 && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  throw new Error(`Expected numeric database value for ${field}`);
+}
+function nullableNumber(value: unknown, field: string): number | null {
+  return value === null || value === undefined ? null : toNumber(value, field);
+}
+function nullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+function toJson<T>(value: unknown): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+}
+function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+  const serialized = JSON.stringify(value);
+  return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+}
+function mapContact(row: Record<string, unknown>): CrmContactRecord {
+  return {
+    id: String(row.id),
+    display: String(row.display),
+    ownerUserId: nullableString(row.owner_user_id),
+    state: String(row.state) as CrmContactState,
+    mergedIntoId: nullableString(row.merged_into_id),
+    fields: toJson<Record<string, unknown>>(row.fields),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapChannel(row: Record<string, unknown>): CrmChannelRecord {
+  return {
+    id: String(row.id),
+    contactId: String(row.contact_id),
+    kind: String(row.kind) as CrmChannelRecord["kind"],
+    normalized: String(row.normalized),
+    verifiedAt: nullableNumber(row.verified_at, "verified_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function mapStage(row: Record<string, unknown>): CrmStageRecord {
+  return {
+    id: String(row.id),
+    pipeline: String(row.pipeline),
+    label: String(row.label),
+    position: toNumber(row.position, "position"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapLead(row: Record<string, unknown>): CrmLeadRecord {
+  return {
+    id: String(row.id),
+    contactId: String(row.contact_id),
+    stageId: String(row.stage_id),
+    source: String(row.source),
+    score: toNumber(row.score, "score"),
+    assignedUserId: nullableString(row.assigned_user_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapActivity(row: Record<string, unknown>): CrmActivityRecord {
+  return {
+    id: String(row.id),
+    contactId: String(row.contact_id),
+    sourceKey: String(row.source_key),
+    kind: String(row.kind),
+    at: toNumber(row.at, "at"),
+    summary: toJson<Record<string, unknown>>(row.summary),
+    createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function mapNote(row: Record<string, unknown>): CrmNoteRecord {
+  return {
+    id: String(row.id),
+    contactId: String(row.contact_id),
+    authorUserId: String(row.author_user_id),
+    visibility: String(row.visibility) as CrmNoteRecord["visibility"],
+    body: String(row.body),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapReview(row: Record<string, unknown>): CrmReviewRecord {
+  const ids = toJson<unknown>(row.candidate_contact_ids);
+  return {
+    id: String(row.id),
+    kind: String(row.kind) as CrmReviewRecord["kind"],
+    status: String(row.status) as CrmReviewRecord["status"],
+    candidateContactIds: Array.isArray(ids)
+      ? ids.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    newContactId: nullableString(row.new_contact_id),
+    sourceKey: nullableString(row.source_key),
+    detail: toJson<Record<string, unknown>>(row.detail),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    resolvedAt: nullableNumber(row.resolved_at, "resolved_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapMerge(row: Record<string, unknown>): CrmMergeRecord {
+  return {
+    id: String(row.id),
+    canonicalContactId: String(row.canonical_contact_id),
+    sourceContactId: String(row.source_contact_id),
+    choices: toJson<Record<string, unknown>>(row.choices),
+    mapping: toJson<Record<string, unknown>>(row.mapping),
+    createdAt: toNumber(row.created_at, "created_at"),
+    reversedAt: nullableNumber(row.reversed_at, "reversed_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+
+const CONTACT_COLUMNS = sql`id, display, owner_user_id, state, merged_into_id, fields, created_at, updated_at, revision`;
+const CHANNEL_COLUMNS = sql`id, contact_id, kind, normalized, verified_at, created_at`;
+const STAGE_COLUMNS = sql`id, pipeline, label, position, created_at, updated_at, revision`;
+const LEAD_COLUMNS = sql`id, contact_id, stage_id, source, score, assigned_user_id, created_at, updated_at, revision`;
+const ACTIVITY_COLUMNS = sql`id, contact_id, source_key, kind, at, summary, created_at`;
+const NOTE_COLUMNS = sql`id, contact_id, author_user_id, visibility, body, created_at, updated_at, revision`;
+const REVIEW_COLUMNS = sql`id, kind, status, candidate_contact_ids, new_contact_id, source_key, detail, created_at, updated_at, resolved_at, revision`;
+const MERGE_COLUMNS = sql`id, canonical_contact_id, source_contact_id, choices, mapping, created_at, reversed_at, revision`;
+
+export function createCrmOperations(dialect: DatabaseDialect, session: CrmSession) {
+  const getContact = async (id: string): Promise<CrmContactRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${CONTACT_COLUMNS} FROM crm_contact WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapContact(rows[0]) : null;
+  };
+  const getReviewRow = async (id: string): Promise<CrmReviewRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${REVIEW_COLUMNS} FROM crm_review WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapReview(rows[0]) : null;
+  };
+  const getMergeRow = async (id: string): Promise<CrmMergeRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${MERGE_COLUMNS} FROM crm_merge WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapMerge(rows[0]) : null;
+  };
+  const getActivityBySourceKey = async (sourceKey: string): Promise<CrmActivityRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${ACTIVITY_COLUMNS} FROM crm_activity WHERE source_key = ${sourceKey} LIMIT 1
+    `);
+    return rows[0] ? mapActivity(rows[0]) : null;
+  };
+  const reassign = async (
+    table: "crm_channel" | "crm_activity" | "crm_lead" | "crm_note",
+    fromContactId: string,
+    toContactId: string,
+  ): Promise<string[]> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT id FROM ${sql.raw(table)} WHERE contact_id = ${fromContactId} ORDER BY id ASC
+    `);
+    const ids = rows.map((row) => String(row.id));
+    if (ids.length > 0) {
+      await session.run(sql`
+        UPDATE ${sql.raw(table)} SET contact_id = ${toContactId}
+        WHERE contact_id = ${fromContactId}
+      `);
+    }
+    return ids;
+  };
+  const moveByIds = async (
+    table: "crm_channel" | "crm_activity" | "crm_lead" | "crm_note",
+    ids: readonly string[],
+    toContactId: string,
+  ): Promise<number> => {
+    let moved = 0;
+    for (const id of ids) {
+      await session.run(sql`
+        UPDATE ${sql.raw(table)} SET contact_id = ${toContactId} WHERE id = ${id}
+      `);
+      moved += 1;
+    }
+    return moved;
+  };
+
+  return {
+    async createContact(input: {
+      display: string;
+      ownerUserId: string | null;
+      state: CrmContactState;
+      fields: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmContactRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_contact (
+          id, display, owner_user_id, state, merged_into_id, fields,
+          created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.display}, ${input.ownerUserId}, ${input.state}, NULL,
+          ${jsonValue(dialect, input.fields)}, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const created = await getContact(id);
+      if (!created) throw new Error("CRM contact create failed");
+      return created;
+    },
+    getContact,
+    async getContactForUpdate(id: string): Promise<CrmContactRecord | null> {
+      const lock = dialect === "postgres" ? sql` FOR UPDATE` : sql``;
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CONTACT_COLUMNS} FROM crm_contact WHERE id = ${id} LIMIT 1${lock}
+      `);
+      return rows[0] ? mapContact(rows[0]) : null;
+    },
+    async updateContact(input: {
+      id: string;
+      display?: string;
+      ownerUserId?: string | null;
+      state?: CrmContactState;
+      mergedIntoId?: string | null;
+      fields?: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmContactRecord | null> {
+      const existing = await getContact(input.id);
+      if (!existing) return null;
+      const display = input.display ?? existing.display;
+      const ownerUserId =
+        input.ownerUserId !== undefined ? input.ownerUserId : existing.ownerUserId;
+      const state = input.state ?? existing.state;
+      const mergedIntoId =
+        input.mergedIntoId !== undefined ? input.mergedIntoId : existing.mergedIntoId;
+      const fields = input.fields ?? existing.fields;
+      await session.run(sql`
+        UPDATE crm_contact
+        SET display = ${display}, owner_user_id = ${ownerUserId}, state = ${state},
+            merged_into_id = ${mergedIntoId}, fields = ${jsonValue(dialect, fields)},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getContact(input.id);
+    },
+    async listContacts(): Promise<readonly CrmContactRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CONTACT_COLUMNS} FROM crm_contact ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapContact);
+    },
+    async searchContacts(query: string): Promise<readonly CrmContactRecord[]> {
+      const pattern = `%${query.toLowerCase()}%`;
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT DISTINCT
+          c.id, c.display, c.owner_user_id, c.state, c.merged_into_id, c.fields,
+          c.created_at, c.updated_at, c.revision
+        FROM crm_contact c
+        LEFT JOIN crm_channel ch ON ch.contact_id = c.id
+        WHERE c.state <> 'merged'
+          AND (
+            LOWER(c.display) LIKE ${pattern}
+            OR LOWER(ch.normalized) LIKE ${pattern}
+          )
+        ORDER BY c.created_at ASC, c.id ASC
+        LIMIT 100
+      `);
+      return rows.map(mapContact);
+    },
+    async addChannel(input: {
+      contactId: string;
+      kind: "email" | "phone" | "subject";
+      normalized: string;
+      verifiedAt: number | null;
+      at: number;
+    }): Promise<CrmChannelRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_channel (id, contact_id, kind, normalized, verified_at, created_at)
+        VALUES (${id}, ${input.contactId}, ${input.kind}, ${input.normalized}, ${input.verifiedAt}, ${input.at})
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CHANNEL_COLUMNS} FROM crm_channel WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("CRM channel create failed");
+      return mapChannel(rows[0]);
+    },
+    async listChannels(contactId: string): Promise<readonly CrmChannelRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CHANNEL_COLUMNS} FROM crm_channel
+        WHERE contact_id = ${contactId}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapChannel);
+    },
+    async findChannelMatches(
+      kind: "email" | "phone" | "subject",
+      normalized: string,
+    ): Promise<
+      readonly { readonly contact: CrmContactRecord; readonly channel: CrmChannelRecord }[]
+    > {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT
+          c.id AS contact_id, c.display, c.owner_user_id, c.state, c.merged_into_id,
+          c.fields AS contact_fields, c.created_at AS contact_created_at,
+          c.updated_at AS contact_updated_at, c.revision AS contact_revision,
+          ch.id AS channel_id, ch.contact_id AS channel_contact_id, ch.kind,
+          ch.normalized, ch.verified_at, ch.created_at AS channel_created_at
+        FROM crm_channel ch
+        JOIN crm_contact c ON c.id = ch.contact_id
+        WHERE ch.kind = ${kind} AND ch.normalized = ${normalized}
+        ORDER BY c.created_at ASC, c.id ASC, ch.created_at ASC
+      `);
+      return rows.map((row) => ({
+        contact: mapContact({
+          id: row.contact_id,
+          display: row.display,
+          owner_user_id: row.owner_user_id,
+          state: row.state,
+          merged_into_id: row.merged_into_id,
+          fields: row.contact_fields,
+          created_at: row.contact_created_at,
+          updated_at: row.contact_updated_at,
+          revision: row.contact_revision,
+        }),
+        channel: mapChannel({
+          id: row.channel_id,
+          contact_id: row.channel_contact_id,
+          kind: row.kind,
+          normalized: row.normalized,
+          verified_at: row.verified_at,
+          created_at: row.channel_created_at,
+        }),
+      }));
+    },
+    async listStages(): Promise<readonly CrmStageRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${STAGE_COLUMNS} FROM crm_stage ORDER BY pipeline ASC, position ASC
+      `);
+      return rows.map(mapStage);
+    },
+    async getStage(id: string): Promise<CrmStageRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${STAGE_COLUMNS} FROM crm_stage WHERE id = ${id} LIMIT 1
+      `);
+      return rows[0] ? mapStage(rows[0]) : null;
+    },
+    async getDefaultStage(): Promise<CrmStageRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${STAGE_COLUMNS} FROM crm_stage
+        WHERE pipeline = 'default'
+        ORDER BY position ASC
+        LIMIT 1
+      `);
+      return rows[0] ? mapStage(rows[0]) : null;
+    },
+    async createLead(input: {
+      contactId: string;
+      stageId: string;
+      source: string;
+      score: number;
+      assignedUserId: string | null;
+      at: number;
+    }): Promise<CrmLeadRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_lead (
+          id, contact_id, stage_id, source, score, assigned_user_id,
+          created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.contactId}, ${input.stageId}, ${input.source}, ${input.score},
+          ${input.assignedUserId}, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${LEAD_COLUMNS} FROM crm_lead WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("CRM lead create failed");
+      return mapLead(rows[0]);
+    },
+    async listLeads(): Promise<readonly CrmLeadRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${LEAD_COLUMNS} FROM crm_lead ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapLead);
+    },
+    async listLeadsForContact(contactId: string): Promise<readonly CrmLeadRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${LEAD_COLUMNS} FROM crm_lead
+        WHERE contact_id = ${contactId}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapLead);
+    },
+    async createActivityIfAbsent(input: {
+      contactId: string;
+      sourceKey: string;
+      kind: string;
+      at: number;
+      summary: Record<string, unknown>;
+      createdAt: number;
+    }): Promise<{ readonly activity: CrmActivityRecord; readonly created: boolean }> {
+      const id = newId();
+      if (dialect === "postgres") {
+        await session.run(sql`
+          INSERT INTO crm_activity (
+            id, contact_id, source_key, kind, at, summary, created_at
+          ) VALUES (
+            ${id}, ${input.contactId}, ${input.sourceKey}, ${input.kind}, ${input.at},
+            ${jsonValue(dialect, input.summary)}, ${input.createdAt}
+          ) ON CONFLICT (source_key) DO NOTHING
+        `);
+      } else {
+        await session.run(sql`
+          INSERT OR IGNORE INTO crm_activity (
+            id, contact_id, source_key, kind, at, summary, created_at
+          ) VALUES (
+            ${id}, ${input.contactId}, ${input.sourceKey}, ${input.kind}, ${input.at},
+            ${jsonValue(dialect, input.summary)}, ${input.createdAt}
+          )
+        `);
+      }
+      const activity = await getActivityBySourceKey(input.sourceKey);
+      if (!activity) throw new Error("CRM activity insert failed");
+      return { activity, created: activity.id === id };
+    },
+    getActivityBySourceKey,
+    async listActivitiesForContact(contactId: string): Promise<readonly CrmActivityRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ACTIVITY_COLUMNS} FROM crm_activity
+        WHERE contact_id = ${contactId}
+        ORDER BY at ASC, created_at ASC, id ASC
+      `);
+      return rows.map(mapActivity);
+    },
+    async createNote(input: {
+      contactId: string;
+      authorUserId: string;
+      visibility: "team" | "private";
+      body: string;
+      at: number;
+    }): Promise<CrmNoteRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_note (
+          id, contact_id, author_user_id, visibility, body, created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.contactId}, ${input.authorUserId}, ${input.visibility},
+          ${input.body}, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${NOTE_COLUMNS} FROM crm_note WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("CRM note create failed");
+      return mapNote(rows[0]);
+    },
+    async listNotesForContact(contactId: string): Promise<readonly CrmNoteRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${NOTE_COLUMNS} FROM crm_note
+        WHERE contact_id = ${contactId}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapNote);
+    },
+    async createReview(input: {
+      kind: "duplicate_candidate" | "ambiguous_channel";
+      candidateContactIds: readonly string[];
+      newContactId: string | null;
+      sourceKey: string | null;
+      detail: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmReviewRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_review (
+          id, kind, status, candidate_contact_ids, new_contact_id, source_key,
+          detail, created_at, updated_at, resolved_at, revision
+        ) VALUES (
+          ${id}, ${input.kind}, 'open',
+          ${jsonValue(dialect, input.candidateContactIds)}, ${input.newContactId},
+          ${input.sourceKey}, ${jsonValue(dialect, input.detail)}, ${input.at},
+          ${input.at}, NULL, 1
+        )
+      `);
+      const review = await getReviewRow(id);
+      if (!review) throw new Error("CRM review create failed");
+      return review;
+    },
+    async listReviews(
+      status?: "open" | "resolved" | "dismissed",
+    ): Promise<readonly CrmReviewRecord[]> {
+      const rows = status
+        ? await session.all<Record<string, unknown>>(sql`
+            SELECT ${REVIEW_COLUMNS} FROM crm_review
+            WHERE status = ${status}
+            ORDER BY created_at ASC, id ASC
+          `)
+        : await session.all<Record<string, unknown>>(sql`
+            SELECT ${REVIEW_COLUMNS} FROM crm_review
+            ORDER BY created_at ASC, id ASC
+          `);
+      return rows.map(mapReview);
+    },
+    async getReview(id: string): Promise<CrmReviewRecord | null> {
+      return getReviewRow(id);
+    },
+    async resolveReview(input: {
+      id: string;
+      status: "resolved" | "dismissed";
+      at: number;
+    }): Promise<CrmReviewRecord | null> {
+      await session.run(sql`
+        UPDATE crm_review
+        SET status = ${input.status}, resolved_at = ${input.at}, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE id = ${input.id} AND status = 'open'
+      `);
+      return getReviewRow(input.id);
+    },
+    async createMerge(input: {
+      canonicalContactId: string;
+      sourceContactId: string;
+      choices: Record<string, unknown>;
+      mapping: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmMergeRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_merge (
+          id, canonical_contact_id, source_contact_id, choices, mapping,
+          created_at, reversed_at, revision
+        ) VALUES (
+          ${id}, ${input.canonicalContactId}, ${input.sourceContactId},
+          ${jsonValue(dialect, input.choices)}, ${jsonValue(dialect, input.mapping)},
+          ${input.at}, NULL, 1
+        )
+      `);
+      const merge = await getMergeRow(id);
+      if (!merge) throw new Error("CRM merge create failed");
+      return merge;
+    },
+    async getMerge(id: string): Promise<CrmMergeRecord | null> {
+      return getMergeRow(id);
+    },
+    async markMergeReversed(id: string, at: number): Promise<CrmMergeRecord | null> {
+      await session.run(sql`
+        UPDATE crm_merge
+        SET reversed_at = ${at}, revision = revision + 1
+        WHERE id = ${id} AND reversed_at IS NULL
+      `);
+      return getMergeRow(id);
+    },
+    async reassignChannels(fromContactId: string, toContactId: string): Promise<string[]> {
+      return reassign("crm_channel", fromContactId, toContactId);
+    },
+    async reassignActivities(fromContactId: string, toContactId: string): Promise<string[]> {
+      return reassign("crm_activity", fromContactId, toContactId);
+    },
+    async reassignLeads(fromContactId: string, toContactId: string): Promise<string[]> {
+      return reassign("crm_lead", fromContactId, toContactId);
+    },
+    async reassignNotes(fromContactId: string, toContactId: string): Promise<string[]> {
+      return reassign("crm_note", fromContactId, toContactId);
+    },
+    async moveChannelsByIds(ids: readonly string[], toContactId: string): Promise<number> {
+      return moveByIds("crm_channel", ids, toContactId);
+    },
+    async moveActivitiesByIds(ids: readonly string[], toContactId: string): Promise<number> {
+      return moveByIds("crm_activity", ids, toContactId);
+    },
+    async moveLeadsByIds(ids: readonly string[], toContactId: string): Promise<number> {
+      return moveByIds("crm_lead", ids, toContactId);
+    },
+    async moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number> {
+      return moveByIds("crm_note", ids, toContactId);
+    },
+  };
+}

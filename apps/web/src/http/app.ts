@@ -32,6 +32,7 @@ import {
   businessProfileResponseSchema,
   businessSchema,
   businessUpdateRequestSchema,
+  type CrmIntakeRequest,
   catalogCategoryCreateRequestSchema,
   catalogCategoryListResponseSchema,
   catalogCategoryResponseSchema,
@@ -76,6 +77,21 @@ import {
   connectionListResponseSchema,
   connectionSummarySchema,
   connectionTestResponseSchema,
+  crmContactDetailResponseSchema,
+  crmContactListResponseSchema,
+  crmIntakeRequestSchema,
+  crmIntakeResponseSchema,
+  crmMergeRequestSchema,
+  crmMergeResponseSchema,
+  crmMergeReverseResponseSchema,
+  crmNoteCreateRequestSchema,
+  crmNoteResponseSchema,
+  crmPipelineResponseSchema,
+  crmPublicEnquiryRequestSchema,
+  crmPublicEnquiryResponseSchema,
+  crmReviewListResponseSchema,
+  crmReviewResolveRequestSchema,
+  crmReviewResponseSchema,
   departmentCreateRequestSchema,
   departmentResponseSchema,
   departmentSchema,
@@ -402,6 +418,12 @@ import {
   publishCmsSiteManifest,
   removeCmsPageFromManifest,
 } from "../cms-publication";
+import {
+  mergeCrmContacts,
+  processCrmIntake,
+  resolveCanonicalContact,
+  reverseCrmMerge,
+} from "../crm";
 import {
   DEVELOPER_INTENTS,
   developerClientScopesAreUnique,
@@ -22438,6 +22460,883 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 404);
       }
       return c.json(result.response, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/contacts/intake", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmIntakeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check contact display, channels and enquiry source.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await processCrmIntake(tx, {
+          request: parsed.data,
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+        });
+        if (!outcome.ok) return { kind: "invalid" as const, message: outcome.message };
+        return { kind: "ok" as const, outcome };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const outcome = result.outcome;
+      const response = crmIntakeResponseSchema.parse({
+        resolution: outcome.resolution,
+        replayed: outcome.replayed,
+        contact: outcome.contact,
+        channels: outcome.channels,
+        activity: outcome.activity,
+        leads: outcome.leads,
+        reviewId: outcome.reviewId,
+        candidateCount: outcome.candidateCount,
+      });
+      c.header(TRACE_HEADER, traceId);
+      const status = outcome.replayed || outcome.resolution === "verified" ? 200 : 201;
+      return c.json(response, status);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/public/enquiries", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmPublicEnquiryRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check contact name, email or phone and enquiry source.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const request: CrmIntakeRequest = {
+        ...(parsed.data.display !== undefined ? { display: parsed.data.display } : {}),
+        ...(parsed.data.channels !== undefined
+          ? {
+              channels: parsed.data.channels.map((channel) => ({
+                kind: channel.kind,
+                value: channel.value,
+                verified: false,
+              })),
+            }
+          : {}),
+        source: parsed.data.source ?? "public_enquiry",
+        activity: {
+          sourceKey: parsed.data.activity.sourceKey,
+          at,
+          ...(parsed.data.activity.kind !== undefined ? { kind: parsed.data.activity.kind } : {}),
+          ...(parsed.data.activity.summary !== undefined
+            ? { summary: parsed.data.activity.summary }
+            : {}),
+        },
+      };
+      const outcome = await runtime.database.transaction(async (tx) => {
+        const result = await processCrmIntake(tx, {
+          request,
+          at,
+          traceId,
+          actorKey: "public:web",
+        });
+        if (!result.ok) return { kind: "invalid" as const };
+        return { kind: "ok" as const, outcome: result };
+      });
+      if (outcome.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Check contact name, email or phone and enquiry source.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const result = outcome.outcome;
+      const response = crmPublicEnquiryResponseSchema.parse({
+        status: result.resolution === "candidate" ? "candidate" : "recorded",
+        replayed: result.replayed,
+        reviewQueued: result.reviewId !== null && !result.replayed,
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(response, result.replayed ? 200 : 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/contacts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const query = c.req.query("q")?.trim();
+    if (query !== undefined && query.length > 100) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Search text must be at most 100 characters.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const contacts = query
+          ? await tx.crm.searchContacts(query)
+          : (await tx.crm.listContacts()).filter((contact) => contact.state !== "merged");
+        const items = [];
+        for (const contact of contacts) {
+          items.push({ contact, channels: await tx.crm.listChannels(contact.id) });
+        }
+        return items;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(crmContactListResponseSchema.parse({ contacts: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/contacts/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const contact = await resolveCanonicalContact(tx, c.req.param("id"));
+        if (!contact) return { kind: "missing" as const };
+        const channels = await tx.crm.listChannels(contact.id);
+        const leads = await tx.crm.listLeadsForContact(contact.id);
+        const activities = await tx.crm.listActivitiesForContact(contact.id);
+        const allNotes = await tx.crm.listNotesForContact(contact.id);
+        const notes = allNotes.filter(
+          (note) => note.visibility === "team" || note.authorUserId === session.user.id,
+        );
+        return {
+          kind: "ok" as const,
+          response: crmContactDetailResponseSchema.parse({
+            contact,
+            channels,
+            leads,
+            activities,
+            notes,
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CRM_CONTACT_NOT_FOUND",
+          "That contact does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(result.response, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/contacts/:id/notes", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmNoteCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check note visibility and text.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const contact = await resolveCanonicalContact(tx, c.req.param("id"));
+        if (!contact) return { kind: "missing" as const };
+        const note = await tx.crm.createNote({
+          contactId: contact.id,
+          authorUserId: session.user.id,
+          visibility: parsed.data.visibility,
+          body: parsed.data.body,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.note_created",
+          targetKey: `crm_contact:${contact.id}`,
+          outcome: "success",
+          change: {
+            noteId: note.id,
+            contactId: contact.id,
+            visibility: note.visibility,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, note };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_CONTACT_NOT_FOUND",
+          "That contact does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmNoteResponseSchema.parse({ note: result.note }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/contacts/:id/merge", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmMergeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check source contact, source version and merge choices.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { status: "forbidden" as const };
+        const outcome = await mergeCrmContacts(tx, {
+          canonicalId: c.req.param("id"),
+          sourceId: parsed.data.sourceId,
+          sourceVersion: parsed.data.sourceVersion,
+          choices: parsed.data.choices,
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+        });
+        if (outcome.status !== "ok") return outcome;
+        return {
+          status: "ok" as const,
+          response: crmMergeResponseSchema.parse({
+            mergeId: outcome.mergeId,
+            canonicalId: outcome.canonical.id,
+            sourceId: outcome.source.id,
+            canonical: outcome.canonical,
+            source: outcome.source,
+            moved: outcome.moved,
+            consentAdjusted: outcome.consentAdjusted,
+            mapping: outcome.mapping,
+          }),
+        };
+      });
+      if (result.status === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.status === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_CONTACT_NOT_FOUND",
+          "One of those contacts does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.status === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_MERGE_CONFLICT",
+          result.message,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/contacts/merges/:mergeId/reverse", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { status: "forbidden" as const };
+        const outcome = await reverseCrmMerge(tx, {
+          mergeId: c.req.param("mergeId"),
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+        });
+        if (outcome.status !== "ok") return outcome;
+        return {
+          status: "ok" as const,
+          response: crmMergeReverseResponseSchema.parse({
+            mergeId: outcome.mergeId,
+            canonical: outcome.canonical,
+            source: outcome.source,
+            restored: outcome.restored,
+          }),
+        };
+      });
+      if (result.status === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.status === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_MERGE_NOT_FOUND",
+          "That merge does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.status === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_MERGE_CONFLICT",
+          result.message,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/crm/reviews", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const statusQuery = c.req.query("status");
+    if (
+      statusQuery !== undefined &&
+      statusQuery !== "open" &&
+      statusQuery !== "resolved" &&
+      statusQuery !== "dismissed"
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Review status must be open, resolved or dismissed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.crm.listReviews(statusQuery);
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(crmReviewListResponseSchema.parse({ reviews: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/crm/reviews/:id/resolve", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmReviewResolveRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check whether the review is resolved or dismissed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { status: "forbidden" as const };
+        const review = await tx.crm.getReview(c.req.param("id"));
+        if (!review) return { status: "missing" as const };
+        if (review.status !== "open") {
+          if (review.status === parsed.data.status) {
+            return { status: "ok" as const, review };
+          }
+          return { status: "conflict" as const };
+        }
+        const resolved = await tx.crm.resolveReview({
+          id: review.id,
+          status: parsed.data.status,
+          at,
+        });
+        if (!resolved) return { status: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.review_resolved",
+          targetKey: `crm_review:${review.id}`,
+          outcome: "success",
+          change: {
+            reviewId: review.id,
+            kind: review.kind,
+            status: resolved.status,
+            candidateCount: review.candidateContactIds.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { status: "ok" as const, review: resolved };
+      });
+      if (result.status === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.status === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_REVIEW_NOT_FOUND",
+          "That review does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.status === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_REVIEW_CONFLICT",
+          "That review was already closed with another outcome.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmReviewResponseSchema.parse({ review: result.review }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/crm/pipeline", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const stages = await tx.crm.listStages();
+        const leads = await tx.crm.listLeads();
+        return stages.map((stage) => ({
+          stage,
+          leads: leads.filter((lead) => lead.stageId === stage.id),
+        }));
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(crmPipelineResponseSchema.parse({ stages: result }), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

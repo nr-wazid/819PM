@@ -1347,6 +1347,192 @@ export const seoScan = sqliteTable(
   ],
 );
 
+export const crmContact = sqliteTable(
+  "crm_contact",
+  {
+    id: text("id").primaryKey(),
+    display: text("display").notNull(),
+    ownerUserId: text("owner_user_id"),
+    state: text("state").notNull().default("active"),
+    mergedIntoId: text("merged_into_id"),
+    fields: text("fields", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("crm_contact_state_idx").on(table.state),
+    index("crm_contact_merged_into_idx").on(table.mergedIntoId),
+    check("crm_contact_state_check", sql.raw("state in ('active', 'candidate', 'merged')")),
+    check("crm_contact_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmChannel = sqliteTable(
+  "crm_channel",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => crmContact.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    normalized: text("normalized").notNull(),
+    verifiedAt: integer("verified_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("crm_channel_lookup_idx").on(table.kind, table.normalized),
+    index("crm_channel_contact_idx").on(table.contactId),
+    check("crm_channel_kind_check", sql.raw("kind in ('email', 'phone', 'subject')")),
+  ],
+);
+
+export const crmStage = sqliteTable(
+  "crm_stage",
+  {
+    id: text("id").primaryKey(),
+    pipeline: text("pipeline").notNull(),
+    label: text("label").notNull(),
+    position: integer("position").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("crm_stage_pipeline_label_uq").on(table.pipeline, table.label),
+    uniqueIndex("crm_stage_pipeline_position_uq").on(table.pipeline, table.position),
+    check("crm_stage_position_check", sql.raw("position > 0")),
+    check("crm_stage_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmLead = sqliteTable(
+  "crm_lead",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => crmContact.id, { onDelete: "cascade" }),
+    stageId: text("stage_id")
+      .notNull()
+      .references(() => crmStage.id),
+    source: text("source").notNull(),
+    score: integer("score").notNull().default(0),
+    assignedUserId: text("assigned_user_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("crm_lead_contact_idx").on(table.contactId),
+    index("crm_lead_stage_idx").on(table.stageId),
+    check("crm_lead_score_check", sql.raw("score >= 0")),
+    check("crm_lead_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmActivity = sqliteTable(
+  "crm_activity",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => crmContact.id, { onDelete: "cascade" }),
+    sourceKey: text("source_key").notNull().unique(),
+    kind: text("kind").notNull(),
+    at: integer("at").notNull(),
+    summary: text("summary", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("crm_activity_contact_at_idx").on(table.contactId, table.at)],
+);
+
+export const crmNote = sqliteTable(
+  "crm_note",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => crmContact.id, { onDelete: "cascade" }),
+    authorUserId: text("author_user_id").notNull(),
+    visibility: text("visibility").notNull(),
+    body: text("body").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("crm_note_contact_idx").on(table.contactId),
+    check("crm_note_visibility_check", sql.raw("visibility in ('team', 'private')")),
+    check("crm_note_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmReview = sqliteTable(
+  "crm_review",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("open"),
+    candidateContactIds: text("candidate_contact_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    newContactId: text("new_contact_id"),
+    sourceKey: text("source_key"),
+    detail: text("detail", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    resolvedAt: integer("resolved_at"),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("crm_review_status_idx").on(table.status),
+    index("crm_review_new_contact_idx").on(table.newContactId),
+    check("crm_review_kind_check", sql.raw("kind in ('duplicate_candidate', 'ambiguous_channel')")),
+    check("crm_review_status_check", sql.raw("status in ('open', 'resolved', 'dismissed')")),
+    check("crm_review_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmMerge = sqliteTable(
+  "crm_merge",
+  {
+    id: text("id").primaryKey(),
+    canonicalContactId: text("canonical_contact_id")
+      .notNull()
+      .references(() => crmContact.id),
+    sourceContactId: text("source_contact_id")
+      .notNull()
+      .references(() => crmContact.id),
+    choices: text("choices", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    mapping: text("mapping", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at").notNull(),
+    reversedAt: integer("reversed_at"),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("crm_merge_canonical_idx").on(table.canonicalContactId),
+    index("crm_merge_source_idx").on(table.sourceContactId),
+    check("crm_merge_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const searchIndexState = sqliteTable(
   "search_index_state",
   {
@@ -2302,6 +2488,14 @@ export const sqliteSchema = {
   templateImportMap,
   templateImportResult,
   searchIndexState,
+  crmContact,
+  crmChannel,
+  crmStage,
+  crmLead,
+  crmActivity,
+  crmNote,
+  crmReview,
+  crmMerge,
   searchRow,
   searchMetric,
   seoMeta,

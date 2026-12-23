@@ -1,6 +1,6 @@
 # Service catalog, branch prices and packages (M14.A)
 
-`catalog.manage` is an owner bootstrap ability (owner role now has 24 explicit rules; delegable at `installation` scope). Migration `0030_catalog` (schema level 31) adds `catalog_category`, `catalog_service`, `catalog_offering`, `catalog_offering_history`, `catalog_package_line` and `catalog_extra`.
+`catalog.manage` is an owner bootstrap ability (owner role now has 25 explicit rules; delegable at `installation` scope). Migration `0030_catalog` (schema level 31) adds `catalog_category`, `catalog_service`, `catalog_offering`, `catalog_offering_history`, `catalog_package_line` and `catalog_extra`.
 
 ## Categories, services and pricing modes
 

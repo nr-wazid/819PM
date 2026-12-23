@@ -26,6 +26,7 @@ import { createBrandOperations } from "./brand-ops";
 import { createBusinessOperations } from "./business-ops";
 import { createCatalogOperations } from "./catalog-ops";
 import { createCmsOperations } from "./cms-ops";
+import { createCrmOperations } from "./crm-ops";
 import { createDeveloperOperations } from "./developer-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
@@ -1400,6 +1401,7 @@ export function createUnitOfWorkContext(
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),
+    crm: createCrmOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };
 }
