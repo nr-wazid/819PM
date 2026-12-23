@@ -222,6 +222,10 @@ export const apiErrorCodeSchema = z.enum([
   "TASK_STATE_CONFLICT",
   "TASK_ASSIGNEE_FORBIDDEN",
   "TASK_SOURCE_CONFLICT",
+  "RESOURCE_NOT_FOUND",
+  "RESOURCE_OFFERING_NOT_FOUND",
+  "RESOURCE_ROSTER_INVALID",
+  "RESOURCE_USER_CONFLICT",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -6756,6 +6760,250 @@ export const privacyRetentionRunResponseSchema = z
 export type PrivacyRetentionRunResponse = z.infer<typeof privacyRetentionRunResponseSchema>;
 
 // M45.B portable website/component bundles
+export const resourceKindSchema = z.enum(["staff", "room", "chair", "equipment"]);
+export type ResourceKind = z.infer<typeof resourceKindSchema>;
+
+export const staffProfileSchema = z
+  .object({
+    resourceId: z.string().min(1),
+    userId: z.string().min(1).nullable(),
+    publicBio: z.string().max(500).nullable(),
+    publicVisible: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type StaffProfile = z.infer<typeof staffProfileSchema>;
+
+export const resourceSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: resourceKindSchema,
+    name: z.string().min(1).max(160),
+    capacity: z.number().int().positive().max(1000),
+    locationId: z.string().min(1),
+    enabled: z.boolean(),
+    rosterZone: z.string().min(1).max(80).nullable(),
+    rosterVersion: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+    staff: staffProfileSchema.nullable(),
+  })
+  .strict();
+export type ResourceView = z.infer<typeof resourceSchema>;
+
+export const resourceListResponseSchema = z.object({ resources: z.array(resourceSchema) }).strict();
+export type ResourceListResponse = z.infer<typeof resourceListResponseSchema>;
+
+export const staffProfileInputSchema = z
+  .object({
+    userId: z.string().min(1).max(120).nullable().optional(),
+    publicBio: z.string().max(500).nullable().optional(),
+    publicVisible: z.boolean().optional(),
+  })
+  .strict();
+
+export const resourceCreateRequestSchema = z
+  .object({
+    kind: resourceKindSchema,
+    name: z.string().trim().min(1).max(160),
+    capacity: z.number().int().positive().max(1000).optional(),
+    locationId: z.string().min(1).max(120),
+    enabled: z.boolean().optional(),
+    staff: staffProfileInputSchema.optional(),
+  })
+  .strict();
+export type ResourceCreateRequest = z.infer<typeof resourceCreateRequestSchema>;
+
+export const resourceUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160).optional(),
+    capacity: z.number().int().positive().max(1000).optional(),
+    enabled: z.boolean().optional(),
+    staff: staffProfileInputSchema.optional(),
+  })
+  .strict();
+export type ResourceUpdateRequest = z.infer<typeof resourceUpdateRequestSchema>;
+
+export const resourceResponseSchema = z.object({ resource: resourceSchema }).strict();
+export type ResourceResponse = z.infer<typeof resourceResponseSchema>;
+
+export const resourceQualificationSchema = z
+  .object({
+    resourceId: z.string().min(1),
+    serviceId: z.string().min(1),
+    locationId: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const resourceQualificationCreateRequestSchema = z
+  .object({ serviceId: z.string().min(1).max(120) })
+  .strict();
+export const resourceQualificationResponseSchema = z
+  .object({ qualification: resourceQualificationSchema })
+  .strict();
+export const resourceQualificationDeleteResponseSchema = z
+  .object({ deleted: z.literal(true) })
+  .strict();
+export const resourceDetailResponseSchema = z
+  .object({
+    resource: resourceSchema,
+    qualifications: z.array(resourceQualificationSchema),
+  })
+  .strict();
+
+export const offeringRequirementSchema = z
+  .object({
+    kind: resourceKindSchema,
+    units: z.number().int().positive().max(1000),
+  })
+  .strict();
+export const offeringRequirementsResponseSchema = z
+  .object({ requirements: z.array(offeringRequirementSchema) })
+  .strict();
+export const offeringRequirementsReplaceRequestSchema = z
+  .object({
+    requirements: z.array(offeringRequirementSchema).max(20),
+  })
+  .strict();
+
+export const shiftBreakSchema = z
+  .object({
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  })
+  .strict();
+export const shiftRuleSchema = z
+  .object({
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    effectiveTo: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    breaks: z.array(shiftBreakSchema).max(10).optional(),
+  })
+  .strict();
+export type ShiftRuleInput = z.infer<typeof shiftRuleSchema>;
+
+export const resourceBlockInputSchema = z
+  .object({
+    sourceKey: z.string().trim().min(1).max(200),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+  })
+  .strict();
+export const resourceBlockSchema = z
+  .object({
+    id: z.string().min(1),
+    resourceId: z.string().min(1),
+    sourceKey: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const resourceRosterRequestSchema = z
+  .object({
+    zone: z.string().min(1).max(80),
+    rules: z.array(shiftRuleSchema).max(50),
+    blocks: z.array(resourceBlockInputSchema).max(200).optional(),
+  })
+  .strict();
+export type ResourceRosterRequest = z.infer<typeof resourceRosterRequestSchema>;
+
+export const rosterConflictSchema = z
+  .object({
+    sourceKey: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+  })
+  .strict();
+export const resourceRosterResponseSchema = z
+  .object({
+    version: z.number().int().positive(),
+    conflicts: z.array(rosterConflictSchema),
+  })
+  .strict();
+
+export const resourceIntervalSchema = z
+  .object({
+    date: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    startLocal: z.string().min(1),
+    endLocal: z.string().min(1),
+  })
+  .strict();
+export const resourceScheduleResponseSchema = z
+  .object({
+    resourceId: z.string().min(1),
+    zone: z.string().min(1),
+    from: z.string().min(1),
+    to: z.string().min(1),
+    hoursConfigured: z.boolean(),
+    intervals: z.array(resourceIntervalSchema),
+    blocks: z.array(
+      resourceBlockSchema.omit({ id: true, resourceId: true, createdAt: true, updatedAt: true }),
+    ),
+    conflicts: z.array(rosterConflictSchema),
+  })
+  .strict();
+
+export const resourceAllocationRequestSchema = z
+  .object({
+    locationId: z.string().min(1).max(120),
+    serviceId: z.string().min(1).max(120),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+  })
+  .strict();
+export const resourceAllocationEntrySchema = z
+  .object({
+    kind: resourceKindSchema,
+    units: z.number().int().positive(),
+    resource: z
+      .object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        kind: resourceKindSchema,
+        capacity: z.number().int().positive(),
+      })
+      .strict(),
+  })
+  .strict();
+export const resourceAllocationResponseSchema = z
+  .object({
+    allocated: z.boolean(),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    durationMinutes: z.number().int().positive(),
+    requirements: z.array(offeringRequirementSchema),
+    allocations: z.array(resourceAllocationEntrySchema),
+    missingKinds: z.array(resourceKindSchema),
+  })
+  .strict();
+
+export const publicStaffItemSchema = z
+  .object({
+    resourceId: z.string().min(1),
+    name: z.string().min(1),
+    publicBio: z.string().nullable(),
+    locationId: z.string().min(1),
+    locationName: z.string().min(1),
+  })
+  .strict();
+export const publicStaffResponseSchema = z
+  .object({ staff: z.array(publicStaffItemSchema) })
+  .strict();
+
 export const taskStateSchema = z.enum(["open", "in_progress", "done", "cancelled"]);
 export type TaskState = z.infer<typeof taskStateSchema>;
 

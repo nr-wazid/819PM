@@ -87,6 +87,17 @@ function localDateTimeToUtc(
   return guess;
 }
 
+export function zonedDateTimeToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  zone: string,
+): number {
+  return localDateTimeToUtc(year, month, day, hour, minute, zone);
+}
+
 function nextDailyOccurrence(hour: number, minute: number, zone: string, afterMs: number): number {
   const start = localParts(afterMs, zone);
   let year = start.year;

@@ -38,6 +38,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "developer.inspect",
   "crm.manage",
   "tasks.assign",
+  "resources.schedule",
   "links.manage",
   "backup.operate",
 ] as const;
@@ -96,6 +97,7 @@ export const DELEGABLE_ABILITIES = [
   "developer.inspect",
   "crm.manage",
   "tasks.assign",
+  "resources.schedule",
   "links.manage",
   "backup.operate",
   "crm.private.read",

@@ -529,6 +529,121 @@ export interface DeliveryInput {
   readonly at: number;
 }
 export type NoticeSeverity = "info" | "warning" | "critical";
+export type ResourceKind = "staff" | "room" | "chair" | "equipment";
+
+export interface ResourceRecord {
+  readonly id: string;
+  readonly kind: ResourceKind;
+  readonly name: string;
+  readonly capacity: number;
+  readonly locationId: string;
+  readonly enabled: boolean;
+  readonly rosterZone: string | null;
+  readonly rosterVersion: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface StaffProfileRecord {
+  readonly resourceId: string;
+  readonly userId: string | null;
+  readonly publicBio: string | null;
+  readonly publicVisible: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ResourceQualificationRecord {
+  readonly resourceId: string;
+  readonly serviceId: string;
+  readonly locationId: string;
+  readonly createdAt: number;
+}
+
+export interface OfferingRequirementRecord {
+  readonly serviceId: string;
+  readonly locationId: string;
+  readonly kind: ResourceKind;
+  readonly units: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface ResourceShiftRuleRecord {
+  readonly id: string;
+  readonly resourceId: string;
+  readonly position: number;
+  readonly zone: string;
+  readonly effectiveDate: string;
+  readonly rule: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface ResourceBlockRecord {
+  readonly id: string;
+  readonly resourceId: string;
+  readonly sourceKey: string;
+  readonly start: number;
+  readonly end: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface ResourceCreateInput {
+  readonly id?: string;
+  readonly kind: ResourceKind;
+  readonly name: string;
+  readonly capacity: number;
+  readonly locationId: string;
+  readonly enabled: boolean;
+  readonly staff?: {
+    readonly userId: string | null;
+    readonly publicBio: string | null;
+    readonly publicVisible: boolean;
+  };
+  readonly at: number;
+}
+
+export type ResourceCreateOutcome =
+  | {
+      readonly status: "ok";
+      readonly resource: ResourceRecord;
+      readonly staff: StaffProfileRecord | null;
+    }
+  | { readonly status: "user_conflict" };
+
+export type StaffProfileUpdateOutcome =
+  | { readonly status: "ok"; readonly staff: StaffProfileRecord }
+  | { readonly status: "not_found" }
+  | { readonly status: "user_conflict" };
+
+export interface ResourceRosterSaveInput {
+  readonly resourceId: string;
+  readonly zone: string;
+  readonly rules: readonly {
+    readonly effectiveDate: string;
+    readonly rule: Record<string, unknown>;
+  }[];
+  readonly blocks?: readonly {
+    readonly sourceKey: string;
+    readonly start: number;
+    readonly end: number;
+  }[];
+  readonly at: number;
+}
+
+export type ResourceRosterSaveOutcome =
+  | {
+      readonly status: "ok";
+      readonly resource: ResourceRecord;
+      readonly rules: readonly ResourceShiftRuleRecord[];
+      readonly blocks: readonly ResourceBlockRecord[];
+    }
+  | { readonly status: "not_found" };
+
 export type TaskState = "open" | "in_progress" | "done" | "cancelled";
 
 export interface TaskRecord {
@@ -3518,6 +3633,57 @@ export interface UnitOfWorkContext {
     }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly resources: {
+    createResource(input: ResourceCreateInput): Promise<ResourceCreateOutcome>;
+    getResource(id: string): Promise<ResourceRecord | null>;
+    listResources(): Promise<readonly ResourceRecord[]>;
+    updateResource(input: {
+      id: string;
+      name?: string;
+      capacity?: number;
+      enabled?: boolean;
+      at: number;
+    }): Promise<ResourceRecord | null>;
+    getStaffProfile(resourceId: string): Promise<StaffProfileRecord | null>;
+    listStaffProfiles(): Promise<readonly StaffProfileRecord[]>;
+    updateStaffProfile(input: {
+      resourceId: string;
+      userId?: string | null;
+      publicBio?: string | null;
+      publicVisible?: boolean;
+      at: number;
+    }): Promise<StaffProfileUpdateOutcome>;
+    addQualification(input: {
+      resourceId: string;
+      serviceId: string;
+      locationId: string;
+      at: number;
+    }): Promise<{ readonly qualification: ResourceQualificationRecord; readonly created: boolean }>;
+    removeQualification(input: {
+      resourceId: string;
+      serviceId: string;
+      locationId: string;
+    }): Promise<boolean>;
+    listQualifications(resourceId?: string): Promise<readonly ResourceQualificationRecord[]>;
+    getQualification(
+      resourceId: string,
+      serviceId: string,
+      locationId: string,
+    ): Promise<ResourceQualificationRecord | null>;
+    replaceRequirements(input: {
+      serviceId: string;
+      locationId: string;
+      requirements: readonly { readonly kind: ResourceKind; readonly units: number }[];
+      at: number;
+    }): Promise<readonly OfferingRequirementRecord[]>;
+    listRequirements(
+      serviceId: string,
+      locationId: string,
+    ): Promise<readonly OfferingRequirementRecord[]>;
+    saveRoster(input: ResourceRosterSaveInput): Promise<ResourceRosterSaveOutcome>;
+    listShiftRules(resourceId: string): Promise<readonly ResourceShiftRuleRecord[]>;
+    listBlocks(resourceId: string): Promise<readonly ResourceBlockRecord[]>;
   };
   readonly tasks: {
     createTask(input: TaskCreateInput): Promise<TaskCreateOutcome>;

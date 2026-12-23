@@ -40,6 +40,7 @@ import { createNavigationOperations } from "./navigation-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
+import { createResourceOperations } from "./resource-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSearchOperations } from "./search-ops";
@@ -1426,6 +1427,7 @@ export function createUnitOfWorkContext(
     schedules: createScheduleOperations(dialect, session),
     telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
+    resources: createResourceOperations(dialect, session),
     tasks: createTaskOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     serviceIdentities: createServiceIdentityOperations(dialect, session),

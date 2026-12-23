@@ -1,0 +1,9 @@
+PASS M06-1/2 sqlite: branch page had matching LocalBusiness schema, en/fr alternates, 1 canonical sitemap entry; private/redirect/non-indexable excluded from sitemap and robots listed sitemap
+PASS M06-3 sqlite: scan diagnostics tracked release1 then release2 (7 routes each); retired release1 scan completed later without replacing live release2 diagnostics
+PASS M06.A sqlite: checklist audit/outbox redaction, seo.scanned events for 3 scans, 4 meta rows, redirect route and 21 scan rows verified
+PASS M06.A sqlite: branch metadata, sitemap exclusions and current release2 diagnostics persisted after restart
+PASS M06-1/2 postgres: branch page had matching LocalBusiness schema, en/fr alternates, 1 canonical sitemap entry; private/redirect/non-indexable excluded from sitemap and robots listed sitemap
+PASS M06-3 postgres: scan diagnostics tracked release1 then release2 (7 routes each); retired release1 scan completed later without replacing live release2 diagnostics
+PASS M06.A postgres: checklist audit/outbox redaction, seo.scanned events for 3 scans, 4 meta rows, redirect route and 21 scan rows verified
+PASS M06.A postgres: branch metadata, sitemap exclusions and current release2 diagnostics persisted after restart
+M06.A checks passed

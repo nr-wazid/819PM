@@ -1,0 +1,7 @@
+PASS M51-B sqlite: business, location and assigned scopes filter lists, counts and direct reads; revocation applies next
+PASS M51-B sqlite: portal self scope denies sibling record IDs; resource authorize reports not_owner, not_assigned and scope_mismatch
+PASS M51-B sqlite: revoking a location grant immediately removes list, count and direct-record access
+PASS M51-B postgres: business, location and assigned scopes filter lists, counts and direct reads; revocation applies next
+PASS M51-B postgres: portal self scope denies sibling record IDs; resource authorize reports not_owner, not_assigned and scope_mismatch
+PASS M51-B postgres: revoking a location grant immediately removes list, count and direct-record access
+M51.B checks passed

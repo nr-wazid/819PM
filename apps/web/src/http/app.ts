@@ -56,6 +56,23 @@ import {
   bundleExportResponseSchema,
   bundleImportRequestSchema,
   bundleImportResponseSchema,
+  offeringRequirementSchema,
+  offeringRequirementsReplaceRequestSchema,
+  offeringRequirementsResponseSchema,
+  publicStaffResponseSchema,
+  resourceAllocationRequestSchema,
+  resourceAllocationResponseSchema,
+  resourceCreateRequestSchema,
+  resourceDetailResponseSchema,
+  resourceListResponseSchema,
+  resourceQualificationCreateRequestSchema,
+  resourceQualificationDeleteResponseSchema,
+  resourceQualificationResponseSchema,
+  resourceResponseSchema,
+  resourceRosterRequestSchema,
+  resourceRosterResponseSchema,
+  resourceScheduleResponseSchema,
+  resourceUpdateRequestSchema,
   taskAssignmentRequestSchema,
   taskAssignmentResponseSchema,
   taskCreateRequestSchema,
@@ -434,6 +451,7 @@ import {
 import {
   adaptMenuTree,
   adaptStudioTree,
+  addCalendarDays,
   buildSeoLocalSearchPreview,
   buildSeoLocalSocialPreview,
   buildSeoProviderPreview,
@@ -475,6 +493,7 @@ import {
   parseCalendarDate,
   parseCmsFilter,
   parseHoursTime,
+  planResourceAllocation,
   previewBusinessHours,
   projectHoursRange,
   resolveContact,
@@ -565,8 +584,19 @@ import {
   type PolicySnapshot,
   resolveActiveFieldMasks,
 } from "@sbp/permissions";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { BackupFailure, performBackup, performCutover, performRestore } from "../backup";
+import {
+  blockView,
+  loadResourceSchedule,
+  localDateInZone,
+  normalizeRosterRules,
+  qualificationView,
+  requirementView,
+  resourceView,
+  scheduleForResource,
+  validateDateRange,
+} from "../resources";
 import {
   actorCanAccessTaskTarget,
   assigneeCanReceiveTask,
@@ -710,6 +740,17 @@ function errorBody(code: string, message: string, retryable: boolean) {
     retryable,
   });
   return { traceId, body };
+}
+
+function sendError(
+  c: Context,
+  status: 400 | 401 | 403 | 404 | 409 | 500,
+  code: string,
+  message: string,
+) {
+  const { traceId, body } = errorBody(code, message, false);
+  c.header(TRACE_HEADER, traceId);
+  return c.json(body, status);
 }
 
 function backupFailureBody(error: BackupFailure): {
@@ -34465,6 +34506,828 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+
+  app.post("/resources", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = resourceCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check resource kind, name, capacity, location and staff profile.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        if (parsed.data.staff && parsed.data.kind !== "staff") {
+          return { kind: "invalid_staff" as const };
+        }
+        const location = await tx.business.getLocation(parsed.data.locationId);
+        if (!location) return { kind: "location_missing" as const };
+        const userId = parsed.data.staff?.userId ?? null;
+        if (userId !== null && !(await tx.scopeRecords.userExists(userId))) {
+          return { kind: "invalid_user" as const };
+        }
+        const outcome = await tx.resources.createResource({
+          kind: parsed.data.kind,
+          name: parsed.data.name,
+          capacity: parsed.data.capacity ?? 1,
+          locationId: parsed.data.locationId,
+          enabled: parsed.data.enabled ?? true,
+          ...(parsed.data.kind === "staff"
+            ? {
+                staff: {
+                  userId,
+                  publicBio: parsed.data.staff?.publicBio ?? null,
+                  publicVisible: parsed.data.staff?.publicVisible ?? false,
+                },
+              }
+            : {}),
+          at,
+        });
+        if (outcome.status === "user_conflict") return { kind: "user_conflict" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.created",
+          targetKey: `resource:${outcome.resource.id}`,
+          outcome: "success",
+          change: {
+            resourceId: outcome.resource.id,
+            kind: outcome.resource.kind,
+            locationId: outcome.resource.locationId,
+            capacity: outcome.resource.capacity,
+            enabled: outcome.resource.enabled,
+            staffProfile: outcome.staff !== null,
+            userId: outcome.staff?.userId ?? null,
+            publicVisible: outcome.staff?.publicVisible ?? false,
+          },
+          trace: requestTraceId(c),
+          at,
+        });
+        return { kind: "ok" as const, resource: outcome.resource, staff: outcome.staff };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "invalid_staff") return sendError(c, 400, "INVALID_REQUEST", "Staff profiles are only valid for staff resources.");
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      if (result.kind === "invalid_user") return sendError(c, 400, "INVALID_REQUEST", "userId must reference an existing user.");
+      if (result.kind === "user_conflict") return sendError(c, 409, "RESOURCE_USER_CONFLICT", "That user is already linked to another staff resource.");
+      return c.json(resourceResponseSchema.parse({ resource: resourceView(result.resource, result.staff) }), 201);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/resources", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const locationFilter = c.req.query("locationId");
+    const kindFilter = c.req.query("kind");
+    if (
+      kindFilter !== undefined &&
+      kindFilter !== "staff" &&
+      kindFilter !== "room" &&
+      kindFilter !== "chair" &&
+      kindFilter !== "equipment"
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "kind must be staff, room, chair or equipment.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return null;
+        }
+        const resources = (await tx.resources.listResources()).filter(
+          (resource) =>
+            (locationFilter === undefined || resource.locationId === locationFilter) &&
+            (kindFilter === undefined || resource.kind === kindFilter),
+        );
+        const profiles = new Map(
+          (await tx.resources.listStaffProfiles()).map((profile) => [profile.resourceId, profile]),
+        );
+        return {
+          resources: resources.map((resource) =>
+            resourceView(resource, profiles.get(resource.id) ?? null),
+          ),
+        };
+      });
+      if (!result) return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      return c.json(resourceListResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/public/staff", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const locationParam = c.req.query("location");
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const allLocations = await tx.business.listLocations();
+        const locations = new Map(allLocations.map((location) => [location.id, location]));
+        let onlyLocationId: string | null = null;
+        if (locationParam !== undefined) {
+          const location = locations.get(locationParam);
+          if (!location || !location.active) return { kind: "location_missing" as const };
+          onlyLocationId = location.id;
+        }
+        const profiles = new Map(
+          (await tx.resources.listStaffProfiles()).map((profile) => [profile.resourceId, profile]),
+        );
+        const staff = [];
+        for (const resource of await tx.resources.listResources()) {
+          if (resource.kind !== "staff" || !resource.enabled) continue;
+          if (onlyLocationId !== null && resource.locationId !== onlyLocationId) continue;
+          const profile = profiles.get(resource.id);
+          if (!profile || !profile.publicVisible) continue;
+          const location = locations.get(resource.locationId);
+          if (!location || !location.active) continue;
+          staff.push({
+            resourceId: resource.id,
+            name: resource.name,
+            publicBio: profile.publicBio,
+            locationId: location.id,
+            locationName: location.name,
+          });
+        }
+        staff.sort(
+          (left, right) =>
+            left.locationName.localeCompare(right.locationName) ||
+            left.name.localeCompare(right.name) ||
+            left.resourceId.localeCompare(right.resourceId),
+        );
+        return { kind: "ok" as const, staff };
+      });
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      return c.json(publicStaffResponseSchema.parse({ staff: result.staff }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/resources/allocations", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = resourceAllocationRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check locationId, serviceId, start and end.");
+    }
+    if (
+      parsed.data.end <= parsed.data.start ||
+      parsed.data.end - parsed.data.start > 24 * 60 * 60 * 1000 ||
+      (parsed.data.end - parsed.data.start) % 60_000 !== 0
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "Allocation window must be a positive whole-minute interval up to 24 hours.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const location = await tx.business.getLocation(parsed.data.locationId);
+        if (!location || !location.active) return { kind: "location_missing" as const };
+        const service = await tx.catalog.getService(parsed.data.serviceId);
+        if (!service) return { kind: "service_missing" as const };
+        const offering = await tx.catalog.getOffering(service.id, location.id);
+        if (!offering) return { kind: "offering_missing" as const };
+        const requirements = await tx.resources.listRequirements(service.id, location.id);
+        if (requirements.length === 0) return { kind: "no_requirements" as const };
+        const hours = await tx.business.getHoursConfig(location.id);
+        const profiles = new Map(
+          (await tx.resources.listStaffProfiles()).map((profile) => [profile.resourceId, profile]),
+        );
+        const qualifications = await tx.resources.listQualifications();
+        const candidates = [];
+        for (const resource of await tx.resources.listResources()) {
+          if (resource.locationId !== location.id || !resource.enabled) continue;
+          const zone = resource.rosterZone ?? location.zone;
+          const from = localDateInZone(parsed.data.start, zone);
+          const to = localDateInZone(parsed.data.end, zone);
+          const rangeError = validateDateRange(from, to);
+          if (rangeError) return { kind: "range_invalid" as const, message: rangeError };
+          const rules = await tx.resources.listShiftRules(resource.id);
+          const blocks = await tx.resources.listBlocks(resource.id);
+          const schedule = scheduleForResource({
+            resource,
+            zone,
+            rules,
+            blocks,
+            hours: hours ? { week: hours.week, exceptions: hours.exceptions } : null,
+            from,
+            to,
+          });
+          const qualified =
+            resource.kind !== "staff" ||
+            qualifications.some(
+              (qualification) =>
+                qualification.resourceId === resource.id &&
+                qualification.serviceId === service.id &&
+                qualification.locationId === location.id,
+            );
+          candidates.push({
+            id: resource.id,
+            name: resource.name,
+            kind: resource.kind,
+            capacity: resource.capacity,
+            enabled: resource.enabled,
+            locationId: resource.locationId,
+            qualified,
+            intervals: schedule.intervals.map((interval) => ({
+              start: interval.start,
+              end: interval.end,
+            })),
+            hasProfile: profiles.has(resource.id),
+          });
+        }
+        const plan = planResourceAllocation({
+          locationId: location.id,
+          start: parsed.data.start,
+          end: parsed.data.end,
+          requirements: requirements.map((requirement) => ({
+            kind: requirement.kind,
+            units: requirement.units,
+          })),
+          candidates: candidates.map(({ hasProfile: _hasProfile, ...candidate }) => candidate),
+        });
+        return {
+          kind: "ok" as const,
+          response: {
+            allocated: plan.allocated,
+            start: parsed.data.start,
+            end: parsed.data.end,
+            durationMinutes: Math.round((parsed.data.end - parsed.data.start) / 60_000),
+            requirements: requirements.map(requirementView),
+            allocations: plan.allocations,
+            missingKinds: plan.missingKinds,
+          },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      if (result.kind === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", "That service does not exist.");
+      if (result.kind === "offering_missing") return sendError(c, 404, "RESOURCE_OFFERING_NOT_FOUND", "That service has no offering at this location.");
+      if (result.kind === "no_requirements") return sendError(c, 400, "INVALID_REQUEST", "Configure offering resource requirements before allocating.");
+      if (result.kind === "range_invalid") return sendError(c, 400, "INVALID_REQUEST", result.message);
+      return c.json(resourceAllocationResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/catalog/services/:id/offerings/:location/requirements", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = offeringRequirementsReplaceRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check requirements kinds and positive units.");
+    }
+    const kinds = new Set(parsed.data.requirements.map((requirement) => requirement.kind));
+    if (kinds.size !== parsed.data.requirements.length) {
+      return sendError(c, 400, "INVALID_REQUEST", "Requirement kinds must be unique.");
+    }
+    const traceId = requestTraceId(c);
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const service = await tx.catalog.getService(c.req.param("id"));
+        if (!service) return { kind: "service_missing" as const };
+        const locationId = c.req.param("location");
+        const location = await tx.business.getLocation(locationId);
+        if (!location) return { kind: "location_missing" as const };
+        const offering = await tx.catalog.getOffering(service.id, location.id);
+        if (!offering) return { kind: "offering_missing" as const };
+        const saved = await tx.resources.replaceRequirements({
+          serviceId: service.id,
+          locationId: location.id,
+          requirements: parsed.data.requirements,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "offering.requirements_updated",
+          targetKey: `catalog_offering:${service.id}:${location.id}`,
+          outcome: "success",
+          change: {
+            serviceId: service.id,
+            locationId: location.id,
+            kinds: saved.map((requirement) => requirement.kind),
+            count: saved.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, requirements: saved.map(requirementView) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", "That service does not exist.");
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      if (result.kind === "offering_missing") return sendError(c, 404, "RESOURCE_OFFERING_NOT_FOUND", "That service has no offering at this location.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(offeringRequirementsResponseSchema.parse({ requirements: result.requirements }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/catalog/services/:id/offerings/:location/requirements", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return null;
+        }
+        const requirements = await tx.resources.listRequirements(
+          c.req.param("id"),
+          c.req.param("location"),
+        );
+        return { requirements: requirements.map(requirementView) };
+      });
+      if (!result) return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      return c.json(offeringRequirementsResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/resources/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "missing" as const };
+        const staff = await tx.resources.getStaffProfile(resource.id);
+        const qualifications = await tx.resources.listQualifications(resource.id);
+        return {
+          kind: "ok" as const,
+          response: {
+            resource: resourceView(resource, staff),
+            qualifications: qualifications.map(qualificationView),
+          },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      return c.json(resourceDetailResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/resources/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = resourceUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check resource fields.");
+    const traceId = requestTraceId(c);
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.resources.getResource(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        if (parsed.data.staff && existing.kind !== "staff") return { kind: "invalid_staff" as const };
+        if (parsed.data.staff?.userId && !(await tx.scopeRecords.userExists(parsed.data.staff.userId))) {
+          return { kind: "invalid_user" as const };
+        }
+        const updated = await tx.resources.updateResource({
+          id: existing.id,
+          ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+          ...(parsed.data.capacity !== undefined ? { capacity: parsed.data.capacity } : {}),
+          ...(parsed.data.enabled !== undefined ? { enabled: parsed.data.enabled } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        let staff = await tx.resources.getStaffProfile(updated.id);
+        if (parsed.data.staff && updated.kind === "staff") {
+          const staffOutcome = await tx.resources.updateStaffProfile({
+            resourceId: updated.id,
+            ...(parsed.data.staff.userId !== undefined ? { userId: parsed.data.staff.userId } : {}),
+            ...(parsed.data.staff.publicBio !== undefined ? { publicBio: parsed.data.staff.publicBio } : {}),
+            ...(parsed.data.staff.publicVisible !== undefined
+              ? { publicVisible: parsed.data.staff.publicVisible }
+              : {}),
+            at,
+          });
+          if (staffOutcome.status === "user_conflict") return { kind: "user_conflict" as const };
+          if (staffOutcome.status === "not_found") return { kind: "missing" as const };
+          staff = staffOutcome.staff;
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.updated",
+          targetKey: `resource:${updated.id}`,
+          outcome: "success",
+          change: {
+            resourceId: updated.id,
+            fields: Object.keys(parsed.data).sort(),
+            capacity: updated.capacity,
+            enabled: updated.enabled,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, resource: updated, staff };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "invalid_staff") return sendError(c, 400, "INVALID_REQUEST", "Staff profiles are only valid for staff resources.");
+      if (result.kind === "invalid_user") return sendError(c, 400, "INVALID_REQUEST", "userId must reference an existing user.");
+      if (result.kind === "user_conflict") return sendError(c, 409, "RESOURCE_USER_CONFLICT", "That user is already linked to another staff resource.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(resourceResponseSchema.parse({ resource: resourceView(result.resource, result.staff) }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/resources/:id/qualifications", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = resourceQualificationCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "serviceId is required.");
+    const traceId = requestTraceId(c);
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "resource_missing" as const };
+        if (resource.kind !== "staff") return { kind: "invalid_kind" as const };
+        const service = await tx.catalog.getService(parsed.data.serviceId);
+        if (!service) return { kind: "service_missing" as const };
+        const offering = await tx.catalog.getOffering(service.id, resource.locationId);
+        if (!offering) return { kind: "offering_missing" as const };
+        const outcome = await tx.resources.addQualification({
+          resourceId: resource.id,
+          serviceId: service.id,
+          locationId: resource.locationId,
+          at,
+        });
+        if (outcome.created) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "resource.qualification_added",
+            targetKey: `resource:${resource.id}`,
+            outcome: "success",
+            change: {
+              resourceId: resource.id,
+              serviceId: service.id,
+              locationId: resource.locationId,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return {
+          kind: "ok" as const,
+          created: outcome.created,
+          qualification: qualificationView(outcome.qualification),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "resource_missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "invalid_kind") return sendError(c, 400, "INVALID_REQUEST", "Only staff resources have qualifications.");
+      if (result.kind === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", "That service does not exist.");
+      if (result.kind === "offering_missing") return sendError(c, 404, "RESOURCE_OFFERING_NOT_FOUND", "That service has no offering at the resource location.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        resourceQualificationResponseSchema.parse({ qualification: result.qualification }),
+        result.created ? 201 : 200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.delete("/resources/:id/qualifications/:serviceId", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const traceId = requestTraceId(c);
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "resource_missing" as const };
+        const removed = await tx.resources.removeQualification({
+          resourceId: resource.id,
+          serviceId: c.req.param("serviceId"),
+          locationId: resource.locationId,
+        });
+        if (!removed) return { kind: "qualification_missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.qualification_removed",
+          targetKey: `resource:${resource.id}`,
+          outcome: "success",
+          change: {
+            resourceId: resource.id,
+            serviceId: c.req.param("serviceId"),
+            locationId: resource.locationId,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "resource_missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "qualification_missing") return sendError(c, 404, "RESOURCE_OFFERING_NOT_FOUND", "That qualification does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(resourceQualificationDeleteResponseSchema.parse({ deleted: true }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/resources/:id/shifts", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = resourceRosterRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "RESOURCE_ROSTER_INVALID", "Check zone, shift rules and blocks.");
+    if (!isValidTimeZone(parsed.data.zone)) {
+      return sendError(c, 400, "RESOURCE_ROSTER_INVALID", "zone must be a valid IANA timezone.");
+    }
+    const normalizedRules = normalizeRosterRules(parsed.data.rules);
+    if (!normalizedRules.ok) return sendError(c, 400, "RESOURCE_ROSTER_INVALID", normalizedRules.message);
+    const blocks = parsed.data.blocks ?? [];
+    const seenSourceKeys = new Set<string>();
+    for (const block of blocks) {
+      if (block.end <= block.start) {
+        return sendError(c, 400, "RESOURCE_ROSTER_INVALID", "Block end must be after block start.");
+      }
+      if (seenSourceKeys.has(block.sourceKey)) {
+        return sendError(c, 400, "RESOURCE_ROSTER_INVALID", "Block sourceKey values must be unique within a roster update.");
+      }
+      seenSourceKeys.add(block.sourceKey);
+    }
+    const traceId = requestTraceId(c);
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.resources.getResource(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const saved = await tx.resources.saveRoster({
+          resourceId: existing.id,
+          zone: parsed.data.zone,
+          rules: normalizedRules.rules.map((rule, index) => ({
+            effectiveDate: normalizedRules.effectiveDates[index] ?? rule.effectiveFrom,
+            rule: rule as unknown as Record<string, unknown>,
+          })),
+          ...(parsed.data.blocks !== undefined
+            ? {
+                blocks: parsed.data.blocks.map((block) => ({
+                  sourceKey: block.sourceKey,
+                  start: block.start,
+                  end: block.end,
+                })),
+              }
+            : {}),
+          at,
+        });
+        if (saved.status === "not_found") return { kind: "missing" as const };
+        const location = await tx.business.getLocation(saved.resource.locationId);
+        if (!location) return { kind: "location_missing" as const };
+        const hours = await tx.business.getHoursConfig(location.id);
+        const today = localCalendarNow(at, parsed.data.zone).date;
+        const horizonEnd = addCalendarDays(today, 90);
+        const schedule = scheduleForResource({
+          resource: saved.resource,
+          zone: parsed.data.zone,
+          rules: saved.rules,
+          blocks: saved.blocks,
+          hours: hours ? { week: hours.week, exceptions: hours.exceptions } : null,
+          from: today,
+          to: horizonEnd,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.roster_changed",
+          targetKey: `resource:${saved.resource.id}`,
+          outcome: "success",
+          change: {
+            resourceId: saved.resource.id,
+            version: saved.resource.rosterVersion,
+            ruleCount: saved.rules.length,
+            blockCount: saved.blocks.length,
+            conflictCount: schedule.conflicts.length,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("resource", saved.resource.id);
+        await tx.outbox.append({
+          aggregateType: "resource",
+          aggregateId: saved.resource.id,
+          streamSequence,
+          eventType: "roster.changed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { resourceId: saved.resource.id, version: saved.resource.rosterVersion },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          version: saved.resource.rosterVersion,
+          conflicts: schedule.conflicts.map((conflict) => ({
+            sourceKey: conflict.sourceKey,
+            start: conflict.start,
+            end: conflict.end,
+          })),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(resourceRosterResponseSchema.parse({ version: result.version, conflicts: result.conflicts }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/resources/:id/schedule", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    if (!from || !to) return sendError(c, 400, "INVALID_REQUEST", "from and to calendar dates are required.");
+    const rangeError = validateDateRange(from, to);
+    if (rangeError) return sendError(c, 400, "INVALID_REQUEST", rangeError);
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "missing" as const };
+        const schedule = await loadResourceSchedule(tx, resource, from, to);
+        if (!schedule) return { kind: "location_missing" as const };
+        return { kind: "ok" as const, schedule };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      return c.json(resourceScheduleResponseSchema.parse(result.schedule), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
 
   app.post("/tasks", async (c) => {
     if (!deps?.getRuntime) {

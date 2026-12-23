@@ -15,6 +15,10 @@
 - Packages: `POST /api/v1/catalog/services/:id/package-lines` `{itemServiceId,units?}` adds a package line after resolving both services and checking all existing lines for a dependency path from the item back to the package. A direct or transitive cycle returns `409 CATALOG_PACKAGE_CYCLE` with the full path (e.g. `Deluxe -> Brunch -> Deluxe`) and inserts no line. `catalog_package_line` also enforces non-self references and positive units. Audit `catalog.package_line.created`.
 - Extras: `POST /api/v1/catalog/services/:id/extras` `{name,price,minutes,limit}` stores simple add-on metadata (used by availability/add-on calculations in M14.B). `catalog_extra` checks non-negative price and positive minutes/limit; detail lists extras. Audit `catalog.extra.created`.
 
+## Resource requirements (M15 integration)
+
+- Offering requirements are configured through `PUT/GET /api/v1/catalog/services/:id/offerings/:location/requirements` (see `docs/operations/resources.md`); allocation preview honors per-kind resource capacity, staff qualifications and effective schedules. Missing requirements return no allocation and are surfaced as a configuration error.
+
 ## Public catalog and limits
 
 - `GET /api/v1/public/catalog?location=&locale=` (no auth) returns `{locationId,locationName,locale,generatedAt,categories:[{id,name,position,items:[{serviceId,title,kind,pricing,bookable,durationMin,price:{pricing,amount,currency,offeringVersion,display},extras:[{id,name,price,minutes,limit}],bookingAction:null}]}],uncategorized,missingLocations}` for active locations, active services with visible current offerings, categories ordered by position. `bookingAction` is always `null` in M14.B: no appointment control or link is exposed, while bookable service metadata, add-ons and missing offering assignments (`missingLocations` for bookable active services lacking a visible offering at that branch) are surfaced. Inactive/missing locations return `404 LOCATION_NOT_FOUND`.
