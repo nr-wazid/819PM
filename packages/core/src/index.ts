@@ -66,6 +66,20 @@ export {
   type OperatingState,
 } from "./installation";
 export {
+  buildShortLinkDestination,
+  buildShortLinkPath,
+  buildShortLinkUrl,
+  normalizeShortLinkSlug,
+  SHORT_LINK_SLUG_PATTERN,
+  SHORT_LINK_UTM_KEYS,
+  type ShortLinkTargetResult,
+  type ShortLinkUtmKey,
+  type ShortLinkUtmResult,
+  shortLinkStatus,
+  validateShortLinkTarget,
+  validateShortLinkUtm,
+} from "./links";
+export {
   detectFallbackCycle,
   type LocaleFallbackNode,
   type LocalizationResolution,

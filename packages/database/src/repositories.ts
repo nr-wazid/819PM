@@ -30,6 +30,7 @@ import { createCrmOperations } from "./crm-ops";
 import { createDeveloperOperations } from "./developer-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
+import { createLinkOperations } from "./links-ops";
 import { createLocalizationOperations } from "./localization-ops";
 import { createMediaOperations } from "./media-ops";
 import { createMfaOperations } from "./mfa-ops";
@@ -1402,6 +1403,7 @@ export function createUnitOfWorkContext(
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),
     crm: createCrmOperations(dialect, session),
+    links: createLinkOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };
 }

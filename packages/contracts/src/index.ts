@@ -99,6 +99,11 @@ export const apiErrorCodeSchema = z.enum([
   "CRM_REVIEW_NOT_FOUND",
   "CRM_MERGE_NOT_FOUND",
   "CRM_REVIEW_CONFLICT",
+  "LINK_NOT_FOUND",
+  "LINK_SLUG_CONFLICT",
+  "LINK_RESERVED_PATH",
+  "LINK_REDIRECT_LOOP",
+  "LINK_INVALID_UTM",
   "COLLECTION_EXISTS",
   "SCHEMA_NOT_FOUND",
   "ENTRY_NOT_FOUND",
@@ -4858,3 +4863,133 @@ export const crmPipelineResponseSchema = z
     ),
   })
   .strict();
+
+export const shortLinkStatusSchema = z.enum(["active", "disabled", "expired"]);
+export type ShortLinkStatus = z.infer<typeof shortLinkStatusSchema>;
+
+export const shortLinkSchema = z
+  .object({
+    id: z.string().min(1),
+    slug: z.string().min(1),
+    target: z.string().min(1),
+    utm: z.record(z.string(), z.string()),
+    expiresAt: z.number().int().positive().nullable(),
+    enabled: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type ShortLink = z.infer<typeof shortLinkSchema>;
+
+export const shortLinkQrSchema = z
+  .object({
+    id: z.string().min(1),
+    linkId: z.string().min(1),
+    format: z.enum(["svg"]),
+    version: z.number().int().positive(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ShortLinkQr = z.infer<typeof shortLinkQrSchema>;
+
+export const shortLinkTouchSchema = z
+  .object({
+    id: z.string().min(1),
+    linkId: z.string().min(1),
+    visitKey: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+    sourceKey: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ShortLinkTouch = z.infer<typeof shortLinkTouchSchema>;
+
+export const shortLinkCreateRequestSchema = z
+  .object({
+    slug: z.string().trim().min(1).max(64),
+    target: z.string().trim().min(1).max(300),
+    utm: z.record(z.string(), z.string()).optional(),
+    expiresAt: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+export type ShortLinkCreateRequest = z.infer<typeof shortLinkCreateRequestSchema>;
+
+export const shortLinkCreateResponseSchema = z
+  .object({
+    linkId: z.string().min(1),
+    url: z.string().min(1),
+    link: shortLinkSchema,
+    qr: shortLinkQrSchema,
+  })
+  .strict();
+export type ShortLinkCreateResponse = z.infer<typeof shortLinkCreateResponseSchema>;
+
+export const shortLinkUpdateRequestSchema = z
+  .object({
+    target: z.string().trim().min(1).max(300).optional(),
+    utm: z.record(z.string(), z.string()).optional(),
+    expiresAt: z.number().int().positive().nullable().optional(),
+    enabled: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide at least one field to update.",
+  });
+export type ShortLinkUpdateRequest = z.infer<typeof shortLinkUpdateRequestSchema>;
+
+export const shortLinkViewSchema = z
+  .object({
+    link: shortLinkSchema,
+    qr: shortLinkQrSchema,
+    url: z.string().min(1),
+    path: z.string().min(1),
+    destination: z.string().min(1),
+    finalUrl: z.string().min(1),
+    status: shortLinkStatusSchema,
+    plainText: z.string().min(1),
+    printWarning: z.string().nullable(),
+    touchCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ShortLinkView = z.infer<typeof shortLinkViewSchema>;
+
+export const shortLinkListResponseSchema = z
+  .object({ links: z.array(shortLinkViewSchema) })
+  .strict();
+export type ShortLinkListResponse = z.infer<typeof shortLinkListResponseSchema>;
+
+export const shortLinkResponseSchema = z.object({ link: shortLinkViewSchema }).strict();
+export type ShortLinkResponse = z.infer<typeof shortLinkResponseSchema>;
+
+export const shortLinkUpdateResponseSchema = z
+  .object({
+    link: shortLinkViewSchema,
+    changed: z.array(z.string().min(1)),
+    warning: z.string().min(1).nullable(),
+  })
+  .strict();
+export type ShortLinkUpdateResponse = z.infer<typeof shortLinkUpdateResponseSchema>;
+
+export const shortLinkQrResponseSchema = z
+  .object({
+    qr: shortLinkQrSchema,
+    payload: z.string().min(1),
+    svg: z.string().min(1),
+  })
+  .strict();
+export type ShortLinkQrResponse = z.infer<typeof shortLinkQrResponseSchema>;
+
+export const shortLinkScanTestResponseSchema = z
+  .object({
+    linkId: z.string().min(1),
+    status: shortLinkStatusSchema,
+    path: z.string().min(1),
+    destination: z.string().min(1),
+    qrPayload: z.string().min(1),
+    redirectable: z.boolean(),
+    message: z.string().min(1),
+  })
+  .strict();
+export type ShortLinkScanTestResponse = z.infer<typeof shortLinkScanTestResponseSchema>;

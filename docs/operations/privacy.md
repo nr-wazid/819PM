@@ -12,6 +12,10 @@ Purposes and current policy versions are seeded by migration `0004_privacy` (`an
 
 The worker's `delivery` job kind takes `{subject, purpose, channel}` and re-reads the current preference pointer inside finalization: granted (matching current policy version) → outbox `delivery.delivered`; denied/unknown/stale → attempt `suppressed`, audit `delivery.suppressed`, and no delivery event. Withdrawal therefore suppresses a queued send for that purpose/channel only.
 
+## Tracking-link consent
+
+Public short-link scans (`GET /r/{slug}`, see `links.md`) always resolve and redirect without depending on analytics. They read only an existing preference subject (session or signed `pref_subject` cookie), never create a new tracking cookie, and store a pseudonymous `short_link_touch` only when the current `analytics`/`web` decision is granted. Declined or anonymous scans store no touch and emit no `link.followed` event.
+
 ## Limits
 
 M52.B (request identity verification, scoped export links), M52.C (retention/deletion/holds/restore replay), staff provenance/request status UI, and Playwright browser automation remain open. `data_request` table exists for later increments; no request workflow API yet. M16.A contact merges preserve explicit restrictive consent and emit `consent.changed` audit/outbox events (see `crm.md`); missing preferences stay default-denied without rewriting a grant.

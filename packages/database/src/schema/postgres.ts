@@ -1520,6 +1520,66 @@ export const crmMerge = pgTable(
   ],
 );
 
+export const shortLink = pgTable(
+  "short_link",
+  {
+    id: text("id").primaryKey(),
+    slug: text("slug").notNull(),
+    target: text("target").notNull(),
+    utm: jsonb("utm").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("short_link_slug_uq").on(table.slug),
+    index("short_link_enabled_idx").on(table.enabled),
+    check("short_link_expires_check", sql.raw("expires_at is null or expires_at > 0")),
+    check("short_link_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const shortLinkQr = pgTable(
+  "short_link_qr",
+  {
+    id: text("id").primaryKey(),
+    linkId: text("link_id")
+      .notNull()
+      .references(() => shortLink.id, { onDelete: "cascade" }),
+    format: text("format").notNull(),
+    version: integer("version").notNull().default(1),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("short_link_qr_link_format_uq").on(table.linkId, table.format),
+    index("short_link_qr_link_idx").on(table.linkId),
+    check("short_link_qr_format_check", sql.raw("format in ('svg')")),
+    check("short_link_qr_version_check", sql.raw("version > 0")),
+  ],
+);
+
+export const shortLinkTouch = pgTable(
+  "short_link_touch",
+  {
+    id: text("id").primaryKey(),
+    linkId: text("link_id")
+      .notNull()
+      .references(() => shortLink.id, { onDelete: "cascade" }),
+    visitKey: text("visit_key").notNull(),
+    occurredAt: bigint("occurred_at", { mode: "number" }).notNull(),
+    sourceKey: text("source_key").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("short_link_touch_source_key_uq").on(table.sourceKey),
+    index("short_link_touch_link_occurred_idx").on(table.linkId, table.occurredAt),
+    check("short_link_touch_version_check", sql.raw("occurred_at >= 0")),
+  ],
+);
+
 export const searchIndexState = pgTable(
   "search_index_state",
   {
@@ -2475,6 +2535,9 @@ export const postgresSchema = {
   crmNote,
   crmReview,
   crmMerge,
+  shortLink,
+  shortLinkQr,
+  shortLinkTouch,
   searchRow,
   searchMetric,
   seoMeta,

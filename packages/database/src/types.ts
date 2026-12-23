@@ -221,6 +221,36 @@ export interface ModuleFailureRecord {
   readonly detail: Record<string, unknown>;
 }
 
+export interface ShortLinkRecord {
+  readonly id: string;
+  readonly slug: string;
+  readonly target: string;
+  readonly utm: Record<string, string>;
+  readonly expiresAt: number | null;
+  readonly enabled: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ShortLinkQrRecord {
+  readonly id: string;
+  readonly linkId: string;
+  readonly format: "svg";
+  readonly version: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface ShortLinkTouchRecord {
+  readonly id: string;
+  readonly linkId: string;
+  readonly visitKey: string;
+  readonly occurredAt: number;
+  readonly sourceKey: string;
+  readonly createdAt: number;
+}
+
 export type CrmContactState = "active" | "candidate" | "merged";
 
 export interface CrmContactRecord {
@@ -2679,6 +2709,47 @@ export interface UnitOfWorkContext {
     moveActivitiesByIds(ids: readonly string[], toContactId: string): Promise<number>;
     moveLeadsByIds(ids: readonly string[], toContactId: string): Promise<number>;
     moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number>;
+  };
+  readonly links: {
+    createLink(input: {
+      slug: string;
+      target: string;
+      utm: Record<string, string>;
+      expiresAt: number | null;
+      enabled: boolean;
+      at: number;
+    }): Promise<ShortLinkRecord>;
+    createQr(input: {
+      linkId: string;
+      format: "svg";
+      version: number;
+      at: number;
+    }): Promise<ShortLinkQrRecord>;
+    getLink(id: string): Promise<ShortLinkRecord | null>;
+    getLinkForUpdate(id: string): Promise<ShortLinkRecord | null>;
+    getLinkBySlug(slug: string): Promise<ShortLinkRecord | null>;
+    listLinks(): Promise<readonly ShortLinkRecord[]>;
+    updateLink(input: {
+      id: string;
+      target?: string;
+      utm?: Record<string, string>;
+      expiresAt?: number | null;
+      enabled?: boolean;
+      at: number;
+    }): Promise<ShortLinkRecord | null>;
+    getQr(linkId: string, format: "svg"): Promise<ShortLinkQrRecord | null>;
+    listQr(linkId: string): Promise<readonly ShortLinkQrRecord[]>;
+    getOrCreateQr(input: { linkId: string; format: "svg"; at: number }): Promise<ShortLinkQrRecord>;
+    createTouchIfAbsent(input: {
+      linkId: string;
+      visitKey: string;
+      occurredAt: number;
+      sourceKey: string;
+      createdAt: number;
+    }): Promise<{ readonly touch: ShortLinkTouchRecord; readonly created: boolean }>;
+    getTouchBySourceKey(sourceKey: string): Promise<ShortLinkTouchRecord | null>;
+    listTouches(linkId: string): Promise<readonly ShortLinkTouchRecord[]>;
+    countTouches(linkId: string): Promise<number>;
   };
   readonly developer: {
     listClients(): Promise<readonly DeveloperClientRecord[]>;

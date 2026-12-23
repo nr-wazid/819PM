@@ -23,6 +23,7 @@ export const SITE_RESERVED_PREFIXES = [
   "/sign-in",
   "/sign-up",
   "/account",
+  "/r",
 ] as const;
 
 export function resolveSiteLayoutChain(layoutKey: string): string[] | null {

@@ -1,6 +1,6 @@
 # Developer tools (M60.A)
 
-`developer.inspect` is an owner bootstrap ability (the owner role now has 25 explicit rules; delegable at installation scope). Migration `0033_developer_tools` (schema level 34) adds:
+`developer.inspect` is an owner bootstrap ability (the owner role now has 26 explicit rules; delegable at installation scope). Migration `0033_developer_tools` (schema level 34) adds:
 
 - `developer_client` — hashed scoped developer client tokens (`secret_hash`, `secret_ref`, scopes, revocation).
 - `extension` — installed extension registry keyed by extension key (version, manifest, trust, state, revision).

@@ -4,7 +4,7 @@
 
 ## Immutable candidate manifests and release preparation
 
-- `@sbp/core` `site.ts` owns layout/path/route rules: nested layout registry (`default`, `default/wide`, `default/wide/full`, `minimal`), `normalizeSitePath`, reserved prefixes (`/api`, `/admin`, `/live`, `/ready`, `/metrics`, `/setup`, `/sign-in`, `/sign-up`, `/account`), route conflict/redirect-loop validation and recursive `assetVersionId` collection from Studio trees.
+- `@sbp/core` `site.ts` owns layout/path/route rules: nested layout registry (`default`, `default/wide`, `default/wide/full`, `minimal`), `normalizeSitePath`, reserved prefixes (`/api`, `/admin`, `/live`, `/ready`, `/metrics`, `/setup`, `/sign-in`, `/sign-up`, `/account`, `/r`), route conflict/redirect-loop validation and recursive `assetVersionId` collection from Studio trees.
 - `apps/web/src/site-build.ts` builds a complete candidate manifest from the active live manifest plus selected `revisionIds`:
   - Studio design revisions must exist, be `released` (unless a private preview allows unreleased), resolve a page config (`access`, validated `layoutKey` chain), an M08 translation source + locale `local_path`, and every referenced `assetVersionId` must resolve to a ready asset, clean blob and at least one variant.
   - Published menu revisions can be merged similarly; unresolved/unpublished menus fail preparation.

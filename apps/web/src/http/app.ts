@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ClaimError } from "@sbp/auth";
 import type { BusinessContact } from "@sbp/contracts";
@@ -236,6 +236,14 @@ import {
   setupOverviewResponseSchema,
   setupSkipRequestSchema,
   setupStatusResponseSchema,
+  shortLinkCreateRequestSchema,
+  shortLinkCreateResponseSchema,
+  shortLinkListResponseSchema,
+  shortLinkQrResponseSchema,
+  shortLinkResponseSchema,
+  shortLinkScanTestResponseSchema,
+  shortLinkUpdateRequestSchema,
+  shortLinkUpdateResponseSchema,
   siteActivateRequestSchema,
   siteActivateResponseSchema,
   siteCookieCategoryListResponseSchema,
@@ -308,6 +316,9 @@ import {
 import {
   adaptMenuTree,
   adaptStudioTree,
+  buildShortLinkDestination,
+  buildShortLinkPath,
+  buildShortLinkUrl,
   CMS_COLLECTION_PRESETS,
   type CmsFieldDefinition,
   createObjectStorage,
@@ -331,6 +342,7 @@ import {
   newId,
   nextScheduleOccurrence,
   normalizeLocalPath,
+  normalizeShortLinkSlug,
   normalizeSitePath,
   parseCalendarDate,
   parseCmsFilter,
@@ -342,9 +354,12 @@ import {
   resolveSiteLayoutChain,
   type ScheduleRule,
   sha256HexBytes,
+  shortLinkStatus,
   substituteSiteRouteParams,
   validateBusinessHours,
   validateMenuTree,
+  validateShortLinkTarget,
+  validateShortLinkUtm,
   validateStudioTree,
   verifySitePassword,
 } from "@sbp/core";
@@ -437,8 +452,10 @@ import {
 } from "../developer";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
+import { renderShortLinkQr, shortLinkViewFor } from "../links";
 import { resolvePublishedLanguageLinks } from "../localization-links";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
+import { resolvePrivacySubject } from "../privacy-subject";
 import type { AppRuntime } from "../runtime";
 import { decodeSearchCursor, runAuthorizedSearch, searchDayKey, searchTermKey } from "../search";
 import {
@@ -496,67 +513,6 @@ function errorBody(code: string, message: string, retryable: boolean) {
     retryable,
   });
   return { traceId, body };
-}
-
-const PRIVACY_COOKIE = "pref_subject";
-
-function signPrivacySubject(secret: string, subject: string): string {
-  const signature = createHmac("sha256", secret).update(subject).digest("base64url");
-  return `${subject}.${signature}`;
-}
-
-function verifyPrivacySubject(secret: string, token: string): string | null {
-  const dot = token.lastIndexOf(".");
-  if (dot <= 0) return null;
-  const subject = token.slice(0, dot);
-  const supplied = token.slice(dot + 1);
-  const expected = createHmac("sha256", secret).update(subject).digest("base64url");
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  return subject;
-}
-
-function readCookie(headers: Headers, name: string): string | null {
-  const header = headers.get("cookie");
-  if (!header) return null;
-  for (const part of header.split(";")) {
-    const index = part.indexOf("=");
-    if (index > 0 && part.slice(0, index).trim() === name) {
-      return part.slice(index + 1).trim();
-    }
-  }
-  return null;
-}
-
-async function resolvePrivacySubject(
-  runtime: AppRuntime,
-  headers: Headers,
-): Promise<{ subject: string; source: string; setCookie?: string }> {
-  const session = await runtime.auth.api.getSession({ headers });
-  if (session) {
-    return { subject: `user:${session.user.id}`, source: "session" };
-  }
-  const raw = readCookie(headers, PRIVACY_COOKIE);
-  if (raw) {
-    try {
-      const subject = verifyPrivacySubject(
-        runtime.config.betterAuthSecret,
-        decodeURIComponent(raw),
-      );
-      if (subject) return { subject, source: "preference_cookie" };
-    } catch {
-      // fall through to a fresh preference subject
-    }
-  }
-  const subject = `visitor:${randomUUID()}`;
-  const token = signPrivacySubject(runtime.config.betterAuthSecret, subject);
-  const secure = runtime.config.appUrl.startsWith("https://") ? "; Secure" : "";
-  return {
-    subject,
-    source: "preference_cookie",
-    setCookie: `${PRIVACY_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`,
-  };
 }
 
 function scopeRecordContext(record: ScopeRecord): PolicyResourceContext {
@@ -23337,6 +23293,683 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(crmPipelineResponseSchema.parse({ stages: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/links", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = shortLinkCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check short link slug, target, campaign parameters and expiry.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const slug = normalizeShortLinkSlug(parsed.data.slug);
+    if (slug === null) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Slug must use lowercase letters, digits and hyphens.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const targetCheck = validateShortLinkTarget(parsed.data.target);
+    if (!targetCheck.ok) {
+      const code =
+        targetCheck.code === "RESERVED_PATH"
+          ? "LINK_RESERVED_PATH"
+          : targetCheck.code === "REDIRECT_LOOP"
+            ? "LINK_REDIRECT_LOOP"
+            : "INVALID_REQUEST";
+      const { traceId, body } = errorBody(code, targetCheck.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const utmCheck = validateShortLinkUtm(parsed.data.utm ?? {});
+    if (!utmCheck.ok) {
+      const { traceId, body } = errorBody("LINK_INVALID_UTM", utmCheck.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const expiresAt = parsed.data.expiresAt ?? null;
+      if (expiresAt !== null && expiresAt <= at) {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Expiry must be in the future.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.links.getLinkBySlug(slug);
+        if (existing) return { kind: "conflict" as const };
+        const link = await tx.links.createLink({
+          slug,
+          target: targetCheck.target,
+          utm: utmCheck.utm,
+          expiresAt,
+          enabled: true,
+          at,
+        });
+        const qr = await tx.links.createQr({
+          linkId: link.id,
+          format: "svg",
+          version: 1,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "link.created",
+          targetKey: `short_link:${link.id}`,
+          outcome: "success",
+          change: {
+            linkId: link.id,
+            slug: link.slug,
+            target: link.target,
+            utmKeys: Object.keys(link.utm),
+            hasExpiry: link.expiresAt !== null,
+            expiresAt: link.expiresAt,
+            qrId: qr.id,
+            qrVersion: qr.version,
+            revision: link.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, link, qr };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_SLUG_CONFLICT",
+          "A short link already uses that slug.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      const url = buildShortLinkUrl(runtime.config.appUrl, result.link.slug);
+      const response = shortLinkCreateResponseSchema.parse({
+        linkId: result.link.id,
+        url,
+        link: result.link,
+        qr: result.qr,
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(response, 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const links = await tx.links.listLinks();
+        const views = [];
+        for (const link of links) {
+          views.push(await shortLinkViewFor(tx, runtime.config.appUrl, link, at));
+        }
+        return views;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(shortLinkListResponseSchema.parse({ links: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const link = await tx.links.getLink(c.req.param("id"));
+        if (!link) return { kind: "missing" as const };
+        const view = await shortLinkViewFor(tx, runtime.config.appUrl, link, at);
+        return { kind: "ok" as const, view };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LINK_NOT_FOUND",
+          "That short link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(shortLinkResponseSchema.parse({ link: result.view }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/links/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = shortLinkUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check destination, campaign parameters, expiry or enabled state.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let targetCheck: ReturnType<typeof validateShortLinkTarget> | null = null;
+    if (parsed.data.target !== undefined) {
+      targetCheck = validateShortLinkTarget(parsed.data.target);
+      if (!targetCheck.ok) {
+        const code =
+          targetCheck.code === "RESERVED_PATH"
+            ? "LINK_RESERVED_PATH"
+            : targetCheck.code === "REDIRECT_LOOP"
+              ? "LINK_REDIRECT_LOOP"
+              : "INVALID_REQUEST";
+        const { traceId, body } = errorBody(code, targetCheck.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+    }
+    let utmCheck: ReturnType<typeof validateShortLinkUtm> | null = null;
+    if (parsed.data.utm !== undefined) {
+      utmCheck = validateShortLinkUtm(parsed.data.utm);
+      if (!utmCheck.ok) {
+        const { traceId, body } = errorBody("LINK_INVALID_UTM", utmCheck.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      if (
+        parsed.data.expiresAt !== undefined &&
+        parsed.data.expiresAt !== null &&
+        parsed.data.expiresAt <= at
+      ) {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Expiry must be in the future.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.links.getLinkForUpdate(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const changed: string[] = [];
+        if (targetCheck?.ok && targetCheck.target !== existing.target) changed.push("target");
+        if (utmCheck?.ok) {
+          const canonical = (utm: Record<string, string>) =>
+            JSON.stringify(
+              Object.keys(utm)
+                .sort()
+                .map((key) => [key, utm[key]]),
+            );
+          if (canonical(utmCheck.utm) !== canonical(existing.utm)) changed.push("utm");
+        }
+        if (
+          Object.hasOwn(parsed.data, "expiresAt") &&
+          (parsed.data.expiresAt ?? null) !== existing.expiresAt
+        ) {
+          changed.push("expiresAt");
+        }
+        if (parsed.data.enabled !== undefined && parsed.data.enabled !== existing.enabled) {
+          changed.push("enabled");
+        }
+        if (changed.length === 0) {
+          const view = await shortLinkViewFor(tx, runtime.config.appUrl, existing, at);
+          return { kind: "ok" as const, view, changed: [], warning: null };
+        }
+        const updated = await tx.links.updateLink({
+          id: existing.id,
+          ...(targetCheck?.ok ? { target: targetCheck.target } : {}),
+          ...(utmCheck?.ok ? { utm: utmCheck.utm } : {}),
+          ...(Object.hasOwn(parsed.data, "expiresAt")
+            ? { expiresAt: parsed.data.expiresAt ?? null }
+            : {}),
+          ...(parsed.data.enabled !== undefined ? { enabled: parsed.data.enabled } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        const warning = changed.includes("target")
+          ? "Destination changed. Existing printed QR codes stay valid and now lead to the new destination."
+          : null;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "link.updated",
+          targetKey: `short_link:${updated.id}`,
+          outcome: "success",
+          change: {
+            linkId: updated.id,
+            slug: updated.slug,
+            changedFields: changed,
+            target: updated.target,
+            enabled: updated.enabled,
+            hasExpiry: updated.expiresAt !== null,
+            expiresAt: updated.expiresAt,
+            utmKeys: Object.keys(updated.utm),
+            destinationChanged: changed.includes("target"),
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        const view = await shortLinkViewFor(tx, runtime.config.appUrl, updated, at);
+        return { kind: "ok" as const, view, changed, warning };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_NOT_FOUND",
+          "That short link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        shortLinkUpdateResponseSchema.parse({
+          link: result.view,
+          changed: result.changed,
+          warning: result.warning,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links/:id/qr", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const link = await tx.links.getLink(c.req.param("id"));
+        if (!link) return { kind: "missing" as const };
+        const qr = await tx.links.getOrCreateQr({ linkId: link.id, format: "svg", at });
+        return { kind: "ok" as const, link, qr };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LINK_NOT_FOUND",
+          "That short link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const payload = buildShortLinkUrl(runtime.config.appUrl, result.link.slug);
+      const svg = await renderShortLinkQr(payload);
+      return c.json(shortLinkQrResponseSchema.parse({ qr: result.qr, payload, svg }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links/:id/qr.svg", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const link = await tx.links.getLink(c.req.param("id"));
+        if (!link) return { kind: "missing" as const };
+        await tx.links.getOrCreateQr({ linkId: link.id, format: "svg", at });
+        return { kind: "ok" as const, link };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LINK_NOT_FOUND",
+          "That short link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const payload = buildShortLinkUrl(runtime.config.appUrl, result.link.slug);
+      const svg = await renderShortLinkQr(payload);
+      c.header("Content-Type", "image/svg+xml; charset=utf-8");
+      c.header("Cache-Control", "no-store");
+      return c.body(svg, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/links/:id/scan-test", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const link = await tx.links.getLink(c.req.param("id"));
+        if (!link) return { kind: "missing" as const };
+        return { kind: "ok" as const, link };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "LINK_NOT_FOUND",
+          "That short link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const status = shortLinkStatus(result.link, at);
+      const destination = buildShortLinkDestination(result.link.target, result.link.utm);
+      return c.json(
+        shortLinkScanTestResponseSchema.parse({
+          linkId: result.link.id,
+          status,
+          path: buildShortLinkPath(result.link.slug),
+          destination,
+          qrPayload: buildShortLinkUrl(runtime.config.appUrl, result.link.slug),
+          redirectable: status === "active",
+          message:
+            status === "active"
+              ? "Scan test resolves to the current destination without recording a touch."
+              : status === "expired"
+                ? "Scan test: this short link has expired and shows an explicit expired notice."
+                : "Scan test: this short link is disabled and will not redirect.",
+        }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

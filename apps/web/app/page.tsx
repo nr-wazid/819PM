@@ -80,6 +80,9 @@ export default function HomePage() {
           <a href="/admin/crm">CRM contacts</a>
         </li>
         <li>
+          <a href="/admin/links">Tracking links</a>
+        </li>
+        <li>
           <a href="/admin/developer">Developer tools</a>
         </li>
         <li>
