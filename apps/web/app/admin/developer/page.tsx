@@ -41,6 +41,54 @@ interface PreviewResult {
   pendingJobs: number;
 }
 
+interface ApiCredentialSummary {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  state: "active" | "revoked";
+  expiresAt: number | null;
+  createdAt: number;
+  rotatedAt: number | null;
+  revokedAt: number | null;
+  updatedAt: number;
+  revision: number;
+}
+
+interface ConnectionSummary {
+  id: string;
+  kind: string;
+  provider: string;
+  label: string;
+  state: string;
+}
+
+interface OutboundSubscription {
+  id: string;
+  connectionId: string;
+  url: string;
+  eventTypes: string[];
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
+interface DeliveryDisposition {
+  eventId: string;
+  disposition: string;
+  jobState: string | null;
+  attempts: Array<{ attempt: number; status: string; at: number }>;
+}
+
+const API_SCOPES = [
+  "connections.read",
+  "deliveries.read",
+  "subscriptions.read",
+  "subscriptions.manage",
+  "deliveries.retry",
+] as const;
+
 const EXAMPLE_MANIFEST = JSON.stringify(
   {
     apiMajor: 1,
@@ -67,12 +115,28 @@ export default function DeveloperToolsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [credentials, setCredentials] = useState<ApiCredentialSummary[]>([]);
+  const [connections, setConnections] = useState<ConnectionSummary[]>([]);
+  const [selectedConnectionId, setSelectedConnectionId] = useState("");
+  const [subscription, setSubscription] = useState<OutboundSubscription | null>(null);
+  const [credentialName, setCredentialName] = useState("Integration operator");
+  const [credentialScopes, setCredentialScopes] = useState<string[]>([
+    "connections.read",
+    "deliveries.read",
+  ]);
+  const [issuedToken, setIssuedToken] = useState("");
+  const [subscriptionUrl, setSubscriptionUrl] = useState("");
+  const [subscriptionEvents, setSubscriptionEvents] = useState("integration.checked");
+  const [reretryEventId, setReretryEventId] = useState("");
+  const [retryDisposition, setRetryDisposition] = useState<DeliveryDisposition | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [operationsRes, extensionsRes] = await Promise.all([
+      const [operationsRes, extensionsRes, credentialsRes, connectionsRes] = await Promise.all([
         fetch("/api/v1/developer/operations", { credentials: "same-origin" }),
         fetch("/api/v1/developer/extensions", { credentials: "same-origin" }),
+        fetch("/api/v1/api-credentials", { credentials: "same-origin" }),
+        fetch("/api/v1/connections", { credentials: "same-origin" }),
       ]);
       if (operationsRes.ok) {
         const data = (await operationsRes.json()) as {
@@ -86,6 +150,21 @@ export default function DeveloperToolsPage() {
         const data = (await extensionsRes.json()) as { extensions: ExtensionSummary[] };
         setExtensions(data.extensions);
       }
+      if (credentialsRes.ok) {
+        const data = (await credentialsRes.json()) as {
+          credentials: ApiCredentialSummary[];
+        };
+        setCredentials(data.credentials);
+      }
+      if (connectionsRes.ok) {
+        const data = (await connectionsRes.json()) as {
+          connections: ConnectionSummary[];
+        };
+        setConnections(data.connections);
+        if (data.connections.length > 0) {
+          setSelectedConnectionId((current) => current || data.connections[0]?.id || "");
+        }
+      }
     } catch {
       setError("Developer operations could not be loaded.");
     }
@@ -94,6 +173,258 @@ export default function DeveloperToolsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadSubscription = useCallback(async (connectionId: string) => {
+    if (!connectionId) {
+      setSubscription(null);
+      return;
+    }
+    const response = await fetch(
+      `/api/v1/connections/${encodeURIComponent(connectionId)}/subscription`,
+      { credentials: "same-origin" },
+    );
+    if (!response.ok) {
+      setSubscription(null);
+      return;
+    }
+    const data = (await response.json()) as { subscription: OutboundSubscription };
+    setSubscription(data.subscription);
+    setSubscriptionUrl(data.subscription.url);
+    setSubscriptionEvents(data.subscription.eventTypes.join(", "));
+  }, []);
+
+  useEffect(() => {
+    void loadSubscription(selectedConnectionId);
+  }, [loadSubscription, selectedConnectionId]);
+
+  async function createCredential() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/api-credentials", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          name: credentialName.trim(),
+          scopes: credentialScopes,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        token?: string;
+        credential?: ApiCredentialSummary;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Scoped API key could not be created.");
+        return;
+      }
+      setIssuedToken(data?.token ?? "");
+      setMessage("Scoped API key created. Copy the token now; it is shown only once.");
+      setCredentialName("");
+      await load();
+    } catch {
+      setError("Scoped API key could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rotateCredential(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/api-credentials/${encodeURIComponent(id)}/rotate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({}),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        token?: string;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Scoped API key could not be rotated.");
+        return;
+      }
+      setIssuedToken(data?.token ?? "");
+      setMessage("Scoped API key rotated; the previous token is invalid immediately.");
+      await load();
+    } catch {
+      setError("Scoped API key could not be rotated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeCredential(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/api-credentials/${encodeURIComponent(id)}/revoke`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({}),
+      });
+      if (!response.ok) {
+        setError("Scoped API key could not be revoked.");
+        return;
+      }
+      setMessage("Scoped API key revoked; the client stops immediately.");
+      setIssuedToken("");
+      await load();
+    } catch {
+      setError("Scoped API key could not be revoked.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSubscription() {
+    if (busy || !selectedConnectionId) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const eventTypes = subscriptionEvents
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0);
+      const response = await fetch(
+        `/api/v1/connections/${encodeURIComponent(selectedConnectionId)}/subscription`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ url: subscriptionUrl.trim(), eventTypes }),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        secret?: string;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Subscription could not be saved.");
+        return;
+      }
+      if (data?.secret) setIssuedToken(data.secret);
+      setMessage(
+        data?.secret
+          ? "Subscription saved. The signing secret is shown only once; rotate it to issue a new one."
+          : "Subscription updated; the existing signing secret was preserved.",
+      );
+      await loadSubscription(selectedConnectionId);
+    } catch {
+      setError("Subscription could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rotateSubscriptionSecret() {
+    if (busy || !selectedConnectionId) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/connections/${encodeURIComponent(selectedConnectionId)}/subscription/rotate-secret`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({}),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        secret?: string;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Signing secret could not be rotated.");
+        return;
+      }
+      setIssuedToken(data?.secret ?? "");
+      setMessage("Signing secret rotated; retries use the new secret and the old one is deleted.");
+      await loadSubscription(selectedConnectionId);
+    } catch {
+      setError("Signing secret could not be rotated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disableSubscription() {
+    if (busy || !selectedConnectionId) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/connections/${encodeURIComponent(selectedConnectionId)}/subscription`,
+        { method: "DELETE", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError("Subscription could not be disabled.");
+        return;
+      }
+      setMessage("Subscription disabled and signing secret deleted.");
+      await loadSubscription(selectedConnectionId);
+    } catch {
+      setError("Subscription could not be disabled.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryDelivery() {
+    if (busy || !selectedConnectionId || reretryEventId.trim().length === 0) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/connections/${encodeURIComponent(selectedConnectionId)}/outbound-deliveries/${encodeURIComponent(reretryEventId.trim())}/retry`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({}),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        jobId?: string;
+        state?: string;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Delivery could not be retried.");
+        return;
+      }
+      setMessage(
+        `Delivery job ${data?.jobId ?? ""} explicitly retried (${data?.state ?? "pending"}); the same event ID and job are reused.`,
+      );
+      const dispositionRes = await fetch(
+        `/api/v1/connections/${encodeURIComponent(selectedConnectionId)}/outbound-deliveries/${encodeURIComponent(reretryEventId.trim())}`,
+        { credentials: "same-origin" },
+      );
+      if (dispositionRes.ok) {
+        setRetryDisposition((await dispositionRes.json()) as DeliveryDisposition);
+      }
+    } catch {
+      setError("Delivery could not be retried.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function previewExtension() {
     if (busy) return;
@@ -336,6 +667,160 @@ export default function DeveloperToolsPage() {
               Install extension
             </button>
           </div>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="scoped-keys-heading">
+        <h2 id="scoped-keys-heading">Scoped keys, subscriptions and failed delivery retry</h2>
+        {issuedToken ? (
+          <p className="notice">
+            Secret shown once: <code>{issuedToken}</code> — store it separately; it will not be
+            displayed again.
+          </p>
+        ) : null}
+        <h3>Scoped API keys</h3>
+        <ul>
+          {credentials.map((credential) => (
+            <li key={credential.id}>
+              <strong>{credential.name}</strong> · {credential.keyPrefix}… · {credential.state} ·
+              scopes {credential.scopes.join(", ")} · revision {credential.revision}{" "}
+              <button
+                type="button"
+                disabled={busy || credential.state !== "active"}
+                onClick={() => void rotateCredential(credential.id)}
+              >
+                Rotate key
+              </button>{" "}
+              <button
+                type="button"
+                disabled={busy || credential.state === "revoked"}
+                onClick={() => void revokeCredential(credential.id)}
+              >
+                Revoke key
+              </button>
+            </li>
+          ))}
+        </ul>
+        <label>
+          New key name
+          <input
+            value={credentialName}
+            onChange={(event) => setCredentialName(event.target.value)}
+          />
+        </label>
+        <fieldset>
+          <legend>Scopes</legend>
+          {API_SCOPES.map((scope) => (
+            <label key={scope}>
+              <input
+                type="checkbox"
+                checked={credentialScopes.includes(scope)}
+                onChange={(event) =>
+                  setCredentialScopes((current) =>
+                    event.target.checked
+                      ? [...current, scope]
+                      : current.filter((entry) => entry !== scope),
+                  )
+                }
+              />{" "}
+              {scope}
+            </label>
+          ))}
+        </fieldset>
+        <button
+          type="button"
+          disabled={busy || credentialName.trim().length === 0 || credentialScopes.length === 0}
+          onClick={() => void createCredential()}
+        >
+          Create scoped key
+        </button>
+        <h3>Outbound subscriptions</h3>
+        <label>
+          Connection
+          <select
+            value={selectedConnectionId}
+            onChange={(event) => setSelectedConnectionId(event.target.value)}
+          >
+            {connections.map((connection) => (
+              <option key={connection.id} value={connection.id}>
+                {connection.label} ({connection.state})
+              </option>
+            ))}
+          </select>
+        </label>
+        {connections.length === 0 ? <p>No webhook connections configured yet.</p> : null}
+        {subscription ? (
+          <p>
+            Subscription {subscription.enabled ? "enabled" : "disabled"} · {subscription.url} ·
+            events {subscription.eventTypes.join(", ")} · revision {subscription.revision}
+          </p>
+        ) : (
+          <p>No outbound subscription for the selected connection.</p>
+        )}
+        <label>
+          Subscription URL
+          <input
+            value={subscriptionUrl}
+            onChange={(event) => setSubscriptionUrl(event.target.value)}
+            placeholder="https://example.test/hook"
+          />
+        </label>{" "}
+        <label>
+          Event types (comma-separated)
+          <input
+            value={subscriptionEvents}
+            onChange={(event) => setSubscriptionEvents(event.target.value)}
+          />
+        </label>{" "}
+        <button
+          type="button"
+          disabled={busy || !selectedConnectionId}
+          onClick={() => void saveSubscription()}
+        >
+          Save subscription
+        </button>{" "}
+        <button
+          type="button"
+          disabled={busy || !selectedConnectionId || !subscription}
+          onClick={() => void rotateSubscriptionSecret()}
+        >
+          Rotate signing secret
+        </button>{" "}
+        <button
+          type="button"
+          disabled={busy || !selectedConnectionId || !subscription}
+          onClick={() => void disableSubscription()}
+        >
+          Disable subscription
+        </button>
+        <h3>Explicit failed-delivery retry</h3>
+        <p>
+          Only permanently failed deliveries can be retried. The same job and event ID are reused;
+          the saved signing secret is rechecked by the worker. Revoked keys stop immediately.
+        </p>
+        <label>
+          Failed event ID
+          <input
+            value={reretryEventId}
+            onChange={(event) => setReretryEventId(event.target.value)}
+            placeholder="evt-failed"
+          />
+        </label>{" "}
+        <button
+          type="button"
+          disabled={busy || !selectedConnectionId || reretryEventId.trim().length === 0}
+          onClick={() => void retryDelivery()}
+        >
+          Retry failed delivery
+        </button>
+        {retryDisposition ? (
+          <p role="status">
+            Disposition: {retryDisposition.disposition} · job {retryDisposition.jobState ?? "none"}{" "}
+            · attempts{" "}
+            {retryDisposition.attempts
+              .map((attempt) => `${attempt.attempt}:${attempt.status}`)
+              .join(", ")}
+          </p>
         ) : null}
       </section>
     </>

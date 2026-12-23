@@ -1,0 +1,609 @@
+$ bun run lint && bun run typecheck && bun run test && bun run build && bun run smoke
+$ biome check .
+apps/worker/src/integration-webhook.ts:141:9 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    139 │     }
+    140 │     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+  > 141 │     if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    142 │       return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 │     }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    139 139 │       }
+    140 140 │       const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+    141     │ - ····if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        141 │ + ····if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    142 142 │         return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 143 │       }
+  
+
+apps/worker/src/integration-webhook.ts:256:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    254 │     if (!connection) blockedReason = "connection_missing";
+    255 │     else if (connection.state !== "connected") blockedReason = connection.state;
+  > 256 │     else if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    257 │       blockedReason = "subscription_unavailable";
+    258 │     } else if (subscription.secretRef !== preflight.secretRef) {
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    254 254 │       if (!connection) blockedReason = "connection_missing";
+    255 255 │       else if (connection.state !== "connected") blockedReason = connection.state;
+    256     │ - ····else·if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        256 │ + ····else·if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    257 257 │         blockedReason = "subscription_unavailable";
+    258 258 │       } else if (subscription.secretRef !== preflight.secretRef) {
+  
+
+apps/worker/src/media-process.ts:23:16 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    21 │ ): ObjectStorageConfig {
+    22 │   return {
+  > 23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+       │                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     21  21 │   ): ObjectStorageConfig {
+     22  22 │     return {
+     23     │ - ····endpoint:·(env.S3_ENDPOINT·&&·env.S3_ENDPOINT.trim())·||·"http://localhost:9000",
+         23 │ + ····endpoint:·(env.S3_ENDPOINT?.trim())·||·"http://localhost:9000",
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:24:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    22 │   return {
+    23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+  > 24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     22  22 │     return {
+     23  23 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     24     │ - ····region:·(env.S3_REGION·&&·env.S3_REGION.trim())·||·"us-east-1",
+         24 │ + ····region:·(env.S3_REGION?.trim())·||·"us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:25:19 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+  > 25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+       │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+    27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     23  23 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25     │ - ····accessKeyId:·(env.S3_ACCESS_KEY·&&·env.S3_ACCESS_KEY.trim())·||·"rustfsadmin",
+         25 │ + ····accessKeyId:·(env.S3_ACCESS_KEY?.trim())·||·"rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     27  27 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+
+apps/worker/src/media-process.ts:26:23 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  > 26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+       │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+    28 │   };
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26     │ - ····secretAccessKey:·(env.S3_SECRET_KEY·&&·env.S3_SECRET_KEY.trim())·||·"rustfsadmin",
+         26 │ + ····secretAccessKey:·(env.S3_SECRET_KEY?.trim())·||·"rustfsadmin",
+     27  27 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+     28  28 │     };
+  
+
+apps/worker/src/media-process.ts:27:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  > 27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    28 │   };
+    29 │ }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     27     │ - ····bucket:·(env.S3_BUCKET·&&·env.S3_BUCKET.trim())·||·"service-platform",
+         27 │ + ····bucket:·(env.S3_BUCKET?.trim())·||·"service-platform",
+     28  28 │     };
+     29  29 │   }
+  
+
+packages/auth/src/auth.ts:58:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function hookUserId is unused.
+  
+    56 │ }
+    57 │ 
+  > 58 │ function hookUserId(record: unknown): string | null {
+       │          ^^^^^^^^^^
+    59 │   if (record && typeof record === "object" && "userId" in record) {
+    60 │     const userId = (record as { userId?: unknown }).userId;
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend hookUserId with an underscore.
+  
+     56  56 │   }
+     57  57 │   
+     58     │ - function·hookUserId(record:·unknown):·string·|·null·{
+         58 │ + function·_hookUserId(record:·unknown):·string·|·null·{
+     59  59 │     if (record && typeof record === "object" && "userId" in record) {
+     60  60 │       const userId = (record as { userId?: unknown }).userId;
+  
+
+packages/core/tests/cms.test.ts:58:36 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    57 │   it("normalizes unique values and applies typed filters", () => {
+  > 58 │     expect(normalizeCmsUniqueValue(fields[2]!, "  Glow  ")).toBe("glow");
+       │                                    ^^^^^^^^^^
+    59 │     const parsed = parseCmsFilter("price:gte:100");
+    60 │     expect(parsed.ok).toBe(true);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/cms.test.ts:62:38 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    60 │     expect(parsed.ok).toBe(true);
+    61 │     if (!parsed.ok) return;
+  > 62 │     const matched = matchesCmsFilter(fields[1]!, 120, parsed.filter);
+       │                                      ^^^^^^^^^^
+    63 │     expect(matched).toEqual({ ok: true, matched: true });
+    64 │     const notMatched = matchesCmsFilter(fields[1]!, 90, parsed.filter);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/cms.test.ts:64:41 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    62 │     const matched = matchesCmsFilter(fields[1]!, 120, parsed.filter);
+    63 │     expect(matched).toEqual({ ok: true, matched: true });
+  > 64 │     const notMatched = matchesCmsFilter(fields[1]!, 90, parsed.filter);
+       │                                         ^^^^^^^^^^
+    65 │     expect(notMatched).toEqual({ ok: true, matched: false });
+    66 │     expect(CMS_COLLECTION_PRESETS.blog.fields.map((field) => field.key)).toContain("slug");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/core/tests/search.test.ts:65:49 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    63 │     const cms = SEARCH_STAFF_DESTINATIONS.find((entry) => entry.id === "admin-cms");
+    64 │     expect(cms?.ability).toBe("cms.write");
+  > 65 │     const staffRow = buildStaffSearchProjection(cms!, "en");
+       │                                                 ^^^^
+    66 │     expect(staffRow.ability).toBe("cms.write");
+    67 │     expect(staffRow.path).toBe("/admin/cms");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+packages/database/src/help-ops.ts:28:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━
+
+  ! This function jsonValue is unused.
+  
+    26 │   return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+    27 │ }
+  > 28 │ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+       │          ^^^^^^^^^
+    29 │   const serialized = JSON.stringify(value);
+    30 │   return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend jsonValue with an underscore.
+  
+     26  26 │     return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+     27  27 │   }
+     28     │ - function·jsonValue(dialect:·DatabaseDialect,·value:·unknown):·SQL·|·string·{
+         28 │ + function·_jsonValue(dialect:·DatabaseDialect,·value:·unknown):·SQL·|·string·{
+     29  29 │     const serialized = JSON.stringify(value);
+     30  30 │     return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+  
+
+packages/database/src/help-ops.ts:61:38 lint/correctness/noUnusedFunctionParameters  FIXABLE  ━━━━━━━━━━
+
+  ! This parameter dialect is unused.
+  
+    59 │ }
+    60 │ 
+  > 61 │ export function createHelpOperations(dialect: DatabaseDialect, session: HelpSession) {
+       │                                      ^^^^^^^
+    62 │   return {
+    63 │     async listArticles(): Promise<readonly HelpArticleRecord[]> {
+  
+  i Unused parameters might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: If this is intentional, prepend dialect with an underscore.
+  
+     59  59 │   }
+     60  60 │   
+     61     │ - export·function·createHelpOperations(dialect:·DatabaseDialect,·session:·HelpSession)·{
+         61 │ + export·function·createHelpOperations(_dialect:·DatabaseDialect,·session:·HelpSession)·{
+     62  62 │     return {
+     63  63 │       async listArticles(): Promise<readonly HelpArticleRecord[]> {
+  
+
+packages/database/src/module-ops.ts:13:3 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+    11 │   ModuleChangedRecord,
+    12 │   ModuleFailureRecord,
+  > 13 │   ModuleManifestRecord,
+       │   ^^^^^^^^^^^^^^^^^^^^
+    14 │   ModuleRecord,
+    15 │   ModuleRequirement,
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+     11  11 │     ModuleChangedRecord,
+     12  12 │     ModuleFailureRecord,
+     13     │ - ··ModuleManifestRecord,
+     14  13 │     ModuleRecord,
+     15  14 │     ModuleRequirement,
+  
+
+packages/database/src/seo-ops.ts:18:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━
+
+  ! This function nullableNumber is unused.
+  
+    16 │   throw new Error(`Expected numeric database value for ${field}`);
+    17 │ }
+  > 18 │ function nullableNumber(value: unknown, field: string): number | null {
+       │          ^^^^^^^^^^^^^^
+    19 │   return value === null || value === undefined ? null : toNumber(value, field);
+    20 │ }
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend nullableNumber with an underscore.
+  
+     16  16 │     throw new Error(`Expected numeric database value for ${field}`);
+     17  17 │   }
+     18     │ - function·nullableNumber(value:·unknown,·field:·string):·number·|·null·{
+         18 │ + function·_nullableNumber(value:·unknown,·field:·string):·number·|·null·{
+     19  19 │     return value === null || value === undefined ? null : toNumber(value, field);
+     20  20 │   }
+  
+
+packages/database/src/site-ops.ts:325:11 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    323 │       if (!live.releaseId) return [];
+    324 │       const release = await getRelease(live.releaseId);
+  > 325 │       if (!release || release.state !== "active") return [];
+        │           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    326 │       const manifest = await readReleaseManifest(live.releaseId);
+    327 │       if (!manifest || !Array.isArray(manifest.pages)) return [];
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    323 323 │         if (!live.releaseId) return [];
+    324 324 │         const release = await getRelease(live.releaseId);
+    325     │ - ······if·(!release·||·release.state·!==·"active")·return·[];
+        325 │ + ······if·(release?.state·!==·"active")·return·[];
+    326 326 │         const manifest = await readReleaseManifest(live.releaseId);
+    327 327 │         if (!manifest || !Array.isArray(manifest.pages)) return [];
+  
+
+scripts/m43a-verify.ts:605:7 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    603 │     const expectedMenuEdited = "/business?utm_source=qr&utm_medium=menu&utm_campaign=spring";
+    604 │     check(
+  > 605 │       updatedMenu.changed.includes("target") &&
+        │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  > 606 │         updatedMenu.changed.includes("utm") &&
+  > 607 │         updatedMenu.warning !== null &&
+  > 608 │         updatedMenu.warning.includes("printed") &&
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    609 │         updatedMenu.link.link.target === "/business" &&
+    610 │         updatedMenu.link.link.revision === 2 &&
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     605  605 │         updatedMenu.changed.includes("target") &&
+     606  606 │           updatedMenu.changed.includes("utm") &&
+     607      │ - ········updatedMenu.warning·!==·null·&&
+     608      │ - ········updatedMenu.warning.includes("printed")·&&
+          607 │ + ········updatedMenu.warning?.includes("printed")·&&
+     609  608 │           updatedMenu.link.link.target === "/business" &&
+     610  609 │           updatedMenu.link.link.revision === 2 &&
+  
+
+scripts/m47a-verify.ts:161:16 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function runWorker is unused.
+  
+    159 │   };
+    160 │ }
+  > 161 │ async function runWorker(env: Record<string, string>): Promise<void> {
+        │                ^^^^^^^^^
+    162 │   const args = [WORKER_ENTRY, "--once", `--worker-id=verify-worker-${process.pid}`];
+    163 │   if (env.DB_DIALECT === "postgres") {
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend runWorker with an underscore.
+  
+    159 159 │     };
+    160 160 │   }
+    161     │ - async·function·runWorker(env:·Record<string,·string>):·Promise<void>·{
+        161 │ + async·function·_runWorker(env:·Record<string,·string>):·Promise<void>·{
+    162 162 │     const args = [WORKER_ENTRY, "--once", `--worker-id=verify-worker-${process.pid}`];
+    163 163 │     if (env.DB_DIALECT === "postgres") {
+  
+
+scripts/m47a-verify.ts:235:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function pageTree is unused.
+  
+    233 │   check(parsed.success && parsed.data.code === code, `expected error ${code}, got ${result.text}`);
+    234 │ }
+  > 235 │ function pageTree(title: string) {
+        │          ^^^^^^^^
+    236 │   return {
+    237 │     schemaVersion: 1,
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend pageTree with an underscore.
+  
+    233 233 │     check(parsed.success && parsed.data.code === code, `expected error ${code}, got ${result.text}`);
+    234 234 │   }
+    235     │ - function·pageTree(title:·string)·{
+        235 │ + function·_pageTree(title:·string)·{
+    236 236 │     return {
+    237 237 │       schemaVersion: 1,
+  
+
+The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.
+Diagnostics not shown: 91.
+Checked 328 files in 802ms. No fixes applied.
+Found 110 warnings.
+Found 1 info.
+$ tsc -p tsconfig.json --noEmit
+$ vitest run
+
+ RUN  v5.1.2 /home/anton/work/819PM
+
+
+ Test Files  20 passed (20)
+      Tests  78 passed (78)
+   Start at  12:47:51
+   Duration  1.95s (import 59%, transform 23%, tests 14%, worker 4%)
+
+$ bun run --cwd apps/web build
+$ next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 53ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 244ms
+  Running TypeScript ...
+  Finished TypeScript in 1468ms ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/41) ...
+  Generating static pages using 15 workers (10/41) 
+  Generating static pages using 15 workers (20/41) 
+  Generating static pages using 15 workers (30/41) 
+✓ Generating static pages using 15 workers (41/41) in 605ms
+Turbopack build encountered 3 warnings:
+./apps/web/src/backup.ts:503:27
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m501 |[0m       runPgDump(config, databasePath);
+  [90m502 |[0m     }
+[33m[1m>[0m [90m503 |[0m     [36mconst[0m databaseBytes = statSync(databasePath).size;
+  [90m    |[0m                           [33m[1m^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m504 |[0m     [36mif[0m (databaseBytes <= [35m0[0m) {
+  [90m505 |[0m       [36mthrow[0m [36mnew[0m [33mBackupFailure[0m([32m"backup_database_dump_failed"[0m, [32m"The database snapshot is em...[0m
+  [90m506 |[0m     }
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.statSync(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./apps/web/src/backup.ts
+    ./apps/web/src/http/app.ts
+    ./apps/web/app/api/v1/[[...route]]/route.ts
+
+
+./apps/web/src/backup.ts:489:22
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m487 |[0m       databaseFile = [32m"database.sqlite"[0m;
+  [90m488 |[0m       databaseFormat = [32m"sqlite-vacuum-into"[0m;
+[33m[1m>[0m [90m489 |[0m       databasePath = join(dir, databaseFile);
+  [90m    |[0m                      [33m[1m^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m490 |[0m       [36mawait[0m backupSqliteDatabase(config.sqlitePath, databasePath);
+  [90m491 |[0m     } [36melse[0m {
+  [90m492 |[0m       [36mif[0m (!config.databaseUrl) {
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.join(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./apps/web/src/backup.ts
+    ./apps/web/src/http/app.ts
+    ./apps/web/app/api/v1/[[...route]]/route.ts
+
+
+./apps/web/src/backup.ts:500:22
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m498 |[0m       databaseFile = [32m"database.dump"[0m;
+  [90m499 |[0m       databaseFormat = [32m"pg-dump-custom"[0m;
+[33m[1m>[0m [90m500 |[0m       databasePath = join(dir, databaseFile);
+  [90m    |[0m                      [33m[1m^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m501 |[0m       runPgDump(config, databasePath);
+  [90m502 |[0m     }
+  [90m503 |[0m     [36mconst[0m databaseBytes = statSync(databasePath).size;
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.join(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./apps/web/src/backup.ts
+    ./apps/web/src/http/app.ts
+    ./apps/web/app/api/v1/[[...route]]/route.ts
+
+
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /account
+├ ○ /account/mfa
+├ ○ /admin/backups
+├ ○ /admin/brand
+├ ○ /admin/business
+├ ○ /admin/catalog
+├ ○ /admin/cms
+├ ○ /admin/crm
+├ ○ /admin/developer
+├ ○ /admin/health
+├ ○ /admin/help
+├ ○ /admin/jobs
+├ ○ /admin/links
+├ ○ /admin/localization
+├ ○ /admin/media
+├ ○ /admin/modules
+├ ○ /admin/navigation
+├ ○ /admin/presets
+├ ○ /admin/roles
+├ ○ /admin/security
+├ ○ /admin/seo
+├ ○ /admin/setup
+├ ○ /admin/site
+├ ○ /admin/studio
+├ ○ /admin/templates
+├ ƒ /api/auth/[...all]
+├ ƒ /api/v1/[[...route]]
+├ ○ /brand
+├ ○ /business
+├ ○ /catalog
+├ ○ /cookies
+├ ƒ /live
+├ ○ /localized
+├ ○ /maintenance
+├ ○ /media
+├ ○ /notices
+├ ○ /preferences
+├ ƒ /r/[slug]
+├ ƒ /ready
+├ ○ /reset-password
+├ ○ /search
+├ ○ /setup
+└ ○ /sign-in
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ bun scripts/k01-smoke.ts
+PASS K01-1 production version contract {apiMajor:1}
+PASS K01-1 probes on the single web port
+PASS K01-2 typed JSON 404 with matching trace id
+PASS K01-2 startup failure (missing APP_URL)
+PASS K01-2 startup failure (malformed APP_URL)
+PASS K01-2 startup failure (malformed PORT)
+PASS K01-2 startup error omits supplied values
+K01 smoke checks passed

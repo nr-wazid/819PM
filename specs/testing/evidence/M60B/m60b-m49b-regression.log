@@ -1,0 +1,9 @@
+PASS M49-B sqlite: scoped API credentials authenticate, rotate invalidating old tokens, enforce scopes and revoke
+PASS M49-B sqlite: signed outbound delivery fails once, rotates secret, retries same event ID and reports delivered disposition
+PASS M49-B sqlite: repeated failures exhaust the same event ID and report exhausted final disposition
+PASS M49-B sqlite: disconnect removes signing secret and blocks outstanding and future signed deliveries
+PASS M49-B postgres: scoped API credentials authenticate, rotate invalidating old tokens, enforce scopes and revoke
+PASS M49-B postgres: signed outbound delivery fails once, rotates secret, retries same event ID and reports delivered disposition
+PASS M49-B postgres: repeated failures exhaust the same event ID and report exhausted final disposition
+PASS M49-B postgres: disconnect removes signing secret and blocks outstanding and future signed deliveries
+M49.B checks passed

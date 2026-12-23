@@ -14,7 +14,7 @@
 
 - `POST /api/v1/api-credentials/{id}/rotate` issues a new token, stores its hash/prefix in place, sets `rotatedAt`, increments revision and immediately invalidates the old token; revoked credentials reject rotation with `409 API_CREDENTIAL_REVOKED`.
 - `POST /api/v1/api-credentials/{id}/revoke` marks the credential revoked and invalidates it immediately (idempotent repeat returns the revoked summary).
-- Machine clients authenticate with `Authorization: Bearer <token>` or `x-api-key: <token>`. Invalid/revoked/expired tokens get `401 UNAUTHENTICATED`; a valid token without the required scope gets `403 FORBIDDEN`. `GET /api/v1/api/connections` requires `connections.read`; `GET /api/v1/api/connections/{id}/outbound-deliveries/{eventId}` requires `deliveries.read`.
+- Machine clients authenticate with `Authorization: Bearer <token>` or `x-api-key: <token>`. Invalid/revoked/expired tokens get `401 UNAUTHENTICATED`; a valid token without the required scope gets `403 FORBIDDEN`. `GET /api/v1/api/connections` requires `connections.read`; `GET /api/v1/api/connections/{id}/outbound-deliveries/{eventId}` requires `deliveries.read`. M60.B extends scopes with `subscriptions.read`, `subscriptions.manage` and `deliveries.retry` for API-key subscription management and explicit retry of exhausted webhook deliveries (see `developer.md`).
 - Audit events `api_credential.created`, `api_credential.rotated`, `api_credential.revoked` contain record id, name, prefix and scopes only; never tokens or hashes.
 
 ## Signed outbound subscriptions (M49.B)
@@ -30,4 +30,4 @@ Each connection can have one outbound subscription with its own AES-256-GCM encr
 
 ## Limits
 
-M49.C per-provider qualification (email/payments/calendar/maps/ads), event-driven subscription fan-out from every outbox event (subscriptions currently dispatch explicit outbound deliveries), admin integrations UI, and Playwright automation remain open. Only `test` and `internal` provider adapters exist in M49.A; signed outbound delivery uses the real local HTTP receiver in verification.
+M49.C per-provider qualification (email/payments/calendar/maps/ads), event-driven subscription fan-out from every outbox event (subscriptions currently dispatch explicit outbound deliveries), a dedicated `/admin/integrations` UI (M60.B adds subscription/retry controls and scoped keys to `/admin/developer`), and Playwright automation remain open. Only `test` and `internal` provider adapters exist in M49.A; signed outbound delivery uses the real local HTTP receiver in verification.

@@ -170,6 +170,7 @@ export const apiErrorCodeSchema = z.enum([
   "SUBSCRIPTION_DISABLED",
   "EVENT_NOT_SUBSCRIBED",
   "DELIVERY_NOT_FOUND",
+  "DELIVERY_NOT_RETRYABLE",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -885,7 +886,13 @@ export const inboundResponseSchema = z
   .object({ status: z.enum(["accepted", "duplicate"]) })
   .strict();
 export type ConnectionSummary = z.infer<typeof connectionSummarySchema>;
-export const apiCredentialScopeSchema = z.enum(["connections.read", "deliveries.read"]);
+export const apiCredentialScopeSchema = z.enum([
+  "connections.read",
+  "deliveries.read",
+  "subscriptions.read",
+  "subscriptions.manage",
+  "deliveries.retry",
+]);
 export type ApiCredentialScope = z.infer<typeof apiCredentialScopeSchema>;
 
 export const apiCredentialCreateRequestSchema = z
@@ -1002,6 +1009,14 @@ export type OutboundDeliveryRequest = z.infer<typeof outboundDeliveryRequestSche
 export const outboundDeliveryEnqueueResponseSchema = z
   .object({ jobId: z.string().min(1) })
   .strict();
+
+export const outboundDeliveryRetryResponseSchema = z
+  .object({
+    jobId: z.string().min(1),
+    state: z.literal("pending"),
+  })
+  .strict();
+export type OutboundDeliveryRetryResponse = z.infer<typeof outboundDeliveryRetryResponseSchema>;
 
 export const outboundDeliveryAttemptSchema = z
   .object({
@@ -3949,13 +3964,16 @@ export const developerClientScopeSchema = z.enum([
   "integrations.manage",
   "connections.read",
   "deliveries.read",
+  "subscriptions.read",
+  "subscriptions.manage",
+  "deliveries.retry",
 ]);
 export type DeveloperClientScope = z.infer<typeof developerClientScopeSchema>;
 
 export const developerClientCreateRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(80),
-    scopes: z.array(developerClientScopeSchema).min(1).max(4),
+    scopes: z.array(developerClientScopeSchema).min(1).max(8),
   })
   .strict();
 export type DeveloperClientCreateRequest = z.infer<typeof developerClientCreateRequestSchema>;
