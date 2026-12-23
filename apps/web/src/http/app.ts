@@ -20,6 +20,7 @@ import {
   connectionListResponseSchema,
   connectionSummarySchema,
   connectionTestResponseSchema,
+  diagnosticsExportResponseSchema,
   exportRequestSchema,
   exportResponseSchema,
   grantChangeRequestSchema,
@@ -80,6 +81,7 @@ import {
   type SecurityAlertRecord,
   type SessionWarningRecord,
   schemaLevelFor,
+  type TimingSpanRecord,
   type UnitOfWorkContext,
 } from "@sbp/database";
 import {
@@ -381,12 +383,154 @@ async function outboundDeliveryDisposition(
   });
 }
 
+function requestTraceId(c: unknown): string {
+  const get = (c as { get?: (key: string) => unknown }).get;
+  const value = typeof get === "function" ? get.call(c, "requestTraceId") : undefined;
+  return typeof value === "string" && value.length > 0 ? value : randomUUID();
+}
+
+const DIAGNOSTIC_ATTRIBUTE_ALLOWLIST: Record<string, ReadonlySet<string>> = {
+  request: new Set(["method", "statusCode"]),
+  job: new Set(["jobId", "attempt", "mode"]),
+  provider: new Set(["provider", "eventType", "attempt"]),
+};
+
+const DIAGNOSTIC_UNSAFE_STRING =
+  /@|[a-z][a-z0-9+.-]*:\/\/|\b(?:\d{1,3}\.){3}\d{1,3}\b|password|secret|token|bearer|authorization|api[_-]?key/i;
+
+function safeDiagnosticString(value: string, allowPathSlash = false): string {
+  if (value.length === 0 || value.length > 160) return "[omitted]";
+  if (DIAGNOSTIC_UNSAFE_STRING.test(value)) return "[omitted]";
+  const pattern = allowPathSlash ? /^[A-Za-z0-9._:/-]+$/ : /^[A-Za-z0-9._:-]+$/;
+  return pattern.test(value) ? value : "[omitted]";
+}
+
+function sanitizeDiagnosticAttributes(
+  kind: TimingSpanRecord["kind"],
+  attributes: Record<string, unknown>,
+): Record<string, unknown> {
+  const allowed = DIAGNOSTIC_ATTRIBUTE_ALLOWLIST[kind] ?? new Set<string>();
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (!allowed.has(key)) continue;
+    if (typeof value === "string") {
+      result[key] =
+        key === "jobId"
+          ? value.length <= 80 && /^[A-Za-z0-9._:-]+$/.test(value)
+            ? value
+            : "[omitted]"
+          : safeDiagnosticString(value);
+    } else if (typeof value === "number" && Number.isFinite(value)) {
+      result[key] = value;
+    } else if (typeof value === "boolean" || value === null) {
+      result[key] = value;
+    } else {
+      result[key] = "[omitted]";
+    }
+  }
+  return result;
+}
+
+const DIAGNOSTIC_KIND_ORDER: Record<TimingSpanRecord["kind"], number> = {
+  request: 0,
+  job: 1,
+  provider: 2,
+};
+
+function buildDiagnosticsExport(
+  spans: readonly TimingSpanRecord[],
+  installation: Awaited<ReturnType<UnitOfWorkContext["installations"]["getSingleton"]>>,
+  generatedAt: number,
+) {
+  const traces = new Map<string, TimingSpanRecord[]>();
+  for (const span of spans) {
+    const trace = safeDiagnosticString(span.trace);
+    const list = traces.get(trace) ?? [];
+    list.push(span);
+    traces.set(trace, list);
+  }
+  const traceItems = [...traces.entries()].map(([trace, traceSpans]) => ({
+    trace,
+    spans: [...traceSpans]
+      .sort(
+        (left, right) =>
+          left.startedAt - right.startedAt ||
+          DIAGNOSTIC_KIND_ORDER[left.kind] - DIAGNOSTIC_KIND_ORDER[right.kind] ||
+          left.name.localeCompare(right.name),
+      )
+      .map((span) => ({
+        kind: span.kind,
+        name: safeDiagnosticString(span.name, true),
+        startedAt: span.startedAt,
+        durationMs: span.durationMs,
+        outcome: safeDiagnosticString(span.outcome),
+        attributes: sanitizeDiagnosticAttributes(span.kind, span.attributes),
+      })),
+  }));
+  const counts = { request: 0, job: 0, provider: 0 };
+  let failedCount = 0;
+  for (const span of spans) {
+    counts[span.kind] += 1;
+    if (span.outcome !== "success") failedCount += 1;
+  }
+  return diagnosticsExportResponseSchema.parse({
+    exportVersion: 1,
+    generatedAt,
+    installation: installation
+      ? {
+          id: installation.id,
+          environmentClass: installation.environmentClass,
+          operatingState: installation.operatingState,
+          schemaLevel: installation.schemaLevel,
+          revision: installation.revision,
+        }
+      : null,
+    summary: {
+      traceCount: traceItems.length,
+      spanCount: spans.length,
+      requestCount: counts.request,
+      jobCount: counts.job,
+      providerCount: counts.provider,
+      failedCount,
+    },
+    traces: traceItems,
+  });
+}
+
 export function createApiApp(deps?: Partial<ApiDependencies>) {
   const app = new Hono().basePath(API_BASE_PATH);
 
   app.use("*", async (c, next) => {
     c.header("cache-control", "no-store");
+    const incomingTrace = c.req.header(TRACE_HEADER);
+    const traceId =
+      incomingTrace && /^[A-Za-z0-9._:-]{1,120}$/.test(incomingTrace)
+        ? incomingTrace
+        : randomUUID();
+    (c as unknown as { set: (key: string, value: string) => void }).set("requestTraceId", traceId);
+    const startedAt = Date.now();
+    const startedPerf = performance.now();
     await next();
+    if (!c.res.headers.get(TRACE_HEADER)) c.header(TRACE_HEADER, traceId);
+    const durationMs = Math.max(0, Math.round(performance.now() - startedPerf));
+    if (deps?.getRuntime) {
+      try {
+        const runtime = await deps.getRuntime();
+        await runtime.database.transaction(async (tx) => {
+          await tx.telemetry.recordSpan({
+            trace: traceId,
+            kind: "request",
+            name: `${c.req.method} ${c.req.path}`,
+            startedAt,
+            durationMs,
+            outcome: c.res.status < 500 ? "success" : "failure",
+            attributes: { method: c.req.method, statusCode: c.res.status },
+          });
+        });
+      } catch {
+        // Diagnostics must never break the request path.
+      }
+    }
   });
 
   app.get("/version", (c) => {
@@ -1655,7 +1799,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 401);
       }
       const now = runtime.clock.nowMs();
-      const traceId = randomUUID();
+      const traceId = requestTraceId(c);
       const result = await runtime.database.transaction(async (tx) => {
         const activation = await tx.modules.getActivation("exports");
         if (!activation || activation.state !== "active") return { status: "disabled" as const };
@@ -3112,6 +3256,80 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/health/diagnostics", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const limitParam = c.req.query("limit");
+    let limit = 200;
+    if (limitParam !== undefined) {
+      if (!/^[1-9]\d{0,3}$/.test(limitParam) || Number(limitParam) > 500) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "limit must be between 1 and 500.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      limit = Number(limitParam);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "health.inspect",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const spans = await tx.telemetry.listRecent(limit);
+        const installation = await tx.installations.getSingleton();
+        return {
+          spans,
+          installation,
+        };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect system health.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const exported = buildDiagnosticsExport(
+        result.spans,
+        result.installation,
+        runtime.clock.nowMs(),
+      );
+      c.header("content-disposition", 'attachment; filename="diagnostic-export.json"');
+      return c.json(diagnosticsExportResponseSchema.parse(exported), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/notices", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -3524,7 +3742,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       });
       const latencyMs = Math.max(0, Math.round(performance.now() - started));
       const now = runtime.clock.nowMs();
-      const traceId = randomUUID();
+      const traceId = requestTraceId(c);
       const updated = await runtime.database.transaction(async (tx) => {
         const state = result.ok ? "connected" : "error";
         const next = await tx.integrations.updateTest(id, {
@@ -3540,6 +3758,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           latencyMs,
           state: result.ok ? "ok" : "failed",
           detailCode: result.ok ? "ok" : (result.errorCode ?? "test_failed"),
+        });
+        await tx.telemetry.recordSpan({
+          trace: traceId,
+          kind: "provider",
+          name: connection.record.provider,
+          startedAt: Math.max(0, now - latencyMs),
+          durationMs: latencyMs,
+          outcome: result.ok ? "success" : "failure",
+          attributes: { provider: connection.record.provider },
+          at: now,
         });
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
@@ -3713,7 +3941,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       const id = c.req.param("id");
       const now = runtime.clock.nowMs();
-      const traceId = randomUUID();
+      const traceId = requestTraceId(c);
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {
@@ -4819,7 +5047,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       const connectionId = c.req.param("id");
       const at = runtime.clock.nowMs();
-      const traceId = randomUUID();
+      const traceId = requestTraceId(c);
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {

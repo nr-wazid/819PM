@@ -900,3 +900,55 @@ export const outboundDeliveryDispositionSchema = z
   .strict();
 
 export type OutboundDeliveryDisposition = z.infer<typeof outboundDeliveryDispositionSchema>;
+
+export const diagnosticsSpanSchema = z
+  .object({
+    kind: z.enum(["request", "job", "provider"]),
+    name: z.string().min(1).max(200),
+    startedAt: z.number().int().nonnegative(),
+    durationMs: z.number().int().nonnegative(),
+    outcome: z.string().min(1).max(80),
+    attributes: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+export type DiagnosticsSpan = z.infer<typeof diagnosticsSpanSchema>;
+
+export const diagnosticsTraceSchema = z
+  .object({
+    trace: z.string().min(1),
+    spans: z.array(diagnosticsSpanSchema),
+  })
+  .strict();
+
+export type DiagnosticsTrace = z.infer<typeof diagnosticsTraceSchema>;
+
+export const diagnosticsExportResponseSchema = z
+  .object({
+    exportVersion: z.literal(1),
+    generatedAt: z.number().int().nonnegative(),
+    installation: z
+      .object({
+        id: z.string().min(1),
+        environmentClass: z.enum(["standalone", "managed", "serverless"]),
+        operatingState: z.enum(["installing", "active", "maintenance"]),
+        schemaLevel: z.number().int().nonnegative(),
+        revision: z.number().int().positive(),
+      })
+      .strict()
+      .nullable(),
+    summary: z
+      .object({
+        traceCount: z.number().int().nonnegative(),
+        spanCount: z.number().int().nonnegative(),
+        requestCount: z.number().int().nonnegative(),
+        jobCount: z.number().int().nonnegative(),
+        providerCount: z.number().int().nonnegative(),
+        failedCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+    traces: z.array(diagnosticsTraceSchema),
+  })
+  .strict();
+
+export type DiagnosticsExportResponse = z.infer<typeof diagnosticsExportResponseSchema>;

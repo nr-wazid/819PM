@@ -92,7 +92,8 @@ export default function HealthPage() {
       ) : null}
       <button type="button" onClick={() => void load()}>
         Refresh diagnostics
-      </button>
+      </button>{" "}
+      <a href="/api/v1/health/diagnostics">Download diagnostic export</a>
       {data ? (
         <section aria-labelledby="checks-heading">
           <h2 id="checks-heading">Checks at {new Date(data.observedAt).toLocaleString()}</h2>

@@ -30,6 +30,7 @@ import { createPrivacyOperations } from "./privacy-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSecurityOperations } from "./security-ops";
+import { createTelemetryOperations } from "./telemetry-ops";
 import type {
   AuditInput,
   AuditRecord,
@@ -1256,6 +1257,7 @@ export function createUnitOfWorkContext(
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),
     schedules: createScheduleOperations(dialect, session),
+    telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

@@ -522,6 +522,31 @@ export interface SecurityAlertFilter {
   readonly rule?: string;
 }
 
+export type TimingSpanKind = "request" | "job" | "provider";
+
+export interface TimingSpanInput {
+  readonly trace: string;
+  readonly kind: TimingSpanKind;
+  readonly name: string;
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly outcome: string;
+  readonly attributes?: Record<string, unknown>;
+  readonly at?: number;
+}
+
+export interface TimingSpanRecord {
+  readonly id: string;
+  readonly trace: string;
+  readonly kind: TimingSpanKind;
+  readonly name: string;
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly outcome: string;
+  readonly attributes: Record<string, unknown>;
+  readonly createdAt: number;
+}
+
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -686,6 +711,10 @@ export interface UnitOfWorkContext {
       userId: string;
       at: number;
     }): Promise<SessionWarningRecord | null>;
+  };
+  readonly telemetry: {
+    recordSpan(input: TimingSpanInput): Promise<TimingSpanRecord>;
+    listRecent(limit?: number): Promise<readonly TimingSpanRecord[]>;
   };
   readonly scopeRecords: {
     create(input: ScopeRecordCreateInput): Promise<ScopeRecord>;

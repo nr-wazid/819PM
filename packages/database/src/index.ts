@@ -84,5 +84,8 @@ export type {
   SecurityAlertState,
   SessionWarningRecord,
   SubscriptionSecretRecord,
+  TimingSpanInput,
+  TimingSpanKind,
+  TimingSpanRecord,
   UnitOfWorkContext,
 } from "./types";

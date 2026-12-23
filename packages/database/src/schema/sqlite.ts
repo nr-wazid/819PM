@@ -703,6 +703,27 @@ export const sessionWarning = sqliteTable(
   (table) => [index("session_warning_user_created_idx").on(table.userId, table.createdAt)],
 );
 
+export const timingSpan = sqliteTable(
+  "timing_span",
+  {
+    id: text("id").primaryKey(),
+    trace: text("trace").notNull(),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    startedAt: integer("started_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    outcome: text("outcome").notNull(),
+    attributes: text("attributes", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("timing_span_trace_started_idx").on(table.trace, table.startedAt),
+    index("timing_span_started_idx").on(table.startedAt),
+    check("timing_span_kind_check", sql.raw("kind in ('request', 'job', 'provider')")),
+    check("timing_span_duration_check", sql.raw("duration_ms >= 0")),
+  ],
+);
+
 export const moduleManifest = sqliteTable("manifest", {
   key: text("key").primaryKey(),
   version: text("version").notNull(),
@@ -793,6 +814,7 @@ export const sqliteSchema = {
   outboundSubscription,
   outboundSubscriptionSecret,
   loginThrottle,
+  timingSpan,
   securityAlert,
   sessionWarning,
   connection,

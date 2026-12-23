@@ -148,6 +148,7 @@ export async function processIntegrationWebhookJob(
     return {
       kind: "ok" as const,
       url: subscription.url,
+      provider: connection.provider,
       secretRef: subscription.secretRef,
       secretRecord,
     };
@@ -177,6 +178,7 @@ export async function processIntegrationWebhookJob(
   const signature = createHmac("sha256", secretValue).update(rawBody).digest("hex");
   let httpStatus: number | null = null;
   let deliveryError: string | null = null;
+  const fetchStartedAt = Date.now();
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -203,6 +205,28 @@ export async function processIntegrationWebhookJob(
     const name = error instanceof Error ? error.name : "";
     deliveryError = name === "TimeoutError" || name === "AbortError" ? "timeout" : "network_error";
   }
+  const fetchDurationMs = Math.max(0, Date.now() - fetchStartedAt);
+
+  const recordProviderSpan = async (
+    tx: Parameters<Parameters<DatabaseHandle["transaction"]>[0]>[0],
+    trace: string,
+    outcome: string,
+  ) => {
+    await tx.telemetry.recordSpan({
+      trace,
+      kind: "provider",
+      name: preflight.provider,
+      startedAt: Math.max(0, input.now),
+      durationMs: fetchDurationMs,
+      outcome,
+      attributes: {
+        provider: preflight.provider,
+        eventType,
+        attempt: input.claimed.attemptNumber,
+      },
+      at: input.now,
+    });
+  };
 
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
@@ -285,6 +309,7 @@ export async function processIntegrationWebhookJob(
         },
         "signed outbound delivery blocked on recheck",
       );
+      await recordProviderSpan(tx, locked.trace, "blocked");
       return "completed" as const;
     }
 
@@ -353,6 +378,7 @@ export async function processIntegrationWebhookJob(
         },
         "signed outbound delivery completed",
       );
+      await recordProviderSpan(tx, locked.trace, "success");
       return "completed" as const;
     }
 
@@ -425,6 +451,7 @@ export async function processIntegrationWebhookJob(
         ? "signed outbound delivery failed and is retried"
         : "signed outbound delivery exhausted attempts",
     );
+    await recordProviderSpan(tx, locked.trace, "failure");
     return retry ? ("retried" as const) : ("failed" as const);
   });
 }

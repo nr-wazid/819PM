@@ -841,6 +841,31 @@ export async function runDueJobsOnce(
   let leaseLost = 0;
   const results: WorkerJobResult[] = [];
 
+  const recordJobSpan = async (claimed: ClaimedJob, status: WorkerJobResult["status"]) => {
+    try {
+      const finishedAt = Math.max(claimed.job.updatedAt, Date.now());
+      await database.transaction(async (tx) => {
+        await tx.telemetry.recordSpan({
+          trace: claimed.job.trace,
+          kind: "job",
+          name: claimed.job.kind,
+          startedAt: claimed.job.updatedAt,
+          durationMs: Math.max(0, finishedAt - claimed.job.updatedAt),
+          outcome:
+            status === "completed" ? "success" : status === "lease_lost" ? "lost" : "failure",
+          attributes: {
+            jobId: claimed.job.id,
+            attempt: claimed.attemptNumber,
+            mode: options.mode,
+          },
+          at: finishedAt,
+        });
+      });
+    } catch {
+      // Diagnostics must not break job processing.
+    }
+  };
+
   for (let index = 0; index < batchSize; index += 1) {
     const now = clock.nowMs();
     const claimed = await database.transaction(async (tx) =>
@@ -876,6 +901,7 @@ export async function runDueJobsOnce(
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
@@ -894,6 +920,7 @@ export async function runDueJobsOnce(
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
@@ -912,6 +939,7 @@ export async function runDueJobsOnce(
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
@@ -930,6 +958,7 @@ export async function runDueJobsOnce(
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
@@ -948,6 +977,7 @@ export async function runDueJobsOnce(
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
@@ -978,6 +1008,7 @@ export async function runDueJobsOnce(
         logger: options.logger,
       });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
       if (status === "lease_lost") leaseLost += 1;
       else if (status === "retried") retried += 1;
       else failed += 1;
@@ -1002,15 +1033,19 @@ export async function runDueJobsOnce(
         status: "completed",
         probeId: outcome.probeId,
       });
+      await recordJobSpan(claimed, "completed");
     } else if (outcome.status === "retried") {
       retried += 1;
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "retried" });
+      await recordJobSpan(claimed, "retried");
     } else if (outcome.status === "failed") {
       failed += 1;
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "failed" });
+      await recordJobSpan(claimed, "failed");
     } else {
       leaseLost += 1;
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status: "lease_lost" });
+      await recordJobSpan(claimed, "lease_lost");
     }
   }
 
