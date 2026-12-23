@@ -340,7 +340,8 @@ export default function SiteAdminPage() {
     <>
       <h1>Website releases</h1>
       <p>
-        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a>
+        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
+        <a href="/admin/seo">SEO metadata</a>
       </p>
       {error ? (
         <p className="error" role="alert">

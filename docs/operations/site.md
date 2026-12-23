@@ -10,7 +10,7 @@
   - Published menu revisions can be merged similarly; unresolved/unpublished menus fail preparation.
   - Routes derive from final pages and are normalized/validated; loops, duplicate routes and reserved paths fail preparation.
   - Manifest freezes `{pages:[{pageKey,locale,path,designRevisionId,access,layoutKey,layouts,tree}], menus, routes, assets, dependencies}` with a SHA-256 digest.
-- `POST /api/v1/site/releases` body `{baseGeneration, revisionIds, effectiveAt?}` requires `site.publish`:
+- `POST /api/v1/site/releases` body `{baseGeneration, revisionIds, effectiveAt?, redirects?:[{locale,from,to}]}` requires `site.publish` (redirect routes are validated for reserved paths, duplicates and loops and are excluded from SEO sitemaps):
   - `baseGeneration` must equal `site_live.generation` (otherwise `409 STALE_GENERATION` naming current generation with no release/audit/outbox rows).
   - Preparation failure (missing/unreleased revision, unresolved layout/path, asset render failure, route conflict/reserved path, unpublished/unresolved menu) creates an immutable `failed` release row with `failureCode`/`failureDetail`, audit `site.release_failed`, and leaves live site untouched; returns `201 {releaseId, state:"failed"}`.
   - Valid preparation creates an `active` release at `generation = baseGeneration + 1`, inserts routes/dependencies, supersedes previous active release, updates `site_live` atomically (row locked on PostgreSQL), audits `site.published` (ids/counts/digest only, never tree content) and emits outbox `site.published` v1 `{releaseId,generation}` with stream sequence = generation and request trace; returns `201 {releaseId, state:"active"}`.

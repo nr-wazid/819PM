@@ -1,0 +1,29 @@
+# SEO metadata, sitemap, robots and release scans (M06.A)
+
+`seo.edit` is an owner bootstrap ability (owner role now has 17 explicit rules; delegable at `installation` scope). Migration `0024_seo` (schema level 25) adds `seo_meta` keyed `(subject, locale)` and `seo_scan` keyed by scan batch (`scan_id`) plus `release_id`.
+
+## Metadata editor and inheritance
+
+- Subjects are page keys (`home`, `offers`, `private`, …) or branch subjects `location:<locationId>` mapped to Studio page key `locations-<locationId>`.
+- `PUT /api/v1/seo/:subject/:locale` body `{title, description, canonical?, socialImageAssetVersionId?, indexable, schema}` requires `seo.edit` and a configured locale; it upserts metadata, increments `revision`, writes audit `seo.meta.updated` (subject/locale/revision/indexable/canonicalSet/issueCount only, no text or schema content) and returns `{issues}`. All issues are advisory and returned with the saved metadata; `schema` is any JSON object.
+- `GET /api/v1/seo/meta` returns `{entries, groups}`: resolved entries for stored pairs and live-release pages (exact locale metadata = `override`; else default-locale row = `inherited` with `inheritedFromLocale`; else defaults = `default`), with issues grouped by source subject.
+- Validation issues: `branch_location_missing`/`branch_location_inactive`; branch schema must have `@context https://schema.org`, `@type LocalBusiness`, name/address matching the M13 public location, and supplied telephone/parentOrganization matching the public profile (`branch_profile_mismatch`, `branch_name_missing`, `branch_address_missing`, `schema_context_missing`, `schema_type_mismatch`); canonical overrides must be same-origin public page URLs (`canonical_external`, `canonical_invalid`, `canonical_reserved`, `canonical_not_found`, `canonical_private`, `canonical_redirected`); title/description length and protected-page indexability warnings; `subject_not_in_live_release`.
+- Branch resolved structured data is built from the public business/location/hours profile (name, address, telephone/email, `parentOrganization`, weekly `openingHours`) and merged with the stored schema; profile identity fields win so public output always matches the M13 profile.
+
+## Public artifacts
+
+- `GET /api/v1/public/seo/page?locale=&path=` (no auth, `Cache-Control: no-store`) resolves the live active release manifest page and route. Protected/private pages, redirects and unknown paths return `404 SITE_PAGE_NOT_FOUND`; maintenance mode returns the M62 503 notice with retry guidance (`Retry-After`). Response: `{releaseId,generation,pageKey,subject,locale,path,title,description,canonical,alternates,indexable,schema,source,issues}`.
+- `canonical` is the saved canonical override (absolute same-origin) or the page's absolute public path from `APP_URL`. `alternates` lists public same-pageKey localizations with `hreflang`/href (including self and other locales) and the sitemap adds `x-default` pointing at the default locale.
+- `GET /api/v1/public/seo/sitemap.xml` builds synchronously from the active live release manifest and metadata. It includes only pages whose route is `kind=page`, whose access is `public`, whose release is active and effective (`effectiveAt` absent/<=now), whose resolved metadata is `indexable`, and whose branch location (if branch) exists and is active. Private/protected pages, redirect routes (including M01 release `redirects`), previews (never in live manifests), non-indexable pages, retired releases and future-effective releases never appear. Each eligible localized page yields one `<loc>` entry and alternates resolve the page's localized paths. Redirect routes are configured on `POST /api/v1/site/releases` via optional `redirects: [{locale, from, to}]`.
+- `GET /api/v1/public/seo/robots.txt` returns `User-agent: *`, allow rules for `/api/v1/public/seo/` and `/`, disallow rules for `/api/`, `/admin`, `/account`, `/sign-in`, `/sign-up`, `/setup`, and `Sitemap: <APP_URL>/api/v1/public/seo/sitemap.xml`.
+
+## Background release scans and diagnostics
+
+- `POST /api/v1/seo/scans` body `{releaseId?}` requires `seo.edit`; defaults to the live release. Missing release → `404 RELEASE_NOT_FOUND`; failed/preparing release → `409 RELEASE_NOT_READY`. It generates a `scanId`, enqueues a `seo.scan` job (`dedupeKey seo.scan:<scanId>`), audits `seo.scan.requested`, and returns `201 {releaseId, scanId, jobId}`.
+- The worker (`apps/worker/src/seo-scan.ts`) locks the leased job, reads the frozen release manifest, records scan rows per manifest route (`locale:path` URL): public page `ok`, protected `private`, redirect `redirected`, missing page/route `broken_internal`, and audits `seo.scanned` (counts, releaseId, scanId) and appends outbox `seo.scanned` v1 payload `{releaseId, scanId}` with aggregate `seo_scan:<scanId>`, stream sequence 1, and job request trace. No external network requests are made in M06.A.
+- `GET /api/v1/seo/diagnostics` returns `{releaseId,generation,latestScanId,latestCheckedAt,entries}` for the latest scan batch of the current live release only. Scans of retired releases finish and persist their own rows, but never replace the live release's diagnostics (M06-3).
+
+## UI and limits
+
+- `/admin/seo` (linked from `/account`, `/`, `/admin/site`) shows search/link previews, resolved source/inheritance, issues grouped by source page with edit actions, subject/locale editor, raw structured-data JSON with branch guidance, sitemap/robots links and release scan diagnostics/request. Browser automation/Playwright remains unavailable; SSR 200 and API/worker/DB checks are the local evidence.
+- M06.B (bounded external link checks and dead-target referring pages) and M06.C (social/search provider previews and integration revocation) remain open, as do M01.C redirect serving and the remaining P1 B/C/P2–P8 increments, independent verifier and protected CI.

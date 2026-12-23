@@ -10,6 +10,7 @@ import {
   collectSiteAssetVersionIds,
   normalizeSitePath,
   resolveSiteLayoutChain,
+  type SiteRouteInput,
   validateSiteRoutes,
 } from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
@@ -52,6 +53,11 @@ export async function buildSiteCandidate(
     revisionIds: readonly string[];
     liveManifest: SiteManifest | null;
     allowUnreleased?: boolean;
+    redirects?: readonly {
+      readonly locale: string;
+      readonly from: string;
+      readonly to: string;
+    }[];
   },
 ): Promise<SiteCandidateResult> {
   const live = input.liveManifest;
@@ -262,14 +268,21 @@ export async function buildSiteCandidate(
 
   if (failure) return { ok: false, failure };
 
-  const routeValidation = validateSiteRoutes(
-    pages.map((page) => ({
-      locale: page.locale,
-      path: page.path,
-      kind: "page" as const,
-      targetKey: `page:${page.pageKey}`,
-    })),
-  );
+  const routeInputs: SiteRouteInput[] = pages.map((page) => ({
+    locale: page.locale,
+    path: page.path,
+    kind: "page" as const,
+    targetKey: `page:${page.pageKey}`,
+  }));
+  for (const redirect of input.redirects ?? []) {
+    routeInputs.push({
+      locale: redirect.locale,
+      path: redirect.from,
+      kind: "redirect" as const,
+      targetKey: redirect.to,
+    });
+  }
+  const routeValidation = validateSiteRoutes(routeInputs);
   if (!routeValidation.ok) {
     const first = routeValidation.issues[0];
     return {

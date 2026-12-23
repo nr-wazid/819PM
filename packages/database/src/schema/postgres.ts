@@ -1145,6 +1145,56 @@ export const siteFinding = pgTable(
   ],
 );
 
+export const seoMeta = pgTable(
+  "seo_meta",
+  {
+    subject: text("subject").notNull(),
+    locale: text("locale").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    canonical: text("canonical"),
+    socialImageAssetVersionId: text("social_image_asset_version_id"),
+    indexable: boolean("indexable").notNull().default(true),
+    schemaJson: jsonb("schema_json").$type<Record<string, unknown>>().notNull(),
+    revision: integer("revision").notNull().default(1),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.subject, table.locale] }),
+    check("seo_meta_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const seoScan = pgTable(
+  "seo_scan",
+  {
+    id: text("id").primaryKey(),
+    scanId: text("scan_id").notNull(),
+    releaseId: text("release_id")
+      .notNull()
+      .references(() => siteRelease.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    checkedAt: bigint("checked_at", { mode: "number" }).notNull(),
+    result: text("result")
+      .$type<"ok" | "broken_internal" | "redirected" | "private" | "expired" | "unreachable">()
+      .notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("seo_scan_release_checked_idx").on(table.releaseId, table.checkedAt),
+    index("seo_scan_scan_id_idx").on(table.scanId),
+    uniqueIndex("seo_scan_scan_url_uq").on(table.scanId, table.url),
+    check(
+      "seo_scan_result_check",
+      sql.raw(
+        "result in ('ok', 'broken_internal', 'redirected', 'private', 'expired', 'unreachable')",
+      ),
+    ),
+  ],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1643,6 +1693,8 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  seoMeta,
+  seoScan,
   sitePolicy,
   siteScript,
   siteLegalPage,

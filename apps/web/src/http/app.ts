@@ -146,6 +146,14 @@ import {
   scopeRecordSchema,
   securityAlertListResponseSchema,
   securityAlertSchema,
+  seoDiagnosticsResponseSchema,
+  seoMetaOverviewResponseSchema,
+  seoMetaUpdateRequestSchema,
+  seoMetaUpdateResponseSchema,
+  seoPublicPageSchema,
+  seoScanEnqueueRequestSchema,
+  seoScanEnqueueResponseSchema,
+  seoSubjectSchema,
   sessionWarningListResponseSchema,
   sessionWarningSchema,
   setupStatusResponseSchema,
@@ -196,6 +204,7 @@ import {
   localCalendarNow,
   MEDIA_THUMBNAIL_RECIPE,
   matchesCmsFilter,
+  newId,
   nextScheduleOccurrence,
   normalizeLocalPath,
   normalizeSitePath,
@@ -261,6 +270,14 @@ import {
 import { Hono } from "hono";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import type { AppRuntime } from "../runtime";
+import {
+  buildPublicSeoPage,
+  buildRobotsTxt,
+  buildSeoOverview,
+  buildSitemapXml,
+  loadSeoContext,
+  resolveSeoEntry,
+} from "../seo";
 import { buildSiteCandidate } from "../site-build";
 
 export const API_BASE_PATH = "/api/v1";
@@ -12366,6 +12383,562 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/seo/meta", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const ctx = await loadSeoContext(tx, runtime.config.appUrl);
+        const overview = await buildSeoOverview(tx, ctx);
+        return { kind: "ok" as const, overview };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit SEO metadata.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(seoMetaOverviewResponseSchema.parse(result.overview), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/seo/diagnostics", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        const scans = live.releaseId ? await tx.seo.listScans(live.releaseId) : [];
+        const latest = scans[0] ?? null;
+        const entries = latest
+          ? scans
+              .filter(
+                (scan) => scan.scanId === latest.scanId && scan.checkedAt === latest.checkedAt,
+              )
+              .map((scan) => ({
+                url: scan.url,
+                result: scan.result,
+                detail: scan.detail,
+              }))
+          : [];
+        return {
+          kind: "ok" as const,
+          diagnostics: {
+            releaseId: live.releaseId,
+            generation: live.generation,
+            latestScanId: latest?.scanId ?? null,
+            latestCheckedAt: latest?.checkedAt ?? null,
+            entries,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to SEO diagnostics.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(seoDiagnosticsResponseSchema.parse(result.diagnostics), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/seo/scans", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = seoScanEnqueueRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide an optional releaseId to scan.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const live = await tx.site.getLive();
+        const releaseId = parsed.data.releaseId ?? live.releaseId;
+        if (!releaseId) return { kind: "missing" as const };
+        const release = await tx.site.getRelease(releaseId);
+        if (!release) return { kind: "missing" as const };
+        if (release.state === "failed" || release.state === "preparing") {
+          return { kind: "not_ready" as const, state: release.state };
+        }
+        const scanId = newId();
+        const enqueued = await tx.jobs.enqueue({
+          kind: "seo.scan",
+          dedupeKey: `seo.scan:${scanId}`,
+          dueAt: at,
+          payload: { releaseId, scanId },
+          trace: traceId,
+          now: at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "seo.scan.requested",
+          targetKey: `site_release:${releaseId}`,
+          outcome: "success",
+          change: { releaseId, scanId, jobId: enqueued.job.id },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          releaseId,
+          scanId,
+          jobId: enqueued.job.id,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to request SEO scans.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_FOUND",
+          "That site release does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "RELEASE_NOT_READY",
+          `Release is ${result.state} and cannot be scanned.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        seoScanEnqueueResponseSchema.parse({
+          releaseId: result.releaseId,
+          scanId: result.scanId,
+          jobId: result.jobId,
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/seo/:subject/:locale", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const subjectParsed = seoSubjectSchema.safeParse(c.req.param("subject"));
+    const localeParsed = localeTagSchema.safeParse(c.req.param("locale"));
+    if (!subjectParsed.success || !localeParsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "SEO subject and locale must be valid path parameters.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = seoMetaUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide title, description, indexable and structured data schema.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const subject = subjectParsed.data;
+      const locale = localeParsed.data;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "seo.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        if (!locales.some((entry) => entry.tag === locale)) {
+          return { kind: "unknown_locale" as const };
+        }
+        const existing = await tx.seo.getMeta(subject, locale);
+        const canonical =
+          parsed.data.canonical === undefined
+            ? (existing?.canonical ?? null)
+            : parsed.data.canonical;
+        const socialImageAssetVersionId =
+          parsed.data.socialImageAssetVersionId === undefined
+            ? (existing?.socialImageAssetVersionId ?? null)
+            : parsed.data.socialImageAssetVersionId;
+        const saved = await tx.seo.upsertMeta({
+          subject,
+          locale,
+          title: parsed.data.title,
+          description: parsed.data.description,
+          canonical,
+          socialImageAssetVersionId,
+          indexable: parsed.data.indexable,
+          schema: parsed.data.schema,
+          updatedByUserId: session.user.id,
+          at,
+        });
+        const ctx = await loadSeoContext(tx, runtime.config.appUrl);
+        const resolved = await resolveSeoEntry(tx, ctx, { subject, locale });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "seo.meta.updated",
+          targetKey: `seo_meta:${subject}:${locale}`,
+          outcome: "success",
+          change: {
+            subject,
+            locale,
+            revision: saved.revision,
+            indexable: saved.indexable,
+            canonicalSet: saved.canonical !== null,
+            issueCount: resolved.issues.length,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          issues: resolved.issues,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit SEO metadata.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "unknown_locale") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Locale is not configured for this installation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(seoMetaUpdateResponseSchema.parse({ issues: result.issues }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/seo/page", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const pathParam = c.req.query("path");
+    const normalizedPath = pathParam !== undefined ? normalizeSitePath(pathParam) : null;
+    if (normalizedPath === null) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "path must be a valid normalized site path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const policy = await tx.site.getPolicy();
+        if (policy.maintenance) {
+          return {
+            kind: "maintenance" as const,
+            message: policy.message,
+            retryAt: policy.retryAt,
+          };
+        }
+        const ctx = await loadSeoContext(tx, runtime.config.appUrl);
+        if (!ctx.liveManifest || !ctx.liveReleaseId || ctx.liveReleaseState !== "active") {
+          return { kind: "not_found" as const };
+        }
+        if (ctx.liveEffectiveAt !== null && ctx.liveEffectiveAt > runtime.clock.nowMs()) {
+          return { kind: "not_found" as const };
+        }
+        let localeTag = localeParam;
+        if (localeTag === undefined) {
+          localeTag = ctx.defaultLocaleTag;
+        }
+        const page = ctx.liveManifest.pages.find(
+          (entry) => entry.locale === localeTag && entry.path === normalizedPath,
+        );
+        if (!page || page.access !== "public") return { kind: "not_found" as const };
+        const route = ctx.liveManifest.routes.find(
+          (entry) =>
+            entry.locale === localeTag && entry.path === normalizedPath && entry.kind === "page",
+        );
+        if (!route) return { kind: "not_found" as const };
+        const seo = await buildPublicSeoPage(tx, ctx, {
+          page,
+          releaseId: ctx.liveReleaseId,
+        });
+        return { kind: "ok" as const, seo };
+      });
+      if (result.kind === "maintenance") {
+        const now = runtime.clock.nowMs();
+        if (result.retryAt !== null && result.retryAt > now) {
+          c.header("Retry-After", String(Math.max(1, Math.ceil((result.retryAt - now) / 1000))));
+        }
+        c.header(TRACE_HEADER, requestTraceId(c));
+        return c.json(
+          siteMaintenanceNoticeSchema.parse({
+            status: "maintenance",
+            message: result.message.length > 0 ? result.message : "The site is under maintenance.",
+            retryAt: result.retryAt,
+          }),
+          503,
+        );
+      }
+      if (result.kind === "not_found") {
+        const { traceId, body } = errorBody(
+          "SITE_PAGE_NOT_FOUND",
+          "That public page is not available in the live site release.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(seoPublicPageSchema.parse(result.seo), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/seo/sitemap.xml", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const xml = await runtime.database.transaction(async (tx) => {
+        const ctx = await loadSeoContext(tx, runtime.config.appUrl);
+        return buildSitemapXml(tx, ctx, runtime.clock.nowMs());
+      });
+      c.header("Content-Type", "application/xml; charset=utf-8");
+      c.header("Cache-Control", "no-store");
+      return c.body(xml, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/seo/robots.txt", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      c.header("Content-Type", "text/plain; charset=utf-8");
+      c.header("Cache-Control", "no-store");
+      return c.body(buildRobotsTxt(runtime.config.appUrl), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/site/maintenance", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -13022,6 +13595,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const candidate = await buildSiteCandidate(tx, {
           revisionIds: parsed.data.revisionIds,
           liveManifest,
+          ...(parsed.data.redirects !== undefined ? { redirects: parsed.data.redirects } : {}),
         });
         if (!candidate.ok) {
           const digest = createHash("sha256")

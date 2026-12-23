@@ -1,0 +1,11 @@
+PASS M44-1 sqlite: changing accent updated inherited button tokens while preserving explicit component overrides and frozen revisions
+PASS M44-2 sqlite: circular alias rejected with complete chain before save, invalid tokens rejected and rows unchanged
+PASS M44-3 sqlite: missing font safely fell back to sans-serif with pre-release issue flags and contrast source links
+PASS M44.A sqlite: brand audit/outbox traces match and sanitize token values; frozen revision rows persisted
+PASS M44.A sqlite: brand revisions, published pointer, frozen history and logo reference persisted after reload
+PASS M44-1 postgres: changing accent updated inherited button tokens while preserving explicit component overrides and frozen revisions
+PASS M44-2 postgres: circular alias rejected with complete chain before save, invalid tokens rejected and rows unchanged
+PASS M44-3 postgres: missing font safely fell back to sans-serif with pre-release issue flags and contrast source links
+PASS M44.A postgres: brand audit/outbox traces match and sanitize token values; frozen revision rows persisted
+PASS M44.A postgres: brand revisions, published pointer, frozen history and logo reference persisted after reload
+M44.A checks passed

@@ -1,0 +1,184 @@
+import { newId } from "@sbp/core";
+import { type SQL, sql } from "drizzle-orm";
+import type { DatabaseDialect, SeoMetaRecord, SeoScanRecord, SeoScanResult } from "./types";
+
+export interface SeoSession {
+  all<T extends Record<string, unknown>>(query: SQL): Promise<T[]>;
+  run(query: SQL): Promise<void>;
+}
+
+function toNumber(value: unknown, field: string): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && value.length > 0 && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  throw new Error(`Expected numeric database value for ${field}`);
+}
+function nullableNumber(value: unknown, field: string): number | null {
+  return value === null || value === undefined ? null : toNumber(value, field);
+}
+function nullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+function toBool(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") return value === "true" || value === "1";
+  return Boolean(value);
+}
+function toJson<T>(value: unknown): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+}
+function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+  const serialized = JSON.stringify(value);
+  return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+}
+function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
+  return dialect === "postgres" ? sql`${value}` : sql`${value ? 1 : 0}`;
+}
+
+const META_COLUMNS = sql`subject, locale, title, description, canonical, social_image_asset_version_id, indexable, schema_json, revision, updated_at, updated_by_user_id`;
+const SCAN_COLUMNS = sql`id, scan_id, release_id, url, checked_at, result, detail, created_at`;
+
+function mapMeta(row: Record<string, unknown>): SeoMetaRecord {
+  return {
+    subject: String(row.subject),
+    locale: String(row.locale),
+    title: String(row.title),
+    description: String(row.description),
+    canonical: nullableString(row.canonical),
+    socialImageAssetVersionId: nullableString(row.social_image_asset_version_id),
+    indexable: toBool(row.indexable),
+    schema: toJson<Record<string, unknown>>(row.schema_json),
+    revision: toNumber(row.revision, "revision"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    updatedByUserId: nullableString(row.updated_by_user_id),
+  };
+}
+function mapScan(row: Record<string, unknown>): SeoScanRecord {
+  const detail = row.detail;
+  return {
+    id: String(row.id),
+    scanId: String(row.scan_id),
+    releaseId: String(row.release_id),
+    url: String(row.url),
+    checkedAt: toNumber(row.checked_at, "checked_at"),
+    result: String(row.result) as SeoScanResult,
+    detail:
+      detail === null || detail === undefined ? null : toJson<Record<string, unknown>>(detail),
+  };
+}
+
+export function createSeoOperations(dialect: DatabaseDialect, session: SeoSession) {
+  const getMeta = async (subject: string, locale: string): Promise<SeoMetaRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${META_COLUMNS} FROM seo_meta
+      WHERE subject = ${subject} AND locale = ${locale} LIMIT 1
+    `);
+    return rows[0] ? mapMeta(rows[0]) : null;
+  };
+
+  return {
+    getMeta,
+    async listMeta(): Promise<readonly SeoMetaRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${META_COLUMNS} FROM seo_meta ORDER BY subject ASC, locale ASC
+      `);
+      return rows.map(mapMeta);
+    },
+    async upsertMeta(input: {
+      subject: string;
+      locale: string;
+      title: string;
+      description: string;
+      canonical: string | null;
+      socialImageAssetVersionId: string | null;
+      indexable: boolean;
+      schema: Record<string, unknown>;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SeoMetaRecord> {
+      const existing = await getMeta(input.subject, input.locale);
+      if (existing) {
+        await session.run(sql`
+          UPDATE seo_meta
+          SET title = ${input.title},
+              description = ${input.description},
+              canonical = ${input.canonical},
+              social_image_asset_version_id = ${input.socialImageAssetVersionId},
+              indexable = ${boolValue(dialect, input.indexable)},
+              schema_json = ${jsonValue(dialect, input.schema)},
+              revision = revision + 1,
+              updated_at = ${input.at},
+              updated_by_user_id = ${input.updatedByUserId}
+          WHERE subject = ${input.subject} AND locale = ${input.locale}
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO seo_meta (
+            subject, locale, title, description, canonical, social_image_asset_version_id,
+            indexable, schema_json, revision, updated_at, updated_by_user_id
+          ) VALUES (
+            ${input.subject}, ${input.locale}, ${input.title}, ${input.description},
+            ${input.canonical}, ${input.socialImageAssetVersionId},
+            ${boolValue(dialect, input.indexable)}, ${jsonValue(dialect, input.schema)},
+            1, ${input.at}, ${input.updatedByUserId}
+          )
+        `);
+      }
+      const saved = await getMeta(input.subject, input.locale);
+      if (!saved) throw new Error("SEO metadata upsert failed");
+      return saved;
+    },
+    async insertScanBatch(input: {
+      releaseId: string;
+      scanId: string;
+      checkedAt: number;
+      entries: readonly {
+        readonly url: string;
+        readonly result: SeoScanResult;
+        readonly detail: Record<string, unknown> | null;
+      }[];
+      at: number;
+    }): Promise<readonly SeoScanRecord[]> {
+      for (const entry of input.entries) {
+        const detail = entry.detail === null ? null : jsonValue(dialect, entry.detail);
+        if (dialect === "postgres") {
+          await session.run(sql`
+            INSERT INTO seo_scan (
+              id, scan_id, release_id, url, checked_at, result, detail, created_at
+            ) VALUES (
+              ${newId()}, ${input.scanId}, ${input.releaseId}, ${entry.url},
+              ${input.checkedAt}, ${entry.result}, ${detail}, ${input.at}
+            ) ON CONFLICT (scan_id, url) DO NOTHING
+          `);
+        } else {
+          await session.run(sql`
+            INSERT OR IGNORE INTO seo_scan (
+              id, scan_id, release_id, url, checked_at, result, detail, created_at
+            ) VALUES (
+              ${newId()}, ${input.scanId}, ${input.releaseId}, ${entry.url},
+              ${input.checkedAt}, ${entry.result}, ${detail}, ${input.at}
+            )
+          `);
+        }
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SCAN_COLUMNS} FROM seo_scan
+        WHERE scan_id = ${input.scanId}
+        ORDER BY url ASC
+      `);
+      return rows.map(mapScan);
+    },
+    async listScans(releaseId: string): Promise<readonly SeoScanRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SCAN_COLUMNS} FROM seo_scan
+        WHERE release_id = ${releaseId}
+        ORDER BY checked_at DESC, scan_id DESC, url ASC
+        LIMIT 500
+      `);
+      return rows.map(mapScan);
+    },
+  };
+}

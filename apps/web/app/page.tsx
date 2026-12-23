@@ -56,6 +56,9 @@ export default function HomePage() {
           <a href="/admin/site">Website releases</a>
         </li>
         <li>
+          <a href="/admin/seo">SEO metadata</a>
+        </li>
+        <li>
           <a href="/maintenance">Maintenance status</a>
         </li>
         <li>

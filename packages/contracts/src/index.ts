@@ -2423,6 +2423,18 @@ export const siteReleaseCreateRequestSchema = z
     baseGeneration: z.number().int().nonnegative(),
     revisionIds: z.array(z.string().min(1)).min(1).max(50),
     effectiveAt: z.number().int().positive().optional(),
+    redirects: z
+      .array(
+        z
+          .object({
+            locale: localeTagSchema,
+            from: z.string().min(1).max(500),
+            to: z.string().min(1).max(500),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
   })
   .strict();
 export type SiteReleaseCreateRequest = z.infer<typeof siteReleaseCreateRequestSchema>;
@@ -2552,3 +2564,164 @@ export const sitePublicStatusSchema = z
     generation: z.number().int().nonnegative(),
   })
   .strict();
+
+export const seoIssueSeveritySchema = z.enum(["error", "warning"]);
+export type SeoIssueSeverity = z.infer<typeof seoIssueSeveritySchema>;
+
+export const seoIssueSchema = z
+  .object({
+    code: z
+      .string()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z0-9_]+$/),
+    severity: seoIssueSeveritySchema,
+    field: z.string().min(1).max(80).nullable(),
+    message: z.string().min(1).max(500),
+  })
+  .strict();
+export type SeoIssue = z.infer<typeof seoIssueSchema>;
+
+export const seoMetaSourceSchema = z.enum(["override", "inherited", "default"]);
+export type SeoMetaSource = z.infer<typeof seoMetaSourceSchema>;
+
+export const seoSubjectSchema = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(/^[a-z0-9][a-z0-9._:/-]*$/);
+
+export const seoMetaSchema = z
+  .object({
+    subject: seoSubjectSchema,
+    locale: localeTagSchema,
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000),
+    canonical: z.string().min(1).max(500).nullable(),
+    socialImageAssetVersionId: z.string().min(1).nullable(),
+    indexable: z.boolean(),
+    schema: z.record(z.string(), z.unknown()),
+    revision: z.number().int().positive(),
+    updatedAt: z.number().int().nonnegative(),
+    updatedByUserId: z.string().min(1).nullable(),
+  })
+  .strict();
+export type SeoMeta = z.infer<typeof seoMetaSchema>;
+
+export const seoMetaUpdateRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(1000),
+    canonical: z.string().trim().min(1).max(500).nullable().optional(),
+    socialImageAssetVersionId: z.string().min(1).nullable().optional(),
+    indexable: z.boolean(),
+    schema: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type SeoMetaUpdateRequest = z.infer<typeof seoMetaUpdateRequestSchema>;
+
+export const seoMetaUpdateResponseSchema = z.object({ issues: z.array(seoIssueSchema) }).strict();
+export type SeoMetaUpdateResponse = z.infer<typeof seoMetaUpdateResponseSchema>;
+
+export const seoResolvedMetaSchema = z
+  .object({
+    subject: seoSubjectSchema,
+    locale: localeTagSchema,
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000),
+    canonical: z.string().min(1).max(500).nullable(),
+    socialImageAssetVersionId: z.string().min(1).nullable(),
+    indexable: z.boolean(),
+    schema: z.record(z.string(), z.unknown()),
+    source: seoMetaSourceSchema,
+    inheritedFromLocale: localeTagSchema.nullable(),
+    issues: z.array(seoIssueSchema),
+  })
+  .strict();
+export type SeoResolvedMeta = z.infer<typeof seoResolvedMetaSchema>;
+
+export const seoIssueGroupSchema = z
+  .object({
+    subject: seoSubjectSchema,
+    locales: z.array(localeTagSchema),
+    issues: z.array(seoIssueSchema),
+  })
+  .strict();
+
+export const seoMetaOverviewResponseSchema = z
+  .object({
+    entries: z.array(seoResolvedMetaSchema),
+    groups: z.array(seoIssueGroupSchema),
+  })
+  .strict();
+export type SeoMetaOverviewResponse = z.infer<typeof seoMetaOverviewResponseSchema>;
+
+export const seoAlternateSchema = z
+  .object({
+    locale: localeTagSchema,
+    hreflang: z.string().min(2),
+    path: z.string().min(1),
+    href: z.string().min(1),
+  })
+  .strict();
+
+export const seoPublicPageSchema = z
+  .object({
+    releaseId: z.string().min(1),
+    generation: z.number().int().nonnegative(),
+    pageKey: z.string().min(1),
+    subject: seoSubjectSchema,
+    locale: localeTagSchema,
+    path: z.string().min(1),
+    title: z.string().min(1).max(200),
+    description: z.string().max(1000),
+    canonical: z.string().min(1).max(500),
+    alternates: z.array(seoAlternateSchema),
+    indexable: z.boolean(),
+    schema: z.record(z.string(), z.unknown()),
+    source: seoMetaSourceSchema,
+    issues: z.array(seoIssueSchema),
+  })
+  .strict();
+export type SeoPublicPage = z.infer<typeof seoPublicPageSchema>;
+
+export const seoScanResultSchema = z.enum([
+  "ok",
+  "broken_internal",
+  "redirected",
+  "private",
+  "expired",
+  "unreachable",
+]);
+export type SeoScanResult = z.infer<typeof seoScanResultSchema>;
+
+export const seoScanEnqueueRequestSchema = z
+  .object({ releaseId: z.string().min(1).optional() })
+  .strict();
+
+export const seoScanEnqueueResponseSchema = z
+  .object({
+    releaseId: z.string().min(1),
+    scanId: z.string().min(1),
+    jobId: z.string().min(1),
+  })
+  .strict();
+
+export const seoDiagnosticsEntrySchema = z
+  .object({
+    url: z.string().min(1),
+    result: seoScanResultSchema,
+    detail: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .strict();
+
+export const seoDiagnosticsResponseSchema = z
+  .object({
+    releaseId: z.string().min(1).nullable(),
+    generation: z.number().int().nonnegative(),
+    latestScanId: z.string().min(1).nullable(),
+    latestCheckedAt: z.number().int().nonnegative().nullable(),
+    entries: z.array(seoDiagnosticsEntrySchema),
+  })
+  .strict();
+export type SeoDiagnosticsResponse = z.infer<typeof seoDiagnosticsResponseSchema>;

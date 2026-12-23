@@ -169,6 +169,13 @@
       "when": 1797991585459,
       "tag": "0023_site_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797991938636,
+      "tag": "0024_seo",
+      "breakpoints": true
     }
   ]
 }

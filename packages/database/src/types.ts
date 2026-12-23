@@ -603,6 +603,33 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type SeoScanResult =
+  "ok" | "broken_internal" | "redirected" | "private" | "expired" | "unreachable";
+
+export interface SeoMetaRecord {
+  readonly subject: string;
+  readonly locale: string;
+  readonly title: string;
+  readonly description: string;
+  readonly canonical: string | null;
+  readonly socialImageAssetVersionId: string | null;
+  readonly indexable: boolean;
+  readonly schema: Record<string, unknown>;
+  readonly revision: number;
+  readonly updatedAt: number;
+  readonly updatedByUserId: string | null;
+}
+
+export interface SeoScanRecord {
+  readonly id: string;
+  readonly scanId: string;
+  readonly releaseId: string;
+  readonly url: string;
+  readonly checkedAt: number;
+  readonly result: SeoScanResult;
+  readonly detail: Record<string, unknown> | null;
+}
+
 export interface SitePolicyRecord {
   revision: number;
   maintenance: boolean;
@@ -1344,6 +1371,34 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly seo: {
+    getMeta(subject: string, locale: string): Promise<SeoMetaRecord | null>;
+    listMeta(): Promise<readonly SeoMetaRecord[]>;
+    upsertMeta(input: {
+      subject: string;
+      locale: string;
+      title: string;
+      description: string;
+      canonical: string | null;
+      socialImageAssetVersionId: string | null;
+      indexable: boolean;
+      schema: Record<string, unknown>;
+      updatedByUserId: string | null;
+      at: number;
+    }): Promise<SeoMetaRecord>;
+    insertScanBatch(input: {
+      releaseId: string;
+      scanId: string;
+      checkedAt: number;
+      entries: readonly {
+        readonly url: string;
+        readonly result: SeoScanResult;
+        readonly detail: Record<string, unknown> | null;
+      }[];
+      at: number;
+    }): Promise<readonly SeoScanRecord[]>;
+    listScans(releaseId: string): Promise<readonly SeoScanRecord[]>;
   };
   readonly site: {
     listPages(): Promise<readonly SitePageRecord[]>;

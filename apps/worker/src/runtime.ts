@@ -6,6 +6,7 @@ import { checkInstallationHealth, type HealthCheckResult } from "./health";
 import { processIntegrationWebhookJob } from "./integration-webhook";
 import { processMediaJob } from "./media-process";
 import { materializeDueSchedules } from "./scheduler";
+import { processSeoScanJob } from "./seo-scan";
 
 export type WorkerMode = "local" | "separate";
 
@@ -942,6 +943,38 @@ export async function runDueJobsOnce(
         maxAttempts,
         logger: options.logger,
       });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
+
+    if (claimed.job.kind === "seo.scan") {
+      let status: WorkerJobResult["status"];
+      try {
+        status = await processSeoScanJob({
+          database,
+          claimed,
+          workerId: options.workerId,
+          mode: options.mode,
+          now: clock.nowMs(),
+          logger: options.logger,
+        });
+      } catch (error) {
+        status = await finalizeFailure({
+          database,
+          claimed,
+          error,
+          workerId: options.workerId,
+          mode: options.mode,
+          now: clock.nowMs(),
+          maxAttempts,
+          logger: options.logger,
+        });
+      }
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;
