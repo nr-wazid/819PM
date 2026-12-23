@@ -1,0 +1,7 @@
+PASS M15.C-1 sqlite: Google/Outlook provider connections tested and calendar links created with stale initial state and authorization
+PASS M15.C-2 sqlite: duplicate busy occurrences blocked once, repeated sync idempotent, deleted occurrence released only its own block; Outlook blocks coexist with Google and manual blocks
+PASS M15.C-3 sqlite: failed provider sync marked stale with error and preserved blocks; recovery succeeded; disconnect released only its own blocks; audit/outbox/schema 62 verified
+PASS M15.C-1 postgres: Google/Outlook provider connections tested and calendar links created with stale initial state and authorization
+PASS M15.C-2 postgres: duplicate busy occurrences blocked once, repeated sync idempotent, deleted occurrence released only its own block; Outlook blocks coexist with Google and manual blocks
+PASS M15.C-3 postgres: failed provider sync marked stale with error and preserved blocks; recovery succeeded; disconnect released only its own blocks; audit/outbox/schema 62 verified
+M15.C checks passed

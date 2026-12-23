@@ -250,6 +250,10 @@ export const apiErrorCodeSchema = z.enum([
   "BOOKING_IDEMPOTENCY_CONFLICT",
   "BOOKING_NOT_FOUND",
   "BOOKING_STATE_CONFLICT",
+  "BOOKING_SERIES_STALE",
+  "BOOKING_SERIES_CONFLICT",
+  "BOOKING_SERIES_INCOMPLETE_SET",
+  "BOOKING_SERIES_INVALID_RULE",
   "QUEUE_TICKET_NOT_FOUND",
   "QUEUE_TICKET_NOT_CALLABLE",
   "QUEUE_VERSION_CONFLICT",
@@ -8061,6 +8065,7 @@ export const bookingTermsSchema = z
     afterMinutes: z.number().int().nonnegative(),
     zone: z.string().min(1),
     expiresAt: z.number().int().nonnegative(),
+    seats: z.number().int().min(1).max(50),
     fee: z
       .object({
         pricing: z.enum(["fixed", "starting", "free", "quote"]),
@@ -8099,6 +8104,7 @@ export const bookingHoldSchema = z
     occupiedTo: z.number().int().nonnegative(),
     zone: z.string().min(1),
     expiresAt: z.number().int().nonnegative(),
+    seats: z.number().int().min(1).max(50),
     state: bookingHoldStateSchema,
     terms: bookingTermsSchema,
     allocations: z.array(bookingAllocationViewSchema),
@@ -8112,6 +8118,7 @@ export const bookingHoldCreateRequestSchema = z
     locationId: z.string().min(1).max(120),
     serviceId: z.string().min(1).max(120),
     start: z.number().int().nonnegative(),
+    seats: z.number().int().min(1).max(50).optional(),
     contact: bookingContactSchema,
   })
   .strict();
@@ -8162,6 +8169,8 @@ export const bookingSchema = z
     occupiedFrom: z.number().int().nonnegative(),
     occupiedTo: z.number().int().nonnegative(),
     zone: z.string().min(1),
+    seats: z.number().int().min(1).max(50),
+    seriesId: z.string().min(1).nullable(),
     status: bookingStatusSchema,
     policy: bookingTermsSchema,
     identityStatus: z.string().min(1),
@@ -8193,6 +8202,94 @@ export const bookingStatusRequestSchema = z
   .object({
     status: z.enum(["completed", "no_show"]),
     reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export const bookingRecurrenceFrequencySchema = z.enum(["daily", "weekly", "monthly"]);
+export const bookingRecurrenceRuleSchema = z
+  .object({
+    frequency: bookingRecurrenceFrequencySchema,
+    interval: z.number().int().min(1).max(52),
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+    anchorDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    localTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    count: z.number().int().min(1).max(100).optional(),
+    untilDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .strict();
+export type BookingRecurrenceRule = z.infer<typeof bookingRecurrenceRuleSchema>;
+export const recurringBookingPreviewRequestSchema = z
+  .object({
+    serviceId: z.string().min(1).max(120),
+    locationId: z.string().min(1).max(120),
+    seats: z.number().int().min(1).max(50).optional(),
+    rule: bookingRecurrenceRuleSchema,
+  })
+  .strict();
+export const recurringBookingOccurrenceSchema = z
+  .object({
+    key: z.string().min(1),
+    localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    localTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    offsetMinutes: z.number().int().min(-840).max(840),
+    offsetLabel: z.string().regex(/^[+-]\d{2}:\d{2}$/),
+    ambiguous: z.boolean(),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    occupiedFrom: z.number().int().nonnegative(),
+    occupiedTo: z.number().int().nonnegative(),
+    status: z.enum(["available", "conflict"]),
+    reason: z.string().min(1).nullable(),
+  })
+  .strict();
+export const recurringBookingSkippedSchema = z
+  .object({
+    localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    localTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    reason: z.literal("nonexistent_local_time"),
+  })
+  .strict();
+export const recurringBookingPreviewResponseSchema = z
+  .object({
+    serviceId: z.string().min(1),
+    locationId: z.string().min(1),
+    zone: z.string().min(1),
+    seats: z.number().int().min(1).max(50),
+    rule: bookingRecurrenceRuleSchema,
+    previewDigest: z.string().min(16),
+    occurrences: z.array(recurringBookingOccurrenceSchema),
+    skipped: z.array(recurringBookingSkippedSchema),
+    availableCount: z.number().int().nonnegative(),
+    conflictCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export const recurringBookingCommitRequestSchema = z
+  .object({
+    serviceId: z.string().min(1).max(120),
+    locationId: z.string().min(1).max(120),
+    seats: z.number().int().min(1).max(50).optional(),
+    rule: bookingRecurrenceRuleSchema,
+    previewDigest: z.string().min(16).max(200),
+    selectedKeys: z.array(z.string().min(1).max(160)).min(1).max(100),
+    contact: bookingContactSchema,
+  })
+  .strict();
+export const bookingSeriesSchema = z
+  .object({
+    id: z.string().min(1),
+    rule: z.record(z.string(), z.unknown()),
+    zone: z.string().min(1),
+    until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const recurringBookingCommitResponseSchema = z
+  .object({
+    series: bookingSeriesSchema,
+    bookingIds: z.array(z.string().min(1)),
+    bookings: z.array(bookingSchema),
   })
   .strict();
 
@@ -8305,6 +8402,7 @@ export const portalAppointmentSchema = z
     locationId: z.string().min(1),
     locationName: z.string().min(1),
     zone: z.string().min(1),
+    seats: z.number().int().min(1).max(50),
     start: z.number().int().nonnegative(),
     end: z.number().int().nonnegative(),
     occupiedFrom: z.number().int().nonnegative(),

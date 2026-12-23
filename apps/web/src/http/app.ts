@@ -117,6 +117,10 @@ import {
   bookingMoveRequestSchema,
   bookingResponseSchema,
   bookingStatusRequestSchema,
+  recurringBookingPreviewRequestSchema,
+  recurringBookingPreviewResponseSchema,
+  recurringBookingCommitRequestSchema,
+  recurringBookingCommitResponseSchema,
   queueCallNextRequestSchema,
   queueCallNextResponseSchema,
   queueInvitationAcceptRequestSchema,
@@ -683,6 +687,10 @@ import {
   scheduleForResource,
   validateDateRange,
 } from "../resources";
+import {
+  commitRecurringBooking,
+  previewRecurringBooking,
+} from "../booking-series";
 import {
   BookingError,
   bookingHistoryView,
@@ -35146,10 +35154,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     ) {
       return sendError(c, 400, "INVALID_REQUEST", "Contact email or phone is invalid.");
     }
+    const seats = parsed.data.seats ?? 1;
     const requestHash = bookingRequestHash({
       locationId: parsed.data.locationId,
       serviceId: parsed.data.serviceId,
       start: parsed.data.start,
+      seats,
       contact,
     });
     try {
@@ -35201,6 +35211,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             occupiedTo: window.occupiedTo,
             now: at,
             lock: true,
+            seats,
           });
           const expiresAt = at + runtime.config.bookingHoldTtlMs;
           const terms = await buildBookingTerms({
@@ -35209,6 +35220,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             location,
             window,
             expiresAt,
+            seats,
           });
           const ownerKey = `bh_${randomBytes(24).toString("hex")}`;
           const hold = await tx.booking.createHold({
@@ -35256,6 +35268,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
               occupiedFrom: hold.occupiedFrom,
               occupiedTo: hold.occupiedTo,
               expiresAt: hold.expiresAt,
+              seats,
               allocations: planned.map((allocation) => ({
                 resourceId: allocation.resource.id,
                 kind: allocation.kind,
@@ -35345,6 +35358,127 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           version: result.version,
         }),
         result.kind === "confirmed" ? 201 : 200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/recurring/preview", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = recurringBookingPreviewRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check serviceId, locationId, seats and recurrence rule.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: session.user.id,
+              ability: "booking.confirm",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const preview = await previewRecurringBooking(tx, {
+            serviceId: parsed.data.serviceId,
+            locationId: parsed.data.locationId,
+            seats: parsed.data.seats ?? 1,
+            rule: parsed.data.rule as never,
+            now: at,
+          });
+          return { kind: "ok" as const, preview };
+        });
+      } catch (error) {
+        if (error instanceof BookingError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      return c.json(recurringBookingPreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/recurring", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = recurringBookingCommitRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check serviceId, locationId, seats, rule, previewDigest, selectedKeys and contact.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: session.user.id,
+              ability: "booking.confirm",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const committed = await commitRecurringBooking(tx, {
+            serviceId: parsed.data.serviceId,
+            locationId: parsed.data.locationId,
+            seats: parsed.data.seats ?? 1,
+            rule: parsed.data.rule as never,
+            previewDigest: parsed.data.previewDigest,
+            selectedKeys: parsed.data.selectedKeys,
+            contact: parsed.data.contact,
+            actorKey: `user:${session.user.id}`,
+            traceId,
+            at,
+          });
+          return { kind: "ok" as const, committed };
+        });
+      } catch (error) {
+        if (error instanceof BookingError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      const series = {
+        id: result.committed.series.id,
+        rule: result.committed.series.rule,
+        zone: result.committed.series.zone,
+        until: result.committed.series.until,
+        createdAt: result.committed.series.createdAt,
+      };
+      return c.json(
+        recurringBookingCommitResponseSchema.parse({
+          series,
+          bookingIds: result.committed.bookingIds,
+          bookings: result.committed.bookings,
+        }),
+        201,
       );
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");

@@ -275,6 +275,7 @@ export async function portalAppointmentView(
     locationId: loaded.locationId,
     locationName: location?.name ?? loaded.locationId,
     zone: loaded.zone,
+    seats: loaded.seats,
     start: loaded.start,
     end: loaded.end,
     occupiedFrom: loaded.occupiedFrom,

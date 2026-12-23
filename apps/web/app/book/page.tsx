@@ -48,6 +48,7 @@ export default function BookPage() {
   const [query, setQuery] = useState({ locationId: "", serviceId: "", date: "" });
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [contact, setContact] = useState({ display: "", email: "", phone: "" });
+  const [seats, setSeats] = useState("1");
   const [hold, setHold] = useState<{ hold: Hold; ownerKey: string } | null>(null);
   const [booking, setBooking] = useState<{ bookingId: string; status: string } | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -109,6 +110,7 @@ export default function BookPage() {
           locationId: availability.locationId,
           serviceId: availability.serviceId,
           start,
+          seats: Math.max(1, Math.min(50, Number(seats) || 1)),
           contact: {
             ...(contact.display.trim() ? { display: contact.display } : {}),
             ...(contact.email.trim() ? { email: contact.email } : {}),
@@ -222,6 +224,15 @@ export default function BookPage() {
             ))}
           </ul>
           <h3>Your contact details</h3>
+          <label htmlFor="book-seats">Seats / party size (group appointments)</label>
+          <input
+            id="book-seats"
+            type="number"
+            min={1}
+            max={50}
+            value={seats}
+            onChange={(event) => setSeats(event.target.value)}
+          />
           <label htmlFor="book-name">Name</label>
           <input
             id="book-name"

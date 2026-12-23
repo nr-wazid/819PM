@@ -85,6 +85,7 @@ export async function buildBookingTerms(input: {
   readonly window: BookingWindow;
   readonly expiresAt: number;
   readonly termsVersion?: number;
+  readonly seats?: number;
 }) {
   return {
     termsVersion: input.termsVersion ?? 1,
@@ -99,6 +100,7 @@ export async function buildBookingTerms(input: {
     afterMinutes: input.service.afterMin,
     zone: input.location.zone,
     expiresAt: input.expiresAt,
+    seats: input.seats ?? 1,
     fee: {
       pricing: input.service.pricing,
       amount: input.offering.amount,
@@ -113,26 +115,33 @@ export async function buildBookingTerms(input: {
   };
 }
 
-function subtractIntervals(
-  intervals: readonly { readonly start: number; readonly end: number }[],
-  conflicts: readonly { readonly fromUtc: number; readonly toUtc: number }[],
-): { start: number; end: number }[] {
-  let segments = intervals.map((interval) => ({ start: interval.start, end: interval.end }));
-  for (const conflict of conflicts) {
-    const next: { start: number; end: number }[] = [];
-    for (const segment of segments) {
-      if (conflict.toUtc <= segment.start || conflict.fromUtc >= segment.end) {
-        next.push(segment);
-        continue;
-      }
-      if (conflict.fromUtc > segment.start)
-        next.push({ start: segment.start, end: conflict.fromUtc });
-      if (conflict.toUtc < segment.end) next.push({ start: conflict.toUtc, end: segment.end });
-    }
-    segments = next;
-    if (segments.length === 0) break;
+function capacityFitsForWindow(input: {
+  readonly capacity: number;
+  readonly conflicts: readonly BookingConflictRecord[];
+  readonly requiredUnits: number;
+  readonly from: number;
+  readonly to: number;
+}): boolean {
+  if (input.requiredUnits <= 0) return true;
+  if (input.requiredUnits > input.capacity) return false;
+  const boundaries = new Set<number>([input.from, input.to]);
+  for (const conflict of input.conflicts) {
+    if (conflict.fromUtc >= input.to || conflict.toUtc <= input.from) continue;
+    boundaries.add(Math.max(input.from, conflict.fromUtc));
+    boundaries.add(Math.min(input.to, conflict.toUtc));
   }
-  return segments;
+  const sorted = [...boundaries].sort((left, right) => left - right);
+  for (let index = 1; index < sorted.length; index += 1) {
+    const start = sorted[index - 1];
+    const end = sorted[index];
+    if (start === undefined || end === undefined || end <= start) continue;
+    let occupied = 0;
+    for (const conflict of input.conflicts) {
+      if (conflict.fromUtc < end && conflict.toUtc > start) occupied += conflict.units;
+    }
+    if (occupied + input.requiredUnits > input.capacity) return false;
+  }
+  return true;
 }
 
 export async function planBookingResources(input: {
@@ -145,6 +154,7 @@ export async function planBookingResources(input: {
   readonly lock?: boolean;
   readonly excludeHoldId?: string | null;
   readonly excludeBookingId?: string | null;
+  readonly seats?: number;
 }): Promise<
   readonly {
     readonly kind: "staff" | "room" | "chair" | "equipment";
@@ -153,6 +163,10 @@ export async function planBookingResources(input: {
   }[]
 > {
   const { tx } = input;
+  const seats = input.seats ?? 1;
+  if (!Number.isInteger(seats) || seats < 1 || seats > 50) {
+    throw new BookingError("INVALID_REQUEST", "seats must be an integer between 1 and 50.", 400);
+  }
   if (input.lock) await tx.resources.lockLocationResources(input.locationId);
   const location = await tx.business.getLocation(input.locationId);
   if (!location || !location.active) {
@@ -176,6 +190,13 @@ export async function planBookingResources(input: {
       "BOOKING_SLOT_UNAVAILABLE",
       "The offering has no configured resource requirements.",
       409,
+    );
+  }
+  const requiredUnitsByKind = new Map<string, number>();
+  for (const requirement of requirements) {
+    requiredUnitsByKind.set(
+      requirement.kind,
+      (requiredUnitsByKind.get(requirement.kind) ?? 0) + requirement.units * seats,
     );
   }
   const hours = await tx.business.getHoursConfig(location.id);
@@ -225,10 +246,18 @@ export async function planBookingResources(input: {
         to: toDate,
       }),
     );
-    const availableIntervals = subtractIntervals(
-      schedule.intervals,
-      conflictsByResource.get(resource.id) ?? [],
+    const scheduleCovers = schedule.intervals.some(
+      (interval) => interval.start <= input.occupiedFrom && interval.end >= input.occupiedTo,
     );
+    const fitsCapacity = capacityFitsForWindow({
+      capacity: resource.capacity,
+      conflicts: conflictsByResource.get(resource.id) ?? [],
+      requiredUnits: requiredUnitsByKind.get(resource.kind) ?? 0,
+      from: input.occupiedFrom,
+      to: input.occupiedTo,
+    });
+    const availableIntervals =
+      scheduleCovers && fitsCapacity ? [{ start: input.occupiedFrom, end: input.occupiedTo }] : [];
     const qualified =
       resource.kind !== "staff" ||
       qualifications.some(
@@ -254,7 +283,7 @@ export async function planBookingResources(input: {
     end: input.occupiedTo,
     requirements: requirements.map((requirement) => ({
       kind: requirement.kind,
-      units: requirement.units,
+      units: requirement.units * seats,
     })),
     candidates,
   });
@@ -356,6 +385,7 @@ export async function confirmBookingHold(
       now: input.at,
       lock: true,
       excludeHoldId: hold.id,
+      seats: Number((hold.terms as Record<string, unknown>).seats ?? 1),
     });
   } catch (error) {
     if (!(error instanceof BookingError)) throw error;
@@ -609,6 +639,8 @@ export async function moveBooking(
   if (window.start < input.at) {
     throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "The new slot is in the past.", 409);
   }
+  const oldPolicy = booking.policy as Record<string, unknown>;
+  const seats = Number(oldPolicy.seats ?? 1);
   const planned = await planBookingResources({
     tx,
     locationId: booking.locationId,
@@ -618,13 +650,13 @@ export async function moveBooking(
     now: input.at,
     lock: true,
     excludeBookingId: booking.id,
+    seats,
   });
   const location = await tx.business.getLocation(booking.locationId);
   const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
   if (!location || !offering) {
     throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Booking offering is unavailable.", 409);
   }
-  const oldPolicy = booking.policy as Record<string, unknown>;
   const newTerms = await buildBookingTerms({
     service,
     offering,
@@ -632,6 +664,7 @@ export async function moveBooking(
     window,
     expiresAt: Number(oldPolicy.expiresAt ?? input.at),
     termsVersion: Number(oldPolicy.termsVersion ?? 1),
+    seats,
   });
   await tx.booking.releaseAllocationsForBooking(booking.id, input.at);
   for (const allocation of planned) {
@@ -742,6 +775,7 @@ export async function loadHoldView(tx: UnitOfWorkContext, hold: BookingHoldRecor
     (await tx.resources.listResources()).map((resource) => [resource.id, resource]),
   );
   const terms = hold.terms as Record<string, unknown>;
+  const seats = Number(terms.seats ?? 1);
   return {
     id: hold.id,
     serviceId: hold.serviceId,
@@ -752,6 +786,7 @@ export async function loadHoldView(tx: UnitOfWorkContext, hold: BookingHoldRecor
     occupiedTo: hold.occupiedTo,
     zone: hold.zone,
     expiresAt: hold.expiresAt,
+    seats,
     state: hold.state,
     terms: {
       termsVersion: Number(terms.termsVersion ?? 1),
@@ -766,6 +801,7 @@ export async function loadHoldView(tx: UnitOfWorkContext, hold: BookingHoldRecor
       afterMinutes: Number(terms.afterMinutes ?? 0),
       zone: String(terms.zone ?? hold.zone),
       expiresAt: Number(terms.expiresAt ?? hold.expiresAt),
+      seats,
       fee: terms.fee ?? { pricing: "quote", amount: null, currency: "USD" },
       policy: terms.policy ?? {
         cancellation: "Free cancellation",
@@ -786,6 +822,7 @@ export async function loadBookingView(tx: UnitOfWorkContext, booking: BookingRec
     (await tx.resources.listResources()).map((resource) => [resource.id, resource]),
   );
   const policy = booking.policy as Record<string, unknown>;
+  const seats = Number(policy.seats ?? 1);
   return {
     id: booking.id,
     holdId: booking.holdId,
@@ -797,6 +834,8 @@ export async function loadBookingView(tx: UnitOfWorkContext, booking: BookingRec
     occupiedFrom: booking.occupiedFrom,
     occupiedTo: booking.occupiedTo,
     zone: booking.zone,
+    seats,
+    seriesId: booking.seriesId,
     status: booking.status,
     policy: {
       termsVersion: Number(policy.termsVersion ?? 1),
@@ -811,6 +850,7 @@ export async function loadBookingView(tx: UnitOfWorkContext, booking: BookingRec
       afterMinutes: Number(policy.afterMinutes ?? 0),
       zone: String(policy.zone ?? booking.zone),
       expiresAt: Number(policy.expiresAt ?? booking.createdAt),
+      seats,
       fee: policy.fee ?? { pricing: "quote", amount: null, currency: "USD" },
       policy: policy.policy ?? {
         cancellation: "Free cancellation",

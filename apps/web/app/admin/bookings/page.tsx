@@ -22,6 +22,7 @@ interface Booking {
   occupiedFrom: number;
   occupiedTo: number;
   zone: string;
+  seats: number;
   status: string;
   policy: { fee?: { pricing?: string; amount?: number | null; currency?: string } };
   allocations: Allocation[];
@@ -35,6 +36,27 @@ interface HistoryEntry {
   actorKey: string;
   detail: Record<string, unknown>;
   createdAt: number;
+}
+
+interface RecurringPreview {
+  serviceId: string;
+  locationId: string;
+  zone: string;
+  seats: number;
+  previewDigest: string;
+  occurrences: Array<{
+    key: string;
+    localDate: string;
+    localTime: string;
+    offsetLabel: string;
+    ambiguous: boolean;
+    start: number;
+    status: string;
+    reason: string | null;
+  }>;
+  skipped: Array<{ localDate: string; localTime: string; reason: string }>;
+  availableCount: number;
+  conflictCount: number;
 }
 
 async function errorMessage(response: Response, fallback: string): Promise<string> {
@@ -59,6 +81,17 @@ export default function BookingsAdminPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [seriesForm, setSeriesForm] = useState({
+    serviceId: "",
+    locationId: "",
+    seats: "1",
+    rule: "",
+    display: "",
+    email: "",
+    phone: "",
+  });
+  const [seriesPreview, setSeriesPreview] = useState<RecurringPreview | null>(null);
+  const [seriesMessage, setSeriesMessage] = useState("");
 
   const load = useCallback(async (statusValue: string) => {
     const params = new URLSearchParams();
@@ -199,6 +232,82 @@ export default function BookingsAdminPage() {
     }
   }
 
+  async function previewSeries() {
+    if (busy || !seriesForm.rule.trim()) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setSeriesMessage("");
+    setSeriesPreview(null);
+    try {
+      const response = await fetch("/api/v1/bookings/recurring/preview", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          serviceId: seriesForm.serviceId.trim(),
+          locationId: seriesForm.locationId.trim(),
+          seats: Math.max(1, Math.min(50, Number(seriesForm.seats) || 1)),
+          rule: JSON.parse(seriesForm.rule),
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Recurring preview failed."));
+        return;
+      }
+      setSeriesPreview((await response.json()) as RecurringPreview);
+      setSeriesMessage("Preview only: no series or bookings were saved.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Recurring preview failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function commitSeries() {
+    if (busy || !seriesPreview) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setSeriesMessage("");
+    try {
+      const response = await fetch("/api/v1/bookings/recurring", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          serviceId: seriesPreview.serviceId,
+          locationId: seriesPreview.locationId,
+          seats: seriesPreview.seats,
+          rule: JSON.parse(seriesForm.rule),
+          previewDigest: seriesPreview.previewDigest,
+          selectedKeys: seriesPreview.occurrences.map((occurrence) => occurrence.key),
+          contact: {
+            ...(seriesForm.display.trim() ? { display: seriesForm.display.trim() } : {}),
+            ...(seriesForm.email.trim() ? { email: seriesForm.email.trim() } : {}),
+            ...(seriesForm.phone.trim() ? { phone: seriesForm.phone.trim() } : {}),
+          },
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Recurring series could not be committed."));
+        return;
+      }
+      const data = (await response.json()) as { series: { id: string }; bookingIds: string[] };
+      setMessage(
+        `Recurring series ${data.series.id} committed with ${data.bookingIds.length} booking(s).`,
+      );
+      setSeriesPreview(null);
+      await load(statusFilter);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Recurring series could not be committed.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -225,6 +334,89 @@ export default function BookingsAdminPage() {
         </p>
       ) : null}
       {message ? <p role="status">{message}</p> : null}
+      <h2>Group and finite recurring appointments</h2>
+      <p>
+        Preview every finite occurrence in the location time zone (nonexistent spring-forward times
+        are skipped; repeated fall-back times appear with distinct offsets). Commit confirms the
+        explicit reviewed set or none; partial acceptance requires a new preview.
+      </p>
+      <label htmlFor="series-service">Service ID</label>
+      <input
+        id="series-service"
+        value={seriesForm.serviceId}
+        onChange={(event) => setSeriesForm({ ...seriesForm, serviceId: event.target.value })}
+      />
+      <label htmlFor="series-location">Location ID</label>
+      <input
+        id="series-location"
+        value={seriesForm.locationId}
+        onChange={(event) => setSeriesForm({ ...seriesForm, locationId: event.target.value })}
+      />
+      <label htmlFor="series-seats">Seats per occurrence</label>
+      <input
+        id="series-seats"
+        type="number"
+        min={1}
+        max={50}
+        value={seriesForm.seats}
+        onChange={(event) => setSeriesForm({ ...seriesForm, seats: event.target.value })}
+      />
+      <label htmlFor="series-rule">
+        Recurrence rule JSON (frequency, interval, anchorDate, localTime, count/untilDate, weekdays)
+      </label>
+      <textarea
+        id="series-rule"
+        rows={4}
+        value={seriesForm.rule}
+        onChange={(event) => setSeriesForm({ ...seriesForm, rule: event.target.value })}
+      />
+      <label htmlFor="series-display">Contact display</label>
+      <input
+        id="series-display"
+        value={seriesForm.display}
+        onChange={(event) => setSeriesForm({ ...seriesForm, display: event.target.value })}
+      />
+      <label htmlFor="series-email">Contact email</label>
+      <input
+        id="series-email"
+        type="email"
+        value={seriesForm.email}
+        onChange={(event) => setSeriesForm({ ...seriesForm, email: event.target.value })}
+      />
+      <button type="button" disabled={busy} onClick={() => void previewSeries()}>
+        Preview recurring set
+      </button>{" "}
+      <button type="button" disabled={busy || !seriesPreview} onClick={() => void commitSeries()}>
+        Commit reviewed set
+      </button>
+      {seriesMessage ? <p role="status">{seriesMessage}</p> : null}
+      {seriesPreview ? (
+        <section>
+          <p>
+            Zone {seriesPreview.zone} · seats {seriesPreview.seats} · available{" "}
+            {seriesPreview.availableCount} · conflicts {seriesPreview.conflictCount} · digest{" "}
+            <code>{seriesPreview.previewDigest}</code>
+          </p>
+          {seriesPreview.skipped.length > 0 ? (
+            <p>
+              Skipped nonexistent local times:{" "}
+              {seriesPreview.skipped
+                .map((entry) => `${entry.localDate} ${entry.localTime} (${entry.reason})`)
+                .join(", ")}
+            </p>
+          ) : null}
+          <ol>
+            {seriesPreview.occurrences.map((occurrence) => (
+              <li key={occurrence.key}>
+                {occurrence.localDate} {occurrence.localTime} ({occurrence.offsetLabel}
+                {occurrence.ambiguous ? ", ambiguous repeated local hour" : ""}) ·{" "}
+                {new Date(occurrence.start).toISOString()} · {occurrence.status}
+                {occurrence.reason ? ` — ${occurrence.reason}` : ""}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
       <label htmlFor="booking-status-filter">Status</label>
       <select
         id="booking-status-filter"

@@ -4146,6 +4146,15 @@ export interface UnitOfWorkContext {
     }): Promise<QueueInvitationRecord | null>;
   };
   readonly booking: {
+    createSeries(input: {
+      id?: string;
+      rule: Record<string, unknown>;
+      zone: string;
+      until: string;
+      at: number;
+    }): Promise<BookingSeriesRecord>;
+    getSeries(id: string): Promise<BookingSeriesRecord | null>;
+    listSeries(): Promise<readonly BookingSeriesRecord[]>;
     createHold(input: {
       id?: string;
       serviceId: string;
