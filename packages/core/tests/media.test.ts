@@ -25,7 +25,7 @@ describe("M04.A media helpers", () => {
   });
 
   it("classifies upload kinds and validates video/file signatures", async () => {
-    expect(MEDIA_UPLOAD_TYPES.length).toBe(8);
+    expect(MEDIA_UPLOAD_TYPES.length).toBe(11);
     expect(mediaKindForContentType("image/webp")).toBe("image");
     expect(mediaKindForContentType("video/mp4")).toBe("video");
     expect(mediaKindForContentType("application/pdf")).toBe("file");
@@ -55,6 +55,21 @@ describe("M04.A media helpers", () => {
     expect(
       await inspectMediaUpload(new TextEncoder().encode("not pdf"), "application/pdf"),
     ).toBeNull();
+    expect(mediaKindForContentType("font/woff2")).toBe("file");
+    expect(mediaContentTypeExtension("font/woff2")).toBe("woff2");
+    expect(await inspectMediaUpload(new TextEncoder().encode("wOF2xxxx"), "font/woff2")).toEqual({
+      width: null,
+      height: null,
+    });
+    expect(await inspectMediaUpload(new TextEncoder().encode("wOFFxxxx"), "font/woff")).toEqual({
+      width: null,
+      height: null,
+    });
+    expect(await inspectMediaUpload(Uint8Array.from([0, 1, 0, 0, 4]), "font/ttf")).toEqual({
+      width: null,
+      height: null,
+    });
+    expect(await inspectMediaUpload(new TextEncoder().encode("not font"), "font/woff2")).toBeNull();
     expect(await inspectMediaUpload(new TextEncoder().encode("not mp4"), "video/mp4")).toBeNull();
   });
 

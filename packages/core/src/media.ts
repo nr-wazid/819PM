@@ -4,7 +4,14 @@ export const MEDIA_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as co
 export type MediaImageContentType = (typeof MEDIA_IMAGE_TYPES)[number];
 export const MEDIA_VIDEO_TYPES = ["video/mp4", "video/webm"] as const;
 export type MediaVideoContentType = (typeof MEDIA_VIDEO_TYPES)[number];
-export const MEDIA_FILE_TYPES = ["application/pdf", "text/plain", "application/zip"] as const;
+export const MEDIA_FILE_TYPES = [
+  "application/pdf",
+  "text/plain",
+  "application/zip",
+  "font/woff2",
+  "font/woff",
+  "font/ttf",
+] as const;
 export type MediaFileContentType = (typeof MEDIA_FILE_TYPES)[number];
 export const MEDIA_UPLOAD_TYPES = [
   ...MEDIA_IMAGE_TYPES,
@@ -69,6 +76,9 @@ export function mediaContentTypeExtension(contentType: MediaUploadContentType): 
   if (contentType === "video/webm") return "webm";
   if (contentType === "application/pdf") return "pdf";
   if (contentType === "application/zip") return "zip";
+  if (contentType === "font/woff2") return "woff2";
+  if (contentType === "font/woff") return "woff";
+  if (contentType === "font/ttf") return "ttf";
   return "txt";
 }
 
@@ -108,6 +118,23 @@ function isZip(bytes: Uint8Array): boolean {
   );
 }
 
+function matchesAscii(bytes: Uint8Array, offset: number, text: string): boolean {
+  if (bytes.length < offset + text.length) return false;
+  for (let index = 0; index < text.length; index += 1) {
+    if (bytes[offset + index] !== text.charCodeAt(index)) return false;
+  }
+  return true;
+}
+
+function isTtf(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  return (
+    (bytes[0] === 0x00 && bytes[1] === 0x01 && bytes[2] === 0x00 && bytes[3] === 0x00) ||
+    matchesAscii(bytes, 0, "true") ||
+    matchesAscii(bytes, 0, "OTTO")
+  );
+}
+
 function isUtf8Text(bytes: Uint8Array): boolean {
   for (const byte of bytes) {
     if (byte === 0) return false;
@@ -142,6 +169,15 @@ export async function inspectMediaUpload(
   }
   if (contentType === "application/zip") {
     return isZip(bytes) ? { width: null, height: null } : null;
+  }
+  if (contentType === "font/woff2") {
+    return matchesAscii(bytes, 0, "wOF2") ? { width: null, height: null } : null;
+  }
+  if (contentType === "font/woff") {
+    return matchesAscii(bytes, 0, "wOFF") ? { width: null, height: null } : null;
+  }
+  if (contentType === "font/ttf") {
+    return isTtf(bytes) ? { width: null, height: null } : null;
   }
   return isUtf8Text(bytes) ? { width: null, height: null } : null;
 }

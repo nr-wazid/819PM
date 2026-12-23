@@ -21,6 +21,20 @@ interface BrandPreview {
     alt: string;
     recipe: string;
   } | null;
+  fonts: Array<{
+    id: string;
+    family: string;
+    weight: number;
+    assetVersionId: string;
+    assetId: string;
+  }>;
+  icons: Array<{
+    key: string;
+    assetVersionId: string;
+    assetId: string;
+    title: string;
+    alt: string;
+  }>;
 }
 
 export default function PublicBrandPage() {
@@ -110,6 +124,35 @@ export default function PublicBrandPage() {
           >
             Published action
           </button>
+          <p>
+            Approved fonts:{" "}
+            {brand.fonts.length > 0
+              ? brand.fonts.map((font) => (
+                  <a
+                    key={font.id}
+                    href={`/api/v1/public/brand/fonts/${encodeURIComponent(font.id)}/content`}
+                  >
+                    {font.family} {font.weight}{" "}
+                  </a>
+                ))
+              : "none"}
+          </p>
+          <p>
+            Icons:{" "}
+            {brand.icons.length > 0
+              ? brand.icons.map((icon) => (
+                  <span key={icon.key}>
+                    <img
+                      src={`/api/v1/public/brand/icons/${encodeURIComponent(icon.key)}/content`}
+                      alt={icon.alt || icon.title}
+                      width={24}
+                      height={24}
+                    />{" "}
+                    {icon.key}{" "}
+                  </span>
+                ))
+              : "none"}
+          </p>
           {brand.revision.issues.length > 0 ? (
             <ul>
               {brand.revision.issues.map((issue) => (

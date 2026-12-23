@@ -96,6 +96,10 @@ export const apiErrorCodeSchema = z.enum([
   "VARIANT_NOT_FOUND",
   "TOKEN_CYCLE",
   "REVISION_NOT_FOUND",
+  "BRAND_FONT_NOT_FOUND",
+  "BRAND_FONT_CONFLICT",
+  "BRAND_FONT_UNAVAILABLE",
+  "BRAND_ICON_NOT_FOUND",
   "ASSET_NOT_READY",
   "COLLECTION_NOT_FOUND",
   "CMS_TEMPLATE_NOT_FOUND",
@@ -1696,6 +1700,9 @@ export const mediaUploadContentTypeSchema = z.enum([
   "application/pdf",
   "text/plain",
   "application/zip",
+  "font/woff2",
+  "font/woff",
+  "font/ttf",
 ]);
 export type MediaUploadContentTypeValue = z.infer<typeof mediaUploadContentTypeSchema>;
 
@@ -2086,10 +2093,102 @@ export const brandLogoPreviewSchema = z
   .strict();
 export type BrandLogoPreview = z.infer<typeof brandLogoPreviewSchema>;
 
+export const brandFontFaceSchema = z
+  .object({
+    id: z.string().min(1),
+    family: z.string().min(1),
+    weight: z.number().int().positive().max(1000),
+    assetVersionId: z.string().min(1),
+    assetId: z.string().min(1),
+    rightsRef: z.string().max(200),
+    reviewed: z.boolean(),
+    available: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BrandFontFace = z.infer<typeof brandFontFaceSchema>;
+
+export const brandFontFaceCreateRequestSchema = z
+  .object({
+    family: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/),
+    weight: z.number().int().positive().max(1000),
+    assetVersionId: z.string().min(1),
+    rightsRef: z.string().trim().max(200).optional(),
+    reviewed: z.boolean().optional(),
+  })
+  .strict();
+export const brandFontFaceUpdateRequestSchema = z
+  .object({
+    rightsRef: z.string().trim().max(200).optional(),
+    reviewed: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide rightsRef or reviewed to update the font.",
+  });
+export const brandFontFaceResponseSchema = z.object({ font: brandFontFaceSchema }).strict();
+export const brandFontFaceListResponseSchema = z
+  .object({ fonts: z.array(brandFontFaceSchema) })
+  .strict();
+export const brandFontFaceDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();
+
+export const brandIconSchema = z
+  .object({
+    key: z.string().min(1),
+    assetVersionId: z.string().min(1),
+    assetId: z.string().min(1),
+    title: z.string(),
+    alt: z.string(),
+    contentType: z.string().min(1),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BrandIcon = z.infer<typeof brandIconSchema>;
+
+export const brandIconUpsertRequestSchema = z
+  .object({ assetVersionId: z.string().min(1) })
+  .strict();
+export const brandIconResponseSchema = z.object({ icon: brandIconSchema }).strict();
+export const brandIconListResponseSchema = z.object({ icons: z.array(brandIconSchema) }).strict();
+export const brandIconDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();
+
+export const brandFontPreviewSchema = z
+  .object({
+    id: z.string().min(1),
+    family: z.string().min(1),
+    weight: z.number().int().positive(),
+    assetVersionId: z.string().min(1),
+    assetId: z.string().min(1),
+  })
+  .strict();
+export type BrandFontPreview = z.infer<typeof brandFontPreviewSchema>;
+
+export const brandIconPreviewSchema = z
+  .object({
+    key: z.string().min(1),
+    assetVersionId: z.string().min(1),
+    assetId: z.string().min(1),
+    title: z.string(),
+    alt: z.string(),
+  })
+  .strict();
+export type BrandIconPreview = z.infer<typeof brandIconPreviewSchema>;
+
 export const brandPreviewResponseSchema = z
   .object({
     revision: brandRevisionSchema,
     logo: brandLogoPreviewSchema.nullable(),
+    fonts: z.array(brandFontPreviewSchema),
+    icons: z.array(brandIconPreviewSchema),
   })
   .strict();
 export type BrandPreviewResponse = z.infer<typeof brandPreviewResponseSchema>;

@@ -78,6 +78,9 @@ const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   txt: "text/plain",
   csv: "text/plain",
   zip: "application/zip",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
 };
 
 function mediaTypeForFile(file: File): string {
@@ -403,7 +406,7 @@ export default function MediaAdminPage() {
     }
     const contentType = mediaTypeForFile(file);
     if (contentType.length === 0) {
-      setError("Choose PNG, JPEG, WebP, MP4, WebM, PDF, text or ZIP media.");
+      setError("Choose PNG, JPEG, WebP, MP4, WebM, PDF, text, ZIP or font media.");
       setBusy(false);
       return;
     }
@@ -909,13 +912,14 @@ export default function MediaAdminPage() {
           <form onSubmit={uploadImage} aria-busy={busy}>
             <div>
               <label htmlFor="media-file">
-                Media file matching the asset kind (PNG, JPEG, WebP, MP4, WebM, PDF, text or ZIP)
+                Media file matching the asset kind (PNG, JPEG, WebP, MP4, WebM, PDF, text, ZIP or
+                font)
               </label>
               <input
                 id="media-file"
                 name="file"
                 type="file"
-                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,.mp4,.webm,.pdf,.txt,.zip"
+                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,font/woff2,font/woff,font/ttf,.mp4,.webm,.pdf,.txt,.zip,.woff2,.woff,.ttf"
                 required
               />
             </div>
@@ -939,7 +943,7 @@ export default function MediaAdminPage() {
               name="files"
               type="file"
               multiple
-              accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,.mp4,.webm,.pdf,.txt,.zip"
+              accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,font/woff2,font/woff,font/ttf,.mp4,.webm,.pdf,.txt,.zip,.woff2,.woff,.ttf"
               required
             />
           </label>{" "}

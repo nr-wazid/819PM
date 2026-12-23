@@ -42,9 +42,47 @@ interface BrandLogoPreview {
   recipe: string;
 }
 
+interface BrandFontFace {
+  id: string;
+  family: string;
+  weight: number;
+  assetVersionId: string;
+  assetId: string;
+  rightsRef: string;
+  reviewed: boolean;
+  available: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface BrandIcon {
+  key: string;
+  assetVersionId: string;
+  assetId: string;
+  title: string;
+  alt: string;
+  contentType: string;
+  width: number | null;
+  height: number | null;
+}
+
 interface BrandPreview {
   revision: BrandRevision;
   logo: BrandLogoPreview | null;
+  fonts: Array<{
+    id: string;
+    family: string;
+    weight: number;
+    assetVersionId: string;
+    assetId: string;
+  }>;
+  icons: Array<{
+    key: string;
+    assetVersionId: string;
+    assetId: string;
+    title: string;
+    alt: string;
+  }>;
 }
 
 async function responseError(response: Response, fallback: string): Promise<string> {
@@ -82,6 +120,16 @@ export default function BrandAdminPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fonts, setFonts] = useState<BrandFontFace[]>([]);
+  const [icons, setIcons] = useState<BrandIcon[]>([]);
+  const [fontForm, setFontForm] = useState({
+    family: "",
+    weight: "400",
+    assetVersionId: "",
+    rightsRef: "",
+    reviewed: false,
+  });
+  const [iconForm, setIconForm] = useState({ key: "", assetVersionId: "" });
   const [form, setForm] = useState({
     parent: "",
     accent: "#2563eb",
@@ -125,7 +173,11 @@ export default function BrandAdminPage() {
         return;
       }
       setEmail(session.user.email ?? "");
-      const response = await fetch("/api/v1/brand", { credentials: "same-origin" });
+      const [response, fontsResponse, iconsResponse] = await Promise.all([
+        fetch("/api/v1/brand", { credentials: "same-origin" }),
+        fetch("/api/v1/brand/fonts", { credentials: "same-origin" }),
+        fetch("/api/v1/brand/icons", { credentials: "same-origin" }),
+      ]);
       if (response.status === 401) {
         window.location.assign("/sign-in");
         return;
@@ -142,6 +194,14 @@ export default function BrandAdminPage() {
       setRevisions(data.revisions);
       setLatest(data.latest);
       setPublished(data.published);
+      if (fontsResponse.ok) {
+        const fontData = (await fontsResponse.json()) as { fonts: BrandFontFace[] };
+        setFonts(fontData.fonts);
+      }
+      if (iconsResponse.ok) {
+        const iconData = (await iconsResponse.json()) as { icons: BrandIcon[] };
+        setIcons(iconData.icons);
+      }
       setSelectedId((current) => {
         if (current && data.revisions.some((revision) => revision.id === current)) {
           void loadPreview(current);
@@ -242,6 +302,146 @@ export default function BrandAdminPage() {
     }
   }
 
+  async function registerFont(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/brand/fonts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          family: fontForm.family.trim(),
+          weight: Number(fontForm.weight),
+          assetVersionId: fontForm.assetVersionId.trim(),
+          rightsRef: fontForm.rightsRef.trim(),
+          reviewed: fontForm.reviewed,
+        }),
+      });
+      if (!response.ok) {
+        setError(await responseError(response, "Font face could not be registered."));
+        return;
+      }
+      setMessage("Font face registered.");
+      setFontForm({
+        family: "",
+        weight: "400",
+        assetVersionId: "",
+        rightsRef: "",
+        reviewed: false,
+      });
+      await load();
+    } catch {
+      setError("Font face could not be registered.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateFont(fontId: string, body: { reviewed?: boolean; rightsRef?: string }) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/brand/fonts/${encodeURIComponent(fontId)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        setError(await responseError(response, "Font face could not be updated."));
+        return;
+      }
+      setMessage("Font face updated.");
+      await load();
+    } catch {
+      setError("Font face could not be updated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteFont(fontId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/brand/fonts/${encodeURIComponent(fontId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await responseError(response, "Font face could not be deleted."));
+        return;
+      }
+      setMessage("Font face deleted.");
+      await load();
+    } catch {
+      setError("Font face could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function upsertIcon(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/brand/icons/${encodeURIComponent(iconForm.key.trim())}`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ assetVersionId: iconForm.assetVersionId.trim() }),
+        },
+      );
+      if (!response.ok) {
+        setError(await responseError(response, "Icon could not be registered."));
+        return;
+      }
+      setMessage("Icon registered.");
+      setIconForm({ key: "", assetVersionId: "" });
+      await load();
+    } catch {
+      setError("Icon could not be registered.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteIcon(key: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/brand/icons/${encodeURIComponent(key)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await responseError(response, "Icon could not be deleted."));
+        return;
+      }
+      setMessage("Icon removed from published brand.");
+      await load();
+    } catch {
+      setError("Icon could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function loadParentDefaults(parentId: string) {
     setForm((current) => ({ ...current, parent: parentId }));
     const parent = revisions.find((revision) => revision.id === parentId);
@@ -268,7 +468,9 @@ export default function BrandAdminPage() {
     return (
       <>
         <h1>Brand management</h1>
-        <p role="status">Loading brand revisions…</p>
+        <p role="status">
+          Loading brand revisions, approved font families, weights, icons and license status…
+        </p>
       </>
     );
   }
@@ -452,6 +654,143 @@ export default function BrandAdminPage() {
         </form>
       </section>
 
+      <section aria-labelledby="fonts-heading">
+        <h2 id="fonts-heading">Approved font families and icons</h2>
+        <p>
+          Font files are ready public WOFF2/WOFF/TTF assets. Only reviewed fonts with a non-empty
+          rights reference are available; disabled or unlicensed fonts block brand publication.
+        </p>
+        {fonts.length === 0 ? <p>No font faces registered yet.</p> : null}
+        <ul>
+          {fonts.map((font) => (
+            <li key={font.id}>
+              <strong>{font.family}</strong> weight {font.weight} ·{" "}
+              {font.reviewed ? "reviewed" : "pending"} ·{" "}
+              {font.rightsRef.trim().length > 0
+                ? `license ${font.rightsRef}`
+                : "no rights reference"}{" "}
+              · {font.available ? "available" : "unavailable"} ·{" "}
+              <a href={`/api/v1/brand/fonts/${encodeURIComponent(font.id)}/content`}>Font file</a>{" "}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void updateFont(font.id, {
+                    reviewed: !font.reviewed,
+                    ...(font.rightsRef.trim().length === 0 && !font.reviewed
+                      ? { rightsRef: "license-approved" }
+                      : {}),
+                  })
+                }
+              >
+                {font.reviewed ? "Disable review" : "Approve with license"}
+              </button>{" "}
+              <button
+                type="button"
+                disabled={busy || font.rightsRef.length === 0}
+                onClick={() => void updateFont(font.id, { rightsRef: "" })}
+              >
+                Revoke license
+              </button>{" "}
+              <button type="button" disabled={busy} onClick={() => void deleteFont(font.id)}>
+                Delete font
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={registerFont}>
+          <label>
+            Font family
+            <input
+              value={fontForm.family}
+              onChange={(event) => setFontForm({ ...fontForm, family: event.target.value })}
+              placeholder="Cafe Display"
+            />
+          </label>{" "}
+          <label>
+            Weight
+            <input
+              value={fontForm.weight}
+              onChange={(event) => setFontForm({ ...fontForm, weight: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Ready font asset version ID
+            <input
+              value={fontForm.assetVersionId}
+              onChange={(event) => setFontForm({ ...fontForm, assetVersionId: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Rights reference
+            <input
+              value={fontForm.rightsRef}
+              onChange={(event) => setFontForm({ ...fontForm, rightsRef: event.target.value })}
+              placeholder="license-2026-web"
+            />
+          </label>{" "}
+          <label>
+            <input
+              type="checkbox"
+              checked={fontForm.reviewed}
+              onChange={(event) => setFontForm({ ...fontForm, reviewed: event.target.checked })}
+            />
+            Reviewed
+          </label>{" "}
+          <button
+            type="submit"
+            disabled={
+              busy ||
+              fontForm.family.trim().length === 0 ||
+              fontForm.assetVersionId.trim().length === 0
+            }
+          >
+            Register font face
+          </button>
+        </form>
+
+        {icons.length === 0 ? <p>No icons registered yet.</p> : null}
+        <ul>
+          {icons.map((icon) => (
+            <li key={icon.key}>
+              <strong>{icon.key}</strong> · {icon.title || "untitled"} · {icon.contentType} ·{" "}
+              {icon.width ?? "?"}×{icon.height ?? "?"} ·{" "}
+              <a href={`/api/v1/brand/icons/${encodeURIComponent(icon.key)}/content`}>Icon file</a>{" "}
+              <button type="button" disabled={busy} onClick={() => void deleteIcon(icon.key)}>
+                Remove icon
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={upsertIcon}>
+          <label>
+            Icon key
+            <input
+              value={iconForm.key}
+              onChange={(event) => setIconForm({ ...iconForm, key: event.target.value })}
+              placeholder="coffee"
+            />
+          </label>{" "}
+          <label>
+            Ready image asset version ID
+            <input
+              value={iconForm.assetVersionId}
+              onChange={(event) => setIconForm({ ...iconForm, assetVersionId: event.target.value })}
+            />
+          </label>{" "}
+          <button
+            type="submit"
+            disabled={
+              busy ||
+              iconForm.key.trim().length === 0 ||
+              iconForm.assetVersionId.trim().length === 0
+            }
+          >
+            Register icon
+          </button>
+        </form>
+      </section>
+
       {preview ? (
         <section aria-labelledby="brand-preview-heading">
           <h2 id="brand-preview-heading">
@@ -520,6 +859,28 @@ export default function BrandAdminPage() {
               Primary action
             </button>
           </div>
+          <p>
+            Available fonts:{" "}
+            {preview.fonts.length > 0
+              ? preview.fonts.map((font) => `${font.family} ${font.weight}`).join(", ")
+              : "none registered"}
+          </p>
+          <p>
+            Published icons:{" "}
+            {preview.icons.length > 0
+              ? preview.icons.map((icon) => (
+                  <span key={icon.key}>
+                    <img
+                      src={`/api/v1/public/brand/icons/${encodeURIComponent(icon.key)}/content`}
+                      alt={icon.alt || icon.title}
+                      width={24}
+                      height={24}
+                    />{" "}
+                    {icon.key}{" "}
+                  </span>
+                ))
+              : "none registered"}
+          </p>
 
           <h3>Resolved tokens</h3>
           <ul>

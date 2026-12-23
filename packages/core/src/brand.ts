@@ -112,12 +112,14 @@ function semanticFirstOrder(tokens: Record<string, unknown>): string[] {
 export function resolveBrandTokens(input: {
   readonly tokens: Record<string, unknown>;
   readonly availableFonts?: readonly string[];
+  readonly blockedFontFamilies?: readonly string[];
 }): BrandResolution {
   const tokens = input.tokens;
   const availableFonts = new Set<string>([
     ...GENERIC_FONT_FAMILIES,
     ...(input.availableFonts ?? []),
   ]);
+  const blockedFontFamilies = new Set<string>(input.blockedFontFamilies ?? []);
   const resolved: Record<string, unknown> = {};
   const issues: BrandIssue[] = [];
   const issueKeys = new Set<string>();
@@ -267,18 +269,21 @@ export function resolveBrandTokens(input: {
       resolved[key] = family;
       return { ok: true, value: family };
     }
-    const issueKey = `missing_font:${key}`;
+    const blocked = blockedFontFamilies.has(family);
+    const issueKey = `${blocked ? "font_unavailable" : "missing_font"}:${key}`;
     if (!issueKeys.has(issueKey)) {
       issueKeys.add(issueKey);
       issues.push({
-        code: "missing_font",
-        severity: "warning",
+        code: blocked ? "font_unavailable" : "missing_font",
+        severity: blocked ? "error" : "warning",
         token: key,
         relatedToken: null,
         source: [key],
         fallback,
         ratio: null,
-        message: `Font ${family} for ${key} is unavailable; using fallback ${fallback}.`,
+        message: blocked
+          ? `Font ${family} for ${key} is disabled or unlicensed; publish is blocked. Using fallback ${fallback}.`
+          : `Font ${family} for ${key} is unavailable; using fallback ${fallback}.`,
       });
     }
     resolved[key] = fallback;

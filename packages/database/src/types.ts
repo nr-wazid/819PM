@@ -1558,6 +1558,24 @@ export type BrandPublishOutcome =
   | { readonly status: "ok"; readonly revision: BrandRevisionRecord }
   | { readonly status: "missing" };
 
+export interface FontFaceRecord {
+  readonly id: string;
+  readonly family: string;
+  readonly weight: number;
+  readonly assetVersionId: string;
+  readonly rightsRef: string;
+  readonly reviewed: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface IconRecord {
+  readonly key: string;
+  readonly assetVersionId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
 export type AssetVisibility = "public" | "restricted";
 export type AssetState = "draft" | "processing" | "ready" | "failed" | "archived";
 export type UploadState = "reserved" | "quarantined" | "finalized" | "rejected" | "expired";
@@ -2579,6 +2597,31 @@ export interface UnitOfWorkContext {
     getLatestRevision(): Promise<BrandRevisionRecord | null>;
     getPublishedRevision(): Promise<BrandRevisionRecord | null>;
     publishRevision(id: string, at: number): Promise<BrandPublishOutcome>;
+    getFontAvailability(): Promise<{
+      readonly approvedFamilies: readonly string[];
+      readonly registeredFamilies: readonly string[];
+    }>;
+    listFontFaces(): Promise<readonly FontFaceRecord[]>;
+    getFontFace(id: string): Promise<FontFaceRecord | null>;
+    createFontFace(input: {
+      family: string;
+      weight: number;
+      assetVersionId: string;
+      rightsRef: string;
+      reviewed: boolean;
+      at: number;
+    }): Promise<FontFaceRecord>;
+    updateFontFace(input: {
+      id: string;
+      rightsRef?: string;
+      reviewed?: boolean;
+      at: number;
+    }): Promise<FontFaceRecord | null>;
+    deleteFontFace(id: string): Promise<boolean>;
+    listIcons(): Promise<readonly IconRecord[]>;
+    getIcon(key: string): Promise<IconRecord | null>;
+    upsertIcon(input: { key: string; assetVersionId: string; at: number }): Promise<IconRecord>;
+    deleteIcon(key: string): Promise<boolean>;
   };
   readonly media: {
     listFolders(): Promise<readonly FolderRecord[]>;

@@ -29,10 +29,23 @@ import {
   assetUpdateRequestSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
+  type BrandFontPreview,
+  type BrandIconPreview,
   backupCreateRequestSchema,
   backupCreateResponseSchema,
   backupDetailResponseSchema,
   backupListResponseSchema,
+  brandFontFaceCreateRequestSchema,
+  brandFontFaceDeleteResponseSchema,
+  brandFontFaceListResponseSchema,
+  brandFontFaceResponseSchema,
+  brandFontFaceSchema,
+  brandFontFaceUpdateRequestSchema,
+  brandIconDeleteResponseSchema,
+  brandIconListResponseSchema,
+  brandIconResponseSchema,
+  brandIconSchema,
+  brandIconUpsertRequestSchema,
   brandIssueSchema,
   brandPreviewResponseSchema,
   brandRevisionCreateRequestSchema,
@@ -438,6 +451,8 @@ import {
   type DesignRevisionRecord,
   type DeveloperClientRecord,
   type FolderRecord,
+  type FontFaceRecord,
+  type IconRecord,
   type LocaleConfigRecord,
   type LocationRecord,
   type MenuRecord,
@@ -785,6 +800,142 @@ function brandIssueBody(issue: BrandIssueRecord) {
     ratio: issue.ratio,
     message: issue.message,
   });
+}
+
+const FONT_CONTENT_TYPES = new Set(["font/woff2", "font/woff", "font/ttf"]);
+const ICON_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+function brandTokensUseFamily(tokens: Readonly<Record<string, unknown>>, family: string): boolean {
+  const wanted = family.trim().toLowerCase();
+  for (const raw of Object.values(tokens)) {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const token = raw as Record<string, unknown>;
+    if (
+      token.type === "font" &&
+      typeof token.value === "string" &&
+      token.value.trim().toLowerCase() === wanted
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function brandFontFaceBody(tx: UnitOfWorkContext, record: FontFaceRecord) {
+  const version = await tx.media.getVersion(record.assetVersionId);
+  const asset = version ? await tx.media.getAsset(version.assetId) : null;
+  const blob = version ? await tx.media.getBlob(version.blobId) : null;
+  const available =
+    record.reviewed &&
+    record.rightsRef.trim().length > 0 &&
+    asset !== null &&
+    asset.state === "ready" &&
+    asset.visibility === "public" &&
+    blob !== null &&
+    FONT_CONTENT_TYPES.has(blob.contentType);
+  return brandFontFaceSchema.parse({
+    id: record.id,
+    family: record.family,
+    weight: record.weight,
+    assetVersionId: record.assetVersionId,
+    assetId: version?.assetId ?? record.assetVersionId,
+    rightsRef: record.rightsRef,
+    reviewed: record.reviewed,
+    available,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+}
+
+async function brandIconBody(tx: UnitOfWorkContext, record: IconRecord) {
+  const version = await tx.media.getVersion(record.assetVersionId);
+  const asset = version ? await tx.media.getAsset(version.assetId) : null;
+  const blob = version ? await tx.media.getBlob(version.blobId) : null;
+  if (!version || !asset || !blob) return null;
+  return brandIconSchema.parse({
+    key: record.key,
+    assetVersionId: record.assetVersionId,
+    assetId: version.assetId,
+    title: asset.title,
+    alt: asset.alt,
+    contentType: blob.contentType,
+    width: blob.width,
+    height: blob.height,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+}
+
+async function validateBrandFontSource(
+  tx: UnitOfWorkContext,
+  assetVersionId: string,
+): Promise<"ok" | "missing" | "not_ready" | "invalid_type"> {
+  const version = await tx.media.getVersion(assetVersionId);
+  if (!version) return "missing";
+  const asset = await tx.media.getAsset(version.assetId);
+  if (!asset || asset.state !== "ready" || asset.visibility !== "public") return "not_ready";
+  const blob = await tx.media.getBlob(version.blobId);
+  if (!blob || asset.kind !== "file" || !FONT_CONTENT_TYPES.has(blob.contentType)) {
+    return "invalid_type";
+  }
+  return "ok";
+}
+
+async function validateBrandIconSource(
+  tx: UnitOfWorkContext,
+  assetVersionId: string,
+): Promise<"ok" | "missing" | "not_ready" | "invalid_type"> {
+  const version = await tx.media.getVersion(assetVersionId);
+  if (!version) return "missing";
+  const asset = await tx.media.getAsset(version.assetId);
+  if (!asset || asset.state !== "ready" || asset.visibility !== "public") return "not_ready";
+  const blob = await tx.media.getBlob(version.blobId);
+  if (!blob || asset.kind !== "image" || !ICON_CONTENT_TYPES.has(blob.contentType)) {
+    return "invalid_type";
+  }
+  return "ok";
+}
+
+async function brandPreviewExtras(tx: UnitOfWorkContext): Promise<{
+  readonly fonts: BrandFontPreview[];
+  readonly icons: BrandIconPreview[];
+}> {
+  const fonts: BrandFontPreview[] = [];
+  for (const record of await tx.brand.listFontFaces()) {
+    const body = await brandFontFaceBody(tx, record);
+    if (!body.available) continue;
+    fonts.push({
+      id: body.id,
+      family: body.family,
+      weight: body.weight,
+      assetVersionId: body.assetVersionId,
+      assetId: body.assetId,
+    });
+  }
+  const icons: BrandIconPreview[] = [];
+  for (const record of await tx.brand.listIcons()) {
+    const version = await tx.media.getVersion(record.assetVersionId);
+    const asset = version ? await tx.media.getAsset(version.assetId) : null;
+    const blob = version ? await tx.media.getBlob(version.blobId) : null;
+    if (
+      !version ||
+      !asset ||
+      !blob ||
+      asset.state !== "ready" ||
+      asset.visibility !== "public" ||
+      !ICON_CONTENT_TYPES.has(blob.contentType)
+    ) {
+      continue;
+    }
+    icons.push({
+      key: record.key,
+      assetVersionId: record.assetVersionId,
+      assetId: version.assetId,
+      title: asset.title,
+      alt: asset.alt,
+    });
+  }
+  return { fonts, icons };
 }
 
 function brandRevisionBody(record: BrandRevisionRecord) {
@@ -12283,6 +12434,834 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/brand/fonts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const fonts = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const result = [];
+        for (const record of await tx.brand.listFontFaces()) {
+          result.push(await brandFontFaceBody(tx, record));
+        }
+        return result;
+      });
+      if (!fonts) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(brandFontFaceListResponseSchema.parse({ fonts }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/brand/fonts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = brandFontFaceCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check font family, weight, asset version and rights reference.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const source = await validateBrandFontSource(tx, parsed.data.assetVersionId);
+        if (source !== "ok") return { kind: source };
+        const family = parsed.data.family.trim();
+        const fonts = await tx.brand.listFontFaces();
+        if (
+          fonts.some(
+            (font) =>
+              font.family.toLowerCase() === family.toLowerCase() &&
+              font.weight === parsed.data.weight,
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const font = await tx.brand.createFontFace({
+          family,
+          weight: parsed.data.weight,
+          assetVersionId: parsed.data.assetVersionId,
+          rightsRef: parsed.data.rightsRef?.trim() ?? "",
+          reviewed: parsed.data.reviewed ?? false,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "brand.font_registered",
+          targetKey: `font_face:${font.id}`,
+          outcome: "success",
+          change: {
+            fontId: font.id,
+            weight: font.weight,
+            assetVersionId: font.assetVersionId,
+            reviewed: font.reviewed,
+            hasLicense: font.rightsRef.trim().length > 0,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, font: await brandFontFaceBody(tx, font) };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That font asset version does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_READY",
+          "Font source must be a ready public media asset.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid_type") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Font source must be a WOFF2, WOFF or TTF file asset.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_CONFLICT",
+          "A font face already uses that family and weight.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(brandFontFaceResponseSchema.parse({ font: result.font }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/brand/fonts/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = brandFontFaceUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check reviewed status or rights reference.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.brand.getFontFace(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const rightsRef = parsed.data.rightsRef?.trim() ?? existing.rightsRef;
+        const reviewed = parsed.data.reviewed ?? existing.reviewed;
+        const changed: string[] = [];
+        if (rightsRef !== existing.rightsRef) changed.push("rightsRef");
+        if (reviewed !== existing.reviewed) changed.push("reviewed");
+        if (changed.length === 0) {
+          return { kind: "ok" as const, font: await brandFontFaceBody(tx, existing) };
+        }
+        const candidate = await brandFontFaceBody(tx, {
+          ...existing,
+          rightsRef,
+          reviewed,
+        });
+        if (!candidate.available) {
+          const published = await tx.brand.getPublishedRevision();
+          if (published && brandTokensUseFamily(published.tokens, existing.family)) {
+            return { kind: "in_use" as const };
+          }
+        }
+        const updated = await tx.brand.updateFontFace({
+          id: existing.id,
+          ...(parsed.data.rightsRef !== undefined ? { rightsRef } : {}),
+          ...(parsed.data.reviewed !== undefined ? { reviewed } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "brand.font_updated",
+          targetKey: `font_face:${updated.id}`,
+          outcome: "success",
+          change: {
+            fontId: updated.id,
+            changedFields: changed,
+            reviewed: updated.reviewed,
+            hasLicense: updated.rightsRef.trim().length > 0,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, font: await brandFontFaceBody(tx, updated) };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_NOT_FOUND",
+          "That font face does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "in_use") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_UNAVAILABLE",
+          "Font is used by the published brand; publish a replacement before disabling or removing its license.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(brandFontFaceResponseSchema.parse({ font: result.font }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/brand/fonts/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.brand.getFontFace(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const published = await tx.brand.getPublishedRevision();
+        if (published && brandTokensUseFamily(published.tokens, existing.family)) {
+          return { kind: "in_use" as const };
+        }
+        await tx.brand.deleteFontFace(existing.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "brand.font_deleted",
+          targetKey: `font_face:${existing.id}`,
+          outcome: "success",
+          change: { fontId: existing.id, assetVersionId: existing.assetVersionId },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_NOT_FOUND",
+          "That font face does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "in_use") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_UNAVAILABLE",
+          "Font is used by the published brand; publish a replacement before removing it.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(brandFontFaceDeleteResponseSchema.parse({ deleted: true }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/brand/fonts/:id/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const font = await tx.brand.getFontFace(c.req.param("id"));
+        if (!font) return { kind: "missing" as const };
+        const version = await tx.media.getVersion(font.assetVersionId);
+        const blob = version ? await tx.media.getBlob(version.blobId) : null;
+        if (!version || !blob) return { kind: "missing" as const };
+        return { kind: "ok" as const, blob };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_NOT_FOUND",
+          "That brand font or its file is missing.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blob.blobKey);
+      if (sha256HexBytes(bytes) !== result.blob.digest) {
+        throw new Error("Brand font content digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.blob.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "private, max-age=0",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/brand/icons", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const icons = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const result = [];
+        for (const record of await tx.brand.listIcons()) {
+          const body = await brandIconBody(tx, record);
+          if (body) result.push(body);
+        }
+        return result;
+      });
+      if (!icons) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(brandIconListResponseSchema.parse({ icons }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/brand/icons/:key", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const iconKey = c.req.param("key");
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(iconKey)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Icon key must use lowercase letters, digits, underscores and hyphens.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = brandIconUpsertRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide an asset versionId.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const source = await validateBrandIconSource(tx, parsed.data.assetVersionId);
+        if (source !== "ok") return { kind: source };
+        const existing = await tx.brand.getIcon(iconKey);
+        const icon = await tx.brand.upsertIcon({
+          key: iconKey,
+          assetVersionId: parsed.data.assetVersionId,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "brand.icon_registered",
+          targetKey: `icon:${icon.key}`,
+          outcome: "success",
+          change: {
+            iconKey: icon.key,
+            assetVersionId: icon.assetVersionId,
+            replaced: existing !== null,
+          },
+          trace: traceId,
+          at,
+        });
+        const body = await brandIconBody(tx, icon);
+        if (!body) return { kind: "missing" as const };
+        return { kind: "ok" as const, icon: body };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That icon asset version does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_READY",
+          "Icon source must be a ready public media asset.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid_type") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Icon source must be a PNG, JPEG or WebP image asset.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(brandIconResponseSchema.parse({ icon: result.icon }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/brand/icons/:key", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.brand.getIcon(c.req.param("key"));
+        if (!existing) return { kind: "missing" as const };
+        await tx.brand.deleteIcon(existing.key);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "brand.icon_deleted",
+          targetKey: `icon:${existing.key}`,
+          outcome: "success",
+          change: { iconKey: existing.key, assetVersionId: existing.assetVersionId },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_ICON_NOT_FOUND",
+          "That brand icon does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(brandIconDeleteResponseSchema.parse({ deleted: true }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/brand/icons/:key/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "brand.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const icon = await tx.brand.getIcon(c.req.param("key"));
+        if (!icon) return { kind: "missing" as const };
+        const version = await tx.media.getVersion(icon.assetVersionId);
+        const blob = version ? await tx.media.getBlob(version.blobId) : null;
+        if (!version || !blob) return { kind: "missing" as const };
+        return { kind: "ok" as const, blob };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to edit brand tokens.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_ICON_NOT_FOUND",
+          "That brand icon or its file is missing.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blob.blobKey);
+      if (sha256HexBytes(bytes) !== result.blob.digest) {
+        throw new Error("Brand icon content digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.blob.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "private, max-age=0",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/brand/revisions/:id/preview", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -12326,7 +13305,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             };
           }
         }
-        return { kind: "ok" as const, revision, logo };
+        const extras = await brandPreviewExtras(tx);
+        return { kind: "ok" as const, revision, logo, ...extras };
       });
       if (result.kind === "forbidden") {
         const { traceId, body } = errorBody(
@@ -12350,6 +13330,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         brandPreviewResponseSchema.parse({
           revision: brandRevisionBody(result.revision),
           logo: result.logo,
+          fonts: result.fonts,
+          icons: result.icons,
         }),
         200,
       );
@@ -12395,6 +13377,32 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!decision.allowed) return { kind: "forbidden" as const };
         const existing = await tx.brand.getRevision(revisionId);
         if (!existing) return { kind: "missing" as const };
+        const availability = await tx.brand.getFontAvailability();
+        const approvedFamilies = new Set(availability.approvedFamilies);
+        const blockedFamilies = new Set(
+          availability.registeredFamilies.filter((family) => !approvedFamilies.has(family)),
+        );
+        let blockedFont = false;
+        for (const raw of Object.values(existing.tokens)) {
+          if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const token = raw as Record<string, unknown>;
+          if (
+            token.type === "font" &&
+            typeof token.value === "string" &&
+            blockedFamilies.has(token.value.trim())
+          ) {
+            blockedFont = true;
+            break;
+          }
+        }
+        if (
+          blockedFont ||
+          existing.issues.some(
+            (issue) => issue.code === "font_unavailable" && issue.severity === "error",
+          )
+        ) {
+          return { kind: "font_unavailable" as const };
+        }
         const outcome = await tx.brand.publishRevision(revisionId, at);
         if (outcome.status === "missing") return { kind: "missing" as const };
         if (existing.state !== "published") {
@@ -12446,11 +13454,140 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 404);
       }
+      if (result.kind === "font_unavailable") {
+        const { traceId: errorTrace, body } = errorBody(
+          "BRAND_FONT_UNAVAILABLE",
+          "Approve and license every referenced font before publishing this brand revision.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
       c.header(TRACE_HEADER, traceId);
       return c.json(
         brandRevisionResponseSchema.parse({ revision: brandRevisionBody(result.revision) }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/brand/fonts/:id/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const font = await tx.brand.getFontFace(c.req.param("id"));
+        if (!font) return null;
+        const body = await brandFontFaceBody(tx, font);
+        if (!body.available) return null;
+        const version = await tx.media.getVersion(font.assetVersionId);
+        const blob = version ? await tx.media.getBlob(version.blobId) : null;
+        if (!version || !blob) return null;
+        return blob;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "BRAND_FONT_NOT_FOUND",
+          "That public brand font is not available.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blobKey);
+      if (sha256HexBytes(bytes) !== result.digest) {
+        throw new Error("Public brand font digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "public, max-age=60",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/brand/icons/:key/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const icon = await tx.brand.getIcon(c.req.param("key"));
+        if (!icon) return null;
+        const version = await tx.media.getVersion(icon.assetVersionId);
+        const asset = version ? await tx.media.getAsset(version.assetId) : null;
+        const blob = version ? await tx.media.getBlob(version.blobId) : null;
+        if (
+          !version ||
+          !asset ||
+          !blob ||
+          asset.state !== "ready" ||
+          asset.visibility !== "public" ||
+          !ICON_CONTENT_TYPES.has(blob.contentType)
+        ) {
+          return null;
+        }
+        return blob;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "BRAND_ICON_NOT_FOUND",
+          "That public brand icon is not available.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blobKey);
+      if (sha256HexBytes(bytes) !== result.digest) {
+        throw new Error("Public brand icon digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "public, max-age=60",
+          "x-content-type-options": "nosniff",
+        },
+      });
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -12491,7 +13628,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             };
           }
         }
-        return { revision: published, logo };
+        const extras = await brandPreviewExtras(tx);
+        return { revision: published, logo, ...extras };
       });
       if (!result) {
         const { traceId, body } = errorBody(
@@ -12506,6 +13644,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         brandPreviewResponseSchema.parse({
           revision: brandRevisionBody(result.revision),
           logo: result.logo,
+          fonts: result.fonts,
+          icons: result.icons,
         }),
         200,
       );

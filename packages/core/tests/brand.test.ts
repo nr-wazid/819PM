@@ -75,4 +75,23 @@ describe("M44.A brand token resolution", () => {
     expect(contrastIssue?.source).toContain("button.textColor");
     expect((contrastIssue?.ratio ?? 0) < 4.5).toBe(true);
   });
+
+  it("marks disabled or unlicensed registered fonts as blocking errors", () => {
+    const result = resolveBrandTokens({
+      tokens: {
+        "font.heading": { type: "font", value: "Cafe Display", fallback: "serif" },
+        "font.body": { type: "font", value: "Approved Sans" },
+      },
+      availableFonts: ["Approved Sans"],
+      blockedFontFamilies: ["Cafe Display"],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.resolvedTokens["font.heading"]).toBe("serif");
+    expect(result.resolvedTokens["font.body"]).toBe("Approved Sans");
+    const blockedIssue = result.issues.find((issue) => issue.code === "font_unavailable");
+    expect(blockedIssue?.severity).toBe("error");
+    expect(blockedIssue?.token).toBe("font.heading");
+    expect(result.issues.some((issue) => issue.code === "missing_font")).toBe(false);
+  });
 });

@@ -8,6 +8,8 @@ import type {
   BrandRevisionRecord,
   BrandRevisionState,
   DatabaseDialect,
+  FontFaceRecord,
+  IconRecord,
 } from "./types";
 
 export interface BrandSession {
@@ -106,6 +108,29 @@ function mapRevision(row: Record<string, unknown>): BrandRevisionRecord {
   };
 }
 
+function mapFontFace(row: Record<string, unknown>): FontFaceRecord {
+  return {
+    id: String(row.id),
+    family: String(row.family),
+    weight: toNumber(row.weight, "weight"),
+    assetVersionId: String(row.asset_version_id),
+    rightsRef: String(row.rights_ref),
+    reviewed: Boolean(row.reviewed),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+function mapIcon(row: Record<string, unknown>): IconRecord {
+  return {
+    key: String(row.key),
+    assetVersionId: String(row.asset_version_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+
+const FONT_COLUMNS = sql`id, family, weight, asset_version_id, rights_ref, reviewed, created_at, updated_at`;
+const ICON_COLUMNS = sql`key, asset_version_id, created_at, updated_at`;
 const REVISION_COLUMNS = sql`id, parent_id, tokens, resolved_tokens, issues, components, logo_version_id, state, created_at, updated_at, published_at, revision`;
 
 export function createBrandOperations(dialect: DatabaseDialect, session: BrandSession) {
@@ -114,6 +139,45 @@ export function createBrandOperations(dialect: DatabaseDialect, session: BrandSe
       SELECT ${REVISION_COLUMNS} FROM brand_revision WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapRevision(rows[0]) : null;
+  };
+  const getFontFace = async (id: string): Promise<FontFaceRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${FONT_COLUMNS} FROM font_face WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapFontFace(rows[0]) : null;
+  };
+  const getIcon = async (key: string): Promise<IconRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${ICON_COLUMNS} FROM icon WHERE key = ${key} LIMIT 1
+    `);
+    return rows[0] ? mapIcon(rows[0]) : null;
+  };
+  const getFontAvailability = async (): Promise<{
+    approvedFamilies: readonly string[];
+    registeredFamilies: readonly string[];
+  }> => {
+    const registeredRows = await session.all<Record<string, unknown>>(sql`
+      SELECT DISTINCT family FROM font_face ORDER BY family ASC
+    `);
+    const approvedRows = await session.all<Record<string, unknown>>(sql`
+      SELECT DISTINCT f.family
+      FROM font_face f
+      JOIN asset_version v ON v.id = f.asset_version_id
+      JOIN asset a ON a.id = v.asset_id
+      WHERE f.reviewed = ${boolValue(dialect, true)}
+        AND length(trim(f.rights_ref)) > 0
+        AND a.state = 'ready'
+        AND a.visibility = 'public'
+      ORDER BY f.family ASC
+    `);
+    return {
+      approvedFamilies: approvedRows
+        .map((row) => row.family)
+        .filter((family): family is string => typeof family === "string"),
+      registeredFamilies: registeredRows
+        .map((row) => row.family)
+        .filter((family): family is string => typeof family === "string"),
+    };
   };
   return {
     async createRevision(input: {
@@ -134,13 +198,16 @@ export function createBrandOperations(dialect: DatabaseDialect, session: BrandSe
       };
       const logoVersionId =
         input.logoVersionId !== undefined ? input.logoVersionId : (parent?.logoVersionId ?? null);
-      const fontRows = await session.all<Record<string, unknown>>(sql`
-        SELECT DISTINCT family FROM font_face WHERE reviewed = ${boolValue(dialect, true)}
-      `);
-      const availableFonts = fontRows
-        .map((row) => row.family)
-        .filter((family): family is string => typeof family === "string");
-      const resolution = resolveBrandTokens({ tokens: mergedTokens, availableFonts });
+      const availability = await getFontAvailability();
+      const approved = new Set(availability.approvedFamilies);
+      const blockedFontFamilies = availability.registeredFamilies.filter(
+        (family) => !approved.has(family),
+      );
+      const resolution = resolveBrandTokens({
+        tokens: mergedTokens,
+        availableFonts: availability.approvedFamilies,
+        blockedFontFamilies,
+      });
       if (!resolution.ok) {
         if (resolution.code === "token_cycle") {
           return { status: "token_cycle", cycle: resolution.cycle };
@@ -205,6 +272,94 @@ export function createBrandOperations(dialect: DatabaseDialect, session: BrandSe
       const updated = await getRevision(id);
       if (!updated) throw new Error("Brand revision publish lost its row");
       return { status: "ok", revision: updated };
+    },
+    getFontAvailability,
+    async listFontFaces(): Promise<readonly FontFaceRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${FONT_COLUMNS} FROM font_face ORDER BY family ASC, weight ASC, id ASC
+      `);
+      return rows.map(mapFontFace);
+    },
+    getFontFace,
+    async createFontFace(input: {
+      family: string;
+      weight: number;
+      assetVersionId: string;
+      rightsRef: string;
+      reviewed: boolean;
+      at: number;
+    }): Promise<FontFaceRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO font_face (
+          id, family, weight, asset_version_id, rights_ref, reviewed, created_at, updated_at
+        ) VALUES (
+          ${id}, ${input.family}, ${input.weight}, ${input.assetVersionId}, ${input.rightsRef},
+          ${boolValue(dialect, input.reviewed)}, ${input.at}, ${input.at}
+        )
+      `);
+      const created = await getFontFace(id);
+      if (!created) throw new Error("Font face insert failed");
+      return created;
+    },
+    async updateFontFace(input: {
+      id: string;
+      rightsRef?: string;
+      reviewed?: boolean;
+      at: number;
+    }): Promise<FontFaceRecord | null> {
+      const existing = await getFontFace(input.id);
+      if (!existing) return null;
+      const rightsRef = input.rightsRef ?? existing.rightsRef;
+      const reviewed = input.reviewed ?? existing.reviewed;
+      await session.run(sql`
+        UPDATE font_face
+        SET rights_ref = ${rightsRef}, reviewed = ${boolValue(dialect, reviewed)},
+            updated_at = ${input.at}
+        WHERE id = ${input.id}
+      `);
+      return getFontFace(input.id);
+    },
+    async deleteFontFace(id: string): Promise<boolean> {
+      const existing = await getFontFace(id);
+      if (!existing) return false;
+      await session.run(sql`DELETE FROM font_face WHERE id = ${id}`);
+      return true;
+    },
+    async listIcons(): Promise<readonly IconRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ICON_COLUMNS} FROM icon ORDER BY key ASC
+      `);
+      return rows.map(mapIcon);
+    },
+    getIcon,
+    async upsertIcon(input: {
+      key: string;
+      assetVersionId: string;
+      at: number;
+    }): Promise<IconRecord> {
+      const existing = await getIcon(input.key);
+      if (existing) {
+        await session.run(sql`
+          UPDATE icon
+          SET asset_version_id = ${input.assetVersionId}, updated_at = ${input.at}
+          WHERE key = ${input.key}
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO icon (key, asset_version_id, created_at, updated_at)
+          VALUES (${input.key}, ${input.assetVersionId}, ${input.at}, ${input.at})
+        `);
+      }
+      const saved = await getIcon(input.key);
+      if (!saved) throw new Error("Icon upsert failed");
+      return saved;
+    },
+    async deleteIcon(key: string): Promise<boolean> {
+      const existing = await getIcon(key);
+      if (!existing) return false;
+      await session.run(sql`DELETE FROM icon WHERE key = ${key}`);
+      return true;
     },
   };
 }
