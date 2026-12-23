@@ -2889,6 +2889,11 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<CmsBindingCreateOutcome>;
     listBindings(collectionKey: string): Promise<readonly CmsBindingRecord[]>;
+    createEntryStub(input: {
+      id: string;
+      collectionKey: string;
+      at: number;
+    }): Promise<CmsEntryRecord | null>;
     createEntryRevision(input: {
       collectionKey: string;
       entryId?: string | null;
@@ -3026,6 +3031,54 @@ export interface UnitOfWorkContext {
       tags: readonly string[];
       visibility: AssetVisibility;
       at: number;
+    }): Promise<AssetRecord>;
+    importAsset(input: {
+      id: string;
+      kind: string;
+      title: string;
+      alt: string;
+      tags: readonly string[];
+      visibility: AssetVisibility;
+      currentVersionId: string | null;
+      createdAt: number;
+      updatedAt: number;
+      blobs: readonly {
+        id: string;
+        digest: string;
+        visibility: AssetVisibility;
+        blobKey: string;
+        size: number;
+        contentType: string;
+        width: number | null;
+        height: number | null;
+        createdAt: number;
+        updatedAt: number;
+      }[];
+      versions: readonly {
+        id: string;
+        uploadId: string;
+        blobId: string;
+        digest: string;
+        focus: Record<string, unknown>;
+        crop: Record<string, unknown>;
+        processing: Record<string, unknown>;
+        createdAt: number;
+        updatedAt: number;
+      }[];
+      variants: readonly {
+        id: string;
+        versionId: string;
+        recipe: string;
+        blobId: string;
+        blobKey: string;
+        digest: string;
+        size: number;
+        contentType: string;
+        width: number | null;
+        height: number | null;
+        createdAt: number;
+        updatedAt: number;
+      }[];
     }): Promise<AssetRecord>;
     getAsset(id: string): Promise<AssetRecord | null>;
     updateAsset(input: {

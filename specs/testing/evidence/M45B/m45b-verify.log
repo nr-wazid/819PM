@@ -1,0 +1,10 @@
+$ bun scripts/m45b-verify.ts
+PASS M45.B-seed sqlite: source website, media, CMS entry, template, brand, localization and menu seeded
+PASS M45.B-1 sqlite: components and website bundles exported with templates/collections/media/brand/site references
+PASS M45.B-2 sqlite: component bundle imported with fresh template/field/entry/media IDs and new storage keys; preview valid and dirty target rejected
+PASS M45.B-3 sqlite: website bundle imported into clean business with fresh IDs/storage keys and identical public page, brand, menu, template and CMS references; corrupt bundle changed nothing
+PASS M45.B-seed postgres: source website, media, CMS entry, template, brand, localization and menu seeded
+PASS M45.B-1 postgres: components and website bundles exported with templates/collections/media/brand/site references
+PASS M45.B-2 postgres: component bundle imported with fresh template/field/entry/media IDs and new storage keys; preview valid and dirty target rejected
+PASS M45.B-3 postgres: website bundle imported into clean business with fresh IDs/storage keys and identical public page, brand, menu, template and CMS references; corrupt bundle changed nothing
+M45.B checks passed

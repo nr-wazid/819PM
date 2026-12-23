@@ -211,6 +211,12 @@ export const apiErrorCodeSchema = z.enum([
   "PRIVACY_HOLD_NOT_FOUND",
   "PRIVACY_HOLD_CONFLICT",
   "PRIVACY_RETENTION_RULE_NOT_FOUND",
+  "BUNDLE_INVALID",
+  "BUNDLE_UNSUPPORTED_VERSION",
+  "BUNDLE_TARGET_NOT_EMPTY",
+  "BUNDLE_MISSING_DEPENDENCY",
+  "BUNDLE_EXPORT_FAILED",
+  "BUNDLE_STORAGE_FAILED",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -6743,3 +6749,78 @@ export const privacyRetentionRunResponseSchema = z
   })
   .strict();
 export type PrivacyRetentionRunResponse = z.infer<typeof privacyRetentionRunResponseSchema>;
+
+// M45.B portable website/component bundles
+export const bundleKindSchema = z.enum(["website", "components"]);
+export type BundleKind = z.infer<typeof bundleKindSchema>;
+
+export const bundleDocumentSchema = z
+  .object({
+    format: z.literal("sbp.bundle"),
+    version: z.literal(1),
+    kind: bundleKindSchema,
+    exportedAt: z.number().int().nonnegative(),
+    content: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type BundleDocument = z.infer<typeof bundleDocumentSchema>;
+
+export const bundleExportRequestSchema = z.object({ kind: bundleKindSchema }).strict();
+export type BundleExportRequest = z.infer<typeof bundleExportRequestSchema>;
+
+export const bundleExportResponseSchema = z.object({ bundle: bundleDocumentSchema }).strict();
+export type BundleExportResponse = z.infer<typeof bundleExportResponseSchema>;
+
+export const bundleImportRequestSchema = z.object({ bundle: bundleDocumentSchema }).strict();
+export type BundleImportRequest = z.infer<typeof bundleImportRequestSchema>;
+
+export const bundleImportCountsSchema = z
+  .object({
+    assets: z.number().int().nonnegative(),
+    assetVersions: z.number().int().nonnegative(),
+    blobs: z.number().int().nonnegative(),
+    variants: z.number().int().nonnegative(),
+    templates: z.number().int().nonnegative(),
+    templateVersions: z.number().int().nonnegative(),
+    collections: z.number().int().nonnegative(),
+    entries: z.number().int().nonnegative(),
+    entryRevisions: z.number().int().nonnegative(),
+    designs: z.number().int().nonnegative(),
+    designRevisions: z.number().int().nonnegative(),
+    menus: z.number().int().nonnegative(),
+    menuRevisions: z.number().int().nonnegative(),
+    fonts: z.number().int().nonnegative(),
+    icons: z.number().int().nonnegative(),
+    translationSources: z.number().int().nonnegative(),
+    translations: z.number().int().nonnegative(),
+    localPaths: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BundleImportCounts = z.infer<typeof bundleImportCountsSchema>;
+
+export const bundleImportReportSchema = z
+  .object({
+    kind: bundleKindSchema,
+    counts: bundleImportCountsSchema,
+    mapped: z
+      .object({
+        templateIds: z.array(z.string().min(1)),
+        templateVersionIds: z.array(z.string().min(1)),
+        collectionKeys: z.array(z.string().min(1)),
+        entryIds: z.array(z.string().min(1)),
+        assetIds: z.array(z.string().min(1)),
+        assetVersionIds: z.array(z.string().min(1)),
+        designIds: z.array(z.string().min(1)),
+        designRevisionIds: z.array(z.string().min(1)),
+        menuIds: z.array(z.string().min(1)),
+        menuRevisionIds: z.array(z.string().min(1)),
+        brandRevisionId: z.string().min(1).nullable(),
+        siteReleaseId: z.string().min(1).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type BundleImportReport = z.infer<typeof bundleImportReportSchema>;
+
+export const bundleImportResponseSchema = z.object({ report: bundleImportReportSchema }).strict();
+export type BundleImportResponse = z.infer<typeof bundleImportResponseSchema>;

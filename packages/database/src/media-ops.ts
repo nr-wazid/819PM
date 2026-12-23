@@ -351,6 +351,105 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
       if (!saved) throw new Error("Asset insert failed");
       return saved;
     },
+    async importAsset(input: {
+      id: string;
+      kind: string;
+      title: string;
+      alt: string;
+      tags: readonly string[];
+      visibility: AssetVisibility;
+      currentVersionId: string | null;
+      createdAt: number;
+      updatedAt: number;
+      blobs: readonly {
+        id: string;
+        digest: string;
+        visibility: AssetVisibility;
+        blobKey: string;
+        size: number;
+        contentType: string;
+        width: number | null;
+        height: number | null;
+        createdAt: number;
+        updatedAt: number;
+      }[];
+      versions: readonly {
+        id: string;
+        uploadId: string;
+        blobId: string;
+        digest: string;
+        focus: Record<string, unknown>;
+        crop: Record<string, unknown>;
+        processing: Record<string, unknown>;
+        createdAt: number;
+        updatedAt: number;
+      }[];
+      variants: readonly {
+        id: string;
+        versionId: string;
+        recipe: string;
+        blobId: string;
+        blobKey: string;
+        digest: string;
+        size: number;
+        contentType: string;
+        width: number | null;
+        height: number | null;
+        createdAt: number;
+        updatedAt: number;
+      }[];
+    }): Promise<AssetRecord> {
+      for (const blob of input.blobs) {
+        await session.run(sql`
+          INSERT INTO blob (
+            id, digest, visibility, blob_key, size, content_type, width, height, state,
+            created_at, updated_at
+          ) VALUES (
+            ${blob.id}, ${blob.digest}, ${blob.visibility}, ${blob.blobKey}, ${blob.size},
+            ${blob.contentType}, ${blob.width}, ${blob.height}, 'clean',
+            ${blob.createdAt}, ${blob.updatedAt}
+          )
+        `);
+      }
+      await session.run(sql`
+        INSERT INTO asset (
+          id, folder_id, kind, title, alt, tags, visibility, state, current_version_id,
+          created_at, updated_at, revision
+        ) VALUES (
+          ${input.id}, NULL, ${input.kind}, ${input.title}, ${input.alt},
+          ${jsonValue(dialect, input.tags)}, ${input.visibility}, 'ready',
+          ${input.currentVersionId}, ${input.createdAt}, ${input.updatedAt}, 1
+        )
+      `);
+      for (const version of input.versions) {
+        await session.run(sql`
+          INSERT INTO asset_version (
+            id, asset_id, upload_id, blob_id, digest, focus, crop, processing,
+            created_at, updated_at
+          ) VALUES (
+            ${version.id}, ${input.id}, ${version.uploadId}, ${version.blobId},
+            ${version.digest}, ${jsonValue(dialect, version.focus)},
+            ${jsonValue(dialect, version.crop)}, ${jsonValue(dialect, version.processing)},
+            ${version.createdAt}, ${version.updatedAt}
+          )
+        `);
+      }
+      for (const variant of input.variants) {
+        await session.run(sql`
+          INSERT INTO variant (
+            id, version_id, recipe, blob_id, blob_key, digest, size, content_type,
+            width, height, created_at, updated_at
+          ) VALUES (
+            ${variant.id}, ${variant.versionId}, ${variant.recipe}, ${variant.blobId},
+            ${variant.blobKey}, ${variant.digest}, ${variant.size}, ${variant.contentType},
+            ${variant.width}, ${variant.height}, ${variant.createdAt}, ${variant.updatedAt}
+          )
+        `);
+      }
+      const saved = await getAsset(input.id);
+      if (!saved) throw new Error("Imported asset insert failed");
+      return saved;
+    },
     getAsset,
     async updateAsset(input: {
       id: string;

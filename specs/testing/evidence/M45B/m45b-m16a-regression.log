@@ -1,0 +1,15 @@
+PASS M16.A sqlite: crm.manage authorization, validation and public intake field isolation verified
+PASS M16.A sqlite: verified subject attached two visits to one contact, deduplicated replay and searchable by channel
+PASS M16.A sqlite: shared phone quarantined with review task, no auto-merge, ambiguous review and public non-disclosure verified
+PASS M16.A sqlite: merge moved aliases/activities/leads/notes, preserved explicit opt-out, scoped private notes and replay attributed once
+PASS M16.A sqlite: merge mapping reversed aliases, attribution, leads and notes while keeping consent restrictive
+PASS M16.A sqlite: pipeline, counts, reviews, reversal, audit redaction and schema 51 invariants verified
+PASS M16.A sqlite: contacts, channels, notes, reversal and consent persisted after restart
+PASS M16.A postgres: crm.manage authorization, validation and public intake field isolation verified
+PASS M16.A postgres: verified subject attached two visits to one contact, deduplicated replay and searchable by channel
+PASS M16.A postgres: shared phone quarantined with review task, no auto-merge, ambiguous review and public non-disclosure verified
+PASS M16.A postgres: merge moved aliases/activities/leads/notes, preserved explicit opt-out, scoped private notes and replay attributed once
+PASS M16.A postgres: merge mapping reversed aliases, attribution, leads and notes while keeping consent restrictive
+PASS M16.A postgres: pipeline, counts, reviews, reversal, audit redaction and schema 51 invariants verified
+PASS M16.A postgres: contacts, channels, notes, reversal and consent persisted after restart
+M16.A checks passed

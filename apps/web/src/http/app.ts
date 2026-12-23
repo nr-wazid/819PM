@@ -52,6 +52,10 @@ import {
   brandRevisionListResponseSchema,
   brandRevisionResponseSchema,
   brandRevisionSchema,
+  bundleExportRequestSchema,
+  bundleExportResponseSchema,
+  bundleImportRequestSchema,
+  bundleImportResponseSchema,
   businessProfileResponseSchema,
   businessSchema,
   businessUpdateRequestSchema,
@@ -555,6 +559,7 @@ import {
 } from "@sbp/permissions";
 import { Hono } from "hono";
 import { BackupFailure, performBackup, performCutover, performRestore } from "../backup";
+import { applyBundleImport, BundleError, exportBundle } from "../bundles";
 import {
   buildAdminServiceDetail,
   buildCatalogAvailability,
@@ -34439,6 +34444,291 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         false,
       );
       c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+
+  app.post("/bundles/export", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = bundleExportRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "kind must be website or components.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const storage = mediaStorage(runtime.config);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const templateDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!templateDecision.allowed) return { kind: "forbidden" as const };
+        if (parsed.data.kind === "website") {
+          const siteDecision = evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "site.publish",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!siteDecision.allowed) return { kind: "forbidden" as const };
+        }
+        const exported = await exportBundle(tx, {
+          kind: parsed.data.kind,
+          storage,
+          canReadCmsField: (field) => cmsFieldReadable(snapshot, session.user.id, field),
+          at,
+        });
+        if (exported.status === "failed") {
+          return {
+            kind: "failed" as const,
+            code: exported.code,
+            message: exported.message,
+          };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "bundle.exported",
+          targetKey: `bundle:${parsed.data.kind}`,
+          outcome: "success",
+          change: {
+            kind: parsed.data.kind,
+            counts: exported.counts,
+            at,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, bundle: exported.bundle };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to export website bundles.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "failed") {
+        const status =
+          result.code === "BUNDLE_INVALID" || result.code === "BUNDLE_UNSUPPORTED_VERSION"
+            ? 400
+            : 409;
+        const { traceId: errorTrace, body } = errorBody(result.code, result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, status);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(bundleExportResponseSchema.parse({ bundle: result.bundle }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/bundles/import", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = bundleImportRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "BUNDLE_INVALID",
+        "Provide a valid sbp.bundle version 1 document.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let runtime: AppRuntime;
+    try {
+      runtime = await deps.getRuntime();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) {
+      const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 401);
+    }
+    const traceId = requestTraceId(c);
+    const at = runtime.clock.nowMs();
+    const storage = mediaStorage(runtime.config);
+    const uploadedKeys: string[] = [];
+    try {
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const templateDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "templates.use",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        const cmsDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!templateDecision.allowed || !cmsDecision.allowed) {
+          return { kind: "forbidden" as const };
+        }
+        if (parsed.data.bundle.kind === "website") {
+          const siteDecision = evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "site.publish",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!siteDecision.allowed) return { kind: "forbidden" as const };
+          const brandDecision = evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "brand.edit",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!brandDecision.allowed) return { kind: "forbidden" as const };
+        }
+        const report = await applyBundleImport(tx, {
+          bundle: parsed.data.bundle,
+          storage,
+          uploadedKeys,
+          actorUserId: session.user.id,
+          actorKey: `user:${session.user.id}`,
+          traceId,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "bundle.imported",
+          targetKey: `bundle:${report.kind}`,
+          outcome: "success",
+          change: {
+            kind: report.kind,
+            counts: report.counts,
+            brandRevisionId: report.mapped.brandRevisionId,
+            siteReleaseId: report.mapped.siteReleaseId,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("bundle", report.kind);
+        await tx.outbox.append({
+          aggregateType: "bundle",
+          aggregateId: report.kind,
+          streamSequence,
+          eventType: "bundle.imported",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            kind: report.kind,
+            counts: report.counts,
+            brandRevisionId: report.mapped.brandRevisionId,
+            siteReleaseId: report.mapped.siteReleaseId,
+          },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, report };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to import website bundles.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(bundleImportResponseSchema.parse({ report: result.report }), 201);
+    } catch (error) {
+      for (const key of uploadedKeys) {
+        try {
+          await storage.deleteObject(key);
+        } catch {
+          // best effort cleanup
+        }
+      }
+      if (error instanceof BundleError) {
+        const status =
+          error.code === "BUNDLE_INVALID" || error.code === "BUNDLE_UNSUPPORTED_VERSION"
+            ? 400
+            : error.code === "BUNDLE_STORAGE_FAILED"
+              ? 500
+              : 409;
+        const { traceId: errorTrace, body } = errorBody(error.code, error.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, status);
+      }
+      const { traceId: errorTrace, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, errorTrace);
       return c.json(body, 500);
     }
   });

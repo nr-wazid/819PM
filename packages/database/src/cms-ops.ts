@@ -709,6 +709,22 @@ export function createCmsOperations(
       `);
       return rows.map(mapBinding);
     },
+    async createEntryStub(input: {
+      id: string;
+      collectionKey: string;
+      at: number;
+    }): Promise<CmsEntryRecord | null> {
+      const existing = await getEntry(input.id);
+      if (existing) {
+        return existing.collectionKey === input.collectionKey ? existing : null;
+      }
+      await session.run(sql`
+        INSERT INTO cms_entry (
+          id, collection_key, head_revision_id, created_at, updated_at, revision
+        ) VALUES (${input.id}, ${input.collectionKey}, NULL, ${input.at}, ${input.at}, 1)
+      `);
+      return getEntry(input.id);
+    },
     async createEntryRevision(input: {
       collectionKey: string;
       entryId?: string | null;
