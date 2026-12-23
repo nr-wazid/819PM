@@ -1,4 +1,4 @@
-export { type Auth, type CreateAuthOptions, createAuth } from "./auth";
+export { type Auth, type CreateAuthOptions, createAuth, updateAuthUserEmail } from "./auth";
 export {
   ClaimError,
   type ClaimErrorCode,
@@ -8,3 +8,4 @@ export {
   claimInstallationOwner,
   verifyClaimProof,
 } from "./claim";
+export { type PlatformSmtpConfig, sendPlatformMail } from "./mail";

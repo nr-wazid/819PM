@@ -10,6 +10,10 @@ export default function SignInPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [magicEmail, setMagicEmail] = useState("");
+  const [magicMessage, setMagicMessage] = useState("");
+  const [magicError, setMagicError] = useState("");
+  const [magicSubmitting, setMagicSubmitting] = useState(false);
 
   async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,6 +47,39 @@ export default function SignInPage() {
       setError("Sign in could not be completed. Check the connection and try again.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleMagicSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (magicSubmitting) return;
+    setMagicError("");
+    setMagicMessage("");
+    setMagicSubmitting(true);
+    try {
+      const response = await fetch("/api/auth/sign-in/magic-link", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ email: magicEmail.trim(), callbackURL: "/portal" }),
+      });
+      if (response.status === 429) {
+        setMagicError("Too many requests. Wait a moment and try again.");
+        return;
+      }
+      if (!response.ok) {
+        setMagicError("That email could not be accepted. Check the address and try again.");
+        return;
+      }
+      setMagicMessage(
+        "If an account exists for that email, a single-use passwordless link has been sent. Open it before it expires; reused links fail.",
+      );
+    } catch {
+      setMagicError(
+        "Passwordless sign-in could not be started. Check the connection and try again.",
+      );
+    } finally {
+      setMagicSubmitting(false);
     }
   }
 
@@ -201,6 +238,38 @@ export default function SignInPage() {
           </button>
         </form>
       )}
+      <section>
+        <h2>Passwordless sign-in</h2>
+        <p>
+          Portal customers can receive a single-use sign-in link by email without a password. It
+          expires quickly and cannot be reused.
+        </p>
+        <form onSubmit={handleMagicSubmit} aria-busy={magicSubmitting}>
+          <label htmlFor="magic-email">Email for passwordless link</label>
+          <input
+            id="magic-email"
+            name="magic-email"
+            type="email"
+            autoComplete="email"
+            spellCheck={false}
+            value={magicEmail}
+            onChange={(event) => setMagicEmail(event.target.value)}
+            required
+          />
+          {magicError ? (
+            <p className="error" role="alert">
+              {magicError}
+            </p>
+          ) : null}
+          {magicMessage ? <p role="status">{magicMessage}</p> : null}
+          <button type="submit" disabled={magicSubmitting}>
+            {magicSubmitting ? "Sending link…" : "Email me a passwordless link"}
+          </button>
+        </form>
+        <p>
+          After signing in, <a href="/portal">open the customer portal</a>.
+        </p>
+      </section>
       <p>
         <a href="/setup">First-time setup</a> · <a href="/reset-password">Reset password</a>
       </p>

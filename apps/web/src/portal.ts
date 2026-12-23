@@ -1,5 +1,11 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import { normalizeCrmChannelValue, parseCalendarDate, sha256HexBytes } from "@sbp/core";
-import type { BookingRecord, PortalLinkRecord, UnitOfWorkContext } from "@sbp/database";
+import type {
+  BookingRecord,
+  PortalLinkRecord,
+  PortalProfileCorrectionRecord,
+  UnitOfWorkContext,
+} from "@sbp/database";
 import { evaluateResourceAccess, type PolicySnapshot } from "@sbp/permissions";
 import {
   BookingError,
@@ -416,5 +422,428 @@ export async function portalMoveAvailability(
     stepMin: availability.stepMin,
     totalDurationMin: availability.totalDurationMin,
     slots,
+  };
+}
+
+export function portalProfileCorrectionView(record: PortalProfileCorrectionRecord) {
+  return {
+    id: record.id,
+    linkId: record.linkId,
+    contactId: record.contactId,
+    state: record.state,
+    fields: Object.keys(record.changes).sort(),
+    expiresAt: record.expiresAt,
+    verifiedAt: record.verifiedAt,
+    appliedAt: record.appliedAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return "***";
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+export async function portalProfileView(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly link: PortalLinkRecord;
+    readonly userEmail: string;
+    readonly at: number;
+  },
+) {
+  const contact = await tx.crm.getContact(input.link.contactId);
+  if (!contact) {
+    throw new PortalError("CRM_CONTACT_NOT_FOUND", "That contact does not exist.", 404);
+  }
+  const channels = await tx.crm.listChannels(contact.id);
+  const normalizedEmail = normalizeCrmChannelValue("email", input.userEmail);
+  const email =
+    channels.find(
+      (channel) =>
+        channel.kind === "email" &&
+        channel.verifiedAt !== null &&
+        normalizedEmail !== null &&
+        channel.normalized === normalizedEmail,
+    )?.normalized ??
+    channels.find((channel) => channel.kind === "email" && channel.verifiedAt !== null)
+      ?.normalized ??
+    channels.find((channel) => channel.kind === "email")?.normalized ??
+    null;
+  const phone = channels.find((channel) => channel.kind === "phone")?.normalized ?? null;
+  const pending = (await tx.portal.listPendingProfileCorrectionsForLink(input.link.id)).find(
+    (correction) => correction.expiresAt > input.at,
+  );
+  return {
+    linkId: input.link.id,
+    contactId: contact.id,
+    display: contact.display,
+    email,
+    phone,
+    pendingCorrection: pending ? portalProfileCorrectionView(pending) : null,
+  };
+}
+
+export async function requestPortalProfileCorrection(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly links: readonly PortalLinkRecord[];
+    readonly userId: string;
+    readonly userEmail: string;
+    readonly request: {
+      readonly display?: string;
+      readonly email?: string;
+      readonly phone?: string;
+    };
+    readonly at: number;
+    readonly traceId: string;
+    readonly actorKey: string;
+  },
+) {
+  const link = input.links[0];
+  if (!link) {
+    throw new PortalError("PORTAL_LINK_REQUIRED", "Link a verified contact first.", 403);
+  }
+  const contact = await tx.crm.getContact(link.contactId);
+  if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) {
+    throw new PortalError("CRM_CONTACT_NOT_FOUND", "That contact does not exist.", 404);
+  }
+  const channels = await tx.crm.listChannels(contact.id);
+  const normalizedUserEmail = normalizeCrmChannelValue("email", input.userEmail);
+  if (normalizedUserEmail === null) {
+    throw new PortalError(
+      "PORTAL_REVERIFICATION_REQUIRED",
+      "Your contact channels changed. Sign in and verify your contact again.",
+      401,
+    );
+  }
+  const currentEmail = channels.find(
+    (channel) => channel.kind === "email" && channel.normalized === normalizedUserEmail,
+  );
+  const currentPhone = channels.find((channel) => channel.kind === "phone");
+  const changes: Record<string, string> = {};
+  if (input.request.display !== undefined && input.request.display !== contact.display) {
+    changes.display = input.request.display;
+  }
+  if (input.request.email !== undefined) {
+    const normalized = normalizeCrmChannelValue("email", input.request.email);
+    if (normalized === null) {
+      throw new PortalError("INVALID_REQUEST", "Email address is invalid.", 400);
+    }
+    if (normalized !== currentEmail?.normalized) {
+      if (normalized !== normalizedUserEmail) {
+        const matches = await tx.crm.findChannelMatches("email", normalized);
+        if (matches.some((match) => match.contact.id !== contact.id)) {
+          throw new PortalError(
+            "PORTAL_CHANNEL_CONFLICT",
+            "That email is already associated with another contact. Contact staff to resolve duplicates.",
+            409,
+          );
+        }
+      }
+      changes.email = normalized;
+    }
+  }
+  if (input.request.phone !== undefined) {
+    const normalized = normalizeCrmChannelValue("phone", input.request.phone);
+    if (normalized === null) {
+      throw new PortalError("INVALID_REQUEST", "Phone number is invalid.", 400);
+    }
+    if (normalized !== currentPhone?.normalized) {
+      const matches = await tx.crm.findChannelMatches("phone", normalized);
+      if (matches.some((match) => match.contact.id !== contact.id)) {
+        throw new PortalError(
+          "PORTAL_CHANNEL_CONFLICT",
+          "That phone number is already associated with another contact. Contact staff to resolve duplicates.",
+          409,
+        );
+      }
+      changes.phone = normalized;
+    }
+  }
+  if (Object.keys(changes).length === 0) {
+    throw new PortalError("INVALID_REQUEST", "No profile changes were requested.", 400);
+  }
+  const destination = changes.email ?? currentEmail?.normalized ?? normalizedUserEmail;
+  const cancelledPending = await tx.portal.cancelPendingProfileCorrections(link.id, input.at);
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = sha256HexBytes(Buffer.from(token, "utf8"));
+  const correctionId = randomUUID();
+  const expiresAt = input.at + 15 * 60_000;
+  const correction = await tx.portal.createProfileCorrection({
+    id: correctionId,
+    linkId: link.id,
+    contactId: contact.id,
+    userId: input.userId,
+    changes,
+    tokenHash,
+    expiresAt,
+    at: input.at,
+  });
+  await tx.audit.append({
+    actorKey: input.actorKey,
+    action: "portal.profile_correction_requested",
+    targetKey: `portal_profile_correction:${correctionId}`,
+    outcome: "success",
+    change: {
+      correctionId,
+      linkId: link.id,
+      contactId: contact.id,
+      userId: input.userId,
+      fields: Object.keys(changes).sort(),
+      expiresAt,
+      cancelledPending,
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  return {
+    correction,
+    token,
+    destinationEmail: destination,
+    sentTo: maskEmail(destination),
+  };
+}
+
+export type ProfileCorrectionVerification =
+  | {
+      readonly kind: "applied";
+      readonly correction: PortalProfileCorrectionRecord;
+      readonly profile: Awaited<ReturnType<typeof portalProfileView>>;
+      readonly authEmail: string | null;
+    }
+  | { readonly kind: "expired" };
+
+export async function verifyPortalProfileCorrection(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly correctionId: string;
+    readonly token: string;
+    readonly userId: string;
+    readonly userEmail: string;
+    readonly links: readonly PortalLinkRecord[];
+    readonly at: number;
+    readonly traceId: string;
+    readonly actorKey: string;
+  },
+): Promise<ProfileCorrectionVerification> {
+  const correction = await tx.portal.getProfileCorrectionForUpdate(input.correctionId);
+  if (!correction || correction.userId !== input.userId) {
+    throw new PortalError(
+      "PORTAL_PROFILE_CORRECTION_NOT_FOUND",
+      "That profile correction does not exist.",
+      404,
+    );
+  }
+  if (correction.state === "applied" || correction.state === "cancelled") {
+    throw new PortalError(
+      "PORTAL_PROFILE_CORRECTION_USED",
+      "That profile correction link was already used or superseded. Sign in and request a fresh change.",
+      409,
+    );
+  }
+  if (correction.state === "expired") {
+    throw new PortalError(
+      "PORTAL_PROFILE_CORRECTION_EXPIRED",
+      "That profile correction link expired. Request a fresh change.",
+      409,
+    );
+  }
+  if (correction.expiresAt <= input.at) {
+    await tx.portal.updateProfileCorrection({
+      id: correction.id,
+      state: "expired",
+      at: input.at,
+    });
+    await tx.audit.append({
+      actorKey: input.actorKey,
+      action: "portal.profile_correction_expired",
+      targetKey: `portal_profile_correction:${correction.id}`,
+      outcome: "failure",
+      change: {
+        correctionId: correction.id,
+        linkId: correction.linkId,
+        contactId: correction.contactId,
+        expiresAt: correction.expiresAt,
+      },
+      trace: input.traceId,
+      at: input.at,
+    });
+    return { kind: "expired" };
+  }
+  const link = input.links.find(
+    (candidate) =>
+      candidate.id === correction.linkId && candidate.contactId === correction.contactId,
+  );
+  if (!link) {
+    throw new PortalError(
+      "PORTAL_LINK_REVOKED",
+      "This portal link was revoked. Sign in and verify your contact again.",
+      401,
+    );
+  }
+  const tokenHash = sha256HexBytes(Buffer.from(input.token, "utf8"));
+  if (tokenHash !== correction.tokenHash) {
+    throw new PortalError(
+      "PORTAL_PROFILE_TOKEN_INVALID",
+      "That profile verification token is not valid.",
+      401,
+    );
+  }
+  const contact = await tx.crm.getContact(correction.contactId);
+  if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) {
+    throw new PortalError("CRM_CONTACT_NOT_FOUND", "That contact does not exist.", 404);
+  }
+  const changes = correction.changes;
+  if (changes.email) {
+    const matches = await tx.crm.findChannelMatches("email", changes.email);
+    if (matches.some((match) => match.contact.id !== contact.id)) {
+      throw new PortalError(
+        "PORTAL_CHANNEL_CONFLICT",
+        "That email is already associated with another contact. Contact staff to resolve duplicates.",
+        409,
+      );
+    }
+  }
+  if (changes.phone) {
+    const matches = await tx.crm.findChannelMatches("phone", changes.phone);
+    if (matches.some((match) => match.contact.id !== contact.id)) {
+      throw new PortalError(
+        "PORTAL_CHANNEL_CONFLICT",
+        "That phone number is already associated with another contact. Contact staff to resolve duplicates.",
+        409,
+      );
+    }
+  }
+  let effectiveUserEmail = input.userEmail;
+  if (changes.display) {
+    const updated = await tx.crm.updateContact({
+      id: contact.id,
+      display: changes.display,
+      at: input.at,
+    });
+    if (!updated) {
+      throw new PortalError("CRM_CONTACT_NOT_FOUND", "That contact does not exist.", 404);
+    }
+  }
+  if (changes.email) {
+    const channels = await tx.crm.listChannels(contact.id);
+    for (const channel of channels) {
+      if (channel.kind === "email" && channel.normalized !== changes.email) {
+        await tx.crm.removeChannel(channel.id);
+      }
+    }
+    const existing = channels.find(
+      (channel) => channel.kind === "email" && channel.normalized === changes.email,
+    );
+    if (existing) {
+      await tx.crm.verifyChannel({
+        contactId: contact.id,
+        kind: "email",
+        normalized: changes.email,
+        at: input.at,
+      });
+    } else {
+      await tx.crm.addChannel({
+        contactId: contact.id,
+        kind: "email",
+        normalized: changes.email,
+        verifiedAt: input.at,
+        at: input.at,
+      });
+    }
+    effectiveUserEmail = changes.email;
+  }
+  if (changes.phone) {
+    const channels = await tx.crm.listChannels(contact.id);
+    for (const channel of channels) {
+      if (channel.kind === "phone" && channel.normalized !== changes.phone) {
+        await tx.crm.removeChannel(channel.id);
+      }
+    }
+    const existing = channels.find(
+      (channel) => channel.kind === "phone" && channel.normalized === changes.phone,
+    );
+    if (existing) {
+      await tx.crm.verifyChannel({
+        contactId: contact.id,
+        kind: "phone",
+        normalized: changes.phone,
+        at: input.at,
+      });
+    } else {
+      await tx.crm.addChannel({
+        contactId: contact.id,
+        kind: "phone",
+        normalized: changes.phone,
+        verifiedAt: input.at,
+        at: input.at,
+      });
+    }
+  }
+  const applied = await tx.portal.updateProfileCorrection({
+    id: correction.id,
+    state: "applied",
+    verifiedAt: input.at,
+    appliedAt: input.at,
+    at: input.at,
+  });
+  if (!applied) {
+    throw new PortalError(
+      "PORTAL_PROFILE_CORRECTION_NOT_FOUND",
+      "That profile correction does not exist.",
+      404,
+    );
+  }
+  await tx.audit.append({
+    actorKey: input.actorKey,
+    action: "portal.profile_correction_applied",
+    targetKey: `portal_profile_correction:${correction.id}`,
+    outcome: "success",
+    change: {
+      correctionId: correction.id,
+      linkId: correction.linkId,
+      contactId: correction.contactId,
+      userId: correction.userId,
+      fields: Object.keys(changes).sort(),
+      displayModified: Boolean(changes.display),
+      primaryChannelModified: Boolean(changes.email),
+      secondaryChannelModified: Boolean(changes.phone),
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  const streamSequence = await tx.outbox.nextStreamSequence(
+    "portal_profile_correction",
+    correction.id,
+  );
+  await tx.outbox.append({
+    aggregateType: "portal_profile_correction",
+    aggregateId: correction.id,
+    streamSequence,
+    eventType: "portal.profile_corrected",
+    eventVersion: 1,
+    occurredAt: input.at,
+    trace: input.traceId,
+    payload: {
+      correctionId: correction.id,
+      linkId: correction.linkId,
+      contactId: correction.contactId,
+    },
+    availableAt: input.at,
+  });
+  const profile = await portalProfileView(tx, {
+    link,
+    userEmail: effectiveUserEmail,
+    at: input.at,
+  });
+  return {
+    kind: "applied",
+    correction: applied,
+    profile,
+    authEmail: changes.email ?? null,
   };
 }

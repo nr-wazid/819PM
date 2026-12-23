@@ -195,6 +195,8 @@ export type {
   OutboxRecord,
   PortalAccessGrantRecord,
   PortalLinkRecord,
+  PortalProfileCorrectionRecord,
+  PortalProfileCorrectionState,
   PresetApplicationRecord,
   PresetRecord,
   PrivacyChoice,

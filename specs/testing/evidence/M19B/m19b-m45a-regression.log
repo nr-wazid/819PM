@@ -1,0 +1,7 @@
+PASS M45-1 sqlite: two copies received disjoint fresh node IDs with remapped @node refs and preserved asset; editing one copy left the other/template intact; linked section carries version marker
+PASS M45-2/3 sqlite: missing dependencies reported 3 exact paths with no partial copy/import/event; retry returned identical result with 4 import runs/24 maps and 4 outbox events
+PASS M45.A sqlite: templates/versions/import result persisted across restart; post-restart retry replayed previous result without a new revision
+PASS M45-1 postgres: two copies received disjoint fresh node IDs with remapped @node refs and preserved asset; editing one copy left the other/template intact; linked section carries version marker
+PASS M45-2/3 postgres: missing dependencies reported 3 exact paths with no partial copy/import/event; retry returned identical result with 4 import runs/24 maps and 4 outbox events
+PASS M45.A postgres: templates/versions/import result persisted across restart; post-restart retry replayed previous result without a new revision
+M45.A checks passed

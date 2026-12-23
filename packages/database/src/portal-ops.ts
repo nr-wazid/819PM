@@ -1,6 +1,12 @@
 import { newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
-import type { DatabaseDialect, PortalAccessGrantRecord, PortalLinkRecord } from "./types";
+import type {
+  DatabaseDialect,
+  PortalAccessGrantRecord,
+  PortalLinkRecord,
+  PortalProfileCorrectionRecord,
+  PortalProfileCorrectionState,
+} from "./types";
 
 export interface PortalSession {
   all<T extends Record<string, unknown>>(query: SQL): Promise<T[]>;
@@ -27,6 +33,7 @@ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
 
 const LINK_COLUMNS = sql`id, user_id, contact_id, verified_at, revoked_at, created_at, updated_at, revision`;
 const GRANT_COLUMNS = sql`id, subject, resource_key, actions, token_hash, expires_at, used_at, revoked_at, created_at, updated_at, revision`;
+const CORRECTION_COLUMNS = sql`id, link_id, contact_id, user_id, changes, token_hash, state, expires_at, verified_at, applied_at, created_at, updated_at, revision`;
 
 function mapLink(row: Record<string, unknown>): PortalLinkRecord {
   return {
@@ -35,6 +42,31 @@ function mapLink(row: Record<string, unknown>): PortalLinkRecord {
     contactId: String(row.contact_id),
     verifiedAt: toNumber(row.verified_at, "verified_at"),
     revokedAt: nullableNumber(row.revoked_at, "revoked_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapCorrection(row: Record<string, unknown>): PortalProfileCorrectionRecord {
+  const changes = toJson<unknown>(row.changes);
+  if (changes === null || typeof changes !== "object" || Array.isArray(changes)) {
+    throw new Error("Portal profile correction changes are invalid");
+  }
+  const normalizedChanges: Record<string, string> = {};
+  for (const [key, value] of Object.entries(changes as Record<string, unknown>)) {
+    if (typeof value === "string") normalizedChanges[key] = value;
+  }
+  return {
+    id: String(row.id),
+    linkId: String(row.link_id),
+    contactId: String(row.contact_id),
+    userId: String(row.user_id),
+    changes: normalizedChanges,
+    tokenHash: String(row.token_hash),
+    state: String(row.state) as PortalProfileCorrectionState,
+    expiresAt: toNumber(row.expires_at, "expires_at"),
+    verifiedAt: nullableNumber(row.verified_at, "verified_at"),
+    appliedAt: nullableNumber(row.applied_at, "applied_at"),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
@@ -73,6 +105,14 @@ export function createPortalOperations(dialect: DatabaseDialect, session: Portal
       SELECT ${GRANT_COLUMNS} FROM portal_access_grant WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapGrant(rows[0]) : null;
+  };
+  const getProfileCorrection = async (
+    id: string,
+  ): Promise<PortalProfileCorrectionRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${CORRECTION_COLUMNS} FROM portal_profile_correction WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapCorrection(rows[0]) : null;
   };
   const getGrantByTokenHash = async (
     tokenHash: string,
@@ -241,6 +281,94 @@ export function createPortalOperations(dialect: DatabaseDialect, session: Portal
         `);
       }
       return count;
+    },
+
+    async createProfileCorrection(input: {
+      id?: string;
+      linkId: string;
+      contactId: string;
+      userId: string;
+      changes: Record<string, string>;
+      tokenHash: string;
+      expiresAt: number;
+      at: number;
+    }): Promise<PortalProfileCorrectionRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO portal_profile_correction (
+          id, link_id, contact_id, user_id, changes, token_hash, state, expires_at,
+          verified_at, applied_at, created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.linkId}, ${input.contactId}, ${input.userId},
+          ${jsonValue(dialect, input.changes)}, ${input.tokenHash}, 'pending',
+          ${input.expiresAt}, NULL, NULL, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const created = await getProfileCorrection(id);
+      if (!created) throw new Error("Portal profile correction create failed");
+      return created;
+    },
+
+    getProfileCorrection,
+
+    async getProfileCorrectionForUpdate(id: string): Promise<PortalProfileCorrectionRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CORRECTION_COLUMNS} FROM portal_profile_correction
+        WHERE id = ${id}
+        LIMIT 1${lockClause}
+      `);
+      return rows[0] ? mapCorrection(rows[0]) : null;
+    },
+
+    async listPendingProfileCorrectionsForLink(
+      linkId: string,
+    ): Promise<readonly PortalProfileCorrectionRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CORRECTION_COLUMNS} FROM portal_profile_correction
+        WHERE link_id = ${linkId} AND state = 'pending'
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapCorrection);
+    },
+
+    async cancelPendingProfileCorrections(linkId: string, at: number): Promise<number> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM portal_profile_correction
+        WHERE link_id = ${linkId} AND state = 'pending'
+      `);
+      const count = toNumber(rows[0]?.count ?? 0, "count");
+      if (count > 0) {
+        await session.run(sql`
+          UPDATE portal_profile_correction
+          SET state = 'cancelled', updated_at = ${at}, revision = revision + 1
+          WHERE link_id = ${linkId} AND state = 'pending'
+        `);
+      }
+      return count;
+    },
+
+    async updateProfileCorrection(input: {
+      id: string;
+      state: PortalProfileCorrectionState;
+      verifiedAt?: number | null;
+      appliedAt?: number | null;
+      at: number;
+    }): Promise<PortalProfileCorrectionRecord | null> {
+      const existing = await getProfileCorrection(input.id);
+      if (!existing) return null;
+      const verifiedAt = Object.hasOwn(input, "verifiedAt")
+        ? (input.verifiedAt ?? null)
+        : existing.verifiedAt;
+      const appliedAt = Object.hasOwn(input, "appliedAt")
+        ? (input.appliedAt ?? null)
+        : existing.appliedAt;
+      await session.run(sql`
+        UPDATE portal_profile_correction
+        SET state = ${input.state}, verified_at = ${verifiedAt}, applied_at = ${appliedAt},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getProfileCorrection(input.id);
     },
   };
 }

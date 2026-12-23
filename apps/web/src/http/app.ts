@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { ClaimError } from "@sbp/auth";
+import { ClaimError, sendPlatformMail, updateAuthUserEmail } from "@sbp/auth";
 import type { BusinessContact } from "@sbp/contracts";
 import {
   acknowledgeSecurityAlertRequestSchema,
@@ -142,6 +142,11 @@ import {
   portalLinkClaimResponseSchema,
   portalLinkRevokeResponseSchema,
   portalMoveAvailabilityResponseSchema,
+  portalProfileCorrectionRequestSchema,
+  portalProfileCorrectionRequestResponseSchema,
+  portalProfileCorrectionVerifyRequestSchema,
+  portalProfileCorrectionVerifyResponseSchema,
+  portalProfileResponseSchema,
   instrumentCreateRequestSchema,
   instrumentVersionCreateRequestSchema,
   instrumentResponseSchema,
@@ -702,9 +707,13 @@ import {
   portalAppointmentView,
   portalLinkView,
   portalMoveAvailability,
+  portalProfileCorrectionView,
+  portalProfileView,
+  requestPortalProfileCorrection,
   requireOwnedBooking,
   requirePortalAbility,
   requirePortalLinks,
+  verifyPortalProfileCorrection,
 } from "../portal";
 import {
   QueueError,
@@ -36381,6 +36390,216 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to revoke portal links.");
       if (result.kind === "missing") return sendError(c, 404, "PORTAL_LINK_NOT_FOUND", "That portal link does not exist.");
       return c.json(portalLinkRevokeResponseSchema.parse({ link: result.link }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/portal/profile", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    c.header("Cache-Control", "private, no-store");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          await requirePortalAbility(tx, session.user.id);
+          const links = await requirePortalLinks(tx, {
+            userId: session.user.id,
+            userEmail: session.user.email,
+          });
+          const link = links[0];
+          if (!link) {
+            throw new PortalError("PORTAL_LINK_REQUIRED", "Link a verified contact first.", 403);
+          }
+          return {
+            profile: await portalProfileView(tx, {
+              link,
+              userEmail: session.user.email,
+              at,
+            }),
+          };
+        });
+      } catch (error) {
+        if (error instanceof PortalError || error instanceof BookingError) {
+          return sendKnownError(c, traceId, error);
+        }
+        throw error;
+      }
+      return c.json(portalProfileResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/portal/profile/corrections", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    c.header("Cache-Control", "private, no-store");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = portalProfileCorrectionRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check display, email and phone profile corrections.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let requested;
+      try {
+        requested = await runtime.database.transaction(async (tx) => {
+          await requirePortalAbility(tx, session.user.id);
+          const links = await requirePortalLinks(tx, {
+            userId: session.user.id,
+            userEmail: session.user.email,
+          });
+          return requestPortalProfileCorrection(tx, {
+            links,
+            userId: session.user.id,
+            userEmail: session.user.email,
+            request: parsed.data,
+            at,
+            traceId,
+            actorKey: `user:${session.user.id}`,
+          });
+        });
+      } catch (error) {
+        if (error instanceof PortalError || error instanceof BookingError) {
+          return sendKnownError(c, traceId, error);
+        }
+        throw error;
+      }
+      const verificationUrl = `${runtime.config.appUrl}/portal?correction=${encodeURIComponent(
+        requested.correction.id,
+      )}&token=${encodeURIComponent(requested.token)}`;
+      try {
+        await sendPlatformMail(
+          {
+            host: runtime.config.smtpHost,
+            port: runtime.config.smtpPort,
+            from: runtime.config.smtpFrom,
+          },
+          {
+            to: requested.destinationEmail,
+            subject: "Verify your profile change",
+            text: `Verify your profile change: ${verificationUrl}\nThis single-use link expires at ${new Date(requested.correction.expiresAt).toISOString()}.`,
+          },
+        );
+      } catch {
+        await runtime.database.transaction(async (tx) => {
+          await tx.portal.updateProfileCorrection({
+            id: requested.correction.id,
+            state: "cancelled",
+            at: runtime.clock.nowMs(),
+          });
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "portal.profile_correction_mail_failed",
+            targetKey: `portal_profile_correction:${requested.correction.id}`,
+            outcome: "failure",
+            change: {
+              correctionId: requested.correction.id,
+              linkId: requested.correction.linkId,
+              contactId: requested.correction.contactId,
+              fields: Object.keys(requested.correction.changes).sort(),
+            },
+            trace: traceId,
+            at: runtime.clock.nowMs(),
+          });
+        });
+        return sendError(c, 502, "PORTAL_MAIL_FAILED", "Verification email could not be sent. Try again.");
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        portalProfileCorrectionRequestResponseSchema.parse({
+          correction: portalProfileCorrectionView(requested.correction),
+          sentTo: requested.sentTo,
+        }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/portal/profile/corrections/:id/verify", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    c.header("Cache-Control", "private, no-store");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = portalProfileCorrectionVerifyRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide token.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          await requirePortalAbility(tx, session.user.id);
+          const links = await requirePortalLinks(tx, {
+            userId: session.user.id,
+            userEmail: session.user.email,
+          });
+          return verifyPortalProfileCorrection(tx, {
+            correctionId: c.req.param("id"),
+            token: parsed.data.token,
+            userId: session.user.id,
+            userEmail: session.user.email,
+            links,
+            at,
+            traceId,
+            actorKey: `user:${session.user.id}`,
+          });
+        });
+      } catch (error) {
+        if (error instanceof PortalError || error instanceof BookingError) {
+          return sendKnownError(c, traceId, error);
+        }
+        throw error;
+      }
+      if (result.kind === "expired") {
+        c.header(TRACE_HEADER, traceId);
+        return c.json(
+          errorBody(
+            "PORTAL_PROFILE_CORRECTION_EXPIRED",
+            "That profile correction link expired. Request a fresh change.",
+            false,
+          ).body,
+          409,
+        );
+      }
+      if (result.authEmail !== null) {
+        try {
+          await updateAuthUserEmail(runtime.auth, session.user.id, result.authEmail);
+        } catch {
+          return sendError(c, 500, "INTERNAL_ERROR", "Profile correction could not update sign-in email.");
+        }
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        portalProfileCorrectionVerifyResponseSchema.parse({
+          correction: portalProfileCorrectionView(result.correction),
+          profile: result.profile,
+        }),
+        200,
+      );
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }

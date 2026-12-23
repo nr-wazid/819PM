@@ -23,6 +23,19 @@ export interface CreateAuthOptions {
 
 export type Auth = ReturnType<typeof createAuth>;
 
+export async function updateAuthUserEmail(
+  auth: Auth,
+  userId: string,
+  email: string,
+): Promise<void> {
+  const context = await auth.$context;
+  const updated = await context.internalAdapter.updateUser(userId, {
+    email,
+    emailVerified: true,
+  });
+  if (!updated) throw new Error("Auth user email update failed");
+}
+
 const TOTP_USED_CODE_TTL_MS = 10 * 60 * 1000;
 const LOGIN_THROTTLE_MAX_FAILURES = 5;
 const LOGIN_THROTTLE_WINDOW_MS = 15 * 60 * 1000;

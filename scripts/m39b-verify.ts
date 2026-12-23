@@ -709,8 +709,8 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 61, "schema level 61 not recorded");
-    pass(`M39.B-4 ${dialect}: task audit rows remain title-free and schema level 61 recorded`);
+    check(Number(schemaRow[0]?.schema_level) === 62, "schema level 62 not recorded");
+    pass(`M39.B-4 ${dialect}: task audit rows remain title-free and schema level 62 recorded`);
   } finally {
     await server.stop();
     await db.handle.close();

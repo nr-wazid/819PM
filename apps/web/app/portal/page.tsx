@@ -29,6 +29,19 @@ interface MoveSlot {
   start: number;
   end: number;
 }
+interface Profile {
+  linkId: string;
+  contactId: string;
+  display: string;
+  email: string | null;
+  phone: string | null;
+  pendingCorrection: {
+    id: string;
+    state: string;
+    fields: string[];
+    expiresAt: number;
+  } | null;
+}
 
 async function errorInfo(
   response: Response,
@@ -72,6 +85,32 @@ export default function PortalPage() {
   const [moveDates, setMoveDates] = useState<Record<string, string>>({});
   const [moveSlots, setMoveSlots] = useState<Record<string, MoveSlot[]>>({});
   const [cancelReasons, setCancelReasons] = useState<Record<string, string>>({});
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileForm, setProfileForm] = useState({ display: "", email: "", phone: "" });
+  const [profileMessage, setProfileMessage] = useState("");
+  const [profileError, setProfileError] = useState("");
+  const [correctionId, setCorrectionId] = useState("");
+  const [correctionToken, setCorrectionToken] = useState("");
+  const [verifyBusy, setVerifyBusy] = useState(false);
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const response = await fetch("/api/v1/portal/profile", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as { profile: Profile };
+      setProfile(data.profile);
+      setProfileForm({
+        display: data.profile.display,
+        email: data.profile.email ?? "",
+        phone: data.profile.phone ?? "",
+      });
+    } catch {
+      setProfileError("Profile could not be loaded.");
+    }
+  }, []);
 
   const load = useCallback(async (cursor?: string) => {
     try {
@@ -118,6 +157,13 @@ export default function PortalPage() {
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const queryCorrection = params.get("correction") ?? "";
+    const queryToken = params.get("token") ?? "";
+    if (queryCorrection && queryToken) {
+      setCorrectionId(queryCorrection);
+      setCorrectionToken(queryToken);
+    }
     let cancelled = false;
     async function init() {
       try {
@@ -138,6 +184,104 @@ export default function PortalPage() {
       cancelled = true;
     };
   }, [load]);
+
+  useEffect(() => {
+    if (accessState === "ok") void loadProfile();
+  }, [accessState, loadProfile]);
+
+  async function requestProfileCorrection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !profile) return;
+    setBusy(true);
+    setProfileError("");
+    setProfileMessage("");
+    try {
+      const changes: Record<string, string> = {};
+      if (profileForm.display.trim() && profileForm.display.trim() !== profile.display) {
+        changes.display = profileForm.display.trim();
+      }
+      if (profileForm.email.trim() && profileForm.email.trim() !== (profile.email ?? "")) {
+        changes.email = profileForm.email.trim();
+      }
+      if (profileForm.phone.trim() && profileForm.phone.trim() !== (profile.phone ?? "")) {
+        changes.phone = profileForm.phone.trim();
+      }
+      if (Object.keys(changes).length === 0) {
+        setProfileError("Change at least one profile field before requesting verification.");
+        return;
+      }
+      const response = await fetch("/api/v1/portal/profile/corrections", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+      if (!response.ok) {
+        const info = await errorInfo(response, "Profile correction could not be requested.");
+        setProfileError(info.message);
+        return;
+      }
+      const data = (await response.json()) as {
+        correction: { id: string; expiresAt: number };
+        sentTo: string;
+      };
+      setProfileMessage(
+        `Verification link sent to ${data.sentTo}. Nothing changes until it is verified and it expires at ${new Date(data.correction.expiresAt).toLocaleTimeString()}.`,
+      );
+      await loadProfile();
+    } catch {
+      setProfileError("Profile correction could not be requested.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyProfileCorrection() {
+    if (verifyBusy || !correctionId || !correctionToken) return;
+    setVerifyBusy(true);
+    setProfileError("");
+    setProfileMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/portal/profile/corrections/${encodeURIComponent(correctionId)}/verify`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token: correctionToken }),
+        },
+      );
+      if (!response.ok) {
+        const info = await errorInfo(
+          response,
+          "Profile correction could not be verified. Sign in and request a fresh change.",
+        );
+        setProfileError(
+          [
+            "UNAUTHENTICATED",
+            "PORTAL_PROFILE_CORRECTION_EXPIRED",
+            "PORTAL_PROFILE_CORRECTION_USED",
+          ].includes(info.code)
+            ? `${info.message} Use safe sign-in and request a fresh profile verification link.`
+            : info.message,
+        );
+        return;
+      }
+      const data = (await response.json()) as { profile: Profile };
+      setProfile(data.profile);
+      setCorrectionId("");
+      setCorrectionToken("");
+      setProfileMessage(
+        "Profile correction verified and applied. Your sign-in email matches the verified contact.",
+      );
+      await loadProfile();
+      await load();
+    } catch {
+      setProfileError("Profile correction could not be verified.");
+    } finally {
+      setVerifyBusy(false);
+    }
+  }
 
   async function claimLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -344,6 +488,82 @@ export default function PortalPage() {
       </p>
       {accessState === "ok" ? (
         <>
+          <h2>Verified profile</h2>
+          <p>
+            Corrections are requests only until verified through the single-use email link. An
+            unconfirmed email change never changes this contact or transfers appointment access.
+          </p>
+          {profile ? (
+            <>
+              <p>
+                Contact {profile.contactId} · current display {profile.display} · email{" "}
+                {profile.email ?? "none"} · phone {profile.phone ?? "none"}
+              </p>
+              {profile.pendingCorrection ? (
+                <p>
+                  Pending correction {profile.pendingCorrection.id} for fields{" "}
+                  {profile.pendingCorrection.fields.join(", ")}, expires{" "}
+                  {new Date(profile.pendingCorrection.expiresAt).toLocaleString()}. Not applied
+                  until verified.
+                </p>
+              ) : null}
+              <form onSubmit={requestProfileCorrection}>
+                <label htmlFor="profile-display">Display name</label>
+                <input
+                  id="profile-display"
+                  value={profileForm.display}
+                  onChange={(event) =>
+                    setProfileForm({ ...profileForm, display: event.target.value })
+                  }
+                />
+                <label htmlFor="profile-email">Email</label>
+                <input
+                  id="profile-email"
+                  type="email"
+                  value={profileForm.email}
+                  onChange={(event) =>
+                    setProfileForm({ ...profileForm, email: event.target.value })
+                  }
+                />
+                <label htmlFor="profile-phone">Phone</label>
+                <input
+                  id="profile-phone"
+                  type="tel"
+                  value={profileForm.phone}
+                  onChange={(event) =>
+                    setProfileForm({ ...profileForm, phone: event.target.value })
+                  }
+                />
+                <button type="submit" disabled={busy}>
+                  Request verified profile correction
+                </button>
+              </form>
+            </>
+          ) : (
+            <p>Profile is loading…</p>
+          )}
+          {profileError ? (
+            <p className="error" role="alert">
+              {profileError}
+            </p>
+          ) : null}
+          {profileMessage ? <p role="status">{profileMessage}</p> : null}
+          {correctionId && correctionToken ? (
+            <section>
+              <h2>Verify profile correction</h2>
+              <p>
+                A verification link was opened for correction {correctionId}. Confirm while signed
+                in; the link works once.
+              </p>
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={() => void verifyProfileCorrection()}
+              >
+                Verify profile correction
+              </button>
+            </section>
+          ) : null}
           <h2>Next visit</h2>
           {nextVisit ? (
             <p>

@@ -269,6 +269,12 @@ export const apiErrorCodeSchema = z.enum([
   "PORTAL_EMAIL_MISMATCH",
   "PORTAL_LINK_NOT_FOUND",
   "PORTAL_APPOINTMENT_NOT_FOUND",
+  "PORTAL_PROFILE_CORRECTION_NOT_FOUND",
+  "PORTAL_PROFILE_CORRECTION_EXPIRED",
+  "PORTAL_PROFILE_CORRECTION_USED",
+  "PORTAL_PROFILE_TOKEN_INVALID",
+  "PORTAL_CHANNEL_CONFLICT",
+  "PORTAL_MAIL_FAILED",
   "INSTRUMENT_NOT_FOUND",
   "INSTRUMENT_KEY_CONFLICT",
   "INSTRUMENT_VERSION_CONFLICT",
@@ -8187,6 +8193,60 @@ export const portalLinkClaimResponseSchema = z
   .object({ link: portalLinkSchema, grantId: z.string().min(1) })
   .strict();
 export const portalLinkRevokeResponseSchema = z.object({ link: portalLinkSchema }).strict();
+export const portalProfileCorrectionStateSchema = z.enum([
+  "pending",
+  "applied",
+  "expired",
+  "cancelled",
+]);
+export const portalProfileCorrectionSchema = z
+  .object({
+    id: z.string().min(1),
+    linkId: z.string().min(1),
+    contactId: z.string().min(1),
+    state: portalProfileCorrectionStateSchema,
+    fields: z.array(z.string().min(1)),
+    expiresAt: z.number().int().nonnegative(),
+    verifiedAt: z.number().int().nonnegative().nullable(),
+    appliedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const portalProfileSchema = z
+  .object({
+    linkId: z.string().min(1),
+    contactId: z.string().min(1),
+    display: z.string().min(1),
+    email: z.string().min(1).nullable(),
+    phone: z.string().min(1).nullable(),
+    pendingCorrection: portalProfileCorrectionSchema.nullable(),
+  })
+  .strict();
+export const portalProfileResponseSchema = z.object({ profile: portalProfileSchema }).strict();
+export const portalProfileCorrectionRequestSchema = z
+  .object({
+    display: z.string().trim().min(1).max(200).optional(),
+    email: z.string().trim().min(3).max(300).optional(),
+    phone: z.string().trim().min(3).max(80).optional(),
+  })
+  .strict();
+export const portalProfileCorrectionRequestResponseSchema = z
+  .object({
+    correction: portalProfileCorrectionSchema,
+    sentTo: z.string().min(1),
+  })
+  .strict();
+export const portalProfileCorrectionVerifyRequestSchema = z
+  .object({ token: z.string().min(16).max(256) })
+  .strict();
+export const portalProfileCorrectionVerifyResponseSchema = z
+  .object({
+    correction: portalProfileCorrectionSchema,
+    profile: portalProfileSchema,
+  })
+  .strict();
 export const portalAvailabilitySlotSchema = z
   .object({
     start: z.number().int().nonnegative(),

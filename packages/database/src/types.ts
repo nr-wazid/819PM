@@ -924,6 +924,23 @@ export interface AssessmentResultRecord {
   readonly createdAt: number;
 }
 
+export type PortalProfileCorrectionState = "pending" | "applied" | "expired" | "cancelled";
+export interface PortalProfileCorrectionRecord {
+  readonly id: string;
+  readonly linkId: string;
+  readonly contactId: string;
+  readonly userId: string;
+  readonly changes: Record<string, string>;
+  readonly tokenHash: string;
+  readonly state: PortalProfileCorrectionState;
+  readonly expiresAt: number;
+  readonly verifiedAt: number | null;
+  readonly appliedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export interface PortalLinkRecord {
   readonly id: string;
   readonly userId: string;
@@ -4035,6 +4052,29 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<PortalAccessGrantRecord | null>;
     revokeActiveGrantsForContact(contactId: string, at: number): Promise<number>;
+    createProfileCorrection(input: {
+      id?: string;
+      linkId: string;
+      contactId: string;
+      userId: string;
+      changes: Record<string, string>;
+      tokenHash: string;
+      expiresAt: number;
+      at: number;
+    }): Promise<PortalProfileCorrectionRecord>;
+    getProfileCorrection(id: string): Promise<PortalProfileCorrectionRecord | null>;
+    getProfileCorrectionForUpdate(id: string): Promise<PortalProfileCorrectionRecord | null>;
+    listPendingProfileCorrectionsForLink(
+      linkId: string,
+    ): Promise<readonly PortalProfileCorrectionRecord[]>;
+    cancelPendingProfileCorrections(linkId: string, at: number): Promise<number>;
+    updateProfileCorrection(input: {
+      id: string;
+      state: PortalProfileCorrectionState;
+      verifiedAt?: number | null;
+      appliedAt?: number | null;
+      at: number;
+    }): Promise<PortalProfileCorrectionRecord | null>;
   };
   readonly queue: {
     lockQueue(locationId: string, at: number): Promise<QueueStateRecord>;

@@ -1,0 +1,13 @@
+PASS M01.C sqlite: localized dynamic routes matched params and canonical redirects/chains resolved without loops; invalid dynamic/loop releases failed
+PASS M01.C sqlite: password access required hashed secret and protected page stayed 401 before/after authenticated warm
+PASS M01.C sqlite: custom 404 error title/message/minimal layout stored, projected publicly and applied to missing page
+PASS M01.C sqlite: dependency refresh resolved live manifest consumer, updated M07 search row and M06 SEO scan for same release/manifest
+PASS M01.C sqlite: audit redaction, live generation and failed dynamic/loop releases verified
+PASS M01.C sqlite: dynamic route, password/protected access, canonical redirect and custom error persisted after restart
+PASS M01.C postgres: localized dynamic routes matched params and canonical redirects/chains resolved without loops; invalid dynamic/loop releases failed
+PASS M01.C postgres: password access required hashed secret and protected page stayed 401 before/after authenticated warm
+PASS M01.C postgres: custom 404 error title/message/minimal layout stored, projected publicly and applied to missing page
+PASS M01.C postgres: dependency refresh resolved live manifest consumer, updated M07 search row and M06 SEO scan for same release/manifest
+PASS M01.C postgres: audit redaction, live generation and failed dynamic/loop releases verified
+PASS M01.C postgres: dynamic route, password/protected access, canonical redirect and custom error persisted after restart
+M01.C checks passed
