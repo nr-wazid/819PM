@@ -28,6 +28,7 @@ interface Lead {
   stageId: string;
   source: string;
   score: number;
+  assignedUserId: string | null;
 }
 
 interface Activity {
@@ -75,6 +76,33 @@ interface RoleStage {
   leads: Lead[];
 }
 
+interface ScoreRule {
+  id: string;
+  label: string;
+  metric: string;
+  comparator: string;
+  value: string;
+  points: number;
+  enabled: boolean;
+  revision: number;
+}
+
+interface SegmentSummary {
+  segment: {
+    id: string;
+    label: string;
+    rules: Record<string, unknown>;
+    revision: number;
+  };
+  memberCount: number;
+}
+
+interface SegmentMembers {
+  segment: SegmentSummary["segment"];
+  members: ContactItem[];
+  count: number;
+}
+
 async function errorMessage(response: Response, fallback: string): Promise<string> {
   try {
     const body = (await response.json()) as { message?: unknown };
@@ -107,6 +135,28 @@ export default function CrmAdminPage() {
   });
   const [note, setNote] = useState({ body: "", visibility: "team" });
   const [merge, setMerge] = useState({ sourceId: "", sourceVersion: "1" });
+  const [scoreRules, setScoreRules] = useState<ScoreRule[]>([]);
+  const [segments, setSegments] = useState<SegmentSummary[]>([]);
+  const [segmentMembers, setSegmentMembers] = useState<SegmentMembers | null>(null);
+  const [stageForm, setStageForm] = useState({ pipeline: "default", label: "", position: "" });
+  const [stageEdit, setStageEdit] = useState({ id: "", label: "", position: "" });
+  const [leadAction, setLeadAction] = useState({
+    leadId: "",
+    stageId: "",
+    assignedUserId: "",
+  });
+  const [ruleForm, setRuleForm] = useState({
+    label: "",
+    metric: "activity_count",
+    comparator: "gte",
+    value: "1",
+    points: "10",
+    enabled: true,
+  });
+  const [segmentForm, setSegmentForm] = useState({
+    label: "",
+    rules: '{"minScore":10}',
+  });
 
   const loadContacts = useCallback(async (search: string) => {
     const response = await fetch(
@@ -124,10 +174,14 @@ export default function CrmAdminPage() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const [pipelineResponse, reviewResponse] = await Promise.all([
-        fetch("/api/v1/crm/pipeline", { credentials: "same-origin" }),
-        fetch("/api/v1/crm/reviews?status=open", { credentials: "same-origin" }),
-      ]);
+      const [pipelineResponse, reviewResponse, rulesResponse, segmentsResponse] = await Promise.all(
+        [
+          fetch("/api/v1/crm/pipeline", { credentials: "same-origin" }),
+          fetch("/api/v1/crm/reviews?status=open", { credentials: "same-origin" }),
+          fetch("/api/v1/crm/score-rules", { credentials: "same-origin" }),
+          fetch("/api/v1/crm/segments", { credentials: "same-origin" }),
+        ],
+      );
       if (!pipelineResponse.ok) {
         setError(await errorMessage(pipelineResponse, "Pipeline could not be loaded."));
         return;
@@ -137,6 +191,16 @@ export default function CrmAdminPage() {
       if (reviewResponse.ok) {
         const reviewData = (await reviewResponse.json()) as { reviews: Review[] };
         setReviews(reviewData.reviews);
+      }
+      if (rulesResponse.ok) {
+        const rulesData = (await rulesResponse.json()) as { rules: ScoreRule[] };
+        setScoreRules(rulesData.rules);
+      }
+      if (segmentsResponse.ok) {
+        const segmentsData = (await segmentsResponse.json()) as {
+          segments: SegmentSummary[];
+        };
+        setSegments(segmentsData.segments);
       }
     } catch {
       setError("CRM overview could not be loaded. Check the connection and reload.");
@@ -394,6 +458,283 @@ export default function CrmAdminPage() {
     }
   }
 
+  async function createStage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const position =
+        stageForm.position.trim().length > 0 ? Number(stageForm.position) : undefined;
+      const response = await fetch("/api/v1/crm/stages", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          pipeline: stageForm.pipeline.trim() || "default",
+          label: stageForm.label.trim(),
+          ...(position !== undefined ? { position } : {}),
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Stage could not be created."));
+        return;
+      }
+      const data = (await response.json()) as { stage: Stage };
+      setMessage(`Stage ${data.stage.label} created at position ${data.stage.position}.`);
+      setStageForm({ pipeline: stageForm.pipeline || "default", label: "", position: "" });
+      await loadOverview();
+    } catch {
+      setError("Stage could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateStage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || stageEdit.id.trim().length === 0) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const position =
+        stageEdit.position.trim().length > 0 ? Number(stageEdit.position) : undefined;
+      const response = await fetch(`/api/v1/crm/stages/${encodeURIComponent(stageEdit.id)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          ...(stageEdit.label.trim().length > 0 ? { label: stageEdit.label.trim() } : {}),
+          ...(position !== undefined ? { position } : {}),
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Stage could not be updated."));
+        return;
+      }
+      setMessage("Stage updated; leads keep their stage ID and see the new label/position.");
+      setStageEdit({ id: "", label: "", position: "" });
+      await loadOverview();
+    } catch {
+      setError("Stage could not be updated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteStage(stageId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/crm/stages/${encodeURIComponent(stageId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Stage could not be deleted."));
+        return;
+      }
+      setMessage("Empty stage deleted.");
+      await loadOverview();
+    } catch {
+      setError("Stage could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitLeadAction(path: "stage" | "assign") {
+    if (busy || leadAction.leadId.trim().length === 0) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/crm/leads/${encodeURIComponent(leadAction.leadId.trim())}/${path}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(
+            path === "stage"
+              ? { stageId: leadAction.stageId.trim() }
+              : {
+                  assignedUserId:
+                    leadAction.assignedUserId.trim().length > 0
+                      ? leadAction.assignedUserId.trim()
+                      : null,
+                },
+          ),
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Lead could not be updated."));
+        return;
+      }
+      setMessage(
+        path === "stage"
+          ? "Lead moved to the selected stage."
+          : "Lead reassigned; the previous restricted assignee no longer sees this contact or lead.",
+      );
+      await loadOverview();
+      await loadContacts(query);
+    } catch {
+      setError("Lead could not be updated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createScoreRule(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/crm/score-rules", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          label: ruleForm.label.trim(),
+          metric: ruleForm.metric,
+          comparator: ruleForm.comparator,
+          value: ruleForm.value.trim(),
+          points: Number(ruleForm.points),
+          enabled: ruleForm.enabled,
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Scoring rule could not be created."));
+        return;
+      }
+      const data = (await response.json()) as {
+        rule: ScoreRule;
+        rescoredLeadCount: number;
+      };
+      setMessage(
+        `Scoring rule ${data.rule.label} saved; ${data.rescoredLeadCount} lead(s) rescored.`,
+      );
+      setRuleForm({ ...ruleForm, label: "" });
+      await loadOverview();
+    } catch {
+      setError("Scoring rule could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteScoreRule(ruleId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/crm/score-rules/${encodeURIComponent(ruleId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Scoring rule could not be deleted."));
+        return;
+      }
+      const data = (await response.json()) as { rescoredLeadCount: number };
+      setMessage(`Scoring rule deleted; ${data.rescoredLeadCount} lead(s) rescored.`);
+      await loadOverview();
+    } catch {
+      setError("Scoring rule could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createSegment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      let rules: unknown;
+      try {
+        rules = JSON.parse(segmentForm.rules);
+      } catch {
+        setError("Segment rules must be valid JSON.");
+        return;
+      }
+      const response = await fetch("/api/v1/crm/segments", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ label: segmentForm.label.trim(), rules }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Segment could not be created."));
+        return;
+      }
+      setMessage("Dynamic segment created; members are evaluated when viewed.");
+      setSegmentForm({ label: "", rules: '{"minScore":10}' });
+      await loadOverview();
+    } catch {
+      setError("Segment could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function viewSegmentMembers(segmentId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/crm/segments/${encodeURIComponent(segmentId)}/members`,
+        {
+          credentials: "same-origin",
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Segment members could not be loaded."));
+        return;
+      }
+      setSegmentMembers((await response.json()) as SegmentMembers);
+    } catch {
+      setError("Segment members could not be loaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteSegment(segmentId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/crm/segments/${encodeURIComponent(segmentId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Segment could not be deleted."));
+        return;
+      }
+      setMessage("Segment deleted.");
+      setSegmentMembers((current) => (current?.segment.id === segmentId ? null : current));
+      await loadOverview();
+    } catch {
+      setError("Segment could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -600,12 +941,259 @@ export default function CrmAdminPage() {
             <ul>
               {stage.leads.map((lead) => (
                 <li key={lead.id}>
-                  {lead.contactId} · {lead.source} · score {lead.score}
+                  Lead {lead.id} · contact {lead.contactId} · {lead.source} · score {lead.score} ·
+                  assigned {lead.assignedUserId ?? "unassigned"}
                 </li>
               ))}
             </ul>
           </div>
         ))}
+      </section>
+
+      <section aria-labelledby="crm-config-heading">
+        <h2 id="crm-config-heading">Stages, scoring, assignment, segments and private notes</h2>
+        <h3>Configurable stages</h3>
+        <ul>
+          {pipeline.map((item) => (
+            <li key={item.stage.id}>
+              {item.stage.pipeline} / {item.stage.label} (position {item.stage.position}, rev{" "}
+              {item.stage.position}) · stage {item.stage.id}{" "}
+              <button
+                type="button"
+                disabled={busy || item.leads.length > 0}
+                onClick={() => void deleteStage(item.stage.id)}
+              >
+                Delete empty stage
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={createStage}>
+          <label>
+            Pipeline
+            <input
+              value={stageForm.pipeline}
+              onChange={(event) => setStageForm({ ...stageForm, pipeline: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            New stage label
+            <input
+              value={stageForm.label}
+              onChange={(event) => setStageForm({ ...stageForm, label: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Position (optional)
+            <input
+              value={stageForm.position}
+              onChange={(event) => setStageForm({ ...stageForm, position: event.target.value })}
+            />
+          </label>{" "}
+          <button type="submit" disabled={busy || stageForm.label.trim().length === 0}>
+            Create stage
+          </button>
+        </form>
+        <form onSubmit={updateStage}>
+          <label>
+            Stage ID to edit
+            <input
+              value={stageEdit.id}
+              onChange={(event) => setStageEdit({ ...stageEdit, id: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            New label
+            <input
+              value={stageEdit.label}
+              onChange={(event) => setStageEdit({ ...stageEdit, label: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            New position
+            <input
+              value={stageEdit.position}
+              onChange={(event) => setStageEdit({ ...stageEdit, position: event.target.value })}
+            />
+          </label>{" "}
+          <button type="submit" disabled={busy || stageEdit.id.trim().length === 0}>
+            Update stage
+          </button>
+        </form>
+        <h3>Lead stage and staff assignment</h3>
+        <p>
+          Assigning a lead also sets its contact owner. Restricted staff at the{" "}
+          <code>assigned</code> scope lose access immediately after reassignment.
+        </p>
+        <label>
+          Lead ID
+          <input
+            value={leadAction.leadId}
+            onChange={(event) => setLeadAction({ ...leadAction, leadId: event.target.value })}
+          />
+        </label>{" "}
+        <label>
+          Stage ID
+          <input
+            value={leadAction.stageId}
+            onChange={(event) => setLeadAction({ ...leadAction, stageId: event.target.value })}
+          />
+        </label>{" "}
+        <button
+          type="button"
+          disabled={
+            busy || leadAction.leadId.trim().length === 0 || leadAction.stageId.trim().length === 0
+          }
+          onClick={() => void submitLeadAction("stage")}
+        >
+          Move lead stage
+        </button>{" "}
+        <label>
+          Assigned user ID (blank to unassign)
+          <input
+            value={leadAction.assignedUserId}
+            onChange={(event) =>
+              setLeadAction({ ...leadAction, assignedUserId: event.target.value })
+            }
+          />
+        </label>{" "}
+        <button
+          type="button"
+          disabled={busy || leadAction.leadId.trim().length === 0}
+          onClick={() => void submitLeadAction("assign")}
+        >
+          Assign lead
+        </button>
+        <h3>Lead scoring rules</h3>
+        <ul>
+          {scoreRules.map((rule) => (
+            <li key={rule.id}>
+              <strong>{rule.label}</strong> · {rule.metric} {rule.comparator} {rule.value} · +
+              {rule.points} points · {rule.enabled ? "enabled" : "disabled"} · rev {rule.revision}{" "}
+              <button type="button" disabled={busy} onClick={() => void deleteScoreRule(rule.id)}>
+                Delete rule
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={createScoreRule}>
+          <label>
+            Rule label
+            <input
+              value={ruleForm.label}
+              onChange={(event) => setRuleForm({ ...ruleForm, label: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Metric
+            <select
+              value={ruleForm.metric}
+              onChange={(event) => setRuleForm({ ...ruleForm, metric: event.target.value })}
+            >
+              <option value="activity_count">activity_count</option>
+              <option value="channel_count">channel_count</option>
+              <option value="source">source</option>
+              <option value="activity_kind">activity_kind</option>
+            </select>
+          </label>{" "}
+          <label>
+            Comparator
+            <select
+              value={ruleForm.comparator}
+              onChange={(event) => setRuleForm({ ...ruleForm, comparator: event.target.value })}
+            >
+              <option value="gte">gte</option>
+              <option value="eq">eq</option>
+              <option value="contains">contains</option>
+            </select>
+          </label>{" "}
+          <label>
+            Value
+            <input
+              value={ruleForm.value}
+              onChange={(event) => setRuleForm({ ...ruleForm, value: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Points
+            <input
+              value={ruleForm.points}
+              onChange={(event) => setRuleForm({ ...ruleForm, points: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            <input
+              type="checkbox"
+              checked={ruleForm.enabled}
+              onChange={(event) => setRuleForm({ ...ruleForm, enabled: event.target.checked })}
+            />
+            Enabled
+          </label>{" "}
+          <button type="submit" disabled={busy || ruleForm.label.trim().length === 0}>
+            Create scoring rule
+          </button>
+        </form>
+        <h3>Dynamic segments</h3>
+        <ul>
+          {segments.map((item) => (
+            <li key={item.segment.id}>
+              <strong>{item.segment.label}</strong> · {item.memberCount} member(s) · rules{" "}
+              <code>{JSON.stringify(item.segment.rules)}</code> · rev {item.segment.revision}{" "}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void viewSegmentMembers(item.segment.id)}
+              >
+                View members
+              </button>{" "}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void deleteSegment(item.segment.id)}
+              >
+                Delete segment
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={createSegment}>
+          <label>
+            Segment label
+            <input
+              value={segmentForm.label}
+              onChange={(event) => setSegmentForm({ ...segmentForm, label: event.target.value })}
+            />
+          </label>{" "}
+          <label>
+            Rules JSON
+            <textarea
+              value={segmentForm.rules}
+              onChange={(event) => setSegmentForm({ ...segmentForm, rules: event.target.value })}
+              rows={3}
+            />
+          </label>{" "}
+          <button type="submit" disabled={busy || segmentForm.label.trim().length === 0}>
+            Create dynamic segment
+          </button>
+        </form>
+        {segmentMembers ? (
+          <div>
+            <h4>
+              Members of {segmentMembers.segment.label} ({segmentMembers.count})
+            </h4>
+            <ul>
+              {segmentMembers.members.map((item) => (
+                <li key={item.contact.id}>
+                  {item.contact.display} ({item.contact.state}) · {item.contact.id}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p>
+          Private notes are visible only to their author; team notes remain visible to staff with
+          access to the contact. Restricted staff only see contacts and leads assigned to them.
+        </p>
       </section>
 
       <section aria-labelledby="reviews-heading">

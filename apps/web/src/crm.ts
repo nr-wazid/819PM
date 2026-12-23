@@ -2,10 +2,20 @@ import {
   type CrmChannelInput,
   type CrmChannelKind,
   type CrmIntakeRequest,
+  type CrmSegmentRules,
   PRIVACY_CHANNEL_DEFAULTS,
 } from "@sbp/contracts";
 import { normalizeCrmChannelValue } from "@sbp/core";
-import type { CrmContactRecord, CrmLeadRecord, UnitOfWorkContext } from "@sbp/database";
+import type {
+  CrmActivityRecord,
+  CrmChannelRecord,
+  CrmContactRecord,
+  CrmLeadRecord,
+  CrmScoreRuleRecord,
+  CrmStageRecord,
+  UnitOfWorkContext,
+} from "@sbp/database";
+import { evaluatePolicy, evaluateResourceAccess, type PolicySnapshot } from "@sbp/permissions";
 
 export interface NormalizedCrmChannel {
   readonly kind: CrmChannelKind;
@@ -827,4 +837,194 @@ export async function reverseCrmMerge(
       notes: restoredNotes,
     },
   };
+}
+
+export interface CrmAccess {
+  readonly full: boolean;
+  readonly hasAny: boolean;
+  canAccessContact(contact: CrmContactRecord): boolean;
+  canAccessLead(lead: CrmLeadRecord, contact?: CrmContactRecord | null): boolean;
+}
+
+export function resolveCrmAccess(snapshot: PolicySnapshot, userId: string): CrmAccess {
+  const full = evaluatePolicy(snapshot, {
+    userId,
+    ability: "crm.manage",
+    scopeKey: "installation",
+  }).allowed;
+  const grants = snapshot.grants.filter((grant) => grant.userId === userId);
+  const hasAny =
+    full ||
+    grants.some((grant) =>
+      snapshot.rules.some((rule) => rule.roleId === grant.roleId && rule.ability === "crm.manage"),
+    );
+  const canResource = (ownerUserId: string | null, assignedUserId: string | null): boolean => {
+    if (full) return true;
+    return evaluateResourceAccess(snapshot, {
+      userId,
+      ability: "crm.manage",
+      resource: {
+        resourceType: "crm_contact",
+        resourceId: "crm",
+        businessKey: "",
+        ...(ownerUserId ? { ownerUserId } : {}),
+        ...(assignedUserId ? { assignedUserId } : {}),
+      },
+    }).allowed;
+  };
+  return {
+    full,
+    hasAny,
+    canAccessContact: (contact) => canResource(contact.ownerUserId, contact.ownerUserId),
+    canAccessLead: (lead, contact) =>
+      canResource(
+        contact?.ownerUserId ?? lead.assignedUserId,
+        lead.assignedUserId ?? contact?.ownerUserId ?? null,
+      ),
+  };
+}
+
+function compareNumber(actual: number, comparator: string, expected: number): boolean {
+  if (comparator === "gte") return actual >= expected;
+  if (comparator === "eq") return actual === expected;
+  return false;
+}
+
+function compareText(actual: string, comparator: string, expected: string): boolean {
+  const left = actual.toLowerCase();
+  const right = expected.toLowerCase();
+  if (comparator === "eq") return left === right;
+  if (comparator === "contains") return left.includes(right);
+  return false;
+}
+
+function scoreForLead(
+  lead: CrmLeadRecord,
+  activities: readonly CrmActivityRecord[],
+  channels: readonly CrmChannelRecord[],
+  rules: readonly CrmScoreRuleRecord[],
+): number {
+  let score = 0;
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    let matched = false;
+    if (rule.metric === "activity_count" || rule.metric === "channel_count") {
+      const expected = Number(rule.value);
+      if (!Number.isFinite(expected) || !Number.isInteger(expected) || expected < 0) continue;
+      const actual = rule.metric === "activity_count" ? activities.length : channels.length;
+      matched = compareNumber(actual, rule.comparator, expected);
+    } else if (rule.metric === "source") {
+      matched = compareText(lead.source, rule.comparator, rule.value);
+    } else if (rule.metric === "activity_kind") {
+      matched = activities.some((activity) =>
+        compareText(activity.kind, rule.comparator, rule.value),
+      );
+    }
+    if (matched) score += rule.points;
+  }
+  return score;
+}
+
+async function rescoreLead(
+  tx: UnitOfWorkContext,
+  lead: CrmLeadRecord,
+  rules: readonly CrmScoreRuleRecord[],
+  at: number,
+): Promise<void> {
+  const activities = await tx.crm.listActivitiesForContact(lead.contactId);
+  const channels = await tx.crm.listChannels(lead.contactId);
+  const score = scoreForLead(lead, activities, channels, rules);
+  if (score !== lead.score) {
+    await tx.crm.updateLead({ id: lead.id, score, at });
+  }
+}
+
+export async function recalculateLeadScoresForContact(
+  tx: UnitOfWorkContext,
+  contactId: string,
+  at: number,
+): Promise<number> {
+  const leads = await tx.crm.listLeadsForContact(contactId);
+  if (leads.length === 0) return 0;
+  const rules = await tx.crm.listScoreRules();
+  for (const lead of leads) await rescoreLead(tx, lead, rules, at);
+  return leads.length;
+}
+
+export async function recalculateAllLeadScores(tx: UnitOfWorkContext, at: number): Promise<number> {
+  const rules = await tx.crm.listScoreRules();
+  const leads = await tx.crm.listLeads();
+  for (const lead of leads) await rescoreLead(tx, lead, rules, at);
+  return leads.length;
+}
+
+export interface CrmSegmentMember {
+  readonly contact: CrmContactRecord;
+  readonly channels: readonly CrmChannelRecord[];
+  readonly leads: readonly CrmLeadRecord[];
+}
+
+export async function evaluateCrmSegment(
+  tx: UnitOfWorkContext,
+  rules: CrmSegmentRules,
+  access: CrmAccess,
+): Promise<CrmSegmentMember[]> {
+  const stages = await tx.crm.listStages();
+  const stageById = new Map<string, CrmStageRecord>(stages.map((stage) => [stage.id, stage]));
+  const leadConditionPresent =
+    rules.stageId !== undefined ||
+    rules.pipeline !== undefined ||
+    rules.minScore !== undefined ||
+    rules.maxScore !== undefined ||
+    rules.source !== undefined ||
+    rules.assignedUserId !== undefined;
+  const contacts = (await tx.crm.listContacts()).filter(
+    (contact) => contact.state !== "merged" && access.canAccessContact(contact),
+  );
+  const members: CrmSegmentMember[] = [];
+  for (const contact of contacts) {
+    const channels = await tx.crm.listChannels(contact.id);
+    if (
+      rules.channelKind !== undefined &&
+      !channels.some((channel) => channel.kind === rules.channelKind)
+    ) {
+      continue;
+    }
+    const activities = await tx.crm.listActivitiesForContact(contact.id);
+    if (
+      rules.activityKind !== undefined &&
+      !activities.some(
+        (activity) => activity.kind.toLowerCase() === rules.activityKind?.toLowerCase(),
+      )
+    ) {
+      continue;
+    }
+    const leads = await tx.crm.listLeadsForContact(contact.id);
+    const matchedLeads = leadConditionPresent
+      ? leads.filter((lead) => {
+          if (rules.stageId !== undefined && lead.stageId !== rules.stageId) return false;
+          if (rules.pipeline !== undefined) {
+            const stage = stageById.get(lead.stageId);
+            if (!stage || stage.pipeline !== rules.pipeline) return false;
+          }
+          if (rules.minScore !== undefined && lead.score < rules.minScore) return false;
+          if (rules.maxScore !== undefined && lead.score > rules.maxScore) return false;
+          if (
+            rules.source !== undefined &&
+            lead.source.toLowerCase() !== rules.source.toLowerCase()
+          ) {
+            return false;
+          }
+          if (rules.assignedUserId !== undefined && lead.assignedUserId !== rules.assignedUserId) {
+            return false;
+          }
+          return true;
+        })
+      : leads;
+    if (leadConditionPresent && matchedLeads.length === 0) continue;
+    const visibleLeads = matchedLeads.filter((lead) => access.canAccessLead(lead, contact));
+    if (leadConditionPresent && visibleLeads.length === 0) continue;
+    members.push({ contact, channels, leads: visibleLeads });
+  }
+  return members;
 }

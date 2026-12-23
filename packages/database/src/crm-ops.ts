@@ -9,6 +9,10 @@ import type {
   CrmMergeRecord,
   CrmNoteRecord,
   CrmReviewRecord,
+  CrmScoreComparator,
+  CrmScoreMetric,
+  CrmScoreRuleRecord,
+  CrmSegmentRecord,
   CrmStageRecord,
   DatabaseDialect,
 } from "./types";
@@ -34,6 +38,9 @@ function nullableString(value: unknown): string | null {
 }
 function toJson<T>(value: unknown): T {
   return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+}
+function boolValue(dialect: DatabaseDialect, value: boolean): SQL {
+  return dialect === "postgres" ? sql`${value}` : sql`${value ? 1 : 0}`;
 }
 function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
   const serialized = JSON.stringify(value);
@@ -68,6 +75,30 @@ function mapStage(row: Record<string, unknown>): CrmStageRecord {
     pipeline: String(row.pipeline),
     label: String(row.label),
     position: toNumber(row.position, "position"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapScoreRule(row: Record<string, unknown>): CrmScoreRuleRecord {
+  return {
+    id: String(row.id),
+    label: String(row.label),
+    metric: String(row.metric) as CrmScoreMetric,
+    comparator: String(row.comparator) as CrmScoreComparator,
+    value: String(row.value),
+    points: toNumber(row.points, "points"),
+    enabled: Boolean(row.enabled),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapSegment(row: Record<string, unknown>): CrmSegmentRecord {
+  return {
+    id: String(row.id),
+    label: String(row.label),
+    rules: toJson<Record<string, unknown>>(row.rules),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
@@ -148,6 +179,8 @@ const ACTIVITY_COLUMNS = sql`id, contact_id, source_key, kind, at, summary, crea
 const NOTE_COLUMNS = sql`id, contact_id, author_user_id, visibility, body, created_at, updated_at, revision`;
 const REVIEW_COLUMNS = sql`id, kind, status, candidate_contact_ids, new_contact_id, source_key, detail, created_at, updated_at, resolved_at, revision`;
 const MERGE_COLUMNS = sql`id, canonical_contact_id, source_contact_id, choices, mapping, created_at, reversed_at, revision`;
+const SCORE_RULE_COLUMNS = sql`id, label, metric, comparator, value, points, enabled, created_at, updated_at, revision`;
+const SEGMENT_COLUMNS = sql`id, label, rules, created_at, updated_at, revision`;
 
 export function createCrmOperations(dialect: DatabaseDialect, session: CrmSession) {
   const getContact = async (id: string): Promise<CrmContactRecord | null> => {
@@ -167,6 +200,24 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
       SELECT ${MERGE_COLUMNS} FROM crm_merge WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapMerge(rows[0]) : null;
+  };
+  const getLeadRow = async (id: string): Promise<CrmLeadRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${LEAD_COLUMNS} FROM crm_lead WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapLead(rows[0]) : null;
+  };
+  const getScoreRule = async (id: string): Promise<CrmScoreRuleRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${SCORE_RULE_COLUMNS} FROM crm_score_rule WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapScoreRule(rows[0]) : null;
+  };
+  const getSegment = async (id: string): Promise<CrmSegmentRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${SEGMENT_COLUMNS} FROM crm_segment WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapSegment(rows[0]) : null;
   };
   const getActivityBySourceKey = async (sourceKey: string): Promise<CrmActivityRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -374,6 +425,61 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
       `);
       return rows[0] ? mapStage(rows[0]) : null;
     },
+    async createStage(input: {
+      pipeline: string;
+      label: string;
+      position: number;
+      at: number;
+    }): Promise<CrmStageRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_stage (id, pipeline, label, position, created_at, updated_at, revision)
+        VALUES (${id}, ${input.pipeline}, ${input.label}, ${input.position}, ${input.at}, ${input.at}, 1)
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${STAGE_COLUMNS} FROM crm_stage WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("CRM stage create failed");
+      return mapStage(rows[0]);
+    },
+    async updateStage(input: {
+      id: string;
+      label?: string;
+      position?: number;
+      at: number;
+    }): Promise<CrmStageRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${STAGE_COLUMNS} FROM crm_stage WHERE id = ${input.id} LIMIT 1
+      `);
+      const existing = rows[0];
+      if (!existing) return null;
+      const label = input.label ?? String(existing.label);
+      const position = input.position ?? toNumber(existing.position, "position");
+      await session.run(sql`
+        UPDATE crm_stage
+        SET label = ${label}, position = ${position}, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      const updated = await session.all<Record<string, unknown>>(sql`
+        SELECT ${STAGE_COLUMNS} FROM crm_stage WHERE id = ${input.id} LIMIT 1
+      `);
+      return updated[0] ? mapStage(updated[0]) : null;
+    },
+    async deleteStage(id: string): Promise<boolean> {
+      const existing = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM crm_stage WHERE id = ${id} LIMIT 1
+      `);
+      if (!existing[0]) return false;
+      await session.run(sql`DELETE FROM crm_stage WHERE id = ${id}`);
+      return true;
+    },
+    async countLeadsForStage(stageId: string): Promise<number> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM crm_lead WHERE stage_id = ${stageId}
+      `);
+      return toNumber(rows[0]?.count ?? 0, "count");
+    },
     async createLead(input: {
       contactId: string;
       stageId: string;
@@ -411,6 +517,28 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
         ORDER BY created_at ASC, id ASC
       `);
       return rows.map(mapLead);
+    },
+    getLead: getLeadRow,
+    async updateLead(input: {
+      id: string;
+      stageId?: string;
+      assignedUserId?: string | null;
+      score?: number;
+      at: number;
+    }): Promise<CrmLeadRecord | null> {
+      const existing = await getLeadRow(input.id);
+      if (!existing) return null;
+      const stageId = input.stageId ?? existing.stageId;
+      const assignedUserId =
+        input.assignedUserId !== undefined ? input.assignedUserId : existing.assignedUserId;
+      const score = input.score ?? existing.score;
+      await session.run(sql`
+        UPDATE crm_lead
+        SET stage_id = ${stageId}, assigned_user_id = ${assignedUserId}, score = ${score},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getLeadRow(input.id);
     },
     async createActivityIfAbsent(input: {
       contactId: string;
@@ -594,6 +722,114 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
     },
     async moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number> {
       return moveByIds("crm_note", ids, toContactId);
+    },
+    async listScoreRules(): Promise<readonly CrmScoreRuleRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SCORE_RULE_COLUMNS} FROM crm_score_rule ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapScoreRule);
+    },
+    getScoreRule,
+    async createScoreRule(input: {
+      label: string;
+      metric: CrmScoreMetric;
+      comparator: CrmScoreComparator;
+      value: string;
+      points: number;
+      enabled: boolean;
+      at: number;
+    }): Promise<CrmScoreRuleRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_score_rule (
+          id, label, metric, comparator, value, points, enabled,
+          created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.label}, ${input.metric}, ${input.comparator}, ${input.value},
+          ${input.points}, ${boolValue(dialect, input.enabled)}, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const created = await getScoreRule(id);
+      if (!created) throw new Error("CRM score rule create failed");
+      return created;
+    },
+    async updateScoreRule(input: {
+      id: string;
+      label?: string;
+      metric?: CrmScoreMetric;
+      comparator?: CrmScoreComparator;
+      value?: string;
+      points?: number;
+      enabled?: boolean;
+      at: number;
+    }): Promise<CrmScoreRuleRecord | null> {
+      const existing = await getScoreRule(input.id);
+      if (!existing) return null;
+      const label = input.label ?? existing.label;
+      const metric = input.metric ?? existing.metric;
+      const comparator = input.comparator ?? existing.comparator;
+      const value = input.value ?? existing.value;
+      const points = input.points ?? existing.points;
+      const enabled = input.enabled ?? existing.enabled;
+      await session.run(sql`
+        UPDATE crm_score_rule
+        SET label = ${label}, metric = ${metric}, comparator = ${comparator}, value = ${value},
+            points = ${points}, enabled = ${boolValue(dialect, enabled)},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getScoreRule(input.id);
+    },
+    async deleteScoreRule(id: string): Promise<boolean> {
+      const existing = await getScoreRule(id);
+      if (!existing) return false;
+      await session.run(sql`DELETE FROM crm_score_rule WHERE id = ${id}`);
+      return true;
+    },
+    async listSegments(): Promise<readonly CrmSegmentRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SEGMENT_COLUMNS} FROM crm_segment ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapSegment);
+    },
+    getSegment,
+    async createSegment(input: {
+      label: string;
+      rules: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmSegmentRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_segment (id, label, rules, created_at, updated_at, revision)
+        VALUES (${id}, ${input.label}, ${jsonValue(dialect, input.rules)}, ${input.at}, ${input.at}, 1)
+      `);
+      const created = await getSegment(id);
+      if (!created) throw new Error("CRM segment create failed");
+      return created;
+    },
+    async updateSegment(input: {
+      id: string;
+      label?: string;
+      rules?: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmSegmentRecord | null> {
+      const existing = await getSegment(input.id);
+      if (!existing) return null;
+      const label = input.label ?? existing.label;
+      const rules = input.rules ?? existing.rules;
+      await session.run(sql`
+        UPDATE crm_segment
+        SET label = ${label}, rules = ${jsonValue(dialect, rules)},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getSegment(input.id);
+    },
+    async deleteSegment(id: string): Promise<boolean> {
+      const existing = await getSegment(id);
+      if (!existing) return false;
+      await session.run(sql`DELETE FROM crm_segment WHERE id = ${id}`);
+      return true;
     },
   };
 }

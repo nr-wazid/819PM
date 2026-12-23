@@ -99,6 +99,14 @@ export const apiErrorCodeSchema = z.enum([
   "CRM_REVIEW_NOT_FOUND",
   "CRM_MERGE_NOT_FOUND",
   "CRM_REVIEW_CONFLICT",
+  "CRM_STAGE_NOT_FOUND",
+  "CRM_STAGE_CONFLICT",
+  "CRM_STAGE_IN_USE",
+  "CRM_LEAD_NOT_FOUND",
+  "CRM_SCORE_RULE_NOT_FOUND",
+  "CRM_SCORE_RULE_CONFLICT",
+  "CRM_SEGMENT_NOT_FOUND",
+  "CRM_SEGMENT_CONFLICT",
   "LINK_NOT_FOUND",
   "LINK_SLUG_CONFLICT",
   "LINK_RESERVED_PATH",
@@ -5150,3 +5158,181 @@ export const restoreCutoverRequestSchema = z
   })
   .strict();
 export type RestoreCutoverRequest = z.infer<typeof restoreCutoverRequestSchema>;
+
+export const crmStageCreateRequestSchema = z
+  .object({
+    pipeline: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z][a-z0-9_-]*$/)
+      .optional(),
+    label: z.string().trim().min(1).max(80),
+    position: z.number().int().positive().optional(),
+  })
+  .strict();
+export type CrmStageCreateRequest = z.infer<typeof crmStageCreateRequestSchema>;
+
+export const crmStageUpdateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    position: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide label or position to update the stage.",
+  });
+export const crmStageResponseSchema = z.object({ stage: crmStageSchema }).strict();
+export const crmStageListResponseSchema = z.object({ stages: z.array(crmStageSchema) }).strict();
+export const crmStageDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();
+
+export const crmLeadStageRequestSchema = z.object({ stageId: z.string().min(1) }).strict();
+export const crmLeadAssignRequestSchema = z
+  .object({ assignedUserId: z.string().min(1).nullable() })
+  .strict();
+export const crmLeadResponseSchema = z.object({ lead: crmLeadSchema }).strict();
+
+export const crmScoreRuleMetricSchema = z.enum([
+  "activity_count",
+  "channel_count",
+  "source",
+  "activity_kind",
+]);
+export const crmScoreRuleComparatorSchema = z.enum(["gte", "eq", "contains"]);
+
+export const crmScoreRuleSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    metric: crmScoreRuleMetricSchema,
+    comparator: crmScoreRuleComparatorSchema,
+    value: z.string().min(1),
+    points: z.number().int().nonnegative(),
+    enabled: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmScoreRule = z.infer<typeof crmScoreRuleSchema>;
+
+export const crmScoreRuleCreateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80),
+    metric: crmScoreRuleMetricSchema,
+    comparator: crmScoreRuleComparatorSchema,
+    value: z.string().trim().min(1).max(120),
+    points: z.number().int().min(0).max(1000),
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+export const crmScoreRuleUpdateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    metric: crmScoreRuleMetricSchema.optional(),
+    comparator: crmScoreRuleComparatorSchema.optional(),
+    value: z.string().trim().min(1).max(120).optional(),
+    points: z.number().int().min(0).max(1000).optional(),
+    enabled: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide at least one scoring rule field to update.",
+  });
+
+export const crmScoreRuleResponseSchema = z
+  .object({
+    rule: crmScoreRuleSchema,
+    rescoredLeadCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export const crmScoreRuleListResponseSchema = z
+  .object({ rules: z.array(crmScoreRuleSchema) })
+  .strict();
+export const crmScoreRuleDeleteResponseSchema = z
+  .object({
+    deleted: z.literal(true),
+    rescoredLeadCount: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const crmSegmentRulesSchema = z
+  .object({
+    stageId: z.string().min(1).optional(),
+    pipeline: z.string().trim().min(1).max(80).optional(),
+    minScore: z.number().int().nonnegative().optional(),
+    maxScore: z.number().int().nonnegative().optional(),
+    source: z.string().trim().min(1).max(120).optional(),
+    channelKind: crmChannelKindSchema.optional(),
+    activityKind: z.string().trim().min(1).max(80).optional(),
+    assignedUserId: z.string().min(1).max(120).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Segment rules need at least one condition.",
+  })
+  .refine(
+    (value) =>
+      value.minScore === undefined ||
+      value.maxScore === undefined ||
+      value.minScore <= value.maxScore,
+    { message: "minScore must be less than or equal to maxScore." },
+  );
+export type CrmSegmentRules = z.infer<typeof crmSegmentRulesSchema>;
+
+export const crmSegmentSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    rules: crmSegmentRulesSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CrmSegment = z.infer<typeof crmSegmentSchema>;
+
+export const crmSegmentCreateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80),
+    rules: crmSegmentRulesSchema,
+  })
+  .strict();
+export const crmSegmentUpdateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    rules: crmSegmentRulesSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide label or rules to update the segment.",
+  });
+export const crmSegmentResponseSchema = z.object({ segment: crmSegmentSchema }).strict();
+export const crmSegmentListResponseSchema = z
+  .object({
+    segments: z.array(
+      z
+        .object({
+          segment: crmSegmentSchema,
+          memberCount: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export const crmSegmentMemberSchema = z
+  .object({
+    contact: crmContactSchema,
+    channels: z.array(crmChannelSchema),
+    leads: z.array(crmLeadSchema),
+  })
+  .strict();
+export const crmSegmentMembersResponseSchema = z
+  .object({
+    segment: crmSegmentSchema,
+    members: z.array(crmSegmentMemberSchema),
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+export const crmSegmentDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();

@@ -353,6 +353,31 @@ export interface CrmStageRecord {
   readonly revision: number;
 }
 
+export type CrmScoreMetric = "activity_count" | "channel_count" | "source" | "activity_kind";
+export type CrmScoreComparator = "gte" | "eq" | "contains";
+
+export interface CrmScoreRuleRecord {
+  readonly id: string;
+  readonly label: string;
+  readonly metric: CrmScoreMetric;
+  readonly comparator: CrmScoreComparator;
+  readonly value: string;
+  readonly points: number;
+  readonly enabled: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CrmSegmentRecord {
+  readonly id: string;
+  readonly label: string;
+  readonly rules: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export interface CrmLeadRecord {
   readonly id: string;
   readonly contactId: string;
@@ -2718,6 +2743,20 @@ export interface UnitOfWorkContext {
     listStages(): Promise<readonly CrmStageRecord[]>;
     getStage(id: string): Promise<CrmStageRecord | null>;
     getDefaultStage(): Promise<CrmStageRecord | null>;
+    createStage(input: {
+      pipeline: string;
+      label: string;
+      position: number;
+      at: number;
+    }): Promise<CrmStageRecord>;
+    updateStage(input: {
+      id: string;
+      label?: string;
+      position?: number;
+      at: number;
+    }): Promise<CrmStageRecord | null>;
+    deleteStage(id: string): Promise<boolean>;
+    countLeadsForStage(stageId: string): Promise<number>;
     createLead(input: {
       contactId: string;
       stageId: string;
@@ -2728,6 +2767,14 @@ export interface UnitOfWorkContext {
     }): Promise<CrmLeadRecord>;
     listLeads(): Promise<readonly CrmLeadRecord[]>;
     listLeadsForContact(contactId: string): Promise<readonly CrmLeadRecord[]>;
+    getLead(id: string): Promise<CrmLeadRecord | null>;
+    updateLead(input: {
+      id: string;
+      stageId?: string;
+      assignedUserId?: string | null;
+      score?: number;
+      at: number;
+    }): Promise<CrmLeadRecord | null>;
     createActivityIfAbsent(input: {
       contactId: string;
       sourceKey: string;
@@ -2778,6 +2825,42 @@ export interface UnitOfWorkContext {
     moveActivitiesByIds(ids: readonly string[], toContactId: string): Promise<number>;
     moveLeadsByIds(ids: readonly string[], toContactId: string): Promise<number>;
     moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number>;
+    listScoreRules(): Promise<readonly CrmScoreRuleRecord[]>;
+    getScoreRule(id: string): Promise<CrmScoreRuleRecord | null>;
+    createScoreRule(input: {
+      label: string;
+      metric: CrmScoreMetric;
+      comparator: CrmScoreComparator;
+      value: string;
+      points: number;
+      enabled: boolean;
+      at: number;
+    }): Promise<CrmScoreRuleRecord>;
+    updateScoreRule(input: {
+      id: string;
+      label?: string;
+      metric?: CrmScoreMetric;
+      comparator?: CrmScoreComparator;
+      value?: string;
+      points?: number;
+      enabled?: boolean;
+      at: number;
+    }): Promise<CrmScoreRuleRecord | null>;
+    deleteScoreRule(id: string): Promise<boolean>;
+    listSegments(): Promise<readonly CrmSegmentRecord[]>;
+    getSegment(id: string): Promise<CrmSegmentRecord | null>;
+    createSegment(input: {
+      label: string;
+      rules: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmSegmentRecord>;
+    updateSegment(input: {
+      id: string;
+      label?: string;
+      rules?: Record<string, unknown>;
+      at: number;
+    }): Promise<CrmSegmentRecord | null>;
+    deleteSegment(id: string): Promise<boolean>;
   };
   readonly links: {
     createLink(input: {

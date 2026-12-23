@@ -1533,6 +1533,52 @@ export const crmMerge = sqliteTable(
   ],
 );
 
+export const crmScoreRule = sqliteTable(
+  "crm_score_rule",
+  {
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    metric: text("metric").notNull(),
+    comparator: text("comparator").notNull(),
+    value: text("value").notNull(),
+    points: integer("points").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("crm_score_rule_label_uq").on(table.label),
+    index("crm_score_rule_enabled_idx").on(table.enabled),
+    check(
+      "crm_score_rule_metric_check",
+      sql.raw("metric in ('activity_count', 'channel_count', 'source', 'activity_kind')"),
+    ),
+    check("crm_score_rule_comparator_check", sql.raw("comparator in ('gte', 'eq', 'contains')")),
+    check("crm_score_rule_points_check", sql.raw("points >= 0 and points <= 1000")),
+    check("crm_score_rule_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmSegment = sqliteTable(
+  "crm_segment",
+  {
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    rules: text("rules", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("crm_segment_label_uq").on(table.label),
+    check("crm_segment_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const shortLink = sqliteTable(
   "short_link",
   {
@@ -2658,6 +2704,8 @@ export const sqliteSchema = {
   crmNote,
   crmReview,
   crmMerge,
+  crmScoreRule,
+  crmSegment,
   shortLink,
   shortLinkQr,
   shortLinkTouch,

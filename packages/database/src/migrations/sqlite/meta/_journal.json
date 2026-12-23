@@ -288,6 +288,13 @@
       "when": 1798006566952,
       "tag": "0040_backup_restore",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798008931898,
+      "tag": "0041_crm_extensions",
+      "breakpoints": true
     }
   ]
 }

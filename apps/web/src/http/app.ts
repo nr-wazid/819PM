@@ -37,6 +37,7 @@ import {
   businessSchema,
   businessUpdateRequestSchema,
   type CrmIntakeRequest,
+  type CrmSegmentRules,
   catalogCategoryCreateRequestSchema,
   catalogCategoryListResponseSchema,
   catalogCategoryResponseSchema,
@@ -85,6 +86,9 @@ import {
   crmContactListResponseSchema,
   crmIntakeRequestSchema,
   crmIntakeResponseSchema,
+  crmLeadAssignRequestSchema,
+  crmLeadResponseSchema,
+  crmLeadStageRequestSchema,
   crmMergeRequestSchema,
   crmMergeResponseSchema,
   crmMergeReverseResponseSchema,
@@ -96,6 +100,23 @@ import {
   crmReviewListResponseSchema,
   crmReviewResolveRequestSchema,
   crmReviewResponseSchema,
+  crmScoreRuleCreateRequestSchema,
+  crmScoreRuleDeleteResponseSchema,
+  crmScoreRuleListResponseSchema,
+  crmScoreRuleResponseSchema,
+  crmScoreRuleUpdateRequestSchema,
+  crmSegmentCreateRequestSchema,
+  crmSegmentDeleteResponseSchema,
+  crmSegmentListResponseSchema,
+  crmSegmentMembersResponseSchema,
+  crmSegmentResponseSchema,
+  crmSegmentRulesSchema,
+  crmSegmentUpdateRequestSchema,
+  crmStageCreateRequestSchema,
+  crmStageDeleteResponseSchema,
+  crmStageListResponseSchema,
+  crmStageResponseSchema,
+  crmStageUpdateRequestSchema,
   departmentCreateRequestSchema,
   departmentResponseSchema,
   departmentSchema,
@@ -444,9 +465,13 @@ import {
   removeCmsPageFromManifest,
 } from "../cms-publication";
 import {
+  evaluateCrmSegment,
   mergeCrmContacts,
   processCrmIntake,
+  recalculateAllLeadScores,
+  recalculateLeadScoresForContact,
   resolveCanonicalContact,
+  resolveCrmAccess,
   reverseCrmMerge,
 } from "../crm";
 import {
@@ -1732,6 +1757,26 @@ async function readBackupManifest(path: string): Promise<BackupManifestState> {
   } catch {
     return { kind: "invalid" };
   }
+}
+
+function validateCrmScoreRuleConfig(
+  metric: string,
+  comparator: string,
+  value: string,
+): string | null {
+  if (metric === "activity_count" || metric === "channel_count") {
+    if (comparator === "contains") return "Count metrics support only gte or eq comparators.";
+    if (!/^\d{1,7}$/.test(value.trim())) {
+      return "Count metric values must be non-negative integers.";
+    }
+    return null;
+  }
+  if (metric === "source" || metric === "activity_kind") {
+    if (comparator === "gte") return "Text metrics support only eq or contains comparators.";
+    if (value.trim().length === 0) return "Text metric values must not be empty.";
+    return null;
+  }
+  return "Unknown scoring metric.";
 }
 
 export function createApiApp(deps?: Partial<ApiDependencies>) {
@@ -23222,7 +23267,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           actorKey: `user:${session.user.id}`,
         });
         if (!outcome.ok) return { kind: "invalid" as const, message: outcome.message };
-        return { kind: "ok" as const, outcome };
+        await recalculateLeadScoresForContact(tx, outcome.contact.id, at);
+        return {
+          kind: "ok" as const,
+          outcome: {
+            ...outcome,
+            leads: await tx.crm.listLeadsForContact(outcome.contact.id),
+          },
+        };
       });
       if (result.kind === "forbidden") {
         const { traceId: errorTrace, body } = errorBody(
@@ -23328,6 +23380,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           actorKey: "public:web",
         });
         if (!result.ok) return { kind: "invalid" as const };
+        await recalculateLeadScoresForContact(tx, result.contact.id, at);
         return { kind: "ok" as const, outcome: result };
       });
       if (outcome.kind === "invalid") {
@@ -23388,15 +23441,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "crm.manage",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return null;
-        const contacts = query
+        const access = resolveCrmAccess(snapshot, session.user.id);
+        if (!access.hasAny) return null;
+        const rawContacts = query
           ? await tx.crm.searchContacts(query)
           : (await tx.crm.listContacts()).filter((contact) => contact.state !== "merged");
+        const contacts = rawContacts.filter((contact) => access.canAccessContact(contact));
         const items = [];
         for (const contact of contacts) {
           items.push({ contact, channels: await tx.crm.listChannels(contact.id) });
@@ -23444,14 +23494,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "crm.manage",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
+        const access = resolveCrmAccess(snapshot, session.user.id);
+        if (!access.hasAny) return { kind: "forbidden" as const };
         const contact = await resolveCanonicalContact(tx, c.req.param("id"));
         if (!contact) return { kind: "missing" as const };
+        if (!access.canAccessContact(contact)) return { kind: "forbidden" as const };
         const channels = await tx.crm.listChannels(contact.id);
         const leads = await tx.crm.listLeadsForContact(contact.id);
         const activities = await tx.crm.listActivitiesForContact(contact.id);
@@ -23544,14 +23591,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const at = runtime.clock.nowMs();
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "crm.manage",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
+        const access = resolveCrmAccess(snapshot, session.user.id);
+        if (!access.hasAny) return { kind: "forbidden" as const };
         const contact = await resolveCanonicalContact(tx, c.req.param("id"));
         if (!contact) return { kind: "missing" as const };
+        if (!access.canAccessContact(contact)) return { kind: "forbidden" as const };
         const note = await tx.crm.createNote({
           contactId: contact.id,
           authorUserId: session.user.id,
@@ -24008,17 +24052,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "crm.manage",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return null;
+        const access = resolveCrmAccess(snapshot, session.user.id);
+        if (!access.hasAny) return null;
         const stages = await tx.crm.listStages();
         const leads = await tx.crm.listLeads();
+        const contacts = await tx.crm.listContacts();
+        const contactById = new Map(contacts.map((contact) => [contact.id, contact]));
         return stages.map((stage) => ({
           stage,
-          leads: leads.filter((lead) => lead.stageId === stage.id),
+          leads: leads.filter(
+            (lead) =>
+              lead.stageId === stage.id &&
+              access.canAccessLead(lead, contactById.get(lead.contactId) ?? null),
+          ),
         }));
       });
       if (!result) {
@@ -24031,6 +24077,1512 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(crmPipelineResponseSchema.parse({ stages: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/crm/stages", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const stages = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.crm.listStages();
+      });
+      if (!stages) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(crmStageListResponseSchema.parse({ stages }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/crm/stages", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmStageCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check pipeline, stage label and position.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const pipeline = parsed.data.pipeline ?? "default";
+        const stages = await tx.crm.listStages();
+        const pipelineStages = stages.filter((stage) => stage.pipeline === pipeline);
+        const position =
+          parsed.data.position ??
+          pipelineStages.reduce((max, stage) => Math.max(max, stage.position), 0) + 1;
+        const normalizedLabel = parsed.data.label.trim().toLowerCase();
+        if (
+          pipelineStages.some(
+            (stage) => stage.label.toLowerCase() === normalizedLabel || stage.position === position,
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const stage = await tx.crm.createStage({
+          pipeline,
+          label: parsed.data.label.trim(),
+          position,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.stage_created",
+          targetKey: `crm_stage:${stage.id}`,
+          outcome: "success",
+          change: {
+            stageId: stage.id,
+            pipeline: stage.pipeline,
+            position: stage.position,
+            revision: stage.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, stage };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_STAGE_CONFLICT",
+          "A stage already uses that pipeline label or position.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmStageResponseSchema.parse({ stage: result.stage }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/crm/stages/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmStageUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check stage label or position.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.crm.getStage(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const label = parsed.data.label?.trim() ?? existing.label;
+        const position = parsed.data.position ?? existing.position;
+        const changed: string[] = [];
+        if (label !== existing.label) changed.push("label");
+        if (position !== existing.position) changed.push("position");
+        if (changed.length === 0) return { kind: "ok" as const, stage: existing };
+        const stages = await tx.crm.listStages();
+        if (
+          stages.some(
+            (stage) =>
+              stage.id !== existing.id &&
+              stage.pipeline === existing.pipeline &&
+              (stage.label.toLowerCase() === label.toLowerCase() || stage.position === position),
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const updated = await tx.crm.updateStage({
+          id: existing.id,
+          ...(changed.includes("label") ? { label } : {}),
+          ...(changed.includes("position") ? { position } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.stage_updated",
+          targetKey: `crm_stage:${updated.id}`,
+          outcome: "success",
+          change: {
+            stageId: updated.id,
+            pipeline: updated.pipeline,
+            position: updated.position,
+            changedFields: changed,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, stage: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_STAGE_NOT_FOUND",
+          "That stage does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_STAGE_CONFLICT",
+          "A stage already uses that pipeline label or position.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmStageResponseSchema.parse({ stage: result.stage }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/crm/stages/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.crm.getStage(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const leadCount = await tx.crm.countLeadsForStage(existing.id);
+        if (leadCount > 0) return { kind: "in_use" as const };
+        await tx.crm.deleteStage(existing.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.stage_deleted",
+          targetKey: `crm_stage:${existing.id}`,
+          outcome: "success",
+          change: {
+            stageId: existing.id,
+            pipeline: existing.pipeline,
+            position: existing.position,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_STAGE_NOT_FOUND",
+          "That stage does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "in_use") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_STAGE_IN_USE",
+          "Move leads to another stage before deleting it.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmStageDeleteResponseSchema.parse({ deleted: true }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/crm/leads/:id/stage", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmLeadStageRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "stageId is required.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const lead = await tx.crm.getLead(c.req.param("id"));
+        if (!lead) return { kind: "lead_missing" as const };
+        const stage = await tx.crm.getStage(parsed.data.stageId);
+        if (!stage) return { kind: "stage_missing" as const };
+        const updated = await tx.crm.updateLead({ id: lead.id, stageId: stage.id, at });
+        if (!updated) return { kind: "lead_missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.lead_stage_changed",
+          targetKey: `crm_lead:${lead.id}`,
+          outcome: "success",
+          change: {
+            leadId: lead.id,
+            contactId: lead.contactId,
+            previousStageId: lead.stageId,
+            stageId: updated.stageId,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, lead: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "lead_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_LEAD_NOT_FOUND",
+          "That lead does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "stage_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_STAGE_NOT_FOUND",
+          "That stage does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmLeadResponseSchema.parse({ lead: result.lead }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/crm/leads/:id/assign", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmLeadAssignRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "assignedUserId must be a user id or null.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const lead = await tx.crm.getLead(c.req.param("id"));
+        if (!lead) return { kind: "lead_missing" as const };
+        if (
+          parsed.data.assignedUserId !== null &&
+          !(await tx.scopeRecords.userExists(parsed.data.assignedUserId))
+        ) {
+          return { kind: "invalid_user" as const };
+        }
+        const contact = await tx.crm.getContact(lead.contactId);
+        const updated = await tx.crm.updateLead({
+          id: lead.id,
+          assignedUserId: parsed.data.assignedUserId,
+          at,
+        });
+        if (!updated) return { kind: "lead_missing" as const };
+        const updatedContact =
+          contact && contact.ownerUserId !== parsed.data.assignedUserId
+            ? await tx.crm.updateContact({
+                id: contact.id,
+                ownerUserId: parsed.data.assignedUserId,
+                at,
+              })
+            : contact;
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.lead_assigned",
+          targetKey: `crm_lead:${lead.id}`,
+          outcome: "success",
+          change: {
+            leadId: lead.id,
+            contactId: contact?.id ?? lead.contactId,
+            previousAssignedUserId: lead.assignedUserId,
+            assignedUserId: updated.assignedUserId,
+            previousOwnerUserId: contact?.ownerUserId ?? null,
+            ownerUserId: updatedContact?.ownerUserId ?? null,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, lead: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "lead_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_LEAD_NOT_FOUND",
+          "That lead does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "invalid_user") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "assignedUserId must reference an existing user.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmLeadResponseSchema.parse({ lead: result.lead }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/crm/score-rules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const rules = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.crm.listScoreRules();
+      });
+      if (!rules) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(crmScoreRuleListResponseSchema.parse({ rules }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/crm/score-rules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmScoreRuleCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check scoring rule label, metric, comparator, value and points.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const configError = validateCrmScoreRuleConfig(
+      parsed.data.metric,
+      parsed.data.comparator,
+      parsed.data.value,
+    );
+    if (configError) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", configError, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const rules = await tx.crm.listScoreRules();
+        if (
+          rules.some((rule) => rule.label.toLowerCase() === parsed.data.label.trim().toLowerCase())
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const rule = await tx.crm.createScoreRule({
+          label: parsed.data.label.trim(),
+          metric: parsed.data.metric,
+          comparator: parsed.data.comparator,
+          value: parsed.data.value.trim(),
+          points: parsed.data.points,
+          enabled: parsed.data.enabled ?? true,
+          at,
+        });
+        const rescoredLeadCount = await recalculateAllLeadScores(tx, at);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.score_rule_created",
+          targetKey: `crm_score_rule:${rule.id}`,
+          outcome: "success",
+          change: {
+            ruleId: rule.id,
+            metric: rule.metric,
+            comparator: rule.comparator,
+            points: rule.points,
+            enabled: rule.enabled,
+            rescoredLeadCount,
+            revision: rule.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, rule, rescoredLeadCount };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SCORE_RULE_CONFLICT",
+          "A scoring rule already uses that label.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        crmScoreRuleResponseSchema.parse({
+          rule: result.rule,
+          rescoredLeadCount: result.rescoredLeadCount,
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/crm/score-rules/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmScoreRuleUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Check scoring rule fields.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.crm.getScoreRule(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const metric = parsed.data.metric ?? existing.metric;
+        const comparator = parsed.data.comparator ?? existing.comparator;
+        const value = parsed.data.value?.trim() ?? existing.value;
+        const configError = validateCrmScoreRuleConfig(metric, comparator, value);
+        if (configError) return { kind: "invalid" as const, message: configError };
+        const label = parsed.data.label?.trim() ?? existing.label;
+        const rules = await tx.crm.listScoreRules();
+        if (
+          rules.some(
+            (rule) => rule.id !== existing.id && rule.label.toLowerCase() === label.toLowerCase(),
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const updated = await tx.crm.updateScoreRule({
+          id: existing.id,
+          ...(parsed.data.label !== undefined ? { label } : {}),
+          ...(parsed.data.metric !== undefined ? { metric } : {}),
+          ...(parsed.data.comparator !== undefined ? { comparator } : {}),
+          ...(parsed.data.value !== undefined ? { value } : {}),
+          ...(parsed.data.points !== undefined ? { points: parsed.data.points } : {}),
+          ...(parsed.data.enabled !== undefined ? { enabled: parsed.data.enabled } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        const rescoredLeadCount = await recalculateAllLeadScores(tx, at);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.score_rule_updated",
+          targetKey: `crm_score_rule:${updated.id}`,
+          outcome: "success",
+          change: {
+            ruleId: updated.id,
+            metric: updated.metric,
+            comparator: updated.comparator,
+            points: updated.points,
+            enabled: updated.enabled,
+            rescoredLeadCount,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, rule: updated, rescoredLeadCount };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SCORE_RULE_NOT_FOUND",
+          "That scoring rule does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SCORE_RULE_CONFLICT",
+          "A scoring rule already uses that label.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        crmScoreRuleResponseSchema.parse({
+          rule: result.rule,
+          rescoredLeadCount: result.rescoredLeadCount,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/crm/score-rules/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.crm.getScoreRule(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        await tx.crm.deleteScoreRule(existing.id);
+        const rescoredLeadCount = await recalculateAllLeadScores(tx, at);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.score_rule_deleted",
+          targetKey: `crm_score_rule:${existing.id}`,
+          outcome: "success",
+          change: {
+            ruleId: existing.id,
+            rescoredLeadCount,
+            revision: existing.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, rescoredLeadCount };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SCORE_RULE_NOT_FOUND",
+          "That scoring rule does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        crmScoreRuleDeleteResponseSchema.parse({
+          deleted: true,
+          rescoredLeadCount: result.rescoredLeadCount,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/crm/segments", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const access = resolveCrmAccess(snapshot, session.user.id);
+        if (!access.hasAny) return null;
+        const segments = await tx.crm.listSegments();
+        const items = [];
+        for (const segment of segments) {
+          const rules = crmSegmentRulesSchema.parse(segment.rules);
+          const members = await evaluateCrmSegment(tx, rules, access);
+          items.push({ segment, memberCount: members.length });
+        }
+        return items;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(crmSegmentListResponseSchema.parse({ segments: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/crm/segments", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmSegmentCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check segment label and rules.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (
+          parsed.data.rules.stageId !== undefined &&
+          !(await tx.crm.getStage(parsed.data.rules.stageId))
+        ) {
+          return {
+            kind: "invalid" as const,
+            message: "stageId does not reference a configured stage.",
+          };
+        }
+        if (
+          parsed.data.rules.assignedUserId !== undefined &&
+          !(await tx.scopeRecords.userExists(parsed.data.rules.assignedUserId))
+        ) {
+          return {
+            kind: "invalid" as const,
+            message: "assignedUserId must reference an existing user.",
+          };
+        }
+        const segments = await tx.crm.listSegments();
+        if (
+          segments.some(
+            (segment) => segment.label.toLowerCase() === parsed.data.label.trim().toLowerCase(),
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const rules = parsed.data.rules as Record<string, unknown>;
+        const segment = await tx.crm.createSegment({
+          label: parsed.data.label.trim(),
+          rules,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.segment_created",
+          targetKey: `crm_segment:${segment.id}`,
+          outcome: "success",
+          change: {
+            segmentId: segment.id,
+            ruleKeys: Object.keys(rules),
+            revision: segment.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, segment };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SEGMENT_CONFLICT",
+          "A segment already uses that label.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmSegmentResponseSchema.parse({ segment: result.segment }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/crm/segments/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = crmSegmentUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check segment label and rules.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.crm.getSegment(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const label = parsed.data.label?.trim() ?? existing.label;
+        const rulesInput = parsed.data.rules ?? crmSegmentRulesSchema.parse(existing.rules);
+        if (rulesInput.stageId !== undefined && !(await tx.crm.getStage(rulesInput.stageId))) {
+          return {
+            kind: "invalid" as const,
+            message: "stageId does not reference a configured stage.",
+          };
+        }
+        if (
+          rulesInput.assignedUserId !== undefined &&
+          !(await tx.scopeRecords.userExists(rulesInput.assignedUserId))
+        ) {
+          return {
+            kind: "invalid" as const,
+            message: "assignedUserId must reference an existing user.",
+          };
+        }
+        const segments = await tx.crm.listSegments();
+        if (
+          segments.some(
+            (segment) =>
+              segment.id !== existing.id && segment.label.toLowerCase() === label.toLowerCase(),
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const rules = rulesInput as Record<string, unknown>;
+        const updated = await tx.crm.updateSegment({
+          id: existing.id,
+          ...(parsed.data.label !== undefined ? { label } : {}),
+          ...(parsed.data.rules !== undefined ? { rules } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.segment_updated",
+          targetKey: `crm_segment:${updated.id}`,
+          outcome: "success",
+          change: {
+            segmentId: updated.id,
+            ruleKeys: Object.keys(rules),
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, segment: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SEGMENT_NOT_FOUND",
+          "That segment does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SEGMENT_CONFLICT",
+          "A segment already uses that label.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmSegmentResponseSchema.parse({ segment: result.segment }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/crm/segments/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "crm.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.crm.getSegment(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        await tx.crm.deleteSegment(existing.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "crm.segment_deleted",
+          targetKey: `crm_segment:${existing.id}`,
+          outcome: "success",
+          change: { segmentId: existing.id, revision: existing.revision },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CRM_SEGMENT_NOT_FOUND",
+          "That segment does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(crmSegmentDeleteResponseSchema.parse({ deleted: true }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/crm/segments/:id/members", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const access = resolveCrmAccess(snapshot, session.user.id);
+        if (!access.hasAny) return { kind: "forbidden" as const };
+        const segment = await tx.crm.getSegment(c.req.param("id"));
+        if (!segment) return { kind: "missing" as const };
+        const rules = crmSegmentRulesSchema.parse(segment.rules);
+        const members = await evaluateCrmSegment(tx, rules, access);
+        return {
+          kind: "ok" as const,
+          response: crmSegmentMembersResponseSchema.parse({
+            segment,
+            members,
+            count: members.length,
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage contacts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "CRM_SEGMENT_NOT_FOUND",
+          "That segment does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(result.response, 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
