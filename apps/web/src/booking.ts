@@ -314,6 +314,66 @@ export type BookingHoldConfirmation =
   | { readonly kind: "expired" }
   | { readonly kind: "rejected"; readonly message: string };
 
+export function normalizeBookingOrigin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 300) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.username.length > 0 || url.password.length > 0) return null;
+    if (url.search.length > 0 || url.hash.length > 0) return null;
+    if (url.pathname !== "/" && url.pathname !== "") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export async function requireBookingEmbed(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly embedKey: string;
+    readonly origin: string | undefined;
+    readonly locationId: string;
+    readonly serviceId: string;
+    readonly lock?: boolean;
+  },
+): Promise<void> {
+  const tokenHash = sha256HexBytes(Buffer.from(input.embedKey, "utf8"));
+  const embed = input.lock
+    ? await tx.booking.getEmbedByTokenHashForUpdate(tokenHash)
+    : await tx.booking.getEmbedByTokenHash(tokenHash);
+  if (!embed) {
+    throw new BookingError("BOOKING_EMBED_INVALID", "That booking embed key is not valid.", 403);
+  }
+  if (embed.revokedAt !== null) {
+    throw new BookingError("BOOKING_EMBED_REVOKED", "That booking embed origin was revoked.", 403);
+  }
+  const origin = normalizeBookingOrigin(input.origin);
+  if (origin === null || origin !== embed.allowedOrigin) {
+    throw new BookingError(
+      "BOOKING_EMBED_ORIGIN_REJECTED",
+      "That origin is not allowed for this booking embed.",
+      403,
+    );
+  }
+  if (embed.locationId !== null && embed.locationId !== input.locationId) {
+    throw new BookingError(
+      "BOOKING_EMBED_SCOPE_VIOLATION",
+      "That booking embed is scoped to another location.",
+      403,
+    );
+  }
+  if (embed.serviceId !== null && embed.serviceId !== input.serviceId) {
+    throw new BookingError(
+      "BOOKING_EMBED_SCOPE_VIOLATION",
+      "That booking embed is scoped to another service.",
+      403,
+    );
+  }
+}
+
 export async function confirmBookingHold(
   tx: UnitOfWorkContext,
   input: {

@@ -442,6 +442,13 @@
       "when": 1798042201000,
       "tag": "0062_interactive_survey",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798044001000,
+      "tag": "0063_booking_embed",
+      "breakpoints": true
     }
   ]
 }

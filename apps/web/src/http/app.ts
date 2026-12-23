@@ -121,6 +121,10 @@ import {
   recurringBookingPreviewResponseSchema,
   recurringBookingCommitRequestSchema,
   recurringBookingCommitResponseSchema,
+  bookingEmbedCreateRequestSchema,
+  bookingEmbedCreateResponseSchema,
+  bookingEmbedListResponseSchema,
+  bookingEmbedRevokeResponseSchema,
   queueCallNextRequestSchema,
   queueCallNextResponseSchema,
   queueInvitationAcceptRequestSchema,
@@ -607,6 +611,7 @@ import {
   type AssetVersionRecord,
   type BrandIssueRecord,
   type BrandRevisionRecord,
+  type BookingEmbedRecord,
   type BusinessRecord,
   type CmsBindingRecord,
   type CmsCollectionRecord,
@@ -703,7 +708,9 @@ import {
   loadBookingView,
   loadHoldView,
   moveBooking,
+  normalizeBookingOrigin,
   planBookingResources,
+  requireBookingEmbed,
   slotToUtc,
 } from "../booking";
 import {
@@ -1014,6 +1021,20 @@ function backupFailureBody(error: BackupFailure): {
     status: 500,
     code: "BACKUP_FAILED",
     message: `The backup or restore could not be completed (${error.code}).`,
+  };
+}
+
+function bookingEmbedBody(embed: BookingEmbedRecord) {
+  return {
+    id: embed.id,
+    name: embed.name,
+    origin: embed.allowedOrigin,
+    locationId: embed.locationId,
+    serviceId: embed.serviceId,
+    createdAt: embed.createdAt,
+    updatedAt: embed.updatedAt,
+    revokedAt: embed.revokedAt,
+    revision: embed.revision,
   };
 }
 
@@ -35074,11 +35095,24 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     if (!parsed.success) {
       return sendError(c, 400, "INVALID_REQUEST", "Check locationId, serviceId, date and stepMin.");
     }
+    const embedKey = c.req.query("embedKey");
     try {
       const runtime = await deps.getRuntime();
       const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const availability = await buildCatalogAvailability(tx, parsed.data);
+      const traceId = requestTraceId(c);
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          if (embedKey !== undefined) {
+            await requireBookingEmbed(tx, {
+              embedKey,
+              origin: c.req.header("origin"),
+              locationId: parsed.data.locationId,
+              serviceId: parsed.data.serviceId,
+              lock: false,
+            });
+          }
+          const availability = await buildCatalogAvailability(tx, parsed.data);
         if (availability.status !== "ok") return { kind: "availability_error" as const, availability };
         const service = await tx.catalog.getService(parsed.data.serviceId);
         if (!service) return { kind: "service_missing" as const };
@@ -35115,7 +35149,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           kind: "ok" as const,
           response: { ...availability.availability, slots: availableSlots },
         };
-      });
+        });
+      } catch (error) {
+        if (error instanceof BookingError) return sendKnownError(c, traceId, error);
+        throw error;
+      }
       if (result.kind === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", "That service does not exist.");
       if (result.kind === "availability_error") {
         const status = result.availability.status;
@@ -35162,6 +35200,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       serviceId: parsed.data.serviceId,
       start: parsed.data.start,
       seats,
+      ...(parsed.data.embedKey ? { embedKey: parsed.data.embedKey } : {}),
       contact,
     });
     try {
@@ -35170,6 +35209,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       let result;
       try {
         result = await runtime.database.transaction(async (tx) => {
+          if (parsed.data.embedKey !== undefined) {
+            await requireBookingEmbed(tx, {
+              embedKey: parsed.data.embedKey,
+              origin: c.req.header("origin"),
+              locationId: parsed.data.locationId,
+              serviceId: parsed.data.serviceId,
+              lock: true,
+            });
+          }
           const existing = await tx.booking.getHoldByIdempotency(idempotencyKey);
           if (existing) {
             if (existing.requestHash !== requestHash) {
@@ -35361,6 +35409,164 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         result.kind === "confirmed" ? 201 : 200,
       );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/embeds", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = bookingEmbedCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check name, origin and optional locationId/serviceId.");
+    }
+    const origin = normalizeBookingOrigin(parsed.data.origin);
+    if (origin === null) {
+      return sendError(c, 400, "INVALID_REQUEST", "origin must be an http(s) origin without credentials, path, query or fragment.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        if (parsed.data.locationId !== undefined) {
+          const location = await tx.business.getLocation(parsed.data.locationId);
+          if (!location) return { kind: "location_missing" as const };
+        }
+        if (parsed.data.serviceId !== undefined) {
+          const service = await tx.catalog.getService(parsed.data.serviceId);
+          if (!service) return { kind: "service_missing" as const };
+        }
+        const embedKey = randomBytes(32).toString("base64url");
+        const tokenHash = sha256HexBytes(Buffer.from(embedKey, "utf8"));
+        const embedId = randomUUID();
+        const embed = await tx.booking.createEmbed({
+          id: embedId,
+          name: parsed.data.name,
+          allowedOrigin: origin,
+          locationId: parsed.data.locationId ?? null,
+          serviceId: parsed.data.serviceId ?? null,
+          tokenHash,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "booking.embed_created",
+          targetKey: `booking_embed:${embed.id}`,
+          outcome: "success",
+          change: {
+            embedId: embed.id,
+            name: embed.name,
+            origin: embed.allowedOrigin,
+            locationId: embed.locationId,
+            serviceId: embed.serviceId,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          response: { embed: bookingEmbedBody(embed), embedKey },
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage booking embeds.");
+      if (result.kind === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", "That location does not exist.");
+      if (result.kind === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", "That service does not exist.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(bookingEmbedCreateResponseSchema.parse(result.response), 201);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/bookings/embeds", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const embeds = await tx.booking.listEmbeds();
+        return { kind: "ok" as const, response: { embeds: embeds.map(bookingEmbedBody) } };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage booking embeds.");
+      return c.json(bookingEmbedListResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/embeds/:id/revoke", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const existing = await tx.booking.getEmbed(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const revoked = await tx.booking.revokeEmbed({ id: existing.id, at });
+        if (!revoked) return { kind: "missing" as const };
+        if (existing.revokedAt === null) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "booking.embed_revoked",
+            targetKey: `booking_embed:${revoked.id}`,
+            outcome: "success",
+            change: {
+              embedId: revoked.id,
+              origin: revoked.allowedOrigin,
+              revokedAt: revoked.revokedAt ?? at,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, embed: bookingEmbedBody(revoked) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage booking embeds.");
+      if (result.kind === "missing") return sendError(c, 404, "BOOKING_EMBED_NOT_FOUND", "That booking embed does not exist.");
+      return c.json(bookingEmbedRevokeResponseSchema.parse({ embed: result.embed }), 200);
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }

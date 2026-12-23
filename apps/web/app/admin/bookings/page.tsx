@@ -38,6 +38,14 @@ interface HistoryEntry {
   createdAt: number;
 }
 
+interface Embed {
+  id: string;
+  name: string;
+  origin: string;
+  locationId: string | null;
+  serviceId: string | null;
+  revokedAt: number | null;
+}
 interface RecurringPreview {
   serviceId: string;
   locationId: string;
@@ -92,6 +100,14 @@ export default function BookingsAdminPage() {
   });
   const [seriesPreview, setSeriesPreview] = useState<RecurringPreview | null>(null);
   const [seriesMessage, setSeriesMessage] = useState("");
+  const [embeds, setEmbeds] = useState<Embed[]>([]);
+  const [embedForm, setEmbedForm] = useState({
+    name: "",
+    origin: "",
+    locationId: "",
+    serviceId: "",
+  });
+  const [createdEmbedKey, setCreatedEmbedKey] = useState<{ id: string; key: string } | null>(null);
 
   const load = useCallback(async (statusValue: string) => {
     const params = new URLSearchParams();
@@ -125,6 +141,13 @@ export default function BookingsAdminPage() {
     });
   }, []);
 
+  const loadEmbeds = useCallback(async () => {
+    const response = await fetch("/api/v1/bookings/embeds", { credentials: "same-origin" });
+    if (!response.ok) return;
+    const data = (await response.json()) as { embeds: Embed[] };
+    setEmbeds(data.embeds);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     async function init() {
@@ -138,7 +161,10 @@ export default function BookingsAdminPage() {
           window.location.assign("/sign-in");
           return;
         }
-        if (!cancelled) await load("all");
+        if (!cancelled) {
+          await load("all");
+          await loadEmbeds();
+        }
       } catch {
         if (!cancelled) setError("Bookings could not be loaded.");
       } finally {
@@ -149,7 +175,7 @@ export default function BookingsAdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [load, loadEmbeds]);
 
   async function cancelBooking(bookingId: string) {
     if (busy) return;
@@ -227,6 +253,64 @@ export default function BookingsAdminPage() {
       setMessage(`Booking marked ${status}.`);
       await load(statusFilter);
       await openBooking(bookingId);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createEmbed(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setCreatedEmbedKey(null);
+    try {
+      const response = await fetch("/api/v1/bookings/embeds", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: embedForm.name.trim(),
+          origin: embedForm.origin.trim(),
+          ...(embedForm.locationId.trim() ? { locationId: embedForm.locationId.trim() } : {}),
+          ...(embedForm.serviceId.trim() ? { serviceId: embedForm.serviceId.trim() } : {}),
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Booking embed could not be created."));
+        return;
+      }
+      const data = (await response.json()) as { embed: Embed; embedKey: string };
+      setCreatedEmbedKey({ id: data.embed.id, key: data.embedKey });
+      setMessage(`Booking embed ${data.embed.id} created for ${data.embed.origin}.`);
+      setEmbedForm({ name: "", origin: "", locationId: "", serviceId: "" });
+      await loadEmbeds();
+    } catch {
+      setError("Booking embed could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeEmbed(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/bookings/embeds/${encodeURIComponent(id)}/revoke`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Booking embed could not be revoked."));
+        return;
+      }
+      setMessage(`Booking embed ${id} revoked; new embedded holds will be rejected.`);
+      await loadEmbeds();
+    } catch {
+      setError("Booking embed could not be revoked.");
     } finally {
       setBusy(false);
     }
@@ -417,6 +501,63 @@ export default function BookingsAdminPage() {
           </ol>
         </section>
       ) : null}
+      <h2>Scoped external booking embeds</h2>
+      <p>
+        Each embed key is scoped to an exact origin and optional location/service. Requests must
+        send the matching Origin header; revoking an embed prevents new holds and availability
+        requests while leaving existing holds intact.
+      </p>
+      <form onSubmit={createEmbed}>
+        <label htmlFor="embed-name">Embed name</label>
+        <input
+          id="embed-name"
+          value={embedForm.name}
+          onChange={(event) => setEmbedForm({ ...embedForm, name: event.target.value })}
+          required
+        />
+        <label htmlFor="embed-origin">Allowed origin (scheme://host[:port])</label>
+        <input
+          id="embed-origin"
+          value={embedForm.origin}
+          onChange={(event) => setEmbedForm({ ...embedForm, origin: event.target.value })}
+          placeholder="https://partner.example"
+          required
+        />
+        <label htmlFor="embed-location">Scoped location ID (optional)</label>
+        <input
+          id="embed-location"
+          value={embedForm.locationId}
+          onChange={(event) => setEmbedForm({ ...embedForm, locationId: event.target.value })}
+        />
+        <label htmlFor="embed-service">Scoped service ID (optional)</label>
+        <input
+          id="embed-service"
+          value={embedForm.serviceId}
+          onChange={(event) => setEmbedForm({ ...embedForm, serviceId: event.target.value })}
+        />
+        <button type="submit" disabled={busy}>
+          Create embed key
+        </button>
+      </form>
+      {createdEmbedKey ? (
+        <p>
+          Embed {createdEmbedKey.id} key (shown once): <code>{createdEmbedKey.key}</code>
+        </p>
+      ) : null}
+      {embeds.length === 0 ? <p>No booking embeds configured.</p> : null}
+      <ul>
+        {embeds.map((embed) => (
+          <li key={embed.id}>
+            {embed.name} · {embed.origin} · location {embed.locationId ?? "any"} · service{" "}
+            {embed.serviceId ?? "any"} · {embed.revokedAt ? "revoked" : "active"}{" "}
+            {embed.revokedAt ? null : (
+              <button type="button" disabled={busy} onClick={() => void revokeEmbed(embed.id)}>
+                Revoke
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
       <label htmlFor="booking-status-filter">Status</label>
       <select
         id="booking-status-filter"

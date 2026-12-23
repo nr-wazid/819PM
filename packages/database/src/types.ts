@@ -758,6 +758,18 @@ export type FormPublishOutcome =
   | { readonly status: "version_not_found" }
   | { readonly status: "version_mismatch" };
 
+export interface BookingEmbedRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly allowedOrigin: string;
+  readonly locationId: string | null;
+  readonly serviceId: string | null;
+  readonly tokenHash: string;
+  readonly revokedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface BookingSeriesRecord {
   readonly id: string;
   readonly rule: Record<string, unknown>;
@@ -4152,6 +4164,20 @@ export interface UnitOfWorkContext {
     }): Promise<QueueInvitationRecord | null>;
   };
   readonly booking: {
+    createEmbed(input: {
+      id?: string;
+      name: string;
+      allowedOrigin: string;
+      locationId: string | null;
+      serviceId: string | null;
+      tokenHash: string;
+      at: number;
+    }): Promise<BookingEmbedRecord>;
+    getEmbed(id: string): Promise<BookingEmbedRecord | null>;
+    getEmbedByTokenHash(tokenHash: string): Promise<BookingEmbedRecord | null>;
+    getEmbedByTokenHashForUpdate(tokenHash: string): Promise<BookingEmbedRecord | null>;
+    listEmbeds(): Promise<readonly BookingEmbedRecord[]>;
+    revokeEmbed(input: { id: string; at: number }): Promise<BookingEmbedRecord | null>;
     createSeries(input: {
       id?: string;
       rule: Record<string, unknown>;

@@ -4,6 +4,7 @@ import type {
   BookingAllocationRecord,
   BookingAllocationStatus,
   BookingConflictRecord,
+  BookingEmbedRecord,
   BookingHistoryRecord,
   BookingHoldRecord,
   BookingHoldState,
@@ -44,7 +45,22 @@ const BOOKING_COLUMNS = sql`id, hold_id, contact_id, service_id, location_id, st
 const ALLOCATION_COLUMNS = sql`id, resource_id, hold_id, booking_id, kind, units, from_utc, to_utc, status, created_at, updated_at, revision`;
 const HISTORY_COLUMNS = sql`id, booking_id, seq, action, actor_key, detail, created_at`;
 const SERIES_COLUMNS = sql`id, rule, zone, until, created_at`;
+const EMBED_COLUMNS = sql`id, name, allowed_origin, location_id, service_id, token_hash, revoked_at, created_at, updated_at, revision`;
 
+function mapEmbed(row: Record<string, unknown>): BookingEmbedRecord {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    allowedOrigin: String(row.allowed_origin),
+    locationId: nullableString(row.location_id),
+    serviceId: nullableString(row.service_id),
+    tokenHash: String(row.token_hash),
+    revokedAt: nullableNumber(row.revoked_at, "revoked_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
 function mapSeries(row: Record<string, unknown>): BookingSeriesRecord {
   return {
     id: String(row.id),
@@ -131,6 +147,12 @@ function mapHistory(row: Record<string, unknown>): BookingHistoryRecord {
 
 export function createBookingOperations(dialect: DatabaseDialect, session: BookingSession) {
   const lockClause = dialect === "postgres" ? sql` FOR UPDATE` : sql``;
+  const getEmbed = async (id: string): Promise<BookingEmbedRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${EMBED_COLUMNS} FROM booking_embed WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapEmbed(rows[0]) : null;
+  };
   const getSeries = async (id: string): Promise<BookingSeriesRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
       SELECT ${SERIES_COLUMNS} FROM booking_series WHERE id = ${id} LIMIT 1
@@ -161,6 +183,65 @@ export function createBookingOperations(dialect: DatabaseDialect, session: Booki
   };
 
   return {
+    async createEmbed(input: {
+      id?: string;
+      name: string;
+      allowedOrigin: string;
+      locationId: string | null;
+      serviceId: string | null;
+      tokenHash: string;
+      at: number;
+    }): Promise<BookingEmbedRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO booking_embed (
+          id, name, allowed_origin, location_id, service_id, token_hash, revoked_at,
+          created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.name}, ${input.allowedOrigin}, ${input.locationId},
+          ${input.serviceId}, ${input.tokenHash}, NULL, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const created = await getEmbed(id);
+      if (!created) throw new Error("Booking embed create failed");
+      return created;
+    },
+
+    getEmbed,
+
+    async getEmbedByTokenHash(tokenHash: string): Promise<BookingEmbedRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${EMBED_COLUMNS} FROM booking_embed WHERE token_hash = ${tokenHash} LIMIT 1
+      `);
+      return rows[0] ? mapEmbed(rows[0]) : null;
+    },
+
+    async getEmbedByTokenHashForUpdate(tokenHash: string): Promise<BookingEmbedRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${EMBED_COLUMNS} FROM booking_embed WHERE token_hash = ${tokenHash} LIMIT 1${lockClause}
+      `);
+      return rows[0] ? mapEmbed(rows[0]) : null;
+    },
+
+    async listEmbeds(): Promise<readonly BookingEmbedRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${EMBED_COLUMNS} FROM booking_embed ORDER BY created_at DESC, id DESC
+      `);
+      return rows.map(mapEmbed);
+    },
+
+    async revokeEmbed(input: { id: string; at: number }): Promise<BookingEmbedRecord | null> {
+      const existing = await getEmbed(input.id);
+      if (!existing) return null;
+      if (existing.revokedAt !== null) return existing;
+      await session.run(sql`
+        UPDATE booking_embed
+        SET revoked_at = ${input.at}, updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getEmbed(input.id);
+    },
+
     async createSeries(input: {
       id?: string;
       rule: Record<string, unknown>;

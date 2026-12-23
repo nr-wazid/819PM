@@ -254,6 +254,11 @@ export const apiErrorCodeSchema = z.enum([
   "BOOKING_SERIES_CONFLICT",
   "BOOKING_SERIES_INCOMPLETE_SET",
   "BOOKING_SERIES_INVALID_RULE",
+  "BOOKING_EMBED_INVALID",
+  "BOOKING_EMBED_REVOKED",
+  "BOOKING_EMBED_ORIGIN_REJECTED",
+  "BOOKING_EMBED_SCOPE_VIOLATION",
+  "BOOKING_EMBED_NOT_FOUND",
   "QUEUE_TICKET_NOT_FOUND",
   "QUEUE_TICKET_NOT_CALLABLE",
   "QUEUE_VERSION_CONFLICT",
@@ -8230,6 +8235,7 @@ export const bookingHoldCreateRequestSchema = z
     serviceId: z.string().min(1).max(120),
     start: z.number().int().nonnegative(),
     seats: z.number().int().min(1).max(50).optional(),
+    embedKey: z.string().min(16).max(256).optional(),
     contact: bookingContactSchema,
   })
   .strict();
@@ -8403,6 +8409,34 @@ export const recurringBookingCommitResponseSchema = z
     bookings: z.array(bookingSchema),
   })
   .strict();
+export const bookingEmbedSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    origin: z.string().min(1),
+    locationId: z.string().min(1).nullable(),
+    serviceId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revokedAt: z.number().int().nonnegative().nullable(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const bookingEmbedCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    origin: z.string().trim().min(8).max(300),
+    locationId: z.string().min(1).max(120).optional(),
+    serviceId: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+export const bookingEmbedCreateResponseSchema = z
+  .object({ embed: bookingEmbedSchema, embedKey: z.string().min(16).max(256) })
+  .strict();
+export const bookingEmbedListResponseSchema = z
+  .object({ embeds: z.array(bookingEmbedSchema) })
+  .strict();
+export const bookingEmbedRevokeResponseSchema = z.object({ embed: bookingEmbedSchema }).strict();
 
 export const portalLinkSchema = z
   .object({

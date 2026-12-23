@@ -47,6 +47,7 @@ export type {
   BookingAllocationRecord,
   BookingAllocationStatus,
   BookingConflictRecord,
+  BookingEmbedRecord,
   BookingHistoryRecord,
   BookingHoldRecord,
   BookingHoldState,
