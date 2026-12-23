@@ -1,0 +1,669 @@
+"use client";
+
+import { StudioHistory, type StudioNode, type StudioTree } from "@sbp/core/studio";
+import { useCallback, useEffect, useState } from "react";
+
+interface Design {
+  id: string;
+  pageKey: string;
+  locale: string;
+  headRevisionId: string | null;
+  revision: number;
+}
+
+interface DesignIssue {
+  code: string;
+  severity: "warning" | "error";
+  nodeId: string | null;
+  fieldId: string | null;
+  sourceKey: string | null;
+  message: string;
+}
+
+interface DesignRevision {
+  id: string;
+  designId: string;
+  baseRevisionId: string | null;
+  schemaVersion: number;
+  tree: StudioTree;
+  authorUserId: string;
+  issues: DesignIssue[];
+  status: "draft" | "released";
+  releasedAt: number | null;
+  createdAt: number;
+}
+
+interface DesignDetail {
+  design: Design;
+  headRevision: DesignRevision | null;
+  revisions: DesignRevision[];
+}
+
+function initialTree(): StudioTree {
+  return {
+    schemaVersion: 1,
+    root: { id: "root", type: "page", props: { title: "Home" }, children: [] },
+  };
+}
+
+function cloneTree(tree: StudioTree): StudioTree {
+  return JSON.parse(JSON.stringify(tree)) as StudioTree;
+}
+
+function updateNode(
+  tree: StudioTree,
+  nodeId: string,
+  updater: (node: StudioNode) => StudioNode,
+): StudioTree {
+  const clone = cloneTree(tree);
+  const visit = (node: StudioNode): StudioNode => {
+    const next = node.id === nodeId ? updater(node) : node;
+    return {
+      ...next,
+      children: next.children.map(visit),
+    };
+  };
+  return { ...clone, root: visit(clone.root) };
+}
+
+function findNode(tree: StudioTree, nodeId: string): StudioNode | null {
+  if (tree.root.id === nodeId) return tree.root;
+  const stack = [...tree.root.children];
+  while (stack.length > 0) {
+    const node = stack.shift();
+    if (!node) continue;
+    if (node.id === nodeId) return node;
+    stack.push(...node.children);
+  }
+  return null;
+}
+
+function collectNodes(tree: StudioTree): StudioNode[] {
+  const result: StudioNode[] = [];
+  const visit = (node: StudioNode, depth: number) => {
+    result.push(node);
+    for (const child of node.children) visit(child, depth + 1);
+  };
+  visit(tree.root, 0);
+  return result;
+}
+
+function OutlineNode({
+  node,
+  depth,
+  selectedId,
+  onSelect,
+  onMove,
+}: {
+  node: StudioNode;
+  depth: number;
+  selectedId: string;
+  onSelect: (id: string) => void;
+  onMove: (id: string, direction: "up" | "down") => void;
+}) {
+  return (
+    <li>
+      <span style={{ marginLeft: depth * 16 }}>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => onSelect(node.id)}
+          aria-pressed={selectedId === node.id}
+        >
+          {node.id} · {node.type}
+          {node.overrides?.mobile ? " · mobile override" : ""}
+        </button>{" "}
+        <button type="button" className="secondary" onClick={() => onMove(node.id, "up")}>
+          Move up
+        </button>{" "}
+        <button type="button" className="secondary" onClick={() => onMove(node.id, "down")}>
+          Move down
+        </button>
+      </span>
+      {node.children.length > 0 ? (
+        <ul>
+          {node.children.map((child) => (
+            <OutlineNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              selectedId={selectedId}
+              onSelect={onSelect}
+              onMove={onMove}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+export default function StudioAdminPage() {
+  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState("");
+  const [designs, setDesigns] = useState<Design[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [detail, setDetail] = useState<DesignDetail | null>(null);
+  const [tree, setTree] = useState<StudioTree>(initialTree);
+  const [history, setHistory] = useState<StudioHistory>(() => new StudioHistory(initialTree()));
+  const [selectedNodeId, setSelectedNodeId] = useState("root");
+  const [issues, setIssues] = useState<DesignIssue[]>([]);
+  const [propsJson, setPropsJson] = useState('{\n  "title": "Home"\n}');
+  const [overrideJson, setOverrideJson] = useState("{}");
+  const [bindingsJson, setBindingsJson] = useState("[]");
+  const [dirty, setDirty] = useState(false);
+  const [newDesign, setNewDesign] = useState({ pageKey: "home", locale: "en" });
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const syncInspector = useCallback((currentTree: StudioTree, nodeId: string) => {
+    const node = findNode(currentTree, nodeId);
+    setPropsJson(JSON.stringify(node?.props ?? {}, null, 2));
+    setOverrideJson(JSON.stringify(node?.overrides?.mobile?.props ?? {}, null, 2));
+    setBindingsJson(JSON.stringify(node?.bindings ?? [], null, 2));
+  }, []);
+
+  const loadDesign = useCallback(
+    async (designId: string, resetEditor = true) => {
+      const response = await fetch(`/api/v1/designs/${encodeURIComponent(designId)}`, {
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError("Design could not be loaded.");
+        return;
+      }
+      const data = (await response.json()) as DesignDetail;
+      setDetail(data);
+      if (resetEditor) {
+        const nextTree = data.headRevision?.tree
+          ? cloneTree(data.headRevision.tree)
+          : initialTree();
+        const nextHistory = new StudioHistory(nextTree);
+        setHistory(nextHistory);
+        setTree(nextHistory.current());
+        setSelectedNodeId(nextTree.root.id);
+        setIssues(data.headRevision?.issues ?? []);
+        setDirty(false);
+        syncInspector(nextTree, nextTree.root.id);
+      }
+    },
+    [syncInspector],
+  );
+
+  const loadDesigns = useCallback(async () => {
+    const response = await fetch("/api/v1/designs", { credentials: "same-origin" });
+    if (!response.ok) {
+      setError("Designs could not be loaded.");
+      return;
+    }
+    const data = (await response.json()) as { designs: Design[] };
+    setDesigns(data.designs);
+    if (data.designs[0]) {
+      setSelectedId(data.designs[0].id);
+      await loadDesign(data.designs[0].id);
+    }
+  }, [loadDesign]);
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const sessionResponse = await fetch("/api/auth/get-session", {
+          credentials: "same-origin",
+        });
+        const session = (await sessionResponse.json().catch(() => null)) as {
+          user?: { email?: string };
+        } | null;
+        if (!session?.user) {
+          window.location.assign("/sign-in");
+          return;
+        }
+        setEmail(session.user.email ?? "");
+        await loadDesigns();
+      } catch {
+        setError("Studio could not be loaded. Check the connection and reload.");
+      } finally {
+        setLoading(false);
+      }
+    }
+    void load();
+  }, [loadDesigns]);
+
+  function applyHistoryMove(nodeId: string, direction: "up" | "down") {
+    if (!history.move(nodeId, direction)) return;
+    const next = history.current();
+    setTree(next);
+    setSelectedNodeId(nodeId);
+    setDirty(true);
+    syncInspector(next, nodeId);
+    setMessage(`Moved ${nodeId} ${direction}. Undo available.`);
+  }
+
+  function undo() {
+    if (!history.undo()) return;
+    const next = history.current();
+    setTree(next);
+    setDirty(true);
+    syncInspector(next, selectedNodeId);
+  }
+
+  function redo() {
+    if (!history.redo()) return;
+    const next = history.current();
+    setTree(next);
+    setDirty(true);
+    syncInspector(next, selectedNodeId);
+  }
+
+  function selectNode(nodeId: string) {
+    setSelectedNodeId(nodeId);
+    syncInspector(tree, nodeId);
+  }
+
+  function applyInspector() {
+    let props: Record<string, unknown>;
+    let overrideProps: Record<string, unknown>;
+    let bindings: StudioNode["bindings"];
+    try {
+      props = JSON.parse(propsJson) as Record<string, unknown>;
+      overrideProps = JSON.parse(overrideJson) as Record<string, unknown>;
+      bindings = JSON.parse(bindingsJson) as StudioNode["bindings"];
+      if (typeof props !== "object" || props === null || Array.isArray(props)) {
+        throw new Error("props must be object");
+      }
+      if (
+        typeof overrideProps !== "object" ||
+        overrideProps === null ||
+        Array.isArray(overrideProps)
+      ) {
+        throw new Error("override must be object");
+      }
+      if (!Array.isArray(bindings)) throw new Error("bindings must be array");
+    } catch {
+      setError(
+        "Inspector props, mobile override and bindings must be valid JSON of the right shape.",
+      );
+      return;
+    }
+    const next = updateNode(tree, selectedNodeId, (node) => ({
+      ...node,
+      props,
+      ...(Object.keys(overrideProps).length > 0
+        ? { overrides: { ...(node.overrides ?? {}), mobile: { props: overrideProps } } }
+        : { overrides: undefined }),
+      ...(bindings.length > 0 ? { bindings } : { bindings: undefined }),
+    }));
+    history.update(next);
+    setTree(history.current());
+    setDirty(true);
+    setMessage(`Updated node ${selectedNodeId}.`);
+  }
+
+  function addSection() {
+    const id = `section-${Date.now()}`;
+    const next = updateNode(tree, tree.root.id, (root) => ({
+      ...root,
+      children: [
+        ...root.children,
+        { id, type: "section", props: { title: "New section" }, children: [] },
+      ],
+    }));
+    history.update(next);
+    setTree(history.current());
+    setSelectedNodeId(id);
+    syncInspector(history.current(), id);
+    setDirty(true);
+  }
+
+  function addCard() {
+    const id = `card-${Date.now()}`;
+    const targetSection = tree.root.children[0]?.id ?? "root";
+    let next = tree;
+    if (!tree.root.children[0]) {
+      next = updateNode(next, tree.root.id, (root) => ({
+        ...root,
+        children: [{ id: "section-1", type: "section", props: { title: "Section" }, children: [] }],
+      }));
+    }
+    const sectionId = tree.root.children[0]?.id ?? "section-1";
+    next = updateNode(next, sectionId, (section) => ({
+      ...section,
+      children: [
+        ...section.children,
+        { id, type: "card", props: { title: "New card" }, children: [] },
+      ],
+    }));
+    void targetSection;
+    history.update(next);
+    setTree(history.current());
+    setSelectedNodeId(id);
+    syncInspector(history.current(), id);
+    setDirty(true);
+  }
+
+  async function createDesign() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/designs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          pageKey: newDesign.pageKey.trim(),
+          locale: newDesign.locale.trim(),
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Design could not be created.");
+        return;
+      }
+      const data = (await response.json()) as { design: Design };
+      setSelectedId(data.design.id);
+      await loadDesigns();
+      await loadDesign(data.design.id);
+      setMessage(`Design ${data.design.pageKey} (${data.design.locale}) opened.`);
+    } catch {
+      setError("Design could not be created. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveRevision() {
+    if (busy || !detail) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const base = detail.design.headRevisionId;
+      const response = await fetch(
+        `/api/v1/designs/${encodeURIComponent(detail.design.id)}/revisions`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ base, tree }),
+        },
+      );
+      if (response.status === 409) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(
+          `${body?.message ?? "Revision conflict."} Your local tree is preserved; reload the head to rebase.`,
+        );
+        return;
+      }
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Revision could not be saved.");
+        return;
+      }
+      const saved = (await response.json()) as { revisionId: string; issues: DesignIssue[] };
+      setIssues(saved.issues);
+      setDirty(false);
+      setMessage(
+        saved.issues.length > 0
+          ? `Saved draft ${saved.revisionId} with ${saved.issues.length} issue(s); release is blocked until fixed.`
+          : `Saved revision ${saved.revisionId}.`,
+      );
+      await loadDesign(detail.design.id, false);
+    } catch {
+      setError("Revision could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function releaseHead() {
+    if (busy || !detail?.design.headRevisionId) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/designs/${encodeURIComponent(detail.design.id)}/revisions/${encodeURIComponent(detail.design.headRevisionId)}/release`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: "{}",
+        },
+      );
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(body?.message ?? "Release failed.");
+        return;
+      }
+      setMessage("Head revision released.");
+      await loadDesign(detail.design.id, false);
+    } catch {
+      setError("Release failed. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function loadHistoricalRevision(revision: DesignRevision) {
+    const next = cloneTree(revision.tree);
+    const nextHistory = new StudioHistory(next);
+    setHistory(nextHistory);
+    setTree(nextHistory.current());
+    setSelectedNodeId(next.root.id);
+    setIssues(revision.issues);
+    setDirty(true);
+    syncInspector(next, next.root.id);
+    setMessage(
+      `Loaded revision ${revision.id} (${revision.status}) into the editor as a working copy.`,
+    );
+  }
+
+  if (loading) {
+    return (
+      <>
+        <h1>Studio designs</h1>
+        <p role="status">Loading Studio designs…</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>Studio designs</h1>
+      <p>
+        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a>
+      </p>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {message ? <p role="status">{message}</p> : null}
+
+      <section aria-labelledby="designs-heading">
+        <h2 id="designs-heading">Designs</h2>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => void loadDesigns()}
+        >
+          Reload designs
+        </button>
+        <ul className="session-list">
+          {designs.map((design) => (
+            <li key={design.id}>
+              <strong>{design.pageKey}</strong> ({design.locale}) · head:{" "}
+              {design.headRevisionId ?? "none"}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setSelectedId(design.id);
+                  void loadDesign(design.id);
+                }}
+              >
+                Open design
+              </button>
+            </li>
+          ))}
+        </ul>
+        <h3>Create or open a design</h3>
+        <div>
+          <label htmlFor="studio-page-key">Page key</label>
+          <input
+            id="studio-page-key"
+            type="text"
+            value={newDesign.pageKey}
+            onChange={(event) =>
+              setNewDesign((current) => ({ ...current, pageKey: event.target.value }))
+            }
+          />
+          <label htmlFor="studio-locale">Locale</label>
+          <input
+            id="studio-locale"
+            type="text"
+            value={newDesign.locale}
+            onChange={(event) =>
+              setNewDesign((current) => ({ ...current, locale: event.target.value }))
+            }
+          />
+          <button type="button" disabled={busy} onClick={() => void createDesign()}>
+            Create / open design
+          </button>
+        </div>
+      </section>
+
+      {detail && selectedId ? (
+        <section aria-labelledby="editor-heading">
+          <h2 id="editor-heading">
+            Editor for {detail.design.pageKey} ({detail.design.locale})
+          </h2>
+          <p>
+            Save status: {dirty ? "unsaved changes" : "saved"} · Head:{" "}
+            {detail.design.headRevisionId ?? "none"} · Base in editor:{" "}
+            {detail.design.headRevisionId ?? "none"}
+          </p>
+          <div>
+            <button type="button" disabled={!history.canUndo()} onClick={undo}>
+              Undo
+            </button>{" "}
+            <button type="button" disabled={!history.canRedo()} onClick={redo}>
+              Redo
+            </button>{" "}
+            <button type="button" className="secondary" onClick={addSection}>
+              Add section
+            </button>{" "}
+            <button type="button" className="secondary" onClick={addCard}>
+              Add card
+            </button>{" "}
+            <button type="button" disabled={busy} onClick={() => void saveRevision()}>
+              Save revision
+            </button>{" "}
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || !detail.design.headRevisionId}
+              onClick={() => void releaseHead()}
+            >
+              Release head
+            </button>{" "}
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void loadDesign(detail.design.id)}
+            >
+              Reload design head
+            </button>
+          </div>
+
+          {issues.length > 0 ? (
+            <div role="alert">
+              <h3>Revision issues</h3>
+              <ul>
+                {issues.map((issue) => (
+                  <li key={`${issue.code}-${issue.nodeId ?? "none"}-${issue.fieldId ?? "none"}`}>
+                    <strong>{issue.severity}</strong> {issue.code} · node {issue.nodeId ?? "none"} ·
+                    field {issue.fieldId ?? "none"} in {issue.sourceKey ?? "none"}: {issue.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <h3>Outline</h3>
+          <ul>
+            <OutlineNode
+              node={tree.root}
+              depth={0}
+              selectedId={selectedNodeId}
+              onSelect={selectNode}
+              onMove={applyHistoryMove}
+            />
+          </ul>
+
+          <h3>Inspector for {selectedNodeId}</h3>
+          <div>
+            <label htmlFor="studio-props">Props JSON</label>
+            <textarea
+              id="studio-props"
+              rows={5}
+              value={propsJson}
+              onChange={(event) => setPropsJson(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="studio-override">Mobile override props JSON</label>
+            <textarea
+              id="studio-override"
+              rows={4}
+              value={overrideJson}
+              onChange={(event) => setOverrideJson(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="studio-bindings">Bindings JSON</label>
+            <textarea
+              id="studio-bindings"
+              rows={4}
+              value={bindingsJson}
+              onChange={(event) => setBindingsJson(event.target.value)}
+            />
+          </div>
+          <button type="button" onClick={applyInspector}>
+            Apply inspector
+          </button>
+
+          <h3>Revision history</h3>
+          <ul className="session-list">
+            {detail.revisions.map((revision) => (
+              <li key={revision.id}>
+                <strong>{revision.id}</strong> · {revision.status} · base:{" "}
+                {revision.baseRevisionId ?? "none"} · issues: {revision.issues.length}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => loadHistoricalRevision(revision)}
+                >
+                  Load revision
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p>
+            Keyboard users can use the Move up/Move down buttons on each outline item, then Undo or
+            Redo to step through gestures while keeping the selected node.
+          </p>
+          <p>
+            Competing tab recovery: saving with an old base returns a conflict without overwriting
+            the head; the local tree stays intact. Use Reload design head to inspect the current
+            head, then save again from it.
+          </p>
+        </section>
+      ) : null}
+    </>
+  );
+}

@@ -141,6 +141,13 @@
       "when": 1797989557816,
       "tag": "0019_cms",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797990150362,
+      "tag": "0020_studio",
+      "breakpoints": true
     }
   ]
 }

@@ -102,3 +102,21 @@ export {
   type EncryptedSecret,
   encryptSecret,
 } from "./secrets";
+export {
+  adaptStudioTree,
+  moveStudioNode,
+  STUDIO_ALLOWED_CHILDREN,
+  STUDIO_BREAKPOINTS,
+  STUDIO_COMPONENT_TYPES,
+  STUDIO_SCHEMA_VERSION,
+  type StudioAdaptResult,
+  type StudioComponentType,
+  StudioHistory,
+  type StudioNode,
+  type StudioNodeBinding,
+  type StudioNodeOverride,
+  type StudioTree,
+  type StudioValidationIssue,
+  type StudioValidationResult,
+  validateStudioTree,
+} from "./studio";

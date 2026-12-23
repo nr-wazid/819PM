@@ -35,6 +35,7 @@ import { createPrivacyOperations } from "./privacy-ops";
 import { createScheduleOperations } from "./schedule-ops";
 import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSecurityOperations } from "./security-ops";
+import { createStudioOperations } from "./studio-ops";
 import { createTelemetryOperations } from "./telemetry-ops";
 import type {
   AuditInput,
@@ -1282,6 +1283,7 @@ export function createUnitOfWorkContext(
     media: createMediaOperations(dialect, session),
     brand: createBrandOperations(dialect, session),
     cms: createCmsOperations(dialect, session),
+    studio: createStudioOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),

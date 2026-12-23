@@ -1,0 +1,7 @@
+PASS M52-1 sqlite: rejected analytics persisted through reload and suppressed optional collection effect
+PASS M52-2 sqlite: stale policy version rejected without write and old consent stopped applying to newer policy
+PASS M52-3 sqlite: withdrawal before scheduled send suppressed marketing only and delivered appointment_updates
+PASS M52-1 postgres: rejected analytics persisted through reload and suppressed optional collection effect
+PASS M52-2 postgres: stale policy version rejected without write and old consent stopped applying to newer policy
+PASS M52-3 postgres: withdrawal before scheduled send suppressed marketing only and delivered appointment_updates
+M52 checks passed

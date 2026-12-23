@@ -603,6 +603,62 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface DesignRecord {
+  readonly id: string;
+  readonly pageKey: string;
+  readonly locale: string;
+  readonly headRevisionId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface DesignIssueRecord {
+  readonly code: string;
+  readonly severity: "warning" | "error";
+  readonly nodeId: string | null;
+  readonly fieldId: string | null;
+  readonly sourceKey: string | null;
+  readonly message: string;
+}
+
+export interface DesignRevisionRecord {
+  readonly id: string;
+  readonly designId: string;
+  readonly baseRevisionId: string | null;
+  readonly schemaVersion: number;
+  readonly tree: Record<string, unknown>;
+  readonly authorUserId: string;
+  readonly issues: readonly DesignIssueRecord[];
+  readonly status: "draft" | "released";
+  readonly releasedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface DesignBindingRecord {
+  readonly id: string;
+  readonly revisionId: string;
+  readonly nodeId: string;
+  readonly prop: string;
+  readonly fieldId: string;
+  readonly sourceKey: string;
+  readonly createdAt: number;
+}
+
+export type DesignRevisionCreateOutcome =
+  | { readonly status: "ok"; readonly revision: DesignRevisionRecord }
+  | { readonly status: "design_missing" }
+  | { readonly status: "conflict"; readonly currentHeadRevisionId: string | null };
+
+export type DesignReleaseOutcome =
+  | { readonly status: "ok"; readonly revision: DesignRevisionRecord }
+  | { readonly status: "design_missing" }
+  | { readonly status: "revision_missing" }
+  | { readonly status: "not_head"; readonly headRevisionId: string | null }
+  | { readonly status: "blocked"; readonly issues: readonly DesignIssueRecord[] };
+
 export type CmsStoredFieldType = "text" | "number" | "boolean" | "select";
 
 export interface CmsSchemaFieldRecord {
@@ -1162,6 +1218,38 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly studio: {
+    getOrCreateDesign(input: {
+      pageKey: string;
+      locale: string;
+      at: number;
+    }): Promise<{ readonly design: DesignRecord; readonly created: boolean }>;
+    getDesign(id: string): Promise<DesignRecord | null>;
+    listDesigns(): Promise<readonly DesignRecord[]>;
+    getRevision(id: string): Promise<DesignRevisionRecord | null>;
+    listRevisions(designId: string): Promise<readonly DesignRevisionRecord[]>;
+    createRevision(input: {
+      designId: string;
+      baseRevisionId: string | null;
+      schemaVersion: number;
+      tree: Record<string, unknown>;
+      authorUserId: string;
+      issues: readonly DesignIssueRecord[];
+      bindings: readonly {
+        readonly nodeId: string;
+        readonly prop: string;
+        readonly fieldId: string;
+        readonly sourceKey: string;
+      }[];
+      at: number;
+    }): Promise<DesignRevisionCreateOutcome>;
+    releaseRevision(input: {
+      designId: string;
+      revisionId: string;
+      at: number;
+    }): Promise<DesignReleaseOutcome>;
+    listBindings(revisionId: string): Promise<readonly DesignBindingRecord[]>;
   };
   readonly cms: {
     listCollections(): Promise<readonly CmsCollectionRecord[]>;

@@ -979,6 +979,71 @@ export const assetUsage = pgTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const design = pgTable(
+  "design",
+  {
+    id: text("id").primaryKey(),
+    pageKey: text("page_key").notNull(),
+    locale: text("locale").notNull(),
+    headRevisionId: text("head_revision_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("design_page_locale_uq").on(table.pageKey, table.locale),
+    check("design_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const designRevision = pgTable(
+  "design_revision",
+  {
+    id: text("id").primaryKey(),
+    designId: text("design_id")
+      .notNull()
+      .references(() => design.id, { onDelete: "cascade" }),
+    baseRevisionId: text("base_revision_id"),
+    schemaVersion: integer("schema_version").notNull(),
+    tree: jsonb("tree").$type<Record<string, unknown>>().notNull(),
+    authorUserId: text("author_user_id").notNull(),
+    issues: jsonb("issues").$type<unknown[]>().notNull(),
+    status: text("status").$type<"draft" | "released">().notNull(),
+    releasedAt: bigint("released_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("design_revision_design_idx").on(table.designId),
+    check("design_revision_status_check", sql.raw("status in ('draft', 'released')")),
+    check("design_revision_schema_version_check", sql.raw("schema_version > 0")),
+    check("design_revision_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const designBinding = pgTable(
+  "design_binding",
+  {
+    id: text("id").primaryKey(),
+    revisionId: text("revision_id")
+      .notNull()
+      .references(() => designRevision.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    prop: text("prop").notNull(),
+    fieldId: text("field_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("design_binding_revision_node_prop_uq").on(
+      table.revisionId,
+      table.nodeId,
+      table.prop,
+    ),
+  ],
+);
+
 export const cmsCollection = pgTable(
   "cms_collection",
   {
@@ -1340,6 +1405,9 @@ export const postgresSchema = {
   cmsFieldBinding,
   cmsUniqueValue,
   cmsRelation,
+  design,
+  designRevision,
+  designBinding,
   brandRevision,
   fontFace,
   icon,

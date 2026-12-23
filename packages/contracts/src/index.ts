@@ -85,6 +85,9 @@ export const apiErrorCodeSchema = z.enum([
   "UNIQUE_VALUE_CONFLICT",
   "FIELD_BOUND",
   "FIELD_TYPE_CHANGE_REQUIRES_MIGRATION",
+  "DESIGN_NOT_FOUND",
+  "REVISION_CONFLICT",
+  "DESIGN_ISSUES_BLOCK_RELEASE",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -2058,3 +2061,99 @@ export const cmsEntryListResponseSchema = z
   })
   .strict();
 export type CmsEntryListResponse = z.infer<typeof cmsEntryListResponseSchema>;
+
+export const studioTreeSchema = z
+  .object({
+    schemaVersion: z.number().int().positive(),
+    root: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+export const designIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    severity: z.enum(["warning", "error"]),
+    nodeId: z.string().min(1).nullable(),
+    fieldId: z.string().min(1).nullable(),
+    sourceKey: z.string().min(1).nullable(),
+    message: z.string().min(1),
+  })
+  .strict();
+export type DesignIssue = z.infer<typeof designIssueSchema>;
+
+export const designCreateRequestSchema = z
+  .object({
+    pageKey: z
+      .string()
+      .min(2)
+      .max(120)
+      .regex(/^[a-z0-9][a-z0-9/_-]*$/),
+    locale: localeTagSchema.optional(),
+  })
+  .strict();
+export type DesignCreateRequest = z.infer<typeof designCreateRequestSchema>;
+
+export const designSchema = z
+  .object({
+    id: z.string().min(1),
+    pageKey: z.string().min(1),
+    locale: localeTagSchema,
+    headRevisionId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Design = z.infer<typeof designSchema>;
+
+export const designResponseSchema = z.object({ design: designSchema }).strict();
+export type DesignResponse = z.infer<typeof designResponseSchema>;
+
+export const designListResponseSchema = z.object({ designs: z.array(designSchema) }).strict();
+export type DesignListResponse = z.infer<typeof designListResponseSchema>;
+
+export const designRevisionSchema = z
+  .object({
+    id: z.string().min(1),
+    designId: z.string().min(1),
+    baseRevisionId: z.string().min(1).nullable(),
+    schemaVersion: z.number().int().positive(),
+    tree: studioTreeSchema,
+    authorUserId: z.string().min(1),
+    issues: z.array(designIssueSchema),
+    status: z.enum(["draft", "released"]),
+    releasedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type DesignRevision = z.infer<typeof designRevisionSchema>;
+
+export const designDetailResponseSchema = z
+  .object({
+    design: designSchema,
+    headRevision: designRevisionSchema.nullable(),
+    revisions: z.array(designRevisionSchema),
+  })
+  .strict();
+export type DesignDetailResponse = z.infer<typeof designDetailResponseSchema>;
+
+export const designRevisionCreateRequestSchema = z
+  .object({
+    base: z.string().min(1).nullable().optional(),
+    tree: z.unknown(),
+  })
+  .strict();
+export type DesignRevisionCreateRequest = z.infer<typeof designRevisionCreateRequestSchema>;
+
+export const designRevisionCreateResponseSchema = z
+  .object({
+    revisionId: z.string().min(1),
+    issues: z.array(designIssueSchema),
+  })
+  .strict();
+export type DesignRevisionCreateResponse = z.infer<typeof designRevisionCreateResponseSchema>;
+
+export const designReleaseResponseSchema = z.object({ revision: designRevisionSchema }).strict();
+export type DesignReleaseResponse = z.infer<typeof designReleaseResponseSchema>;
