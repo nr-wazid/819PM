@@ -1,0 +1,9 @@
+PASS M06.B sqlite: scan linked pages and menus, grouped dead /missing under home and about, distinguished 404 broken external from unreachable/network and unapproved targets, skipped mailto, bounded approved checks to 20 unique URLs and never fetched unapproved origins
+PASS M06.B sqlite: clearing approved destinations left internal link diagnostics and referring pages intact while all 28 external findings became unapproved with zero outbound requests
+PASS M06.B sqlite: 36 findings per scan persisted with zero approved origins, 8 route scan rows, redacted seo.scanned/destinations audit and outbox payloads verified
+PASS M06.B sqlite: link findings, referring pages, cleared destinations and schema 55 persisted after restart
+PASS M06.B postgres: scan linked pages and menus, grouped dead /missing under home and about, distinguished 404 broken external from unreachable/network and unapproved targets, skipped mailto, bounded approved checks to 20 unique URLs and never fetched unapproved origins
+PASS M06.B postgres: clearing approved destinations left internal link diagnostics and referring pages intact while all 28 external findings became unapproved with zero outbound requests
+PASS M06.B postgres: 36 findings per scan persisted with zero approved origins, 8 route scan rows, redacted seo.scanned/destinations audit and outbox payloads verified
+PASS M06.B postgres: link findings, referring pages, cleared destinations and schema 55 persisted after restart
+M06.B checks passed

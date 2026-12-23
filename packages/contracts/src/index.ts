@@ -133,6 +133,8 @@ export const apiErrorCodeSchema = z.enum([
   "BACKUP_DESTINATION_EXISTS",
   "BACKUP_FAILED",
   "BACKUP_VERIFICATION_FAILED",
+  "BACKUP_COPY_FAILED",
+  "BACKUP_COPY_NOT_FOUND",
   "RESTORE_NOT_FOUND",
   "RESTORE_NOT_VERIFIED",
   "RESTORE_CHECKLIST_REQUIRED",
@@ -6473,6 +6475,62 @@ export const restoreResponseSchema = z.object({ restore: restoreSchema }).strict
 export type RestoreResponse = z.infer<typeof restoreResponseSchema>;
 
 export const restoreListResponseSchema = z.object({ restores: z.array(restoreSchema) }).strict();
+
+export const backupCopyStateSchema = z.enum(["stored", "verified", "pruned"]);
+export type BackupCopyState = z.infer<typeof backupCopyStateSchema>;
+
+export const backupCopySchema = z
+  .object({
+    id: z.string().min(1),
+    backupId: z.string().min(1),
+    destinationRef: z.string().min(1),
+    storageKey: z.string().min(1),
+    keyRef: z.string().min(1),
+    nonce: z.string().min(1),
+    plaintextDigest: z.string().min(1),
+    plaintextBytes: z.number().int().nonnegative(),
+    ciphertextDigest: z.string().min(1),
+    ciphertextBytes: z.number().int().nonnegative(),
+    archiveVersion: z.number().int().positive(),
+    state: backupCopyStateSchema,
+    verifiedAt: z.number().int().nonnegative().nullable(),
+    prunedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type BackupCopy = z.infer<typeof backupCopySchema>;
+
+export const backupCopyResponseSchema = z.object({ copy: backupCopySchema }).strict();
+export const backupCopyListResponseSchema = z
+  .object({ copies: z.array(backupCopySchema) })
+  .strict();
+export const backupCopyVerifyResponseSchema = z
+  .object({ valid: z.literal(true), copy: backupCopySchema })
+  .strict();
+export const backupCopyCreateRequestSchema = z.object({}).strict();
+
+export const backupOffsitePolicySchema = z
+  .object({
+    enabled: z.boolean(),
+    intervalMinutes: z.number().int().min(1).max(10080),
+    keep: z.number().int().min(1).max(100),
+    scheduleId: z.string().min(1).nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const backupOffsitePolicyResponseSchema = z
+  .object({ policy: backupOffsitePolicySchema })
+  .strict();
+export const backupOffsitePolicyUpdateRequestSchema = z
+  .object({
+    enabled: z.boolean(),
+    intervalMinutes: z.number().int().min(1).max(10080).optional(),
+    keep: z.number().int().min(1).max(100).optional(),
+  })
+  .strict();
 export type RestoreListResponse = z.infer<typeof restoreListResponseSchema>;
 
 export const restoreCutoverRequestSchema = z

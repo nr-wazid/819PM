@@ -21,6 +21,10 @@ export interface AppConfig {
   readonly backupRootDir: string;
   readonly restoreRootDir: string;
   readonly recoveryKeyRef: string;
+  readonly backupOffsiteBucket: string;
+  readonly backupOffsitePrefix: string;
+  readonly backupRetentionKeep: number;
+  readonly backupCopyScheduleMinutes: number;
   readonly pgDumpCommand: string;
   readonly pgRestoreCommand: string;
   readonly providerProbeTimeoutMs: number;
@@ -165,6 +169,50 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   if (!/^env:[A-Z][A-Z0-9_]*$/.test(recoveryKeyRef)) {
     issues.push("RECOVERY_KEY_REF must look like env:VARIABLE_NAME.");
   }
+  const backupOffsiteBucket =
+    env.BACKUP_OFFSITE_BUCKET && env.BACKUP_OFFSITE_BUCKET.trim().length > 0
+      ? env.BACKUP_OFFSITE_BUCKET.trim()
+      : "service-platform-backups";
+  if (!/^[a-z0-9][a-z0-9.-]{1,62}$/.test(backupOffsiteBucket)) {
+    issues.push("BACKUP_OFFSITE_BUCKET must be a valid lowercase bucket name.");
+  }
+  const backupOffsitePrefix =
+    env.BACKUP_OFFSITE_PREFIX && env.BACKUP_OFFSITE_PREFIX.trim().length > 0
+      ? env.BACKUP_OFFSITE_PREFIX.trim()
+      : "offsite-backups";
+  if (
+    !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/.test(backupOffsitePrefix) ||
+    backupOffsitePrefix.includes("..") ||
+    backupOffsitePrefix.endsWith("/")
+  ) {
+    issues.push("BACKUP_OFFSITE_PREFIX must be a safe relative object prefix.");
+  }
+  let backupRetentionKeep = 3;
+  if (env.BACKUP_RETENTION_KEEP !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,2}$/, "must be an integer between 1 and 100")
+      .transform((value) => Number(value))
+      .safeParse(env.BACKUP_RETENTION_KEEP);
+    if (!result.success || !Number.isSafeInteger(result.data) || result.data > 100) {
+      issues.push("BACKUP_RETENTION_KEEP must be an integer between 1 and 100.");
+    } else {
+      backupRetentionKeep = result.data;
+    }
+  }
+  let backupCopyScheduleMinutes = 60;
+  if (env.BACKUP_OFFSITE_SCHEDULE_MINUTES !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,4}$/, "must be an integer between 1 and 10080")
+      .transform((value) => Number(value))
+      .safeParse(env.BACKUP_OFFSITE_SCHEDULE_MINUTES);
+    if (!result.success || !Number.isSafeInteger(result.data) || result.data > 10080) {
+      issues.push("BACKUP_OFFSITE_SCHEDULE_MINUTES must be an integer between 1 and 10080.");
+    } else {
+      backupCopyScheduleMinutes = result.data;
+    }
+  }
   const pgDumpCommand =
     env.PG_DUMP_COMMAND && env.PG_DUMP_COMMAND.trim().length > 0
       ? env.PG_DUMP_COMMAND.trim()
@@ -293,6 +341,10 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     backupRootDir,
     restoreRootDir,
     recoveryKeyRef,
+    backupOffsiteBucket,
+    backupOffsitePrefix,
+    backupRetentionKeep,
+    backupCopyScheduleMinutes,
     pgDumpCommand,
     pgRestoreCommand,
     providerProbeTimeoutMs,

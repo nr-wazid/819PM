@@ -1,0 +1,15 @@
+PASS M03.C sqlite: JSON and CSV exports round-tripped entries with quoting/newlines and exported locale/fields; scoped access and format errors enforced
+PASS M03.C sqlite: JSON dry-run wrote nothing; actual round-trip imported both entries, rebuilt locale/fields and rejected duplicate slugs per row
+PASS M03.C sqlite: CSV round-trip preserved quoted/newline values; structural CSV errors rejected; mixed batch committed only valid row with per-row issues
+PASS M03.C sqlite: failed migration dry run reported the unconvertible value and left active schema v1 and entries readable; promoting failed plan returned 409
+PASS M03.C sqlite: planned migration detected stale bad data, preserved old schema, then promoted to schema v2 with numeric/boolean data, preserved unique claims and historical old-schema revision
+PASS M03.C sqlite: CMS collection/schema/entry/revision/claim/migration DB counts, audit/outbox counts/redaction and schema 55 verified
+PASS M03.C sqlite: migrated schema/values, legacy text schema entries, imported copy export and migration history persisted after restart
+PASS M03.C postgres: JSON and CSV exports round-tripped entries with quoting/newlines and exported locale/fields; scoped access and format errors enforced
+PASS M03.C postgres: JSON dry-run wrote nothing; actual round-trip imported both entries, rebuilt locale/fields and rejected duplicate slugs per row
+PASS M03.C postgres: CSV round-trip preserved quoted/newline values; structural CSV errors rejected; mixed batch committed only valid row with per-row issues
+PASS M03.C postgres: failed migration dry run reported the unconvertible value and left active schema v1 and entries readable; promoting failed plan returned 409
+PASS M03.C postgres: planned migration detected stale bad data, preserved old schema, then promoted to schema v2 with numeric/boolean data, preserved unique claims and historical old-schema revision
+PASS M03.C postgres: CMS collection/schema/entry/revision/claim/migration DB counts, audit/outbox counts/redaction and schema 55 verified
+PASS M03.C postgres: migrated schema/values, legacy text schema entries, imported copy export and migration history persisted after restart
+M03.C checks passed

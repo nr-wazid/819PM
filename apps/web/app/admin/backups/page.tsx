@@ -49,6 +49,34 @@ interface BackupDetail {
   objects: BackupObjectRecord[];
 }
 
+interface BackupCopy {
+  id: string;
+  backupId: string;
+  destinationRef: string;
+  storageKey: string;
+  keyRef: string;
+  plaintextDigest: string;
+  plaintextBytes: number;
+  ciphertextDigest: string;
+  ciphertextBytes: number;
+  archiveVersion: number;
+  state: "stored" | "verified" | "pruned";
+  verifiedAt: number | null;
+  prunedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
+interface OffsitePolicy {
+  enabled: boolean;
+  intervalMinutes: number;
+  keep: number;
+  scheduleId: string | null;
+  updatedAt: number;
+  revision: number;
+}
+
 function ageText(at: number): string {
   const delta = Math.max(0, Date.now() - at);
   const minutes = Math.floor(delta / 60_000);
@@ -88,11 +116,19 @@ export default function BackupsAdminPage() {
   const [deletionsReconciled, setDeletionsReconciled] = useState(false);
   const [externalEffectsReconciled, setExternalEffectsReconciled] = useState(false);
   const [permissionsReconciled, setPermissionsReconciled] = useState(false);
+  const [copies, setCopies] = useState<Record<string, BackupCopy[]>>({});
+  const [offsitePolicy, setOffsitePolicy] = useState<OffsitePolicy | null>(null);
+  const [policyForm, setPolicyForm] = useState({
+    enabled: false,
+    intervalMinutes: "60",
+    keep: "3",
+  });
 
   const load = useCallback(async () => {
-    const [backupResponse, restoreResponse] = await Promise.all([
+    const [backupResponse, restoreResponse, policyResponse] = await Promise.all([
       fetch("/api/v1/backups", { credentials: "same-origin" }),
       fetch("/api/v1/restores", { credentials: "same-origin" }),
+      fetch("/api/v1/backups/offsite-policy", { credentials: "same-origin" }),
     ]);
     if (!backupResponse.ok) {
       setError(await errorMessage(backupResponse, "Backups could not be loaded."));
@@ -101,6 +137,15 @@ export default function BackupsAdminPage() {
     if (!restoreResponse.ok) {
       setError(await errorMessage(restoreResponse, "Restores could not be loaded."));
       return;
+    }
+    if (policyResponse.ok) {
+      const policyData = (await policyResponse.json()) as { policy: OffsitePolicy };
+      setOffsitePolicy(policyData.policy);
+      setPolicyForm({
+        enabled: policyData.policy.enabled,
+        intervalMinutes: String(policyData.policy.intervalMinutes),
+        keep: String(policyData.policy.keep),
+      });
     }
     const backupData = (await backupResponse.json()) as {
       backups: BackupRecord[];
@@ -111,6 +156,7 @@ export default function BackupsAdminPage() {
     setLatestVerified(backupData.latestVerifiedRestore);
     setRestores(restoreData.restores);
     const nextDetails: Record<string, BackupDetail> = {};
+    const nextCopies: Record<string, BackupCopy[]> = {};
     for (const backup of backupData.backups) {
       const detailResponse = await fetch(`/api/v1/backups/${backup.id}`, {
         credentials: "same-origin",
@@ -118,8 +164,15 @@ export default function BackupsAdminPage() {
       if (detailResponse.ok) {
         nextDetails[backup.id] = (await detailResponse.json()) as BackupDetail;
       }
+      const copiesResponse = await fetch(`/api/v1/backups/${backup.id}/copies`, {
+        credentials: "same-origin",
+      });
+      if (copiesResponse.ok) {
+        nextCopies[backup.id] = ((await copiesResponse.json()) as { copies: BackupCopy[] }).copies;
+      }
     }
     setDetails(nextDetails);
+    setCopies(nextCopies);
   }, []);
 
   useEffect(() => {
@@ -151,6 +204,94 @@ export default function BackupsAdminPage() {
       cancelled = true;
     };
   }, [load]);
+
+  async function saveOffsitePolicy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/backups/offsite-policy", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          enabled: policyForm.enabled,
+          intervalMinutes: Number(policyForm.intervalMinutes),
+          keep: Number(policyForm.keep),
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Off-host copy policy could not be saved."));
+        return;
+      }
+      const data = (await response.json()) as { policy: OffsitePolicy };
+      setOffsitePolicy(data.policy);
+      setMessage(
+        data.policy.enabled
+          ? `Scheduled encrypted off-host copies every ${data.policy.intervalMinutes} minute(s), keeping ${data.policy.keep}.`
+          : "Scheduled off-host copies disabled; manual copies remain available.",
+      );
+      await load();
+    } catch {
+      setError("Off-host copy policy could not be saved. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createOffsiteCopy(backupId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/backups/${backupId}/copies`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Encrypted off-host copy failed."));
+        await load();
+        return;
+      }
+      const data = (await response.json()) as { copy: BackupCopy };
+      setMessage(
+        `Encrypted off-host copy ${data.copy.id} stored and verified (${data.copy.ciphertextBytes} bytes).`,
+      );
+      await load();
+    } catch {
+      setError("Encrypted off-host copy failed. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyOffsiteCopy(backupId: string, copyId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/backups/${backupId}/copies/${copyId}/verify`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Off-host copy verification failed."));
+        return;
+      }
+      setMessage(`Off-host copy ${copyId} decrypted and verified successfully.`);
+      await load();
+    } catch {
+      setError("Off-host copy verification failed. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function createBackup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -305,6 +446,58 @@ export default function BackupsAdminPage() {
         )}
       </section>
 
+      <section aria-labelledby="offsite-copy-heading">
+        <h2 id="offsite-copy-heading">Encrypted off-host copies</h2>
+        <p>
+          Copies package the verified database snapshot, manifest and pinned objects, encrypt them
+          with AES-256-GCM using the separately referenced recovery key, and upload them to the
+          configured off-host bucket. Rotation retains the newest successful copies and never prunes
+          after a failed copy.
+        </p>
+        {offsitePolicy ? (
+          <p>
+            Policy: {offsitePolicy.enabled ? "enabled" : "disabled"} · every{" "}
+            {offsitePolicy.intervalMinutes} minute(s) · keep {offsitePolicy.keep} successful copies
+            · schedule {offsitePolicy.scheduleId ?? "none"} · revision {offsitePolicy.revision}
+          </p>
+        ) : null}
+        <form onSubmit={saveOffsitePolicy}>
+          <label>
+            <input
+              type="checkbox"
+              checked={policyForm.enabled}
+              onChange={(event) => setPolicyForm({ ...policyForm, enabled: event.target.checked })}
+            />{" "}
+            Schedule encrypted off-host copies
+          </label>{" "}
+          <label>
+            Interval minutes
+            <input
+              type="number"
+              min={1}
+              max={10080}
+              value={policyForm.intervalMinutes}
+              onChange={(event) =>
+                setPolicyForm({ ...policyForm, intervalMinutes: event.target.value })
+              }
+            />
+          </label>{" "}
+          <label>
+            Keep successful copies
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={policyForm.keep}
+              onChange={(event) => setPolicyForm({ ...policyForm, keep: event.target.value })}
+            />
+          </label>{" "}
+          <button type="submit" disabled={busy}>
+            Save off-host copy policy
+          </button>
+        </form>
+      </section>
+
       <section aria-labelledby="create-backup-heading">
         <h2 id="create-backup-heading">Capture a disaster backup</h2>
         <form onSubmit={createBackup}>
@@ -374,6 +567,44 @@ export default function BackupsAdminPage() {
                       <li key={object.id}>
                         <code>{object.blobKey}</code> · digest {object.digest.slice(0, 16)}… ·{" "}
                         {object.size} bytes · file <code>{object.fileRef}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {backup.state === "captured" || backup.state === "verified" ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void createOffsiteCopy(backup.id)}
+                >
+                  Create encrypted off-host copy
+                </button>
+              ) : null}
+              {(copies[backup.id] ?? []).length > 0 ? (
+                <div>
+                  <h4>Encrypted off-host copies</h4>
+                  <ul>
+                    {(copies[backup.id] ?? []).map((copy) => (
+                      <li key={copy.id}>
+                        <code>{copy.id}</code> · {copy.state} · {copy.destinationRef} · archive v
+                        {copy.archiveVersion} · plaintext {copy.plaintextBytes} bytes · ciphertext{" "}
+                        {copy.ciphertextBytes} bytes · digest{" "}
+                        <code>{copy.ciphertextDigest.slice(0, 16)}</code>… ·{" "}
+                        {copy.prunedAt
+                          ? `pruned ${new Date(copy.prunedAt).toISOString()}`
+                          : copy.state !== "pruned"
+                            ? "retained"
+                            : ""}{" "}
+                        {copy.state !== "pruned" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void verifyOffsiteCopy(backup.id, copy.id)}
+                          >
+                            Verify copy
+                          </button>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

@@ -12,8 +12,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createObjectStorage, newId, type ObjectStorage, sha256HexBytes } from "@sbp/core";
 import {
+  buildBackupArchive,
+  createObjectStorage,
+  decryptBackupArchive,
+  encryptBackupArchive,
+  newId,
+  type ObjectStorage,
+  parseBackupArchive,
+  sha256HexBytes,
+} from "@sbp/core";
+import {
+  type BackupCopyRecord,
   type BackupObjectRecord,
   type BackupRecord,
   backupSqliteDatabase,
@@ -103,6 +113,33 @@ export function backupStorage(config: AppConfig, bucket = config.storageBucket):
     secretAccessKey: config.storageSecretAccessKey,
     bucket,
   });
+}
+
+export function backupOffsiteStorage(config: AppConfig): ObjectStorage {
+  return backupStorage(config, config.backupOffsiteBucket);
+}
+
+function recoveryKeyValue(ref: string): string {
+  const match = /^env:([A-Z][A-Z0-9_]*)$/.exec(ref);
+  if (!match) {
+    throw new BackupFailure("recovery_key_invalid", "The recovery key reference is invalid.");
+  }
+  const value = (process.env[match[1] ?? ""] ?? "").trim();
+  if (value.length === 0) {
+    throw new BackupFailure(
+      "recovery_key_unavailable",
+      "The recovery key referenced by this backup is not available on this host.",
+    );
+  }
+  return value;
+}
+
+function offsiteDestinationRef(config: AppConfig): string {
+  return `offsite:${config.backupOffsiteBucket}/${config.backupOffsitePrefix}`;
+}
+
+function offsiteStorageKey(config: AppConfig, backupId: string, copyId: string): string {
+  return `${config.backupOffsitePrefix}/${backupId}/${copyId}.sbpbackup.enc`;
 }
 
 export function recoveryKeyAvailable(ref: string): boolean {
@@ -1438,4 +1475,372 @@ export async function performCutover(input: {
     });
     return updated;
   });
+}
+
+async function recordOffsiteCopyFailure(input: {
+  readonly database: DatabaseHandle;
+  readonly backupId: string;
+  readonly destinationRef: string;
+  readonly errorCode: string;
+  readonly actorKey: string;
+  readonly traceId: string;
+  readonly at: number;
+}): Promise<void> {
+  try {
+    await input.database.transaction(async (tx) => {
+      await tx.audit.append({
+        actorKey: input.actorKey,
+        action: "backup.copy_failed",
+        targetKey: `backup:${input.backupId}`,
+        outcome: "failure",
+        change: {
+          backupId: input.backupId,
+          destinationRef: input.destinationRef,
+          errorCode: input.errorCode,
+        },
+        trace: input.traceId,
+        at: input.at,
+      });
+    });
+  } catch {
+    // preserve the original copy failure
+  }
+}
+
+export async function pruneOffsiteCopies(input: {
+  readonly config: AppConfig;
+  readonly database: DatabaseHandle;
+  readonly storage: ObjectStorage;
+  readonly keep: number;
+  readonly actorKey: string;
+  readonly traceId: string;
+  readonly at: number;
+}): Promise<string[]> {
+  const keep = Math.max(1, Math.trunc(input.keep));
+  const all = await input.database.transaction(async (tx) => tx.backup.listBackupCopies());
+  const retained = all.filter((copy) => copy.state === "stored" || copy.state === "verified");
+  if (retained.length <= keep) return [];
+  const candidates = retained.slice(keep);
+  const prunedIds: string[] = [];
+  for (const copy of candidates) {
+    try {
+      await input.storage.deleteObject(copy.storageKey);
+    } catch {
+      continue;
+    }
+    await input.database.transaction(async (tx) => {
+      const updated = await tx.backup.updateBackupCopy({
+        id: copy.id,
+        state: "pruned",
+        prunedAt: input.at,
+        at: input.at,
+      });
+      if (!updated) return;
+      await tx.audit.append({
+        actorKey: input.actorKey,
+        action: "backup.copy_pruned",
+        targetKey: `backup_copy:${copy.id}`,
+        outcome: "success",
+        change: {
+          copyId: copy.id,
+          backupId: copy.backupId,
+          destinationRef: copy.destinationRef,
+          archiveVersion: copy.archiveVersion,
+          state: updated.state,
+        },
+        trace: input.traceId,
+        at: input.at,
+      });
+    });
+    prunedIds.push(copy.id);
+  }
+  return prunedIds;
+}
+
+export async function performOffsiteCopy(input: {
+  readonly config: AppConfig;
+  readonly database: DatabaseHandle;
+  readonly backupId: string;
+  readonly actorKey: string;
+  readonly traceId: string;
+  readonly at: number;
+  readonly keep?: number;
+}): Promise<BackupCopyRecord> {
+  const { config, database, backupId, actorKey, traceId, at } = input;
+  const destinationRef = offsiteDestinationRef(config);
+  let secret: string;
+  try {
+    secret = recoveryKeyValue(config.recoveryKeyRef);
+  } catch {
+    await recordOffsiteCopyFailure({
+      database,
+      backupId,
+      destinationRef,
+      errorCode: "recovery_key_unavailable",
+      actorKey,
+      traceId,
+      at,
+    });
+    throw new BackupFailure(
+      "recovery_key_unavailable",
+      "The recovery key referenced by this backup is not available on this host.",
+    );
+  }
+  const loaded = await database.transaction(async (tx) => {
+    const backup = await tx.backup.getBackup(backupId);
+    if (!backup) return { kind: "missing" as const };
+    if (backup.state !== "captured" && backup.state !== "verified") {
+      return { kind: "not_copyable" as const };
+    }
+    const objects = await tx.backup.listBackupObjects(backup.id);
+    const policy = await tx.backup.getBackupCopyPolicy();
+    return { kind: "ok" as const, backup, objects, policy };
+  });
+  if (loaded.kind === "missing") {
+    throw new BackupFailure("backup_not_found", "That backup does not exist.");
+  }
+  if (loaded.kind === "not_copyable") {
+    throw new BackupFailure(
+      "backup_not_copyable",
+      "Only captured or verified backups can be copied off-host.",
+    );
+  }
+  let verified: VerifiedBackupArtifacts;
+  let archive: Uint8Array;
+  try {
+    verified = verifyBackupArtifacts({
+      config,
+      backup: loaded.backup,
+      objects: loaded.objects,
+    });
+    const databaseBytes = new Uint8Array(readFileSync(verified.databasePath));
+    const objects = verified.manifest.objects.map((object) => {
+      const path = verified.objectPaths.get(object.blobKey);
+      if (!path)
+        throw new BackupFailure("backup_object_missing", "A pinned object file is missing.");
+      return {
+        blobKey: object.blobKey,
+        digest: object.digest,
+        size: object.size,
+        fileRef: object.fileRef,
+        bytes: new Uint8Array(readFileSync(path)),
+      };
+    });
+    archive = buildBackupArchive({
+      backupId: loaded.backup.id,
+      manifest: verified.manifest as unknown as Record<string, unknown>,
+      databaseFile: verified.manifest.database.file,
+      databaseBytes,
+      objects,
+    });
+  } catch (error) {
+    const failure =
+      error instanceof BackupFailure
+        ? error
+        : new BackupFailure("backup_copy_failed", "Backup archive preparation failed.");
+    await recordOffsiteCopyFailure({
+      database,
+      backupId,
+      destinationRef,
+      errorCode: failure.code,
+      actorKey,
+      traceId,
+      at,
+    });
+    throw failure;
+  }
+  const encrypted = encryptBackupArchive({
+    backupId: loaded.backup.id,
+    keyRef: loaded.backup.recoveryKeyRef,
+    secret,
+    plaintext: archive,
+  });
+  const storage = backupOffsiteStorage(config);
+  const copyId = newId();
+  const storageKey = offsiteStorageKey(config, loaded.backup.id, copyId);
+  try {
+    await storage.ensureBucket();
+    await storage.putObject({
+      key: storageKey,
+      bytes: encrypted.encrypted,
+      contentType: "application/octet-stream",
+    });
+    const downloaded = await storage.getObject(storageKey);
+    if (
+      downloaded.byteLength !== encrypted.ciphertextBytes ||
+      sha256HexBytes(downloaded) !== encrypted.ciphertextDigest
+    ) {
+      throw new BackupFailure(
+        "backup_copy_failed",
+        "Uploaded off-host copy failed read-back verification.",
+      );
+    }
+    const decrypted = decryptBackupArchive({
+      backupId: loaded.backup.id,
+      keyRef: loaded.backup.recoveryKeyRef,
+      secret,
+      encrypted: downloaded,
+    });
+    if (
+      decrypted.byteLength !== encrypted.plaintextBytes ||
+      sha256HexBytes(decrypted) !== encrypted.plaintextDigest
+    ) {
+      throw new BackupFailure("backup_copy_failed", "Off-host copy plaintext digest mismatch.");
+    }
+    parseBackupArchive(decrypted);
+  } catch (error) {
+    try {
+      await storage.deleteObject(storageKey);
+    } catch {
+      // best effort cleanup
+    }
+    const failure =
+      error instanceof BackupFailure
+        ? error
+        : new BackupFailure("backup_copy_failed", "Off-host backup copy failed.");
+    await recordOffsiteCopyFailure({
+      database,
+      backupId: loaded.backup.id,
+      destinationRef,
+      errorCode: failure.code,
+      actorKey,
+      traceId,
+      at,
+    });
+    throw failure;
+  }
+  const copy = await database.transaction(async (tx) => {
+    const created = await tx.backup.createBackupCopy({
+      id: copyId,
+      backupId: loaded.backup.id,
+      destinationRef,
+      storageKey,
+      keyRef: loaded.backup.recoveryKeyRef,
+      nonce: encrypted.nonce,
+      plaintextDigest: encrypted.plaintextDigest,
+      plaintextBytes: encrypted.plaintextBytes,
+      ciphertextDigest: encrypted.ciphertextDigest,
+      ciphertextBytes: encrypted.ciphertextBytes,
+      archiveVersion: 1,
+      state: "verified",
+      verifiedAt: at,
+      at,
+    });
+    await tx.audit.append({
+      actorKey,
+      action: "backup.copy_verified",
+      targetKey: `backup_copy:${created.id}`,
+      outcome: "success",
+      change: {
+        copyId: created.id,
+        backupId: created.backupId,
+        destinationRef: created.destinationRef,
+        keyRef: created.keyRef,
+        archiveVersion: created.archiveVersion,
+        plaintextBytes: created.plaintextBytes,
+        ciphertextBytes: created.ciphertextBytes,
+        plaintextDigest: created.plaintextDigest,
+        ciphertextDigest: created.ciphertextDigest,
+        state: created.state,
+      },
+      trace: traceId,
+      at,
+    });
+    const streamSequence = await tx.outbox.nextStreamSequence("backup_copy", created.backupId);
+    await tx.outbox.append({
+      aggregateType: "backup_copy",
+      aggregateId: created.backupId,
+      streamSequence,
+      eventType: "backup.copy_verified",
+      eventVersion: 1,
+      occurredAt: at,
+      trace: traceId,
+      payload: {
+        backupId: created.backupId,
+        copyId: created.id,
+        destinationRef: created.destinationRef,
+      },
+      availableAt: at,
+    });
+    return created;
+  });
+  const keep = input.keep ?? loaded.policy?.keep ?? config.backupRetentionKeep;
+  await pruneOffsiteCopies({ config, database, storage, keep, actorKey, traceId, at });
+  return copy;
+}
+
+export async function verifyOffsiteCopy(input: {
+  readonly config: AppConfig;
+  readonly database: DatabaseHandle;
+  readonly backupId: string;
+  readonly copyId: string;
+  readonly actorKey: string;
+  readonly traceId: string;
+  readonly at: number;
+}): Promise<BackupCopyRecord> {
+  const copy = await input.database.transaction(async (tx) => {
+    const record = await tx.backup.getBackupCopy(input.copyId);
+    return record && record.backupId === input.backupId ? record : null;
+  });
+  if (!copy || copy.state === "pruned") {
+    throw new BackupFailure("backup_copy_not_found", "That off-host backup copy does not exist.");
+  }
+  let secret: string;
+  try {
+    secret = recoveryKeyValue(copy.keyRef);
+  } catch {
+    throw new BackupFailure(
+      "recovery_key_unavailable",
+      "The recovery key referenced by this backup is not available on this host.",
+    );
+  }
+  let reason: string | null = null;
+  try {
+    const storage = backupOffsiteStorage(input.config);
+    const encrypted = await storage.getObject(copy.storageKey);
+    if (
+      encrypted.byteLength !== copy.ciphertextBytes ||
+      sha256HexBytes(encrypted) !== copy.ciphertextDigest
+    ) {
+      reason = "ciphertext_digest_mismatch";
+    } else {
+      const plaintext = decryptBackupArchive({
+        backupId: copy.backupId,
+        keyRef: copy.keyRef,
+        secret,
+        encrypted,
+      });
+      if (
+        plaintext.byteLength !== copy.plaintextBytes ||
+        sha256HexBytes(plaintext) !== copy.plaintextDigest
+      ) {
+        reason = "plaintext_digest_mismatch";
+      } else {
+        const archive = parseBackupArchive(plaintext);
+        if (archive.backupId !== copy.backupId) reason = "archive_backup_mismatch";
+      }
+    }
+  } catch {
+    reason = "decrypt_or_read_failed";
+  }
+  if (reason !== null) {
+    await input.database.transaction(async (tx) => {
+      await tx.audit.append({
+        actorKey: input.actorKey,
+        action: "backup.copy_verify_failed",
+        targetKey: `backup_copy:${copy.id}`,
+        outcome: "failure",
+        change: {
+          copyId: copy.id,
+          backupId: copy.backupId,
+          destinationRef: copy.destinationRef,
+          errorCode: reason,
+        },
+        trace: input.traceId,
+        at: input.at,
+      });
+    });
+    throw new BackupFailure("backup_copy_failed", "Off-host backup copy failed verification.");
+  }
+  return copy;
 }

@@ -1,6 +1,9 @@
 import { newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
+  BackupCopyPolicyRecord,
+  BackupCopyRecord,
+  BackupCopyState,
   BackupKind,
   BackupObjectRecord,
   BackupRecord,
@@ -106,6 +109,40 @@ function mapGate(row: Record<string, unknown>): RecoveryGateRecord {
   };
 }
 
+function mapBackupCopy(row: Record<string, unknown>): BackupCopyRecord {
+  return {
+    id: String(row.id),
+    backupId: String(row.backup_id),
+    destinationRef: String(row.destination_ref),
+    storageKey: String(row.storage_key),
+    keyRef: String(row.key_ref),
+    nonce: String(row.nonce),
+    plaintextDigest: String(row.plaintext_digest),
+    plaintextBytes: toNumber(row.plaintext_bytes, "plaintext_bytes"),
+    ciphertextDigest: String(row.ciphertext_digest),
+    ciphertextBytes: toNumber(row.ciphertext_bytes, "ciphertext_bytes"),
+    archiveVersion: toNumber(row.archive_version, "archive_version"),
+    state: String(row.state) as BackupCopyState,
+    verifiedAt: nullableNumber(row.verified_at, "verified_at"),
+    prunedAt: nullableNumber(row.pruned_at, "pruned_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapBackupCopyPolicy(row: Record<string, unknown>): BackupCopyPolicyRecord {
+  return {
+    enabled: Boolean(row.enabled),
+    intervalMinutes: toNumber(row.interval_minutes, "interval_minutes"),
+    keep: toNumber(row.keep, "keep"),
+    scheduleId: nullableString(row.schedule_id),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+
+const BACKUP_COPY_COLUMNS = sql`id, backup_id, destination_ref, storage_key, key_ref, nonce, plaintext_digest, plaintext_bytes, ciphertext_digest, ciphertext_bytes, archive_version, state, verified_at, pruned_at, created_at, updated_at, revision`;
+const BACKUP_COPY_POLICY_COLUMNS = sql`singleton, enabled, interval_minutes, keep, schedule_id, updated_at, revision`;
 const BACKUP_COLUMNS = sql`id, snapshot_key, kind, destination_ref, schema_version, cutoff_at, state, manifest_ref, recovery_key_ref, database_digest, database_bytes, verified_at, created_at, updated_at, revision`;
 const BACKUP_OBJECT_COLUMNS = sql`id, backup_id, blob_key, digest, size, file_ref, created_at`;
 const RESTORE_COLUMNS = sql`id, backup_id, target_ref, target_storage_bucket, state, report, created_at, updated_at, verified_at, cutover_at, revision`;
@@ -148,6 +185,8 @@ const SNAPSHOT_COUNT_TABLES = [
   "privacy_hold",
   "privacy_retention_rule",
   "privacy_erasure_event",
+  "backup_copy",
+  "backup_copy_policy",
 ] as const;
 
 export function createBackupOperations(dialect: DatabaseDialect, session: BackupSession) {
@@ -264,6 +303,133 @@ export function createBackupOperations(dialect: DatabaseDialect, session: Backup
         ORDER BY blob_key ASC
       `);
       return rows.map(mapBackupObject);
+    },
+    async createBackupCopy(input: {
+      id?: string;
+      backupId: string;
+      destinationRef: string;
+      storageKey: string;
+      keyRef: string;
+      nonce: string;
+      plaintextDigest: string;
+      plaintextBytes: number;
+      ciphertextDigest: string;
+      ciphertextBytes: number;
+      archiveVersion: number;
+      state: BackupCopyState;
+      verifiedAt: number | null;
+      at: number;
+    }): Promise<BackupCopyRecord> {
+      const id = input.id ?? newId();
+      await session.run(sql`
+        INSERT INTO backup_copy (
+          id, backup_id, destination_ref, storage_key, key_ref, nonce,
+          plaintext_digest, plaintext_bytes, ciphertext_digest, ciphertext_bytes,
+          archive_version, state, verified_at, pruned_at, created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.backupId}, ${input.destinationRef}, ${input.storageKey}, ${input.keyRef},
+          ${input.nonce}, ${input.plaintextDigest}, ${input.plaintextBytes},
+          ${input.ciphertextDigest}, ${input.ciphertextBytes}, ${input.archiveVersion},
+          ${input.state}, ${input.verifiedAt}, NULL, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_COLUMNS} FROM backup_copy WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("Backup copy create failed");
+      return mapBackupCopy(rows[0]);
+    },
+    async updateBackupCopy(input: {
+      id: string;
+      state?: BackupCopyState;
+      verifiedAt?: number | null;
+      prunedAt?: number | null;
+      at: number;
+    }): Promise<BackupCopyRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_COLUMNS} FROM backup_copy WHERE id = ${input.id} LIMIT 1
+      `);
+      if (!rows[0]) return null;
+      const existing = mapBackupCopy(rows[0]);
+      const state = input.state ?? existing.state;
+      const verifiedAt = Object.hasOwn(input, "verifiedAt")
+        ? (input.verifiedAt ?? null)
+        : existing.verifiedAt;
+      const prunedAt = Object.hasOwn(input, "prunedAt")
+        ? (input.prunedAt ?? null)
+        : existing.prunedAt;
+      await session.run(sql`
+        UPDATE backup_copy
+        SET state = ${state}, verified_at = ${verifiedAt}, pruned_at = ${prunedAt},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      const updated = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_COLUMNS} FROM backup_copy WHERE id = ${input.id} LIMIT 1
+      `);
+      return updated[0] ? mapBackupCopy(updated[0]) : null;
+    },
+    async getBackupCopy(id: string): Promise<BackupCopyRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_COLUMNS} FROM backup_copy WHERE id = ${id} LIMIT 1
+      `);
+      return rows[0] ? mapBackupCopy(rows[0]) : null;
+    },
+    async listBackupCopies(backupId?: string): Promise<readonly BackupCopyRecord[]> {
+      const rows = backupId
+        ? await session.all<Record<string, unknown>>(sql`
+            SELECT ${BACKUP_COPY_COLUMNS} FROM backup_copy
+            WHERE backup_id = ${backupId}
+            ORDER BY created_at DESC, id DESC
+          `)
+        : await session.all<Record<string, unknown>>(sql`
+            SELECT ${BACKUP_COPY_COLUMNS} FROM backup_copy
+            ORDER BY created_at DESC, id DESC
+          `);
+      return rows.map(mapBackupCopy);
+    },
+    async getBackupCopyPolicy(): Promise<BackupCopyPolicyRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_POLICY_COLUMNS} FROM backup_copy_policy LIMIT 1
+      `);
+      return rows[0] ? mapBackupCopyPolicy(rows[0]) : null;
+    },
+    async upsertBackupCopyPolicy(input: {
+      enabled: boolean;
+      intervalMinutes: number;
+      keep: number;
+      scheduleId: string | null;
+      at: number;
+    }): Promise<BackupCopyPolicyRecord> {
+      const existingRows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_POLICY_COLUMNS} FROM backup_copy_policy LIMIT 1
+      `);
+      if (existingRows[0]) {
+        await session.run(sql`
+          UPDATE backup_copy_policy
+          SET enabled = ${boolValue(dialect, input.enabled)},
+              interval_minutes = ${input.intervalMinutes},
+              keep = ${input.keep},
+              schedule_id = ${input.scheduleId},
+              updated_at = ${input.at},
+              revision = revision + 1
+          WHERE singleton = 1
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO backup_copy_policy (
+            singleton, enabled, interval_minutes, keep, schedule_id, updated_at, revision
+          ) VALUES (
+            1, ${boolValue(dialect, input.enabled)},
+            ${input.intervalMinutes}, ${input.keep}, ${input.scheduleId}, ${input.at}, 1
+          )
+        `);
+      }
+      const saved = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BACKUP_COPY_POLICY_COLUMNS} FROM backup_copy_policy LIMIT 1
+      `);
+      if (!saved[0]) throw new Error("Backup copy policy write failed");
+      return mapBackupCopyPolicy(saved[0]);
     },
     async createRestore(input: {
       id?: string;

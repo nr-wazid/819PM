@@ -1,0 +1,150 @@
+$ bun run --cwd apps/web build
+$ next build
+▲ Next.js 16.5.3 (Turbopack)
+✓ Running next.config.ts took 55ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 248ms
+  Running TypeScript ...
+  Finished TypeScript in 2.3s ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/44) ...
+  Generating static pages using 15 workers (11/44) 
+  Generating static pages using 15 workers (22/44) 
+  Generating static pages using 15 workers (33/44) 
+✓ Generating static pages using 15 workers (44/44) in 603ms
+Turbopack build encountered 3 warnings:
+./apps/web/src/backup.ts:542:27
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m540 |[0m       runPgDump(config, databasePath);
+  [90m541 |[0m     }
+[33m[1m>[0m [90m542 |[0m     [36mconst[0m databaseBytes = statSync(databasePath).size;
+  [90m    |[0m                           [33m[1m^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m543 |[0m     [36mif[0m (databaseBytes <= [35m0[0m) {
+  [90m544 |[0m       [36mthrow[0m [36mnew[0m [33mBackupFailure[0m([32m"backup_database_dump_failed"[0m, [32m"The database snapshot is em...[0m
+  [90m545 |[0m     }
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: fs.statSync(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./apps/web/src/backup.ts
+    ./apps/web/src/http/app.ts
+    ./apps/web/app/api/v1/[[...route]]/route.ts
+
+
+./apps/web/src/backup.ts:528:22
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m526 |[0m       databaseFile = [32m"database.sqlite"[0m;
+  [90m527 |[0m       databaseFormat = [32m"sqlite-vacuum-into"[0m;
+[33m[1m>[0m [90m528 |[0m       databasePath = join(dir, databaseFile);
+  [90m    |[0m                      [33m[1m^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m529 |[0m       [36mawait[0m backupSqliteDatabase(config.sqlitePath, databasePath);
+  [90m530 |[0m     } [36melse[0m {
+  [90m531 |[0m       [36mif[0m (!config.databaseUrl) {
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.join(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./apps/web/src/backup.ts
+    ./apps/web/src/http/app.ts
+    ./apps/web/app/api/v1/[[...route]]/route.ts
+
+
+./apps/web/src/backup.ts:539:22
+Warning: Dynamic filesystem access causes tracing of the whole project
+  [90m537 |[0m       databaseFile = [32m"database.dump"[0m;
+  [90m538 |[0m       databaseFormat = [32m"pg-dump-custom"[0m;
+[33m[1m>[0m [90m539 |[0m       databasePath = join(dir, databaseFile);
+  [90m    |[0m                      [33m[1m^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [90m540 |[0m       runPgDump(config, databasePath);
+  [90m541 |[0m     }
+  [90m542 |[0m     [36mconst[0m databaseBytes = statSync(databasePath).size;
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.join(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./apps/web/src/backup.ts
+    ./apps/web/src/http/app.ts
+    ./apps/web/app/api/v1/[[...route]]/route.ts
+
+
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /account
+├ ○ /account/mfa
+├ ○ /admin/backups
+├ ○ /admin/brand
+├ ○ /admin/business
+├ ○ /admin/catalog
+├ ○ /admin/cms
+├ ○ /admin/crm
+├ ○ /admin/developer
+├ ○ /admin/health
+├ ○ /admin/help
+├ ○ /admin/jobs
+├ ○ /admin/links
+├ ○ /admin/localization
+├ ○ /admin/media
+├ ○ /admin/modules
+├ ○ /admin/navigation
+├ ○ /admin/presets
+├ ○ /admin/resources
+├ ○ /admin/roles
+├ ○ /admin/security
+├ ○ /admin/seo
+├ ○ /admin/setup
+├ ○ /admin/site
+├ ○ /admin/studio
+├ ○ /admin/tasks
+├ ○ /admin/templates
+├ ƒ /api/auth/[...all]
+├ ƒ /api/v1/[[...route]]
+├ ○ /brand
+├ ○ /business
+├ ○ /catalog
+├ ○ /cookies
+├ ƒ /live
+├ ○ /localized
+├ ○ /maintenance
+├ ○ /media
+├ ○ /notices
+├ ○ /preferences
+├ ƒ /r/[slug]
+├ ƒ /ready
+├ ○ /reset-password
+├ ○ /search
+├ ○ /setup
+├ ○ /sign-in
+└ ○ /staff
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

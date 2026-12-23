@@ -1,0 +1,13 @@
+PASS M60.B sqlite: scoped subscriptions.read/manage keys list, create, update, rotate and disable subscriptions with hash-only key storage and no secret leakage
+PASS M60.B sqlite: revoked API key stopped immediately without changing subscription state or audit
+PASS M60.B sqlite: developer client scopes surfaced new API operations and revoked client stopped immediately
+PASS M60.B sqlite: exhausted signed delivery was explicitly retried on the same job using deliveries.retry and delivered once with the rotated secret
+PASS M60.B sqlite: session retry path reused the failed job and delivered once
+PASS M60.B sqlite: scoped key states, subscription/retry audit counts, delivered/exhausted outbox and redaction verified
+PASS M60.B postgres: scoped subscriptions.read/manage keys list, create, update, rotate and disable subscriptions with hash-only key storage and no secret leakage
+PASS M60.B postgres: revoked API key stopped immediately without changing subscription state or audit
+PASS M60.B postgres: developer client scopes surfaced new API operations and revoked client stopped immediately
+PASS M60.B postgres: exhausted signed delivery was explicitly retried on the same job using deliveries.retry and delivered once with the rotated secret
+PASS M60.B postgres: session retry path reused the failed job and delivered once
+PASS M60.B postgres: scoped key states, subscription/retry audit counts, delivered/exhausted outbox and redaction verified
+M60.B checks passed

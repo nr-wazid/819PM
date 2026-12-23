@@ -254,6 +254,35 @@ export interface BackupObjectRecord {
 
 export type RestoreState = "verifying" | "verified" | "cutover" | "failed";
 
+export type BackupCopyState = "stored" | "verified" | "pruned";
+export interface BackupCopyRecord {
+  readonly id: string;
+  readonly backupId: string;
+  readonly destinationRef: string;
+  readonly storageKey: string;
+  readonly keyRef: string;
+  readonly nonce: string;
+  readonly plaintextDigest: string;
+  readonly plaintextBytes: number;
+  readonly ciphertextDigest: string;
+  readonly ciphertextBytes: number;
+  readonly archiveVersion: number;
+  readonly state: BackupCopyState;
+  readonly verifiedAt: number | null;
+  readonly prunedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface BackupCopyPolicyRecord {
+  readonly enabled: boolean;
+  readonly intervalMinutes: number;
+  readonly keep: number;
+  readonly scheduleId: string | null;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export interface RestoreRecord {
   readonly id: string;
   readonly backupId: string;
@@ -3957,6 +3986,39 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<BackupObjectRecord>;
     listBackupObjects(backupId: string): Promise<readonly BackupObjectRecord[]>;
+    createBackupCopy(input: {
+      id?: string;
+      backupId: string;
+      destinationRef: string;
+      storageKey: string;
+      keyRef: string;
+      nonce: string;
+      plaintextDigest: string;
+      plaintextBytes: number;
+      ciphertextDigest: string;
+      ciphertextBytes: number;
+      archiveVersion: number;
+      state: BackupCopyState;
+      verifiedAt: number | null;
+      at: number;
+    }): Promise<BackupCopyRecord>;
+    updateBackupCopy(input: {
+      id: string;
+      state?: BackupCopyState;
+      verifiedAt?: number | null;
+      prunedAt?: number | null;
+      at: number;
+    }): Promise<BackupCopyRecord | null>;
+    getBackupCopy(id: string): Promise<BackupCopyRecord | null>;
+    listBackupCopies(backupId?: string): Promise<readonly BackupCopyRecord[]>;
+    getBackupCopyPolicy(): Promise<BackupCopyPolicyRecord | null>;
+    upsertBackupCopyPolicy(input: {
+      enabled: boolean;
+      intervalMinutes: number;
+      keep: number;
+      scheduleId: string | null;
+      at: number;
+    }): Promise<BackupCopyPolicyRecord>;
     createRestore(input: {
       id?: string;
       backupId: string;

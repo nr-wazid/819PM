@@ -30,10 +30,16 @@ import {
   assetUsageListResponseSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
+  backupCopyCreateRequestSchema,
+  backupCopyListResponseSchema,
+  backupCopyResponseSchema,
+  backupCopyVerifyResponseSchema,
   backupCreateRequestSchema,
   backupCreateResponseSchema,
   backupDetailResponseSchema,
   backupListResponseSchema,
+  backupOffsitePolicyResponseSchema,
+  backupOffsitePolicyUpdateRequestSchema,
   brandFontFaceCreateRequestSchema,
   brandFontFaceDeleteResponseSchema,
   brandFontFaceListResponseSchema,
@@ -586,7 +592,14 @@ import {
   resolveActiveFieldMasks,
 } from "@sbp/permissions";
 import { type Context, Hono } from "hono";
-import { BackupFailure, performBackup, performCutover, performRestore } from "../backup";
+import {
+  BackupFailure,
+  performBackup,
+  performCutover,
+  performOffsiteCopy,
+  performRestore,
+  verifyOffsiteCopy,
+} from "../backup";
 import {
   blockView,
   loadResourceSchedule,
@@ -763,6 +776,16 @@ function backupFailureBody(error: BackupFailure): {
 } {
   if (error.code === "backup_not_found") {
     return { status: 404, code: "BACKUP_NOT_FOUND", message: "That backup does not exist." };
+  }
+  if (error.code === "backup_copy_not_found") {
+    return { status: 404, code: "BACKUP_COPY_NOT_FOUND", message: "That off-host backup copy does not exist." };
+  }
+  if (error.code === "backup_copy_failed" || error.code === "backup_not_copyable") {
+    return {
+      status: 409,
+      code: "BACKUP_COPY_FAILED",
+      message: `The off-host backup copy could not be completed (${error.code}). Previous good copies were kept.`,
+    };
   }
   if (error.code === "restore_not_found") {
     return { status: 404, code: "RESTORE_NOT_FOUND", message: "That restore does not exist." };
@@ -32247,6 +32270,295 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       );
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 500);
+    }
+  });
+
+  app.get("/backups/offsite-policy", async (c) => {
+    if (!deps?.getRuntime) {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const policy = await tx.backup.getBackupCopyPolicy();
+        return {
+          kind: "ok" as const,
+          policy: policy ?? {
+            enabled: false,
+            intervalMinutes: runtime.config.backupCopyScheduleMinutes,
+            keep: runtime.config.backupRetentionKeep,
+            scheduleId: null,
+            updatedAt: 0,
+            revision: 1,
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to off-host backup policy.");
+      }
+      return c.json(backupOffsitePolicyResponseSchema.parse({ policy: result.policy }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.put("/backups/offsite-policy", async (c) => {
+    if (!deps?.getRuntime) {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = backupOffsitePolicyUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check enabled, intervalMinutes and keep.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.backup.getBackupCopyPolicy();
+        const intervalMinutes =
+          parsed.data.intervalMinutes ??
+          existing?.intervalMinutes ??
+          runtime.config.backupCopyScheduleMinutes;
+        const keep = parsed.data.keep ?? existing?.keep ?? runtime.config.backupRetentionKeep;
+        if (existing?.scheduleId) {
+          await tx.schedules.cancel(existing.scheduleId, at);
+        }
+        let scheduleId: string | null = null;
+        if (parsed.data.enabled) {
+          const schedule = await tx.schedules.create({
+            name: `backup.offsite.${randomUUID()}`,
+            kind: "backup.copy",
+            rule: { type: "interval", everyMs: intervalMinutes * 60_000 },
+            zone: "UTC",
+            payload: {},
+            priority: 0,
+            catchUpPolicy: "run_once",
+            nextAt: at + intervalMinutes * 60_000,
+            enabled: true,
+            timeoutMs: null,
+            concurrencyKey: null,
+            concurrencyLimit: null,
+            at,
+          });
+          if (!schedule) throw new Error("Backup offsite schedule could not be created.");
+          scheduleId = schedule.id;
+        }
+        const policy = await tx.backup.upsertBackupCopyPolicy({
+          enabled: parsed.data.enabled,
+          intervalMinutes,
+          keep,
+          scheduleId,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "backup.offsite_policy_updated",
+          targetKey: "backup_copy_policy:singleton",
+          outcome: "success",
+          change: {
+            enabled: policy.enabled,
+            intervalMinutes: policy.intervalMinutes,
+            keep: policy.keep,
+            scheduleId: policy.scheduleId,
+            revision: policy.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, policy };
+      });
+      if (result.kind === "forbidden") {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to off-host backup policy.");
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(backupOffsitePolicyResponseSchema.parse({ policy: result.policy }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/backups/:id/copies", async (c) => {
+    if (!deps?.getRuntime) {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+    let payload: unknown = {};
+    try {
+      const raw = await c.req.text();
+      payload = raw.trim().length > 0 ? JSON.parse(raw) : {};
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    if (!backupCopyCreateRequestSchema.safeParse(payload).success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Unexpected fields in copy request.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const snapshotAllowed = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        }).allowed;
+      });
+      if (!snapshotAllowed) {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to off-host backup copies.");
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const copy = await performOffsiteCopy({
+          config: runtime.config,
+          database: runtime.database,
+          backupId: c.req.param("id"),
+          actorKey: `user:${session.user.id}`,
+          traceId,
+          at,
+        });
+        c.header(TRACE_HEADER, traceId);
+        return c.json(backupCopyResponseSchema.parse({ copy }), 201);
+      } catch (error) {
+        if (error instanceof BackupFailure) {
+          const mapped = backupFailureBody(error);
+          c.header(TRACE_HEADER, traceId);
+          return c.json(errorBody(mapped.code, mapped.message, false).body, mapped.status as 400 | 401 | 403 | 404 | 409 | 500);
+        }
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/backups/copies", async (c) => {
+    if (!deps?.getRuntime) {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.backup.listBackupCopies();
+      });
+      if (!result) {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to off-host backup copies.");
+      }
+      return c.json(backupCopyListResponseSchema.parse({ copies: result }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/backups/:id/copies", async (c) => {
+    if (!deps?.getRuntime) {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const backup = await tx.backup.getBackup(c.req.param("id"));
+        if (!backup) return { kind: "missing" as const };
+        return { kind: "ok" as const, copies: await tx.backup.listBackupCopies(backup.id) };
+      });
+      if (result.kind === "forbidden") {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to off-host backup copies.");
+      }
+      if (result.kind === "missing") {
+        return sendError(c, 404, "BACKUP_NOT_FOUND", "That backup does not exist.");
+      }
+      return c.json(backupCopyListResponseSchema.parse({ copies: result.copies }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/backups/:id/copies/:copyId/verify", async (c) => {
+    if (!deps?.getRuntime) {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const snapshotAllowed = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "backup.operate",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        }).allowed;
+      });
+      if (!snapshotAllowed) {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to off-host backup copies.");
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      try {
+        const copy = await verifyOffsiteCopy({
+          config: runtime.config,
+          database: runtime.database,
+          backupId: c.req.param("id"),
+          copyId: c.req.param("copyId"),
+          actorKey: `user:${session.user.id}`,
+          traceId,
+          at,
+        });
+        c.header(TRACE_HEADER, traceId);
+        return c.json(backupCopyVerifyResponseSchema.parse({ valid: true, copy }), 200);
+      } catch (error) {
+        if (error instanceof BackupFailure) {
+          const mapped = backupFailureBody(error);
+          c.header(TRACE_HEADER, traceId);
+          return c.json(errorBody(mapped.code, mapped.message, false).body, mapped.status as 400 | 401 | 403 | 404 | 409 | 500);
+        }
+        throw error;
+      }
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }
   });
 

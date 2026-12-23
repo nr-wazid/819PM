@@ -1,0 +1,9 @@
+PASS M14.B sqlite: public catalog exposes service attributes/extras without booking controls; availability rejected missing/non-bookable/date/extra inputs
+PASS M14.B sqlite: selected 15-minute extra removed 10:30 slot that only fit base duration, multi-extra pricing/step worked and exceptions/closures/unconfigured hours stayed read-only
+PASS M14.B sqlite: catalog categories/services/offerings/extras and schema 55 invariants verified with no read-path side effects
+PASS M14.B sqlite: service attributes, add-ons, pricing and duration-aware slot availability persisted after restart
+PASS M14.B postgres: public catalog exposes service attributes/extras without booking controls; availability rejected missing/non-bookable/date/extra inputs
+PASS M14.B postgres: selected 15-minute extra removed 10:30 slot that only fit base duration, multi-extra pricing/step worked and exceptions/closures/unconfigured hours stayed read-only
+PASS M14.B postgres: catalog categories/services/offerings/extras and schema 55 invariants verified with no read-path side effects
+PASS M14.B postgres: service attributes, add-ons, pricing and duration-aware slot availability persisted after restart
+M14.B checks passed

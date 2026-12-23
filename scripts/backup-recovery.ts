@@ -6,7 +6,9 @@ import {
   BackupFailure,
   performBackup,
   performCutover,
+  performOffsiteCopy,
   performRestore,
+  verifyOffsiteCopy,
 } from "../apps/web/src/backup";
 import { loadConfig } from "../apps/web/src/config";
 
@@ -52,9 +54,9 @@ function openDatabase(config: ReturnType<typeof loadConfig>): DatabaseHandle {
 
 try {
   const args = parseArgs(process.argv.slice(2));
-  if (!["backup", "restore", "cutover", "list"].includes(args.command)) {
+  if (!["backup", "restore", "cutover", "list", "copy", "verify-copy"].includes(args.command)) {
     throw new Error(
-      "Use backup --destination=<ref>, restore --backup-id=<id> --target=<ref> --bucket=<bucket>, cutover --restore-id=<id> --confirm-target=<ref> --deletions-reconciled --external-effects-reconciled --permissions-reconciled, or list.",
+      "Use backup --destination=<ref>, restore --backup-id=<id> --target=<ref> --bucket=<bucket>, cutover --restore-id=<id> --confirm-target=<ref> --deletions-reconciled --external-effects-reconciled --permissions-reconciled, copy --backup-id=<id>, verify-copy --backup-id=<id> --copy-id=<id>, or list.",
     );
   }
   const env: Record<string, string | undefined> = {
