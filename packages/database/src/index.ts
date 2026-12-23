@@ -16,6 +16,8 @@ export { sqliteAuthSchema } from "./schema/sqlite";
 export type { SqliteDatabaseHandle } from "./sqlite";
 export type {
   ApiCredentialRecord,
+  AssetBatchItemRecord,
+  AssetBatchRecord,
   AssetRecord,
   AssetState,
   AssetVersionRecord,
@@ -98,6 +100,7 @@ export type {
   EnqueueJobResult,
   ExtensionRecord,
   FinalizeUploadOutcome,
+  FolderRecord,
   HelpArticleRecord,
   HelpGuideRecord,
   HelpProgressRecord,

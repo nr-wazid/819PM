@@ -13,6 +13,12 @@ import {
   apiErrorCodeSchema,
   apiErrorResponseSchema,
   apiVersionResponseSchema,
+  assetBatchCreateRequestSchema,
+  assetBatchItemSchema,
+  assetBatchListResponseSchema,
+  assetBatchResponseSchema,
+  assetBatchRetryResponseSchema,
+  assetBatchSchema,
   assetCreateRequestSchema,
   assetDetailResponseSchema,
   assetFinalizeRequestSchema,
@@ -20,6 +26,7 @@ import {
   assetListResponseSchema,
   assetResponseSchema,
   assetSchema,
+  assetUpdateRequestSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
   backupCreateRequestSchema,
@@ -144,6 +151,12 @@ import {
   extensionListResponseSchema,
   extensionPreviewRequestSchema,
   extensionResponseSchema,
+  folderCreateRequestSchema,
+  folderDeleteResponseSchema,
+  folderListResponseSchema,
+  folderResponseSchema,
+  folderSchema,
+  folderUpdateRequestSchema,
   grantChangeRequestSchema,
   grantChangeResponseSchema,
   type HealthCheck,
@@ -363,7 +376,7 @@ import {
   formatLocalizedMoney,
   formatLocalizedNumber,
   hashSitePassword,
-  inspectImageBytes,
+  inspectMediaUpload,
   isDynamicSitePath,
   isReservedSitePath,
   isValidTimeZone,
@@ -371,8 +384,10 @@ import {
   localeDirection,
   localizedLongTextSample,
   MEDIA_THUMBNAIL_RECIPE,
+  type MediaUploadContentType,
   matchesCmsFilter,
   matchSiteRoutePattern,
+  mediaKindForContentType,
   moduleActionMatches,
   moduleProvidedActions,
   newId,
@@ -402,6 +417,8 @@ import {
 } from "@sbp/core";
 import {
   type ApiCredentialRecord,
+  type AssetBatchItemRecord,
+  type AssetBatchRecord,
   type AssetRecord,
   type AssetVersionRecord,
   type BrandIssueRecord,
@@ -420,6 +437,7 @@ import {
   type DesignRecord,
   type DesignRevisionRecord,
   type DeveloperClientRecord,
+  type FolderRecord,
   type LocaleConfigRecord,
   type LocationRecord,
   type MenuRecord,
@@ -1081,6 +1099,60 @@ function assetBody(record: AssetRecord) {
     visibility: record.visibility,
     state: record.state,
     currentVersionId: record.currentVersionId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function normalizeMediaTags(tags: readonly string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const output: string[] = [];
+  for (const raw of tags ?? []) {
+    const tag = raw.trim().toLowerCase();
+    if (tag.length === 0 || seen.has(tag)) continue;
+    seen.add(tag);
+    output.push(tag);
+  }
+  return output;
+}
+
+function folderBody(record: FolderRecord) {
+  return folderSchema.parse({
+    id: record.id,
+    parentId: record.parentId,
+    name: record.name,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function batchBody(record: AssetBatchRecord) {
+  return assetBatchSchema.parse({
+    id: record.id,
+    batchKey: record.batchKey,
+    folderId: record.folderId,
+    visibility: record.visibility,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function batchItemBody(record: AssetBatchItemRecord) {
+  return assetBatchItemSchema.parse({
+    id: record.id,
+    batchId: record.batchId,
+    itemIndex: record.itemIndex,
+    assetId: record.assetId,
+    uploadId: record.uploadId,
+    filename: record.filename,
+    contentType: record.contentType,
+    declaredSize: record.declaredSize,
+    state: record.state,
+    errorCode: record.errorCode,
+    retryCount: record.retryCount,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     revision: record.revision,
@@ -9747,6 +9819,415 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/folders", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const folders = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.media.listFolders();
+      });
+      if (!folders) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        folderListResponseSchema.parse({ folders: folders.map((folder) => folderBody(folder)) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/folders", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = folderCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check folder name and parent.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const parentId = parsed.data.parentId ?? null;
+        const folders = await tx.media.listFolders();
+        if (parentId !== null && !folders.some((folder) => folder.id === parentId)) {
+          return { kind: "parent_missing" as const };
+        }
+        if (
+          folders.some(
+            (folder) =>
+              folder.parentId === parentId &&
+              folder.name.toLowerCase() === parsed.data.name.trim().toLowerCase(),
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const folder = await tx.media.createFolder({
+          parentId,
+          name: parsed.data.name.trim(),
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "folder.created",
+          targetKey: `folder:${folder.id}`,
+          outcome: "success",
+          change: {
+            folderId: folder.id,
+            parentId: folder.parentId,
+            revision: folder.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, folder };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "parent_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That parent folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_CONFLICT",
+          "A folder with that name already exists under the parent.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(folderResponseSchema.parse({ folder: folderBody(result.folder) }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/folders/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = folderUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Check folder name or parent.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.media.getFolder(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const parentProvided = Object.hasOwn(parsed.data, "parentId");
+        const parentId = parentProvided ? (parsed.data.parentId ?? null) : existing.parentId;
+        const name = parsed.data.name?.trim() ?? existing.name;
+        const folders = await tx.media.listFolders();
+        if (parentId !== null && !folders.some((folder) => folder.id === parentId)) {
+          return { kind: "parent_missing" as const };
+        }
+        let cursor: string | null = parentId;
+        while (cursor !== null) {
+          if (cursor === existing.id) return { kind: "conflict" as const };
+          const parent = folders.find((folder) => folder.id === cursor);
+          if (!parent) return { kind: "parent_missing" as const };
+          cursor = parent.parentId;
+        }
+        if (
+          folders.some(
+            (folder) =>
+              folder.id !== existing.id &&
+              folder.parentId === parentId &&
+              folder.name.toLowerCase() === name.toLowerCase(),
+          )
+        ) {
+          return { kind: "conflict" as const };
+        }
+        const changed: string[] = [];
+        if (parentProvided && parentId !== existing.parentId) changed.push("parentId");
+        if (name !== existing.name) changed.push("name");
+        if (changed.length === 0) return { kind: "ok" as const, folder: existing };
+        const updated = await tx.media.updateFolder({
+          id: existing.id,
+          ...(parentProvided ? { parentId } : {}),
+          ...(name !== existing.name ? { name } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "folder.updated",
+          targetKey: `folder:${updated.id}`,
+          outcome: "success",
+          change: {
+            folderId: updated.id,
+            parentId: updated.parentId,
+            changedFields: changed,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, folder: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That media folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "parent_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That parent folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_CONFLICT",
+          "Folder name or parent would create a duplicate or cycle.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(folderResponseSchema.parse({ folder: folderBody(result.folder) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/folders/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.media.getFolder(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const childFolders = await tx.media.countChildFolders(existing.id);
+        const folderAssets = await tx.media.countAssetsInFolder(existing.id);
+        if (childFolders > 0 || folderAssets > 0) return { kind: "not_empty" as const };
+        await tx.media.deleteFolder(existing.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "folder.deleted",
+          targetKey: `folder:${existing.id}`,
+          outcome: "success",
+          change: { folderId: existing.id, revision: existing.revision },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That media folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_empty") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_EMPTY",
+          "Move child folders and assets before deleting this folder.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(folderDeleteResponseSchema.parse({ deleted: true }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.post("/assets", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -9797,10 +10278,17 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
+        const folderId = parsed.data.folderId ?? null;
+        if (folderId !== null) {
+          const folder = await tx.media.getFolder(folderId);
+          if (!folder) return { kind: "folder_missing" as const };
+        }
         const asset = await tx.media.createAsset({
+          folderId,
+          kind: parsed.data.kind ?? "image",
           title: parsed.data.title,
           alt: parsed.data.alt ?? "",
-          tags: parsed.data.tags ?? [],
+          tags: normalizeMediaTags(parsed.data.tags),
           visibility: parsed.data.visibility ?? "public",
           at,
         });
@@ -9811,6 +10299,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           outcome: "success",
           change: {
             assetId: asset.id,
+            kind: asset.kind,
+            folderId: asset.folderId,
             visibility: asset.visibility,
             state: asset.state,
             revision: asset.revision,
@@ -9828,6 +10318,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 403);
+      }
+      if (result.kind === "folder_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That media folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(assetResponseSchema.parse({ asset: assetBody(result.asset) }), 201);
@@ -9860,6 +10359,24 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 401);
       }
+      const query = c.req.query("q")?.trim();
+      const folderFilter = c.req.query("folderId");
+      const tagFilter = c.req.query("tag")?.trim().toLowerCase();
+      const kindFilter = c.req.query("kind");
+      if (
+        (query !== undefined && query.length > 100) ||
+        (folderFilter !== undefined && folderFilter.length > 120) ||
+        (tagFilter !== undefined && (tagFilter.length === 0 || tagFilter.length > 40)) ||
+        (kindFilter !== undefined && !["image", "video", "file"].includes(kindFilter))
+      ) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Check media filter q, folderId, tag or kind.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {
@@ -9868,7 +10385,21 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
-        const assets = await tx.media.listAssets();
+        let assets = [...(await tx.media.listAssets())];
+        if (folderFilter !== undefined) {
+          const wanted = folderFilter === "none" ? null : folderFilter;
+          assets = assets.filter((asset) => asset.folderId === wanted);
+        }
+        if (tagFilter !== undefined) {
+          assets = assets.filter((asset) => asset.tags.includes(tagFilter));
+        }
+        if (kindFilter !== undefined) {
+          assets = assets.filter((asset) => asset.kind === kindFilter);
+        }
+        if (query !== undefined && query.length > 0) {
+          const needle = query.toLowerCase();
+          assets = assets.filter((asset) => asset.title.toLowerCase().includes(needle));
+        }
         return { kind: "ok" as const, assets };
       });
       if (result.kind === "forbidden") {
@@ -9880,7 +10411,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 403);
       }
-      return c.json(assetListResponseSchema.parse({ assets: result.assets.map(assetBody) }), 200);
+      return c.json(
+        assetListResponseSchema.parse({ assets: result.assets.map((asset) => assetBody(asset)) }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -9950,6 +10484,141 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/assets/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = assetUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check title, alt text, tags or folder.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.media.getAsset(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const folderProvided = Object.hasOwn(parsed.data, "folderId");
+        const folderId = folderProvided ? (parsed.data.folderId ?? null) : existing.folderId;
+        if (folderId !== null) {
+          const folder = await tx.media.getFolder(folderId);
+          if (!folder) return { kind: "folder_missing" as const };
+        }
+        const title = parsed.data.title ?? existing.title;
+        const alt = parsed.data.alt ?? existing.alt;
+        const tags =
+          parsed.data.tags !== undefined
+            ? normalizeMediaTags(parsed.data.tags)
+            : [...existing.tags];
+        const changed: string[] = [];
+        if (title !== existing.title) changed.push("title");
+        if (alt !== existing.alt) changed.push("alt");
+        if (JSON.stringify(tags) !== JSON.stringify(existing.tags)) changed.push("tags");
+        if (folderProvided && folderId !== existing.folderId) changed.push("folderId");
+        if (changed.length === 0) return { kind: "ok" as const, asset: existing };
+        const updated = await tx.media.updateAsset({
+          id: existing.id,
+          title,
+          alt,
+          tags,
+          ...(folderProvided ? { folderId } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "asset.updated",
+          targetKey: `asset:${updated.id}`,
+          outcome: "success",
+          change: {
+            assetId: updated.id,
+            folderId: updated.folderId,
+            changedFields: changed,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, asset: updated };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That asset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "folder_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That media folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(assetResponseSchema.parse({ asset: assetBody(result.asset) }), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -10043,6 +10712,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         });
         if (outcome.status === "asset_missing") return { kind: "asset_missing" as const };
         if (outcome.status === "asset_archived") return { kind: "asset_archived" as const };
+        if (outcome.status === "kind_mismatch") return { kind: "kind_mismatch" as const };
         if (outcome.status === "quota_exceeded") {
           await tx.audit.append({
             actorKey: `user:${session.user.id}`,
@@ -10107,6 +10777,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 409);
+      }
+      if (result.kind === "kind_mismatch") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MEDIA_TYPE_MISMATCH",
+          "The upload media type does not match this asset kind.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
       }
       if (result.kind === "quota_exceeded") {
         const { traceId: errorTrace, body } = errorBody(
@@ -10176,6 +10855,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (upload.state === "expired" || upload.expiresAt <= at) {
           if (upload.state === "reserved" || upload.state === "quarantined") {
             await tx.media.markUploadExpired(upload.id, at);
+            await tx.media.syncBatchItemForUpload({
+              uploadId: upload.id,
+              state: "expired",
+              errorCode: "upload_expired",
+              at,
+            });
           }
           return { kind: "expired" as const };
         }
@@ -10184,6 +10869,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (upload.state !== "reserved") return { kind: "not_reserved" as const };
         const reject = async (errorCode: string) => {
           const rejected = await tx.media.markUploadRejected(upload.id, errorCode, at);
+          await tx.media.syncBatchItemForUpload({
+            uploadId: upload.id,
+            state: "rejected",
+            errorCode,
+            at,
+          });
           await tx.audit.append({
             actorKey: `user:${session.user.id}`,
             action: "upload.rejected",
@@ -10200,16 +10891,22 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }
         if (rawBytes.byteLength !== upload.declaredSize) return reject("size_mismatch");
         if (headerContentType !== upload.contentType) return reject("media_type_mismatch");
-        const detected = detectImageContentType(rawBytes);
-        if (!detected || detected !== upload.contentType) return reject("media_type_mismatch");
-        const meta = await inspectImageBytes(rawBytes);
-        if (!meta || meta.width < 1 || meta.height < 1) return reject("invalid_image");
+        const declaredKind = mediaKindForContentType(upload.contentType);
+        if (declaredKind === null) return reject("media_type_mismatch");
+        if (declaredKind === "image" && detectImageContentType(rawBytes) !== upload.contentType) {
+          return reject("media_type_mismatch");
+        }
+        const meta = await inspectMediaUpload(
+          rawBytes,
+          upload.contentType as MediaUploadContentType,
+        );
+        if (!meta) return reject(declaredKind === "image" ? "invalid_image" : "invalid_media");
         const digest = sha256HexBytes(rawBytes);
         const storage = mediaStorage(runtime.config);
         await storage.putObject({
           key: upload.quarantineKey,
           bytes: rawBytes,
-          contentType: detected,
+          contentType: upload.contentType,
         });
         const stored = await storage.getObject(upload.quarantineKey);
         if (sha256HexBytes(stored) !== digest) throw new Error("Quarantine object digest mismatch");
@@ -10218,11 +10915,17 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           digest,
           width: meta.width,
           height: meta.height,
-          contentType: detected,
+          contentType: upload.contentType,
           quarantineKey: upload.quarantineKey,
           at,
         });
         if (!saved) return { kind: "missing" as const };
+        await tx.media.syncBatchItemForUpload({
+          uploadId: upload.id,
+          state: "quarantined",
+          errorCode: null,
+          at,
+        });
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
           action: "upload.quarantined",
@@ -10291,6 +10994,526 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(uploadResponseSchema.parse({ upload: uploadBody(result.upload) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/asset-batches", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = assetBatchCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check batch key, folder, visibility and file descriptors.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (parsed.data.files.some((file) => file.size > runtime.config.mediaMaxUploadBytes)) {
+        const { traceId, body } = errorBody(
+          "UPLOAD_TOO_LARGE",
+          "A file exceeds the configured maximum upload size.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 413);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const batchKey = parsed.data.batchKey?.trim() ?? null;
+        if (batchKey !== null) {
+          const existing = await tx.media.getBatchByKey(batchKey);
+          if (existing) {
+            return {
+              kind: "replayed" as const,
+              batch: existing,
+              items: await tx.media.listBatchItems(existing.id),
+            };
+          }
+        }
+        const batchFolderId = parsed.data.folderId ?? null;
+        const folderIds = new Set<string>();
+        if (batchFolderId !== null) folderIds.add(batchFolderId);
+        for (const file of parsed.data.files) {
+          if (file.folderId !== undefined && file.folderId !== null) folderIds.add(file.folderId);
+        }
+        for (const folderId of folderIds) {
+          if (!(await tx.media.getFolder(folderId))) return { kind: "folder_missing" as const };
+        }
+        const totalBytes = parsed.data.files.reduce((sum, file) => sum + file.size, 0);
+        const usedBytes = await tx.media.usedStorageBytes();
+        if (usedBytes + totalBytes > runtime.config.storageQuotaBytes) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "asset.batch_quota_rejected",
+            targetKey: "asset_batch:quota",
+            outcome: "failure",
+            change: {
+              fileCount: parsed.data.files.length,
+              declaredBytes: totalBytes,
+              usedBytes,
+              quotaBytes: runtime.config.storageQuotaBytes,
+            },
+            trace: traceId,
+            at,
+          });
+          return {
+            kind: "quota_exceeded" as const,
+            usedBytes,
+            quotaBytes: runtime.config.storageQuotaBytes,
+          };
+        }
+        const visibility = parsed.data.visibility ?? "public";
+        const itemInputs: Array<{
+          itemIndex: number;
+          assetId: string;
+          uploadId: string;
+          filename: string;
+          contentType: string;
+          declaredSize: number;
+        }> = [];
+        for (const [itemIndex, file] of parsed.data.files.entries()) {
+          const kind = mediaKindForContentType(file.contentType);
+          if (!kind) return { kind: "invalid" as const };
+          const folderId = file.folderId !== undefined ? file.folderId : batchFolderId;
+          const fallbackTitle =
+            file.filename.replace(/\.[^.]+$/, "").trim() || file.filename.trim();
+          const title = (file.title ?? fallbackTitle).slice(0, 160);
+          const asset = await tx.media.createAsset({
+            folderId,
+            kind,
+            title,
+            alt: file.alt ?? "",
+            tags: normalizeMediaTags(file.tags),
+            visibility,
+            at,
+          });
+          const uploadOutcome = await tx.media.createUpload({
+            assetId: asset.id,
+            filename: file.filename,
+            declaredSize: file.size,
+            contentType: file.contentType,
+            expiresAt: at + 15 * 60 * 1000,
+            quotaBytes: runtime.config.storageQuotaBytes,
+            at,
+          });
+          if (uploadOutcome.status !== "ok") {
+            throw new Error(`Batch upload reservation failed: ${uploadOutcome.status}`);
+          }
+          itemInputs.push({
+            itemIndex,
+            assetId: asset.id,
+            uploadId: uploadOutcome.upload.id,
+            filename: file.filename,
+            contentType: file.contentType,
+            declaredSize: file.size,
+          });
+        }
+        const batch = await tx.media.createBatch({
+          batchKey,
+          folderId: batchFolderId,
+          visibility,
+          items: itemInputs,
+          at,
+        });
+        const items = await tx.media.listBatchItems(batch.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "asset.batch_created",
+          targetKey: `asset_batch:${batch.id}`,
+          outcome: "success",
+          change: {
+            batchId: batch.id,
+            folderId: batch.folderId,
+            itemCount: items.length,
+            visibility: batch.visibility,
+            hasBatchKey: batch.batchKey !== null,
+            revision: batch.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, batch, items };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "folder_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FOLDER_NOT_FOUND",
+          "That media folder does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "quota_exceeded") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STORAGE_QUOTA_EXCEEDED",
+          "Storage quota is insufficient for this batch reservation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MEDIA_TYPE_MISMATCH",
+          "A batch file uses an unsupported media type.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      const replay = result.kind === "replayed";
+      const body = {
+        batch: batchBody(result.batch),
+        items: result.items.map((item) => batchItemBody(item)),
+      };
+      return c.json(assetBatchResponseSchema.parse(body), replay ? 200 : 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/asset-batches", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const batches = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.media.listBatches();
+      });
+      if (!batches) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        assetBatchListResponseSchema.parse({ batches: batches.map((batch) => batchBody(batch)) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/asset-batches/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const batch = await tx.media.getBatch(c.req.param("id"));
+        if (!batch) return { kind: "missing" as const };
+        return {
+          kind: "ok" as const,
+          batch,
+          items: await tx.media.listBatchItems(batch.id),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_BATCH_NOT_FOUND",
+          "That media batch does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      return c.json(
+        assetBatchResponseSchema.parse({
+          batch: batchBody(result.batch),
+          items: result.items.map((item) => batchItemBody(item)),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/asset-batches/:batchId/items/:itemId/retry", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const batch = await tx.media.getBatch(c.req.param("batchId"));
+        if (!batch) return { kind: "batch_missing" as const };
+        const item = await tx.media.getBatchItem(batch.id, c.req.param("itemId"));
+        if (!item) return { kind: "item_missing" as const };
+        if (item.state !== "rejected" && item.state !== "expired") {
+          return { kind: "not_retryable" as const };
+        }
+        const outcome = await tx.media.createUpload({
+          assetId: item.assetId,
+          filename: item.filename,
+          declaredSize: item.declaredSize,
+          contentType: item.contentType,
+          expiresAt: at + 15 * 60 * 1000,
+          quotaBytes: runtime.config.storageQuotaBytes,
+          at,
+        });
+        if (outcome.status === "asset_missing") return { kind: "asset_missing" as const };
+        if (outcome.status === "asset_archived") return { kind: "asset_archived" as const };
+        if (outcome.status === "kind_mismatch") return { kind: "kind_mismatch" as const };
+        if (outcome.status === "quota_exceeded") {
+          return {
+            kind: "quota_exceeded" as const,
+            usedBytes: outcome.usedBytes,
+            quotaBytes: outcome.quotaBytes,
+          };
+        }
+        const updated = await tx.media.retryBatchItem({
+          batchId: batch.id,
+          itemId: item.id,
+          uploadId: outcome.upload.id,
+          at,
+        });
+        if (!updated) return { kind: "item_missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "asset.batch_item_retried",
+          targetKey: `asset_batch_item:${updated.id}`,
+          outcome: "success",
+          change: {
+            batchId: batch.id,
+            itemId: updated.id,
+            assetId: updated.assetId,
+            uploadId: outcome.upload.id,
+            retryCount: updated.retryCount,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, item: updated, upload: outcome.upload };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "batch_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_BATCH_NOT_FOUND",
+          "That media batch does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "item_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_BATCH_ITEM_NOT_FOUND",
+          "That media batch item does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_retryable") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MEDIA_BATCH_ITEM_NOT_RETRYABLE",
+          "Only rejected or expired batch items can be retried.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "asset_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That asset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "asset_archived") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_ARCHIVED",
+          "That asset is archived and cannot accept uploads.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "kind_mismatch") {
+        const { traceId: errorTrace, body } = errorBody(
+          "MEDIA_TYPE_MISMATCH",
+          "The upload media type does not match this asset kind.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "quota_exceeded") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STORAGE_QUOTA_EXCEEDED",
+          "Storage quota is insufficient for this retry reservation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        assetBatchRetryResponseSchema.parse({
+          item: batchItemBody(result.item),
+          upload: uploadBody(result.upload),
+        }),
+        201,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -10480,6 +11703,87 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/assets/:id/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const assetId = c.req.param("id");
+      const requestedVersionId = c.req.query("versionId");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const asset = await tx.media.getAsset(assetId);
+        if (!asset) return { kind: "missing" as const };
+        const versionId = requestedVersionId ?? asset.currentVersionId;
+        if (!versionId) return { kind: "missing" as const };
+        const version = await tx.media.getVersion(versionId);
+        if (!version || version.assetId !== assetId) return { kind: "missing" as const };
+        const blob = await tx.media.getBlob(version.blobId);
+        if (!blob) return { kind: "missing" as const };
+        return { kind: "ok" as const, blob, version };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That asset content does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blob.blobKey);
+      if (sha256HexBytes(bytes) !== result.blob.digest) {
+        throw new Error("Asset content digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.blob.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "private, max-age=0",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/assets/:id/variants/:recipe/content", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -10589,6 +11893,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           const variants = await tx.media.listVariants(version.id);
           mapped.push({
             id: asset.id,
+            kind: asset.kind,
             title: asset.title,
             alt: asset.alt,
             tags: [...asset.tags],
@@ -10660,6 +11965,69 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const bytes = await storage.getObject(result.blobKey);
       if (sha256HexBytes(bytes) !== result.digest) {
         throw new Error("Public variant digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "public, max-age=60",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/assets/:id/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const assetId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const asset = await tx.media.getAsset(assetId);
+        if (
+          !asset ||
+          asset.state !== "ready" ||
+          asset.visibility !== "public" ||
+          !asset.currentVersionId
+        ) {
+          return null;
+        }
+        const version = await tx.media.getVersion(asset.currentVersionId);
+        if (!version || version.assetId !== asset.id) return null;
+        const blob = await tx.media.getBlob(version.blobId);
+        if (!blob) return null;
+        return blob;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That public asset content does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blobKey);
+      if (sha256HexBytes(bytes) !== result.digest) {
+        throw new Error("Public asset content digest mismatch");
       }
       return new Response(bytes as unknown as BodyInit, {
         status: 200,

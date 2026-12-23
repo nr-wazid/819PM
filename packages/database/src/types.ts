@@ -1563,6 +1563,42 @@ export type AssetState = "draft" | "processing" | "ready" | "failed" | "archived
 export type UploadState = "reserved" | "quarantined" | "finalized" | "rejected" | "expired";
 export type BlobState = "quarantined" | "clean" | "deleted";
 
+export interface FolderRecord {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly name: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface AssetBatchRecord {
+  readonly id: string;
+  readonly batchKey: string | null;
+  readonly folderId: string | null;
+  readonly visibility: AssetVisibility;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface AssetBatchItemRecord {
+  readonly id: string;
+  readonly batchId: string;
+  readonly itemIndex: number;
+  readonly assetId: string;
+  readonly uploadId: string;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly declaredSize: number;
+  readonly state: string;
+  readonly errorCode: string | null;
+  readonly retryCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export interface AssetRecord {
   readonly id: string;
   readonly folderId: string | null;
@@ -1643,6 +1679,7 @@ export type CreateUploadOutcome =
   | { readonly status: "ok"; readonly upload: UploadRecord }
   | { readonly status: "asset_missing" }
   | { readonly status: "asset_archived" }
+  | { readonly status: "kind_mismatch" }
   | {
       readonly status: "quota_exceeded";
       readonly usedBytes: number;
@@ -2544,8 +2581,26 @@ export interface UnitOfWorkContext {
     publishRevision(id: string, at: number): Promise<BrandPublishOutcome>;
   };
   readonly media: {
+    listFolders(): Promise<readonly FolderRecord[]>;
+    getFolder(id: string): Promise<FolderRecord | null>;
+    createFolder(input: {
+      parentId: string | null;
+      name: string;
+      at: number;
+    }): Promise<FolderRecord>;
+    updateFolder(input: {
+      id: string;
+      parentId?: string | null;
+      name?: string;
+      at: number;
+    }): Promise<FolderRecord | null>;
+    deleteFolder(id: string): Promise<boolean>;
+    countChildFolders(parentId: string): Promise<number>;
+    countAssetsInFolder(folderId: string): Promise<number>;
     createAsset(input: {
       id?: string;
+      folderId?: string | null;
+      kind?: string;
       title: string;
       alt: string;
       tags: readonly string[];
@@ -2553,7 +2608,16 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<AssetRecord>;
     getAsset(id: string): Promise<AssetRecord | null>;
+    updateAsset(input: {
+      id: string;
+      title?: string;
+      alt?: string;
+      tags?: readonly string[];
+      folderId?: string | null;
+      at: number;
+    }): Promise<AssetRecord | null>;
     listAssets(): Promise<readonly AssetRecord[]>;
+    usedStorageBytes(): Promise<number>;
     createUpload(input: {
       id?: string;
       assetId: string;
@@ -2570,8 +2634,8 @@ export interface UnitOfWorkContext {
     markUploadQuarantined(input: {
       uploadId: string;
       digest: string;
-      width: number;
-      height: number;
+      width: number | null;
+      height: number | null;
       contentType: string;
       quarantineKey: string;
       at: number;
@@ -2627,6 +2691,37 @@ export interface UnitOfWorkContext {
       assetId: string;
       at: number;
     }): Promise<{ readonly upload: UploadRecord | null; readonly asset: AssetRecord | null }>;
+    syncBatchItemForUpload(input: {
+      uploadId: string;
+      state: string;
+      errorCode: string | null;
+      at: number;
+    }): Promise<void>;
+    getBatch(id: string): Promise<AssetBatchRecord | null>;
+    getBatchByKey(batchKey: string): Promise<AssetBatchRecord | null>;
+    listBatches(): Promise<readonly AssetBatchRecord[]>;
+    createBatch(input: {
+      batchKey: string | null;
+      folderId: string | null;
+      visibility: AssetVisibility;
+      items: readonly {
+        itemIndex: number;
+        assetId: string;
+        uploadId: string;
+        filename: string;
+        contentType: string;
+        declaredSize: number;
+      }[];
+      at: number;
+    }): Promise<AssetBatchRecord>;
+    listBatchItems(batchId: string): Promise<readonly AssetBatchItemRecord[]>;
+    getBatchItem(batchId: string, itemId: string): Promise<AssetBatchItemRecord | null>;
+    retryBatchItem(input: {
+      batchId: string;
+      itemId: string;
+      uploadId: string;
+      at: number;
+    }): Promise<AssetBatchItemRecord | null>;
   };
   readonly localization: {
     listLocales(): Promise<readonly LocaleConfigRecord[]>;

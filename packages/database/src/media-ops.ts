@@ -1,6 +1,8 @@
-import { newId } from "@sbp/core";
+import { mediaKindForContentType, newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
+  AssetBatchItemRecord,
+  AssetBatchRecord,
   AssetRecord,
   AssetState,
   AssetVersionRecord,
@@ -10,6 +12,7 @@ import type {
   CreateUploadOutcome,
   DatabaseDialect,
   FinalizeUploadOutcome,
+  FolderRecord,
   UploadRecord,
   UploadState,
   VariantRecord,
@@ -42,6 +45,45 @@ function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
   return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
 }
 
+function mapFolder(row: Record<string, unknown>): FolderRecord {
+  return {
+    id: String(row.id),
+    parentId: nullableString(row.parent_id),
+    name: String(row.name),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapBatch(row: Record<string, unknown>): AssetBatchRecord {
+  return {
+    id: String(row.id),
+    batchKey: nullableString(row.batch_key),
+    folderId: nullableString(row.folder_id),
+    visibility: String(row.visibility) as AssetVisibility,
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapBatchItem(row: Record<string, unknown>): AssetBatchItemRecord {
+  return {
+    id: String(row.id),
+    batchId: String(row.batch_id),
+    itemIndex: toNumber(row.item_index, "item_index"),
+    assetId: String(row.asset_id),
+    uploadId: String(row.upload_id),
+    filename: String(row.filename),
+    contentType: String(row.content_type),
+    declaredSize: toNumber(row.declared_size, "declared_size"),
+    state: String(row.state),
+    errorCode: nullableString(row.error_code),
+    retryCount: toNumber(row.retry_count, "retry_count"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
 function mapAsset(row: Record<string, unknown>): AssetRecord {
   const tags = toJson<unknown>(row.tags);
   return {
@@ -125,7 +167,10 @@ function mapVariant(row: Record<string, unknown>): VariantRecord {
   };
 }
 
+const FOLDER_COLUMNS = sql`id, parent_id, name, created_at, updated_at, revision`;
 const ASSET_COLUMNS = sql`id, folder_id, kind, title, alt, tags, visibility, state, current_version_id, created_at, updated_at, revision`;
+const BATCH_COLUMNS = sql`id, batch_key, folder_id, visibility, created_at, updated_at, revision`;
+const BATCH_ITEM_COLUMNS = sql`id, batch_id, item_index, asset_id, upload_id, filename, content_type, declared_size, state, error_code, retry_count, created_at, updated_at, revision`;
 const UPLOAD_COLUMNS = sql`id, asset_id, filename, declared_size, content_type, visibility, state, digest, width, height, quarantine_key, version_id, error_code, expires_at, created_at, updated_at, revision`;
 const BLOB_COLUMNS = sql`id, digest, visibility, blob_key, size, content_type, width, height, state, created_at, updated_at`;
 const VERSION_COLUMNS = sql`id, asset_id, upload_id, blob_id, digest, focus, crop, created_at, updated_at`;
@@ -143,6 +188,37 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
       SELECT ${UPLOAD_COLUMNS} FROM upload WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapUpload(rows[0]) : null;
+  };
+  const getFolder = async (id: string): Promise<FolderRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${FOLDER_COLUMNS} FROM folder WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapFolder(rows[0]) : null;
+  };
+  const getBatch = async (id: string): Promise<AssetBatchRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${BATCH_COLUMNS} FROM asset_batch WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapBatch(rows[0]) : null;
+  };
+  const getBatchItem = async (
+    batchId: string,
+    itemId: string,
+  ): Promise<AssetBatchItemRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${BATCH_ITEM_COLUMNS} FROM asset_batch_item
+      WHERE batch_id = ${batchId} AND id = ${itemId} LIMIT 1
+    `);
+    return rows[0] ? mapBatchItem(rows[0]) : null;
+  };
+  const usedStorageBytes = async (): Promise<number> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT
+        COALESCE((SELECT SUM(size) FROM blob WHERE state = 'clean'), 0) +
+        COALESCE((SELECT SUM(declared_size) FROM upload WHERE state IN ('reserved', 'quarantined')), 0)
+        AS used
+    `);
+    return toNumber(rows[0]?.used ?? 0, "used");
   };
   const getVersion = async (id: string): Promise<AssetVersionRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -181,8 +257,69 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
   };
 
   return {
+    async listFolders(): Promise<readonly FolderRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${FOLDER_COLUMNS} FROM folder ORDER BY parent_id NULLS FIRST, name ASC, id ASC
+      `);
+      return rows.map(mapFolder);
+    },
+    getFolder,
+    async createFolder(input: {
+      parentId: string | null;
+      name: string;
+      at: number;
+    }): Promise<FolderRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO folder (id, parent_id, name, created_at, updated_at, revision)
+        VALUES (${id}, ${input.parentId}, ${input.name}, ${input.at}, ${input.at}, 1)
+      `);
+      const created = await getFolder(id);
+      if (!created) throw new Error("Folder insert failed");
+      return created;
+    },
+    async updateFolder(input: {
+      id: string;
+      parentId?: string | null;
+      name?: string;
+      at: number;
+    }): Promise<FolderRecord | null> {
+      const existing = await getFolder(input.id);
+      if (!existing) return null;
+      const parentId = Object.hasOwn(input, "parentId")
+        ? (input.parentId ?? null)
+        : existing.parentId;
+      const name = input.name ?? existing.name;
+      await session.run(sql`
+        UPDATE folder
+        SET parent_id = ${parentId}, name = ${name}, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getFolder(input.id);
+    },
+    async deleteFolder(id: string): Promise<boolean> {
+      const existing = await getFolder(id);
+      if (!existing) return false;
+      await session.run(sql`DELETE FROM folder WHERE id = ${id}`);
+      return true;
+    },
+    async countChildFolders(parentId: string): Promise<number> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM folder WHERE parent_id = ${parentId}
+      `);
+      return toNumber(rows[0]?.count ?? 0, "count");
+    },
+    async countAssetsInFolder(folderId: string): Promise<number> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM asset WHERE folder_id = ${folderId}
+      `);
+      return toNumber(rows[0]?.count ?? 0, "count");
+    },
     async createAsset(input: {
       id?: string;
+      folderId?: string | null;
+      kind?: string;
       title: string;
       alt: string;
       tags: readonly string[];
@@ -195,8 +332,9 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
           id, folder_id, kind, title, alt, tags, visibility, state, current_version_id,
           created_at, updated_at, revision
         ) VALUES (
-          ${id}, NULL, 'image', ${input.title}, ${input.alt}, ${jsonValue(dialect, input.tags)},
-          ${input.visibility}, 'draft', NULL, ${input.at}, ${input.at}, 1
+          ${id}, ${input.folderId ?? null}, ${input.kind ?? "image"}, ${input.title},
+          ${input.alt}, ${jsonValue(dialect, input.tags)}, ${input.visibility}, 'draft', NULL,
+          ${input.at}, ${input.at}, 1
         )
       `);
       const saved = await getAsset(id);
@@ -204,12 +342,38 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
       return saved;
     },
     getAsset,
+    async updateAsset(input: {
+      id: string;
+      title?: string;
+      alt?: string;
+      tags?: readonly string[];
+      folderId?: string | null;
+      at: number;
+    }): Promise<AssetRecord | null> {
+      const existing = await getAsset(input.id);
+      if (!existing) return null;
+      const folderId = Object.hasOwn(input, "folderId")
+        ? (input.folderId ?? null)
+        : existing.folderId;
+      const title = input.title ?? existing.title;
+      const alt = input.alt ?? existing.alt;
+      const tags = input.tags ?? existing.tags;
+      await session.run(sql`
+        UPDATE asset
+        SET folder_id = ${folderId}, title = ${title}, alt = ${alt},
+            tags = ${jsonValue(dialect, tags)}, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getAsset(input.id);
+    },
     async listAssets(): Promise<readonly AssetRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
         SELECT ${ASSET_COLUMNS} FROM asset ORDER BY created_at DESC, id DESC
       `);
       return rows.map(mapAsset);
     },
+    usedStorageBytes,
     async createUpload(input: {
       id?: string;
       assetId: string;
@@ -228,13 +392,10 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
       const asset = await getAsset(input.assetId);
       if (!asset) return { status: "asset_missing" };
       if (asset.state === "archived") return { status: "asset_archived" };
-      const usedRows = await session.all<Record<string, unknown>>(sql`
-        SELECT
-          COALESCE((SELECT SUM(size) FROM blob WHERE state = 'clean'), 0) +
-          COALESCE((SELECT SUM(declared_size) FROM upload WHERE state IN ('reserved', 'quarantined')), 0)
-          AS used
-      `);
-      const usedBytes = toNumber(usedRows[0]?.used ?? 0, "used");
+      if (mediaKindForContentType(input.contentType) !== asset.kind) {
+        return { status: "kind_mismatch" };
+      }
+      const usedBytes = await usedStorageBytes();
       if (usedBytes + input.declaredSize > input.quotaBytes) {
         return { status: "quota_exceeded", usedBytes, quotaBytes: input.quotaBytes };
       }
@@ -268,8 +429,8 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
     async markUploadQuarantined(input: {
       uploadId: string;
       digest: string;
-      width: number;
-      height: number;
+      width: number | null;
+      height: number | null;
       contentType: string;
       quarantineKey: string;
       at: number;
@@ -314,11 +475,13 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
         await markUpload(input.uploadId, "expired", "upload_expired", input.at);
         return { status: "upload_expired" };
       }
+      const mediaKind = mediaKindForContentType(upload.contentType);
       if (
         upload.state !== "quarantined" ||
         !upload.digest ||
-        upload.width === null ||
-        upload.height === null
+        !mediaKind ||
+        mediaKind !== asset.kind ||
+        (mediaKind === "image" && (upload.width === null || upload.height === null))
       ) {
         return { status: "upload_not_ready" };
       }
@@ -526,7 +689,104 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
             revision = revision + 1
         WHERE id = ${input.assetId}
       `);
+      await session.run(sql`
+        UPDATE asset_batch_item
+        SET state = 'finalized', error_code = NULL, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE upload_id = ${input.uploadId}
+      `);
       return { upload: await getUpload(input.uploadId), asset: await getAsset(input.assetId) };
+    },
+    async syncBatchItemForUpload(input: {
+      uploadId: string;
+      state: string;
+      errorCode: string | null;
+      at: number;
+    }): Promise<void> {
+      await session.run(sql`
+        UPDATE asset_batch_item
+        SET state = ${input.state}, error_code = ${input.errorCode},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE upload_id = ${input.uploadId}
+      `);
+    },
+    getBatch,
+    async getBatchByKey(batchKey: string): Promise<AssetBatchRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BATCH_COLUMNS} FROM asset_batch WHERE batch_key = ${batchKey} LIMIT 1
+      `);
+      return rows[0] ? mapBatch(rows[0]) : null;
+    },
+    async listBatches(): Promise<readonly AssetBatchRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BATCH_COLUMNS} FROM asset_batch ORDER BY created_at DESC, id DESC
+      `);
+      return rows.map(mapBatch);
+    },
+    async createBatch(input: {
+      batchKey: string | null;
+      folderId: string | null;
+      visibility: AssetVisibility;
+      items: readonly {
+        itemIndex: number;
+        assetId: string;
+        uploadId: string;
+        filename: string;
+        contentType: string;
+        declaredSize: number;
+      }[];
+      at: number;
+    }): Promise<AssetBatchRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO asset_batch (
+          id, batch_key, folder_id, visibility, created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.batchKey}, ${input.folderId}, ${input.visibility},
+          ${input.at}, ${input.at}, 1
+        )
+      `);
+      for (const item of input.items) {
+        await session.run(sql`
+          INSERT INTO asset_batch_item (
+            id, batch_id, item_index, asset_id, upload_id, filename, content_type,
+            declared_size, state, error_code, retry_count, created_at, updated_at, revision
+          ) VALUES (
+            ${newId()}, ${id}, ${item.itemIndex}, ${item.assetId}, ${item.uploadId},
+            ${item.filename}, ${item.contentType}, ${item.declaredSize}, 'reserved', NULL, 0,
+            ${input.at}, ${input.at}, 1
+          )
+        `);
+      }
+      const created = await getBatch(id);
+      if (!created) throw new Error("Asset batch insert failed");
+      return created;
+    },
+    async listBatchItems(batchId: string): Promise<readonly AssetBatchItemRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BATCH_ITEM_COLUMNS} FROM asset_batch_item
+        WHERE batch_id = ${batchId}
+        ORDER BY item_index ASC, id ASC
+      `);
+      return rows.map(mapBatchItem);
+    },
+    getBatchItem,
+    async retryBatchItem(input: {
+      batchId: string;
+      itemId: string;
+      uploadId: string;
+      at: number;
+    }): Promise<AssetBatchItemRecord | null> {
+      const existing = await getBatchItem(input.batchId, input.itemId);
+      if (!existing) return null;
+      await session.run(sql`
+        UPDATE asset_batch_item
+        SET upload_id = ${input.uploadId}, state = 'reserved', error_code = NULL,
+            retry_count = retry_count + 1, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE batch_id = ${input.batchId} AND id = ${input.itemId}
+      `);
+      return getBatchItem(input.batchId, input.itemId);
     },
   };
 }

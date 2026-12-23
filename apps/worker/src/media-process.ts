@@ -1,11 +1,12 @@
 import {
   createMediaThumbnail,
   createObjectStorage,
-  detectImageContentType,
-  inspectImageBytes,
+  inspectMediaUpload,
   MEDIA_IMAGE_TYPES,
   type MediaImageContentType,
+  type MediaUploadContentType,
   mediaContentTypeExtension,
+  mediaKindForContentType,
   type ObjectStorage,
   type ObjectStorageConfig,
   sha256HexBytes,
@@ -78,10 +79,11 @@ export async function processMediaJob(input: {
       emitReady: boolean,
       metadata?: {
         digest: string;
-        width: number;
-        height: number;
-        recipe: string;
+        width: number | null;
+        height: number | null;
+        recipe: string | null;
         variantSize: number;
+        mediaKind: string;
       },
     ): Promise<MediaProcessStatus> => {
       const completed = await tx.jobs.complete({
@@ -122,6 +124,7 @@ export async function processMediaJob(input: {
             height: metadata.height,
             variantRecipe: metadata.recipe,
             variantSize: metadata.variantSize,
+            mediaKind: metadata.mediaKind,
             mode: input.mode,
           },
           trace: locked.trace,
@@ -206,47 +209,73 @@ export async function processMediaJob(input: {
     if (upload.state === "finalized" && asset.state === "ready") {
       return finishCompleted(false);
     }
+    const mediaKind = mediaKindForContentType(upload.contentType);
     if (
       upload.state !== "quarantined" ||
       !upload.digest ||
-      upload.width === null ||
-      upload.height === null
+      !mediaKind ||
+      mediaKind !== asset.kind ||
+      (mediaKind === "image" && (upload.width === null || upload.height === null))
     ) {
       return failAttempt("upload_not_quarantined");
     }
-    if (!MEDIA_IMAGE_TYPES.includes(upload.contentType as MediaImageContentType)) {
+    if (
+      mediaKind === "image" &&
+      !MEDIA_IMAGE_TYPES.includes(upload.contentType as MediaImageContentType)
+    ) {
       return failAttempt("unsupported_content_type");
     }
-    const contentType = upload.contentType as MediaImageContentType;
+    const contentType = upload.contentType as MediaUploadContentType;
     try {
       const bytes = await input.storage.getObject(upload.quarantineKey);
       const digest = sha256HexBytes(bytes);
       if (digest !== upload.digest) return failAttempt("quarantine_digest_mismatch");
-      const detected = detectImageContentType(bytes);
-      if (detected !== contentType) return failAttempt("quarantine_type_mismatch");
-      const meta = await inspectImageBytes(bytes);
-      if (!meta || meta.width !== upload.width || meta.height !== upload.height) {
+      const meta = await inspectMediaUpload(bytes, contentType);
+      if (!meta) return failAttempt("quarantine_type_mismatch");
+      if (meta.width !== upload.width || meta.height !== upload.height) {
         return failAttempt("quarantine_metadata_mismatch");
       }
-      const thumbnail = await createMediaThumbnail(bytes);
-      const variantDigest = sha256HexBytes(thumbnail.bytes);
       const extension = mediaContentTypeExtension(contentType);
       const originalKey = `media/${upload.visibility}/original/${upload.digest}.${extension}`;
-      const variantKey = `media/${upload.visibility}/variants/${recipeKeySegment(thumbnail.recipe)}/${variantDigest}.webp`;
       await input.storage.putObject({
         key: originalKey,
         bytes,
         contentType,
       });
+      const originalStored = await input.storage.getObject(originalKey);
+      if (sha256HexBytes(originalStored) !== upload.digest) {
+        return failAttempt("original_verification_failed");
+      }
+      if (mediaKind !== "image") {
+        await input.storage.deleteObject(upload.quarantineKey);
+        const originalBlob = await tx.media.getOrCreateCleanBlob({
+          digest: upload.digest,
+          visibility: upload.visibility,
+          blobKey: originalKey,
+          size: bytes.byteLength,
+          contentType,
+          width: null,
+          height: null,
+          at: input.now,
+        });
+        await tx.media.completeMediaProcess({ uploadId, versionId, assetId, at: input.now });
+        return finishCompleted(true, {
+          digest: originalBlob.digest,
+          width: null,
+          height: null,
+          recipe: null,
+          variantSize: 0,
+          mediaKind,
+        });
+      }
+      const thumbnail = await createMediaThumbnail(bytes);
+      const variantDigest = sha256HexBytes(thumbnail.bytes);
+      const variantKey = `media/${upload.visibility}/variants/${recipeKeySegment(thumbnail.recipe)}/${variantDigest}.webp`;
       await input.storage.putObject({
         key: variantKey,
         bytes: thumbnail.bytes,
         contentType: thumbnail.contentType,
       });
-      const originalStored = await input.storage.getObject(originalKey);
-      if (sha256HexBytes(originalStored) !== upload.digest) {
-        return failAttempt("original_verification_failed");
-      }
       const variantStored = await input.storage.getObject(variantKey);
       if (sha256HexBytes(variantStored) !== variantDigest) {
         return failAttempt("variant_verification_failed");
@@ -291,6 +320,7 @@ export async function processMediaJob(input: {
         height: meta.height,
         recipe: thumbnail.recipe,
         variantSize: thumbnail.bytes.byteLength,
+        mediaKind,
       });
     } catch (error) {
       if (error instanceof Error && error.name === "ObjectStorageError") {

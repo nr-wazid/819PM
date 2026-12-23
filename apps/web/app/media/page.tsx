@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 interface PublicAsset {
   id: string;
+  kind: "image" | "video" | "file";
   title: string;
   alt: string;
   tags: string[];
@@ -68,6 +69,20 @@ export default function PublicMediaPage() {
             Alt: {asset.alt || "none"} · {asset.width ?? "?"}×{asset.height ?? "?"}
             {asset.tags.length > 0 ? ` · tags: ${asset.tags.join(", ")}` : ""}
           </p>
+          {asset.kind === "video" ? (
+            <p>
+              <a href={`/api/v1/public/assets/${encodeURIComponent(asset.id)}/content`}>
+                Open video {asset.title}
+              </a>
+            </p>
+          ) : null}
+          {asset.kind === "file" ? (
+            <p>
+              <a href={`/api/v1/public/assets/${encodeURIComponent(asset.id)}/content`}>
+                Download {asset.title}
+              </a>
+            </p>
+          ) : null}
           {asset.variants.map((variant) => (
             <figure key={variant.recipe}>
               <img

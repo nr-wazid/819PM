@@ -898,6 +898,7 @@ export const folder = sqliteTable("folder", {
   name: text("name").notNull(),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
+  revision: integer("revision").notNull().default(1),
 });
 
 export const asset = sqliteTable(
@@ -1048,6 +1049,55 @@ export const assetUsage = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
+);
+
+export const assetBatch = sqliteTable(
+  "asset_batch",
+  {
+    id: text("id").primaryKey(),
+    batchKey: text("batch_key"),
+    folderId: text("folder_id"),
+    visibility: text("visibility").$type<"public" | "restricted">().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("asset_batch_key_uq").on(table.batchKey),
+    check("asset_batch_visibility_check", sql.raw("visibility in ('public', 'restricted')")),
+  ],
+);
+
+export const assetBatchItem = sqliteTable(
+  "asset_batch_item",
+  {
+    id: text("id").primaryKey(),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => assetBatch.id, { onDelete: "cascade" }),
+    itemIndex: integer("item_index").notNull(),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => asset.id, { onDelete: "restrict" }),
+    uploadId: text("upload_id")
+      .notNull()
+      .references(() => upload.id, { onDelete: "restrict" }),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    declaredSize: integer("declared_size").notNull(),
+    state: text("state").notNull(),
+    errorCode: text("error_code"),
+    retryCount: integer("retry_count").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("asset_batch_item_index_uq").on(table.batchId, table.itemIndex),
+    index("asset_batch_item_batch_idx").on(table.batchId),
+    index("asset_batch_item_upload_idx").on(table.uploadId),
+    check("asset_batch_item_size_check", sql.raw("declared_size > 0")),
+  ],
 );
 
 export const sitePage = sqliteTable(
@@ -2675,6 +2725,8 @@ export const sqliteSchema = {
   assetVersion,
   variant,
   assetUsage,
+  assetBatch,
+  assetBatchItem,
   cmsCollection,
   cmsSchema,
   cmsEntry,

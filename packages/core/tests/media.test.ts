@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   detectImageContentType,
+  inspectMediaUpload,
   MEDIA_THUMBNAIL_RECIPE,
+  MEDIA_UPLOAD_TYPES,
   mediaContentTypeExtension,
+  mediaKindForContentType,
   sha256HexBytes,
 } from "../src/index";
 
@@ -19,6 +22,40 @@ describe("M04.A media helpers", () => {
     expect(mediaContentTypeExtension("image/jpeg")).toBe("jpg");
     expect(mediaContentTypeExtension("image/webp")).toBe("webp");
     expect(MEDIA_THUMBNAIL_RECIPE).toBe("thumb:256:webp:80");
+  });
+
+  it("classifies upload kinds and validates video/file signatures", async () => {
+    expect(MEDIA_UPLOAD_TYPES.length).toBe(8);
+    expect(mediaKindForContentType("image/webp")).toBe("image");
+    expect(mediaKindForContentType("video/mp4")).toBe("video");
+    expect(mediaKindForContentType("application/pdf")).toBe("file");
+    expect(mediaKindForContentType("text/html")).toBeNull();
+    expect(mediaContentTypeExtension("video/webm")).toBe("webm");
+    expect(mediaContentTypeExtension("application/pdf")).toBe("pdf");
+    expect(
+      await inspectMediaUpload(
+        Uint8Array.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]),
+        "video/mp4",
+      ),
+    ).toEqual({ width: null, height: null });
+    expect(
+      await inspectMediaUpload(Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42]), "video/webm"),
+    ).toEqual({ width: null, height: null });
+    expect(
+      await inspectMediaUpload(new TextEncoder().encode("%PDF-1.7"), "application/pdf"),
+    ).toEqual({ width: null, height: null });
+    expect(
+      await inspectMediaUpload(new TextEncoder().encode("PK\u0003\u0004zip"), "application/zip"),
+    ).toEqual({ width: null, height: null });
+    expect(await inspectMediaUpload(new TextEncoder().encode("plain text"), "text/plain")).toEqual({
+      width: null,
+      height: null,
+    });
+    expect(await inspectMediaUpload(Uint8Array.from([0x00, 0xff]), "text/plain")).toBeNull();
+    expect(
+      await inspectMediaUpload(new TextEncoder().encode("not pdf"), "application/pdf"),
+    ).toBeNull();
+    expect(await inspectMediaUpload(new TextEncoder().encode("not mp4"), "video/mp4")).toBeNull();
   });
 
   it("computes stable sha256 digests", () => {

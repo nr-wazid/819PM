@@ -2,6 +2,17 @@ import { createHash } from "node:crypto";
 
 export const MEDIA_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type MediaImageContentType = (typeof MEDIA_IMAGE_TYPES)[number];
+export const MEDIA_VIDEO_TYPES = ["video/mp4", "video/webm"] as const;
+export type MediaVideoContentType = (typeof MEDIA_VIDEO_TYPES)[number];
+export const MEDIA_FILE_TYPES = ["application/pdf", "text/plain", "application/zip"] as const;
+export type MediaFileContentType = (typeof MEDIA_FILE_TYPES)[number];
+export const MEDIA_UPLOAD_TYPES = [
+  ...MEDIA_IMAGE_TYPES,
+  ...MEDIA_VIDEO_TYPES,
+  ...MEDIA_FILE_TYPES,
+] as const;
+export type MediaUploadContentType = (typeof MEDIA_UPLOAD_TYPES)[number];
+export type MediaKind = "image" | "video" | "file";
 export const MEDIA_THUMBNAIL_BOX = 256;
 export const MEDIA_THUMBNAIL_QUALITY = 80;
 export const MEDIA_THUMBNAIL_RECIPE = "thumb:256:webp:80";
@@ -43,10 +54,96 @@ export function detectImageContentType(bytes: Uint8Array): MediaImageContentType
   return null;
 }
 
-export function mediaContentTypeExtension(contentType: MediaImageContentType): string {
+export function mediaKindForContentType(contentType: string): MediaKind | null {
+  if ((MEDIA_IMAGE_TYPES as readonly string[]).includes(contentType)) return "image";
+  if ((MEDIA_VIDEO_TYPES as readonly string[]).includes(contentType)) return "video";
+  if ((MEDIA_FILE_TYPES as readonly string[]).includes(contentType)) return "file";
+  return null;
+}
+
+export function mediaContentTypeExtension(contentType: MediaUploadContentType): string {
   if (contentType === "image/png") return "png";
   if (contentType === "image/jpeg") return "jpg";
-  return "webp";
+  if (contentType === "image/webp") return "webp";
+  if (contentType === "video/mp4") return "mp4";
+  if (contentType === "video/webm") return "webm";
+  if (contentType === "application/pdf") return "pdf";
+  if (contentType === "application/zip") return "zip";
+  return "txt";
+}
+
+export interface InspectedMediaUpload {
+  readonly width: number | null;
+  readonly height: number | null;
+}
+
+function isMp4Box(bytes: Uint8Array): boolean {
+  if (bytes.length < 12) return false;
+  return bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
+}
+
+function isWebm(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  );
+}
+
+function isPdf(bytes: Uint8Array): boolean {
+  if (bytes.length < 5) return false;
+  return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+}
+
+function isZip(bytes: Uint8Array): boolean {
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return false;
+  const third = bytes[2];
+  const fourth = bytes[3];
+  return (
+    (third === 0x03 && fourth === 0x04) ||
+    (third === 0x05 && fourth === 0x06) ||
+    (third === 0x07 && fourth === 0x08)
+  );
+}
+
+function isUtf8Text(bytes: Uint8Array): boolean {
+  for (const byte of bytes) {
+    if (byte === 0) return false;
+  }
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function inspectMediaUpload(
+  bytes: Uint8Array,
+  contentType: MediaUploadContentType,
+): Promise<InspectedMediaUpload | null> {
+  const kind = mediaKindForContentType(contentType);
+  if (!kind) return null;
+  if (kind === "image") {
+    if (detectImageContentType(bytes) !== contentType) return null;
+    const meta = await inspectImageBytes(bytes);
+    return meta ? { width: meta.width, height: meta.height } : null;
+  }
+  if (contentType === "video/mp4") {
+    return isMp4Box(bytes) ? { width: null, height: null } : null;
+  }
+  if (contentType === "video/webm") {
+    return isWebm(bytes) ? { width: null, height: null } : null;
+  }
+  if (contentType === "application/pdf") {
+    return isPdf(bytes) ? { width: null, height: null } : null;
+  }
+  if (contentType === "application/zip") {
+    return isZip(bytes) ? { width: null, height: null } : null;
+  }
+  return isUtf8Text(bytes) ? { width: null, height: null } : null;
 }
 
 interface BunImageInstance {

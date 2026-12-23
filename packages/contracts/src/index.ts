@@ -81,6 +81,13 @@ export const apiErrorCodeSchema = z.enum([
   "SUBJECT_NOT_FOUND",
   "ASSET_NOT_FOUND",
   "ASSET_ARCHIVED",
+  "FOLDER_NOT_FOUND",
+  "FOLDER_CONFLICT",
+  "FOLDER_NOT_EMPTY",
+  "ASSET_BATCH_NOT_FOUND",
+  "ASSET_BATCH_ITEM_NOT_FOUND",
+  "MEDIA_BATCH_ITEM_NOT_RETRYABLE",
+  "MEDIA_TYPE_MISMATCH",
   "UPLOAD_NOT_FOUND",
   "UPLOAD_INVALID",
   "UPLOAD_EXPIRED",
@@ -1677,15 +1684,76 @@ export type LocalizationResolveResponse = z.infer<typeof localizationResolveResp
 export const mediaVisibilitySchema = z.enum(["public", "restricted"]);
 export type MediaVisibility = z.infer<typeof mediaVisibilitySchema>;
 
+export const mediaKindSchema = z.enum(["image", "video", "file"]);
+export type MediaKindValue = z.infer<typeof mediaKindSchema>;
+
+export const mediaUploadContentTypeSchema = z.enum([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "video/mp4",
+  "video/webm",
+  "application/pdf",
+  "text/plain",
+  "application/zip",
+]);
+export type MediaUploadContentTypeValue = z.infer<typeof mediaUploadContentTypeSchema>;
+
+export const folderSchema = z
+  .object({
+    id: z.string().min(1),
+    parentId: z.string().min(1).nullable(),
+    name: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Folder = z.infer<typeof folderSchema>;
+
+export const folderCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    parentId: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+export const folderUpdateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    parentId: z.string().min(1).nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide a folder name or parent.",
+  });
+export const folderResponseSchema = z.object({ folder: folderSchema }).strict();
+export const folderListResponseSchema = z.object({ folders: z.array(folderSchema) }).strict();
+export const folderDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();
+
 export const assetCreateRequestSchema = z
   .object({
     title: z.string().trim().min(1).max(160),
     alt: z.string().max(500).optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     visibility: mediaVisibilitySchema.optional(),
+    kind: mediaKindSchema.optional(),
+    folderId: z.string().min(1).nullable().optional(),
   })
   .strict();
 export type AssetCreateRequest = z.infer<typeof assetCreateRequestSchema>;
+
+export const assetUpdateRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160).optional(),
+    alt: z.string().max(500).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    folderId: z.string().min(1).nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide at least one asset field to update.",
+  });
+export type AssetUpdateRequest = z.infer<typeof assetUpdateRequestSchema>;
 
 export const assetSchema = z
   .object({
@@ -1714,7 +1782,7 @@ export type AssetListResponse = z.infer<typeof assetListResponseSchema>;
 export const uploadCreateRequestSchema = z
   .object({
     filename: z.string().trim().min(1).max(200),
-    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    contentType: mediaUploadContentTypeSchema,
     size: z.number().int().positive(),
   })
   .strict();
@@ -1726,7 +1794,7 @@ export const uploadSchema = z
     assetId: z.string().min(1),
     filename: z.string().min(1),
     declaredSize: z.number().int().positive(),
-    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    contentType: mediaUploadContentTypeSchema,
     visibility: mediaVisibilitySchema,
     state: z.enum(["reserved", "quarantined", "finalized", "rejected", "expired"]),
     digest: z.string().min(1).nullable(),
@@ -1744,6 +1812,85 @@ export type Upload = z.infer<typeof uploadSchema>;
 
 export const uploadResponseSchema = z.object({ upload: uploadSchema }).strict();
 export type UploadResponse = z.infer<typeof uploadResponseSchema>;
+
+export const assetBatchStateSchema = z.enum([
+  "reserved",
+  "quarantined",
+  "finalized",
+  "rejected",
+  "expired",
+  "failed",
+]);
+export type AssetBatchItemState = z.infer<typeof assetBatchStateSchema>;
+
+export const assetBatchSchema = z
+  .object({
+    id: z.string().min(1),
+    batchKey: z.string().min(1).nullable(),
+    folderId: z.string().min(1).nullable(),
+    visibility: mediaVisibilitySchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type AssetBatch = z.infer<typeof assetBatchSchema>;
+
+export const assetBatchItemSchema = z
+  .object({
+    id: z.string().min(1),
+    batchId: z.string().min(1),
+    itemIndex: z.number().int().nonnegative(),
+    assetId: z.string().min(1),
+    uploadId: z.string().min(1),
+    filename: z.string().min(1),
+    contentType: mediaUploadContentTypeSchema,
+    declaredSize: z.number().int().positive(),
+    state: assetBatchStateSchema,
+    errorCode: z.string().min(1).nullable(),
+    retryCount: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type AssetBatchItem = z.infer<typeof assetBatchItemSchema>;
+
+export const assetBatchCreateRequestSchema = z
+  .object({
+    batchKey: z.string().trim().min(1).max(120).optional(),
+    folderId: z.string().min(1).nullable().optional(),
+    visibility: mediaVisibilitySchema.optional(),
+    files: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(160).optional(),
+            alt: z.string().max(500).optional(),
+            tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+            folderId: z.string().min(1).nullable().optional(),
+            filename: z.string().trim().min(1).max(200),
+            contentType: mediaUploadContentTypeSchema,
+            size: z.number().int().positive(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
+export type AssetBatchCreateRequest = z.infer<typeof assetBatchCreateRequestSchema>;
+
+export const assetBatchResponseSchema = z
+  .object({ batch: assetBatchSchema, items: z.array(assetBatchItemSchema) })
+  .strict();
+export type AssetBatchResponse = z.infer<typeof assetBatchResponseSchema>;
+export const assetBatchListResponseSchema = z
+  .object({ batches: z.array(assetBatchSchema) })
+  .strict();
+export const assetBatchRetryResponseSchema = z
+  .object({ item: assetBatchItemSchema, upload: uploadSchema })
+  .strict();
 
 export const variantSchema = z
   .object({
@@ -1812,6 +1959,7 @@ export type AssetFinalizeResponse = z.infer<typeof assetFinalizeResponseSchema>;
 export const publicAssetSchema = z
   .object({
     id: z.string().min(1),
+    kind: mediaKindSchema,
     title: z.string().min(1),
     alt: z.string(),
     tags: z.array(z.string()),
