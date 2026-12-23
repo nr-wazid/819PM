@@ -1,0 +1,420 @@
+$ biome check .
+apps/worker/src/integration-webhook.ts:141:9 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    139 │     }
+    140 │     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+  > 141 │     if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    142 │       return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 │     }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    139 139 │       }
+    140 140 │       const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+    141     │ - ····if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        141 │ + ····if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    142 142 │         return { kind: "blocked" as const, reason: "subscription_unavailable" };
+    143 143 │       }
+  
+
+apps/worker/src/integration-webhook.ts:256:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    254 │     if (!connection) blockedReason = "connection_missing";
+    255 │     else if (connection.state !== "connected") blockedReason = connection.state;
+  > 256 │     else if (!subscription || !subscription.enabled || !subscription.secretRef) {
+        │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    257 │       blockedReason = "subscription_unavailable";
+    258 │     } else if (subscription.secretRef !== preflight.secretRef) {
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+    254 254 │       if (!connection) blockedReason = "connection_missing";
+    255 255 │       else if (connection.state !== "connected") blockedReason = connection.state;
+    256     │ - ····else·if·(!subscription·||·!subscription.enabled·||·!subscription.secretRef)·{
+        256 │ + ····else·if·(!subscription?.enabled·||·!subscription.secretRef)·{
+    257 257 │         blockedReason = "subscription_unavailable";
+    258 258 │       } else if (subscription.secretRef !== preflight.secretRef) {
+  
+
+apps/worker/src/media-process.ts:23:16 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    21 │ ): ObjectStorageConfig {
+    22 │   return {
+  > 23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+       │                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     21  21 │   ): ObjectStorageConfig {
+     22  22 │     return {
+     23     │ - ····endpoint:·(env.S3_ENDPOINT·&&·env.S3_ENDPOINT.trim())·||·"http://localhost:9000",
+         23 │ + ····endpoint:·(env.S3_ENDPOINT?.trim())·||·"http://localhost:9000",
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:24:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    22 │   return {
+    23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+  > 24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     22  22 │     return {
+     23  23 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     24     │ - ····region:·(env.S3_REGION·&&·env.S3_REGION.trim())·||·"us-east-1",
+         24 │ + ····region:·(env.S3_REGION?.trim())·||·"us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  
+
+apps/worker/src/media-process.ts:25:19 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    23 │     endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+  > 25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+       │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+    27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     23  23 │       endpoint: (env.S3_ENDPOINT && env.S3_ENDPOINT.trim()) || "http://localhost:9000",
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25     │ - ····accessKeyId:·(env.S3_ACCESS_KEY·&&·env.S3_ACCESS_KEY.trim())·||·"rustfsadmin",
+         25 │ + ····accessKeyId:·(env.S3_ACCESS_KEY?.trim())·||·"rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     27  27 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+  
+
+apps/worker/src/media-process.ts:26:23 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    24 │     region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+  > 26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+       │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+    28 │   };
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     24  24 │       region: (env.S3_REGION && env.S3_REGION.trim()) || "us-east-1",
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26     │ - ····secretAccessKey:·(env.S3_SECRET_KEY·&&·env.S3_SECRET_KEY.trim())·||·"rustfsadmin",
+         26 │ + ····secretAccessKey:·(env.S3_SECRET_KEY?.trim())·||·"rustfsadmin",
+     27  27 │       bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+     28  28 │     };
+  
+
+apps/worker/src/media-process.ts:27:14 lint/complexity/useOptionalChain  FIXABLE  ━━━━━━━━━━━━━━━━━━
+
+  ! Change to an optional chain.
+  
+    25 │     accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+    26 │     secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+  > 27 │     bucket: (env.S3_BUCKET && env.S3_BUCKET.trim()) || "service-platform",
+       │              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    28 │   };
+    29 │ }
+  
+  i An optional chain is shorter, and it avoids repeating the same expression in each check.
+  
+  i Unsafe fix: Change to an optional chain.
+  
+     25  25 │       accessKeyId: (env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim()) || "rustfsadmin",
+     26  26 │       secretAccessKey: (env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim()) || "rustfsadmin",
+     27     │ - ····bucket:·(env.S3_BUCKET·&&·env.S3_BUCKET.trim())·||·"service-platform",
+         27 │ + ····bucket:·(env.S3_BUCKET?.trim())·||·"service-platform",
+     28  28 │     };
+     29  29 │   }
+  
+
+packages/auth/src/auth.ts:58:10 lint/correctness/noUnusedVariables  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! This function hookUserId is unused.
+  
+    56 │ }
+    57 │ 
+  > 58 │ function hookUserId(record: unknown): string | null {
+       │          ^^^^^^^^^^
+    59 │   if (record && typeof record === "object" && "userId" in record) {
+    60 │     const userId = (record as { userId?: unknown }).userId;
+  
+  i Unused variables are often the result of typos, incomplete refactors, or other sources of bugs.
+  
+  i Unsafe fix: If this is intentional, prepend hookUserId with an underscore.
+  
+     56  56 │   }
+     57  57 │   
+     58     │ - function·hookUserId(record:·unknown):·string·|·null·{
+         58 │ + function·_hookUserId(record:·unknown):·string·|·null·{
+     59  59 │     if (record && typeof record === "object" && "userId" in record) {
+     60  60 │       const userId = (record as { userId?: unknown }).userId;
+  
+
+scripts/m49b-verify.ts:426:39 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    424 │     );
+    425 │     check(
+  > 426 │       !createCredential.text.includes(credentialRows[0]!.token_hash),
+        │                                       ^^^^^^^^^^^^^^^^^^
+    427 │       "credential create response leaked token hash",
+    428 │     );
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+     424  424 │       );
+     425  425 │       check(
+     426      │ - ······!createCredential.text.includes(credentialRows[0]!.token_hash),
+          426 │ + ······!createCredential.text.includes(credentialRows[0]?.token_hash),
+     427  427 │         "credential create response leaked token hash",
+     428  428 │       );
+  
+
+scripts/m49b-verify.ts:742:23 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    740 │     await runWorker();
+    741 │     check(hookRequestCount(receiver) === 1, "first signed delivery attempt missing");
+  > 742 │     const firstHook = receiver.requests[0]!;
+        │                       ^^^^^^^^^^^^^^^^^^^^^
+    743 │     check(
+    744 │       firstHook.eventId === "evt-100" &&
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50b-verify.ts:7:10 lint/correctness/noUnusedImports  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Several of these imports are unused.
+  
+    5 │ import { join } from "node:path";
+    6 │ import { fileURLToPath } from "node:url";
+  > 7 │ import { apiErrorResponseSchema, claimOwnerResponseSchema } from "@sbp/contracts";
+      │          ^^^^^^^^^^^^^^^^^^^^^^
+    8 │ import { bootstrapInstallation, openPostgresDatabase } from "@sbp/database";
+    9 │ import { openSqliteDatabase } from "@sbp/database/sqlite";
+  
+  i Unused imports might be the result of an incomplete refactoring.
+  
+  i Unsafe fix: Remove the unused imports.
+  
+    7 │ import·{·apiErrorResponseSchema,·claimOwnerResponseSchema·}·from·"@sbp/contracts";
+      │          ------------------------                                                 
+
+scripts/m50c-verify.ts:240:18 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    238 │   buffer.writeBigUInt64BE(BigInt(counter));
+    239 │   const digest = createHmac("sha1", base32Decode(secretBase32)).update(buffer).digest();
+  > 240 │   const offset = digest[digest.length - 1]! & 0x0f;
+        │                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    241 │   const code =
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:242:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    240 │   const offset = digest[digest.length - 1]! & 0x0f;
+    241 │   const code =
+  > 242 │     ((digest[offset]! & 0x7f) << 24) |
+        │       ^^^^^^^^^^^^^^^
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:243:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    241 │   const code =
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+  > 243 │     ((digest[offset + 1]! & 0xff) << 16) |
+        │       ^^^^^^^^^^^^^^^^^^^
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+    245 │     (digest[offset + 3]! & 0xff);
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:244:7 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    242 │     ((digest[offset]! & 0x7f) << 24) |
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+  > 244 │     ((digest[offset + 2]! & 0xff) << 8) |
+        │       ^^^^^^^^^^^^^^^^^^^
+    245 │     (digest[offset + 3]! & 0xff);
+    246 │   return String(code % 1_000_000).padStart(6, "0");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:245:6 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    243 │     ((digest[offset + 1]! & 0xff) << 16) |
+    244 │     ((digest[offset + 2]! & 0xff) << 8) |
+  > 245 │     (digest[offset + 3]! & 0xff);
+        │      ^^^^^^^^^^^^^^^^^^^
+    246 │   return String(code % 1_000_000).padStart(6, "0");
+    247 │ }
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:358:24 lint/style/noNonNullAssertion ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    356 │     check(secret.length > 0, "totp secret missing from URI");
+    357 │     const backupCodes = enableData.backupCodes;
+  > 358 │     const backupCode = backupCodes[0]!;
+        │                        ^^^^^^^^^^^^^^^
+    359 │ 
+    360 │     const twoFactorRows = await inspector.query<{
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+
+scripts/m50c-verify.ts:366:12 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    364 │     }>("SELECT secret, backup_codes, verified FROM two_factor");
+    365 │     check(twoFactorRows.length === 1, "two_factor row missing");
+  > 366 │     check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+        │            ^^^^^^^^^^^^^^^^^
+    367 │     check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+    368 │     check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    364 364 │       }>("SELECT secret, backup_codes, verified FROM two_factor");
+    365 365 │       check(twoFactorRows.length === 1, "two_factor row missing");
+    366     │ - ····check(!twoFactorRows[0]!.secret.includes(secret),·"TOTP·secret·stored·in·plaintext");
+        366 │ + ····check(!twoFactorRows[0]?.secret.includes(secret),·"TOTP·secret·stored·in·plaintext");
+    367 367 │       check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+    368 368 │       check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+  
+
+scripts/m50c-verify.ts:367:12 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    365 │     check(twoFactorRows.length === 1, "two_factor row missing");
+    366 │     check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+  > 367 │     check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+        │            ^^^^^^^^^^^^^^^^^
+    368 │     check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+    369 │     const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    365 365 │       check(twoFactorRows.length === 1, "two_factor row missing");
+    366 366 │       check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+    367     │ - ····check(!twoFactorRows[0]!.backup_codes.includes(backupCode),·"backup·codes·stored·in·plaintext");
+        367 │ + ····check(!twoFactorRows[0]?.backup_codes.includes(backupCode),·"backup·codes·stored·in·plaintext");
+    368 368 │       check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+    369 369 │       const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+  
+
+scripts/m50c-verify.ts:368:12 lint/style/noNonNullAssertion  FIXABLE  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Forbidden non-null assertion.
+  
+    366 │     check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+    367 │     check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+  > 368 │     check(!twoFactorRows[0]!.verified, "two_factor should require enrollment verification");
+        │            ^^^^^^^^^^^^^^^^^
+    369 │     const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+    370 │       'SELECT two_factor_enabled FROM "user" WHERE email = ?',
+  
+  i A non-null assertion tells TypeScript to ignore a possible null or undefined value. If the value is missing at runtime, the code fails with an error that the compiler could not catch.
+  
+  i Check that the value is defined before using it, for example with an if statement or optional chaining, instead of asserting it.
+  
+  i Unsafe fix: Replace with optional chain operator ?. This operator includes runtime checks, so it is safer than the compile-only non-null assertion operator
+  
+    366 366 │       check(!twoFactorRows[0]!.secret.includes(secret), "TOTP secret stored in plaintext");
+    367 367 │       check(!twoFactorRows[0]!.backup_codes.includes(backupCode), "backup codes stored in plaintext");
+    368     │ - ····check(!twoFactorRows[0]!.verified,·"two_factor·should·require·enrollment·verification");
+        368 │ + ····check(!twoFactorRows[0]?.verified,·"two_factor·should·require·enrollment·verification");
+    369 369 │       const userBeforeVerify = await inspector.query<{ two_factor_enabled: boolean | number }>(
+    370 370 │         'SELECT two_factor_enabled FROM "user" WHERE email = ?',
+  
+
+The number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.
+Diagnostics not shown: 22.
+Checked 174 files in 230ms. No fixes applied.
+Found 41 warnings.
+Found 1 info.

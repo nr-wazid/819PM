@@ -2,6 +2,7 @@
 import { type DatabaseHandle, openPostgresDatabase } from "@sbp/database";
 import { openSqliteDatabase } from "@sbp/database/sqlite";
 import { createWorkerLogger } from "./logger";
+import { storageFromEnv } from "./media-process";
 import { runDueJobsOnce, type WorkerMode } from "./runtime";
 
 interface CliOptions {
@@ -69,6 +70,7 @@ try {
   const options = parseOptions(process.argv.slice(2));
   const logger = createWorkerLogger();
   const database = open(options);
+  const storage = storageFromEnv(process.env);
   let stopping = false;
   process.on("SIGTERM", () => {
     stopping = true;
@@ -84,6 +86,7 @@ try {
         mode: options.mode,
         leaseMs: options.leaseMs,
         batchSize: options.batchSize,
+        storage,
         ...(process.env.BETTER_AUTH_SECRET
           ? { betterAuthSecret: process.env.BETTER_AUTH_SECRET }
           : {}),

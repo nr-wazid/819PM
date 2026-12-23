@@ -67,6 +67,14 @@ export const apiErrorCodeSchema = z.enum([
   "SOURCE_CONFLICT",
   "PATH_CONFLICT",
   "SUBJECT_NOT_FOUND",
+  "ASSET_NOT_FOUND",
+  "ASSET_ARCHIVED",
+  "UPLOAD_NOT_FOUND",
+  "UPLOAD_INVALID",
+  "UPLOAD_EXPIRED",
+  "UPLOAD_TOO_LARGE",
+  "STORAGE_QUOTA_EXCEEDED",
+  "VARIANT_NOT_FOUND",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -1542,3 +1550,165 @@ export const localizationResolveResponseSchema = z
   .strict();
 
 export type LocalizationResolveResponse = z.infer<typeof localizationResolveResponseSchema>;
+
+export const mediaVisibilitySchema = z.enum(["public", "restricted"]);
+export type MediaVisibility = z.infer<typeof mediaVisibilitySchema>;
+
+export const assetCreateRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160),
+    alt: z.string().max(500).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    visibility: mediaVisibilitySchema.optional(),
+  })
+  .strict();
+export type AssetCreateRequest = z.infer<typeof assetCreateRequestSchema>;
+
+export const assetSchema = z
+  .object({
+    id: z.string().min(1),
+    folderId: z.string().min(1).nullable(),
+    kind: z.string().min(1),
+    title: z.string().min(1),
+    alt: z.string(),
+    tags: z.array(z.string()),
+    visibility: mediaVisibilitySchema,
+    state: z.enum(["draft", "processing", "ready", "failed", "archived"]),
+    currentVersionId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Asset = z.infer<typeof assetSchema>;
+
+export const assetResponseSchema = z.object({ asset: assetSchema }).strict();
+export type AssetResponse = z.infer<typeof assetResponseSchema>;
+
+export const assetListResponseSchema = z.object({ assets: z.array(assetSchema) }).strict();
+export type AssetListResponse = z.infer<typeof assetListResponseSchema>;
+
+export const uploadCreateRequestSchema = z
+  .object({
+    filename: z.string().trim().min(1).max(200),
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    size: z.number().int().positive(),
+  })
+  .strict();
+export type UploadCreateRequest = z.infer<typeof uploadCreateRequestSchema>;
+
+export const uploadSchema = z
+  .object({
+    id: z.string().min(1),
+    assetId: z.string().min(1),
+    filename: z.string().min(1),
+    declaredSize: z.number().int().positive(),
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    visibility: mediaVisibilitySchema,
+    state: z.enum(["reserved", "quarantined", "finalized", "rejected", "expired"]),
+    digest: z.string().min(1).nullable(),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    versionId: z.string().min(1).nullable(),
+    errorCode: z.string().min(1).nullable(),
+    expiresAt: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Upload = z.infer<typeof uploadSchema>;
+
+export const uploadResponseSchema = z.object({ upload: uploadSchema }).strict();
+export type UploadResponse = z.infer<typeof uploadResponseSchema>;
+
+export const variantSchema = z
+  .object({
+    id: z.string().min(1),
+    versionId: z.string().min(1),
+    recipe: z.string().min(1),
+    blobKey: z.string().min(1),
+    digest: z.string().min(1),
+    size: z.number().int().nonnegative(),
+    contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type Variant = z.infer<typeof variantSchema>;
+
+export const assetVersionSchema = z
+  .object({
+    id: z.string().min(1),
+    assetId: z.string().min(1),
+    uploadId: z.string().min(1),
+    blobId: z.string().min(1),
+    digest: z.string().min(1),
+    focus: z.record(z.string(), z.unknown()),
+    crop: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    variants: z.array(variantSchema),
+  })
+  .strict();
+export type AssetVersion = z.infer<typeof assetVersionSchema>;
+
+export const assetDetailResponseSchema = z
+  .object({
+    asset: assetSchema,
+    versions: z.array(assetVersionSchema),
+  })
+  .strict();
+export type AssetDetailResponse = z.infer<typeof assetDetailResponseSchema>;
+
+export const assetFinalizeRequestSchema = z
+  .object({
+    uploadId: z.string().min(1),
+    alt: z.string().max(500),
+    focus: z
+      .object({
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type AssetFinalizeRequest = z.infer<typeof assetFinalizeRequestSchema>;
+
+export const assetFinalizeResponseSchema = z
+  .object({
+    versionId: z.string().min(1),
+    state: z.enum(["processing", "ready"]),
+  })
+  .strict();
+export type AssetFinalizeResponse = z.infer<typeof assetFinalizeResponseSchema>;
+
+export const publicAssetSchema = z
+  .object({
+    id: z.string().min(1),
+    title: z.string().min(1),
+    alt: z.string(),
+    tags: z.array(z.string()),
+    currentVersionId: z.string().min(1),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    variants: z.array(
+      z
+        .object({
+          recipe: z.string().min(1),
+          contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+          width: z.number().int().positive().nullable(),
+          height: z.number().int().positive().nullable(),
+          size: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export const publicAssetListResponseSchema = z
+  .object({ assets: z.array(publicAssetSchema) })
+  .strict();
+export type PublicAssetListResponse = z.infer<typeof publicAssetListResponseSchema>;

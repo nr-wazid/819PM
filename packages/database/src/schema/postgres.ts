@@ -821,6 +821,164 @@ export const businessException = pgTable(
   (table) => [uniqueIndex("business_exception_location_day_uq").on(table.locationId, table.day)],
 );
 
+export const folder = pgTable("folder", {
+  id: text("id").primaryKey(),
+  parentId: text("parent_id"),
+  name: text("name").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+});
+
+export const asset = pgTable(
+  "asset",
+  {
+    id: text("id").primaryKey(),
+    folderId: text("folder_id"),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    alt: text("alt").notNull(),
+    tags: jsonb("tags").$type<string[]>().notNull(),
+    visibility: text("visibility").$type<"public" | "restricted">().notNull(),
+    state: text("state")
+      .$type<"draft" | "processing" | "ready" | "failed" | "archived">()
+      .notNull(),
+    currentVersionId: text("current_version_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("asset_visibility_check", sql.raw("visibility in ('public', 'restricted')")),
+    check(
+      "asset_state_check",
+      sql.raw("state in ('draft', 'processing', 'ready', 'failed', 'archived')"),
+    ),
+    check("asset_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const upload = pgTable(
+  "upload",
+  {
+    id: text("id").primaryKey(),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => asset.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    declaredSize: integer("declared_size").notNull(),
+    contentType: text("content_type").notNull(),
+    visibility: text("visibility").$type<"public" | "restricted">().notNull(),
+    state: text("state")
+      .$type<"reserved" | "quarantined" | "finalized" | "rejected" | "expired">()
+      .notNull(),
+    digest: text("digest"),
+    width: integer("width"),
+    height: integer("height"),
+    quarantineKey: text("quarantine_key").notNull(),
+    versionId: text("version_id"),
+    errorCode: text("error_code"),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("upload_asset_idx").on(table.assetId),
+    check("upload_declared_size_check", sql.raw("declared_size > 0")),
+    check("upload_visibility_check", sql.raw("visibility in ('public', 'restricted')")),
+    check(
+      "upload_state_check",
+      sql.raw("state in ('reserved', 'quarantined', 'finalized', 'rejected', 'expired')"),
+    ),
+    check("upload_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const blob = pgTable(
+  "blob",
+  {
+    id: text("id").primaryKey(),
+    digest: text("digest").notNull(),
+    visibility: text("visibility").$type<"public" | "restricted">().notNull(),
+    blobKey: text("blob_key").notNull(),
+    size: integer("size").notNull(),
+    contentType: text("content_type").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    state: text("state").$type<"quarantined" | "clean" | "deleted">().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("blob_digest_visibility_uq").on(table.digest, table.visibility),
+    check("blob_visibility_check", sql.raw("visibility in ('public', 'restricted')")),
+    check("blob_size_check", sql.raw("size >= 0")),
+    check("blob_state_check", sql.raw("state in ('quarantined', 'clean', 'deleted')")),
+  ],
+);
+
+export const assetVersion = pgTable(
+  "asset_version",
+  {
+    id: text("id").primaryKey(),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => asset.id, { onDelete: "cascade" }),
+    uploadId: text("upload_id").notNull(),
+    blobId: text("blob_id")
+      .notNull()
+      .references(() => blob.id, { onDelete: "restrict" }),
+    digest: text("digest").notNull(),
+    focus: jsonb("focus").$type<Record<string, unknown>>().notNull(),
+    crop: jsonb("crop").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("asset_version_upload_uq").on(table.uploadId),
+    index("asset_version_asset_idx").on(table.assetId),
+  ],
+);
+
+export const variant = pgTable(
+  "variant",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id")
+      .notNull()
+      .references(() => assetVersion.id, { onDelete: "cascade" }),
+    recipe: text("recipe").notNull(),
+    blobId: text("blob_id")
+      .notNull()
+      .references(() => blob.id, { onDelete: "restrict" }),
+    blobKey: text("blob_key").notNull(),
+    digest: text("digest").notNull(),
+    size: integer("size").notNull(),
+    contentType: text("content_type").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("variant_version_recipe_uq").on(table.versionId, table.recipe),
+    check("variant_size_check", sql.raw("size >= 0")),
+  ],
+);
+
+export const assetUsage = pgTable(
+  "asset_usage",
+  {
+    id: text("id").primaryKey(),
+    versionId: text("version_id")
+      .notNull()
+      .references(() => assetVersion.id, { onDelete: "cascade" }),
+    consumer: text("consumer").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
+);
+
 export const localeConfig = pgTable(
   "locale_config",
   {
@@ -981,6 +1139,13 @@ export const postgresSchema = {
   department,
   businessHours,
   businessException,
+  folder,
+  asset,
+  upload,
+  blob,
+  assetVersion,
+  variant,
+  assetUsage,
   localeConfig,
   translationSource,
   translation,

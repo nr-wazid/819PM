@@ -1,9 +1,10 @@
-import { type Clock, systemClock } from "@sbp/core";
+import { type Clock, type ObjectStorage, systemClock } from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle, JobRecord } from "@sbp/database";
 import { evaluatePolicy } from "@sbp/permissions";
 import type { Logger } from "pino";
 import { checkInstallationHealth, type HealthCheckResult } from "./health";
 import { processIntegrationWebhookJob } from "./integration-webhook";
+import { processMediaJob } from "./media-process";
 import { materializeDueSchedules } from "./scheduler";
 
 export type WorkerMode = "local" | "separate";
@@ -17,6 +18,7 @@ export interface WorkerRunOptions {
   readonly batchSize?: number;
   readonly maxAttempts?: number;
   readonly betterAuthSecret?: string;
+  readonly storage?: ObjectStorage;
 }
 
 export interface WorkerJobResult {
@@ -888,6 +890,27 @@ export async function runDueJobsOnce(
       },
       "job claimed",
     );
+
+    if (claimed.job.kind === "media.process") {
+      const storage = options.storage ?? (await import("./media-process")).storageFromEnv();
+      const status = await processMediaJob({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        storage,
+        logger: options.logger,
+      });
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
 
     if (claimed.job.kind === "integration.webhook") {
       const status = await processIntegrationWebhookJob({

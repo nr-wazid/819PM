@@ -32,6 +32,12 @@ export default function HomePage() {
           <a href="/localized">Localized content</a>
         </li>
         <li>
+          <a href="/admin/media">Media library</a>
+        </li>
+        <li>
+          <a href="/media">Public media</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
         <li>

@@ -603,6 +603,113 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type AssetVisibility = "public" | "restricted";
+export type AssetState = "draft" | "processing" | "ready" | "failed" | "archived";
+export type UploadState = "reserved" | "quarantined" | "finalized" | "rejected" | "expired";
+export type BlobState = "quarantined" | "clean" | "deleted";
+
+export interface AssetRecord {
+  readonly id: string;
+  readonly folderId: string | null;
+  readonly kind: string;
+  readonly title: string;
+  readonly alt: string;
+  readonly tags: readonly string[];
+  readonly visibility: AssetVisibility;
+  readonly state: AssetState;
+  readonly currentVersionId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface UploadRecord {
+  readonly id: string;
+  readonly assetId: string;
+  readonly filename: string;
+  readonly declaredSize: number;
+  readonly contentType: string;
+  readonly visibility: AssetVisibility;
+  readonly state: UploadState;
+  readonly digest: string | null;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly quarantineKey: string;
+  readonly versionId: string | null;
+  readonly errorCode: string | null;
+  readonly expiresAt: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface BlobRecord {
+  readonly id: string;
+  readonly digest: string;
+  readonly visibility: AssetVisibility;
+  readonly blobKey: string;
+  readonly size: number;
+  readonly contentType: string;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly state: BlobState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface AssetVersionRecord {
+  readonly id: string;
+  readonly assetId: string;
+  readonly uploadId: string;
+  readonly blobId: string;
+  readonly digest: string;
+  readonly focus: Record<string, unknown>;
+  readonly crop: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface VariantRecord {
+  readonly id: string;
+  readonly versionId: string;
+  readonly recipe: string;
+  readonly blobId: string;
+  readonly blobKey: string;
+  readonly digest: string;
+  readonly size: number;
+  readonly contentType: string;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export type CreateUploadOutcome =
+  | { readonly status: "ok"; readonly upload: UploadRecord }
+  | { readonly status: "asset_missing" }
+  | { readonly status: "asset_archived" }
+  | {
+      readonly status: "quota_exceeded";
+      readonly usedBytes: number;
+      readonly quotaBytes: number;
+    };
+
+export type FinalizeUploadOutcome =
+  | {
+      readonly status: "ok";
+      readonly versionId: string;
+      readonly assetId: string;
+      readonly state: "processing" | "ready";
+      readonly newlyFinalized: boolean;
+    }
+  | { readonly status: "asset_missing" }
+  | { readonly status: "upload_missing" }
+  | { readonly status: "upload_asset_mismatch" }
+  | { readonly status: "upload_rejected" }
+  | { readonly status: "upload_expired" }
+  | { readonly status: "upload_not_ready" }
+  | { readonly status: "asset_archived" };
+
 export interface LocaleConfigRecord {
   readonly tag: string;
   readonly fallback: string | null;
@@ -901,6 +1008,91 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly media: {
+    createAsset(input: {
+      id?: string;
+      title: string;
+      alt: string;
+      tags: readonly string[];
+      visibility: AssetVisibility;
+      at: number;
+    }): Promise<AssetRecord>;
+    getAsset(id: string): Promise<AssetRecord | null>;
+    listAssets(): Promise<readonly AssetRecord[]>;
+    createUpload(input: {
+      id?: string;
+      assetId: string;
+      filename: string;
+      declaredSize: number;
+      contentType: string;
+      expiresAt: number;
+      quotaBytes: number;
+      at: number;
+    }): Promise<CreateUploadOutcome>;
+    getUpload(id: string): Promise<UploadRecord | null>;
+    markUploadRejected(id: string, errorCode: string, at: number): Promise<UploadRecord | null>;
+    markUploadExpired(id: string, at: number): Promise<UploadRecord | null>;
+    markUploadQuarantined(input: {
+      uploadId: string;
+      digest: string;
+      width: number;
+      height: number;
+      contentType: string;
+      quarantineKey: string;
+      at: number;
+    }): Promise<UploadRecord | null>;
+    finalizeUpload(input: {
+      assetId: string;
+      uploadId: string;
+      alt: string;
+      focus: Record<string, unknown>;
+      at: number;
+    }): Promise<FinalizeUploadOutcome>;
+    getVersion(id: string): Promise<AssetVersionRecord | null>;
+    listVersions(assetId: string): Promise<readonly AssetVersionRecord[]>;
+    listVariants(versionId: string): Promise<readonly VariantRecord[]>;
+    getVariant(versionId: string, recipe: string): Promise<VariantRecord | null>;
+    getBlob(id: string): Promise<BlobRecord | null>;
+    findBlobByDigest(digest: string, visibility: AssetVisibility): Promise<BlobRecord | null>;
+    createQuarantinedBlob(input: {
+      digest: string;
+      visibility: AssetVisibility;
+      blobKey: string;
+      size: number;
+      contentType: string;
+      width: number;
+      height: number;
+      at: number;
+    }): Promise<BlobRecord>;
+    getOrCreateCleanBlob(input: {
+      digest: string;
+      visibility: AssetVisibility;
+      blobKey: string;
+      size: number;
+      contentType: string;
+      width: number | null;
+      height: number | null;
+      at: number;
+    }): Promise<BlobRecord>;
+    upsertVariant(input: {
+      versionId: string;
+      recipe: string;
+      blobId: string;
+      blobKey: string;
+      digest: string;
+      size: number;
+      contentType: string;
+      width: number | null;
+      height: number | null;
+      at: number;
+    }): Promise<VariantRecord>;
+    completeMediaProcess(input: {
+      uploadId: string;
+      versionId: string;
+      assetId: string;
+      at: number;
+    }): Promise<{ readonly upload: UploadRecord | null; readonly asset: AssetRecord | null }>;
   };
   readonly localization: {
     listLocales(): Promise<readonly LocaleConfigRecord[]>;

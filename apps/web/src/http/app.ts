@@ -13,6 +13,13 @@ import {
   apiErrorCodeSchema,
   apiErrorResponseSchema,
   apiVersionResponseSchema,
+  assetCreateRequestSchema,
+  assetDetailResponseSchema,
+  assetFinalizeRequestSchema,
+  assetFinalizeResponseSchema,
+  assetListResponseSchema,
+  assetResponseSchema,
+  assetSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
   businessProfileResponseSchema,
@@ -77,6 +84,7 @@ import {
   preferenceUpdateResponseSchema,
   providerProbeRequestSchema,
   providerProbeResponseSchema,
+  publicAssetListResponseSchema,
   publicBusinessResponseSchema,
   publicHoursPreviewResponseSchema,
   publicLocaleListResponseSchema,
@@ -107,8 +115,15 @@ import {
   translationSourceUpsertRequestSchema,
   translationSubjectSchema,
   translationUpsertRequestSchema,
+  uploadCreateRequestSchema,
+  uploadResponseSchema,
+  uploadSchema,
+  variantSchema,
 } from "@sbp/contracts";
 import {
+  createObjectStorage,
+  detectImageContentType,
+  inspectImageBytes,
   isValidTimeZone,
   localCalendarNow,
   nextScheduleOccurrence,
@@ -120,10 +135,13 @@ import {
   resolveContact,
   resolveLocalizedFields,
   type ScheduleRule,
+  sha256HexBytes,
   validateBusinessHours,
 } from "@sbp/core";
 import {
   type ApiCredentialRecord,
+  type AssetRecord,
+  type AssetVersionRecord,
   type BusinessRecord,
   type ConnectionRecord,
   type DepartmentRecord,
@@ -139,6 +157,8 @@ import {
   type TranslationRecord,
   type TranslationSourceRecord,
   type UnitOfWorkContext,
+  type UploadRecord,
+  type VariantRecord,
 } from "@sbp/database";
 import {
   evaluatePolicy,
@@ -356,6 +376,91 @@ function publicLocationBody(
       contactChannels(record.contact),
     ),
     active: record.active,
+  };
+}
+
+function mediaStorage(config: {
+  storageEndpoint: string;
+  storageRegion: string;
+  storageAccessKeyId: string;
+  storageSecretAccessKey: string;
+  storageBucket: string;
+}) {
+  return createObjectStorage({
+    endpoint: config.storageEndpoint,
+    region: config.storageRegion,
+    accessKeyId: config.storageAccessKeyId,
+    secretAccessKey: config.storageSecretAccessKey,
+    bucket: config.storageBucket,
+  });
+}
+
+function assetBody(record: AssetRecord) {
+  return assetSchema.parse({
+    id: record.id,
+    folderId: record.folderId,
+    kind: record.kind,
+    title: record.title,
+    alt: record.alt,
+    tags: [...record.tags],
+    visibility: record.visibility,
+    state: record.state,
+    currentVersionId: record.currentVersionId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function uploadBody(record: UploadRecord) {
+  return uploadSchema.parse({
+    id: record.id,
+    assetId: record.assetId,
+    filename: record.filename,
+    declaredSize: record.declaredSize,
+    contentType: record.contentType,
+    visibility: record.visibility,
+    state: record.state,
+    digest: record.digest,
+    width: record.width,
+    height: record.height,
+    versionId: record.versionId,
+    errorCode: record.errorCode,
+    expiresAt: record.expiresAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function variantBody(record: VariantRecord) {
+  return variantSchema.parse({
+    id: record.id,
+    versionId: record.versionId,
+    recipe: record.recipe,
+    blobKey: record.blobKey,
+    digest: record.digest,
+    size: record.size,
+    contentType: record.contentType,
+    width: record.width,
+    height: record.height,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+}
+
+function assetVersionBody(record: AssetVersionRecord, variants: readonly VariantRecord[]) {
+  return {
+    id: record.id,
+    assetId: record.assetId,
+    uploadId: record.uploadId,
+    blobId: record.blobId,
+    digest: record.digest,
+    focus: record.focus,
+    crop: record.crop,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    variants: variants.map(variantBody),
   };
 }
 
@@ -7852,6 +7957,940 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/assets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = assetCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check title, alt text, tags and visibility.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const asset = await tx.media.createAsset({
+          title: parsed.data.title,
+          alt: parsed.data.alt ?? "",
+          tags: parsed.data.tags ?? [],
+          visibility: parsed.data.visibility ?? "public",
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "asset.created",
+          targetKey: `asset:${asset.id}`,
+          outcome: "success",
+          change: {
+            assetId: asset.id,
+            visibility: asset.visibility,
+            state: asset.state,
+            revision: asset.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, asset };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(assetResponseSchema.parse({ asset: assetBody(result.asset) }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/assets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const assets = await tx.media.listAssets();
+        return { kind: "ok" as const, assets };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(assetListResponseSchema.parse({ assets: result.assets.map(assetBody) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/assets/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const assetId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const asset = await tx.media.getAsset(assetId);
+        if (!asset) return { kind: "missing" as const };
+        const versionRecords = await tx.media.listVersions(assetId);
+        const versions = [];
+        for (const version of versionRecords) {
+          const variants = await tx.media.listVariants(version.id);
+          versions.push(assetVersionBody(version, variants));
+        }
+        return { kind: "ok" as const, asset, versions };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody("ASSET_NOT_FOUND", "That asset does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        assetDetailResponseSchema.parse({
+          asset: assetBody(result.asset),
+          versions: result.versions,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/assets/:id/uploads", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = uploadCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check filename, image content type and positive byte size.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const assetId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (parsed.data.size > runtime.config.mediaMaxUploadBytes) {
+          const asset = await tx.media.getAsset(assetId);
+          if (asset) {
+            await tx.audit.append({
+              actorKey: `user:${session.user.id}`,
+              action: "upload.rejected",
+              targetKey: `asset:${assetId}`,
+              outcome: "failure",
+              change: {
+                assetId,
+                errorCode: "upload_too_large",
+                declaredBytes: parsed.data.size,
+                maxBytes: runtime.config.mediaMaxUploadBytes,
+              },
+              trace: traceId,
+              at,
+            });
+          }
+          return { kind: "too_large" as const };
+        }
+        const outcome = await tx.media.createUpload({
+          assetId,
+          filename: parsed.data.filename,
+          declaredSize: parsed.data.size,
+          contentType: parsed.data.contentType,
+          expiresAt: at + 15 * 60 * 1000,
+          quotaBytes: runtime.config.storageQuotaBytes,
+          at,
+        });
+        if (outcome.status === "asset_missing") return { kind: "asset_missing" as const };
+        if (outcome.status === "asset_archived") return { kind: "asset_archived" as const };
+        if (outcome.status === "quota_exceeded") {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "upload.quota_rejected",
+            targetKey: `asset:${assetId}`,
+            outcome: "failure",
+            change: {
+              assetId,
+              declaredBytes: parsed.data.size,
+              usedBytes: outcome.usedBytes,
+              quotaBytes: outcome.quotaBytes,
+            },
+            trace: traceId,
+            at,
+          });
+          return {
+            kind: "quota_exceeded" as const,
+            usedBytes: outcome.usedBytes,
+            quotaBytes: outcome.quotaBytes,
+          };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "upload.created",
+          targetKey: `upload:${outcome.upload.id}`,
+          outcome: "success",
+          change: {
+            uploadId: outcome.upload.id,
+            assetId,
+            visibility: outcome.upload.visibility,
+            declaredBytes: outcome.upload.declaredSize,
+            mediaType: outcome.upload.contentType,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, upload: outcome.upload };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "asset_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That asset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "asset_archived") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_ARCHIVED",
+          "That asset is archived and cannot accept uploads.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "quota_exceeded") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STORAGE_QUOTA_EXCEEDED",
+          "Storage quota is insufficient for this upload reservation.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "too_large") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_TOO_LARGE",
+          "Upload size exceeds the configured maximum.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 413);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(uploadResponseSchema.parse({ upload: uploadBody(result.upload) }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/uploads/:id/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const uploadId = c.req.param("id");
+      const rawBytes = new Uint8Array(await c.req.arrayBuffer());
+      const headerContentType =
+        (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const upload = await tx.media.getUpload(uploadId);
+        if (!upload) return { kind: "missing" as const };
+        if (upload.state === "expired" || upload.expiresAt <= at) {
+          if (upload.state === "reserved" || upload.state === "quarantined") {
+            await tx.media.markUploadExpired(upload.id, at);
+          }
+          return { kind: "expired" as const };
+        }
+        if (upload.state === "rejected")
+          return { kind: "rejected" as const, errorCode: "upload_rejected" };
+        if (upload.state !== "reserved") return { kind: "not_reserved" as const };
+        const reject = async (errorCode: string) => {
+          const rejected = await tx.media.markUploadRejected(upload.id, errorCode, at);
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "upload.rejected",
+            targetKey: `upload:${upload.id}`,
+            outcome: "failure",
+            change: { uploadId: upload.id, assetId: upload.assetId, errorCode },
+            trace: traceId,
+            at,
+          });
+          return { kind: "rejected" as const, errorCode, upload: rejected };
+        };
+        if (rawBytes.byteLength > runtime.config.mediaMaxUploadBytes) {
+          return reject("upload_too_large");
+        }
+        if (rawBytes.byteLength !== upload.declaredSize) return reject("size_mismatch");
+        if (headerContentType !== upload.contentType) return reject("media_type_mismatch");
+        const detected = detectImageContentType(rawBytes);
+        if (!detected || detected !== upload.contentType) return reject("media_type_mismatch");
+        const meta = await inspectImageBytes(rawBytes);
+        if (!meta || meta.width < 1 || meta.height < 1) return reject("invalid_image");
+        const digest = sha256HexBytes(rawBytes);
+        const storage = mediaStorage(runtime.config);
+        await storage.putObject({
+          key: upload.quarantineKey,
+          bytes: rawBytes,
+          contentType: detected,
+        });
+        const stored = await storage.getObject(upload.quarantineKey);
+        if (sha256HexBytes(stored) !== digest) throw new Error("Quarantine object digest mismatch");
+        const saved = await tx.media.markUploadQuarantined({
+          uploadId: upload.id,
+          digest,
+          width: meta.width,
+          height: meta.height,
+          contentType: detected,
+          quarantineKey: upload.quarantineKey,
+          at,
+        });
+        if (!saved) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "upload.quarantined",
+          targetKey: `upload:${upload.id}`,
+          outcome: "success",
+          change: {
+            uploadId: upload.id,
+            assetId: upload.assetId,
+            digest,
+            width: meta.width,
+            height: meta.height,
+            bytes: rawBytes.byteLength,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, upload: saved };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_NOT_FOUND",
+          "That upload does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "expired") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_EXPIRED",
+          "That upload reservation has expired.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "not_reserved") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_INVALID",
+          "That upload is no longer accepting content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "rejected") {
+        const tooLarge = result.errorCode === "upload_too_large";
+        const { traceId: errorTrace, body } = errorBody(
+          tooLarge ? "UPLOAD_TOO_LARGE" : "UPLOAD_INVALID",
+          tooLarge
+            ? "Upload content exceeds the configured maximum."
+            : `Upload rejected: ${result.errorCode}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, tooLarge ? 413 : 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(uploadResponseSchema.parse({ upload: uploadBody(result.upload) }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/assets/:id/finalize", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = assetFinalizeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide uploadId, alt text and optional focus coordinates.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const assetId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.media.finalizeUpload({
+          assetId,
+          uploadId: parsed.data.uploadId,
+          alt: parsed.data.alt,
+          focus: parsed.data.focus ?? { x: 0.5, y: 0.5 },
+          at,
+        });
+        if (outcome.status === "asset_missing") return { kind: "asset_missing" as const };
+        if (outcome.status === "upload_missing") return { kind: "upload_missing" as const };
+        if (outcome.status === "upload_asset_mismatch")
+          return { kind: "upload_asset_mismatch" as const };
+        if (outcome.status === "upload_rejected") return { kind: "upload_rejected" as const };
+        if (outcome.status === "upload_expired") return { kind: "upload_expired" as const };
+        if (outcome.status === "upload_not_ready") return { kind: "upload_not_ready" as const };
+        if (outcome.status === "asset_archived") return { kind: "asset_archived" as const };
+        if (outcome.newlyFinalized) {
+          await tx.jobs.enqueue({
+            kind: "media.process",
+            dedupeKey: `media.process:${parsed.data.uploadId}`,
+            dueAt: at,
+            payload: {
+              uploadId: parsed.data.uploadId,
+              assetId,
+              versionId: outcome.versionId,
+            },
+            trace: traceId,
+            now: at,
+          });
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "media.finalize_requested",
+            targetKey: `asset:${assetId}`,
+            outcome: "success",
+            change: {
+              assetId,
+              uploadId: parsed.data.uploadId,
+              versionId: outcome.versionId,
+              state: "processing",
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return {
+          kind: "ok" as const,
+          versionId: outcome.versionId,
+          state: outcome.state,
+          newlyFinalized: outcome.newlyFinalized,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "asset_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_FOUND",
+          "That asset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "upload_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_NOT_FOUND",
+          "That upload does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "asset_archived") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_ARCHIVED",
+          "That asset is archived.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "upload_expired") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_EXPIRED",
+          "That upload reservation has expired.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (
+        result.kind === "upload_rejected" ||
+        result.kind === "upload_not_ready" ||
+        result.kind === "upload_asset_mismatch"
+      ) {
+        const { traceId: errorTrace, body } = errorBody(
+          "UPLOAD_INVALID",
+          "That upload cannot be finalized for this asset.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, result.kind === "upload_asset_mismatch" ? 400 : 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        assetFinalizeResponseSchema.parse({
+          versionId: result.versionId,
+          state: result.state,
+        }),
+        result.newlyFinalized ? 202 : 200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/assets/:id/variants/:recipe/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const variantKey = "";
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const assetId = c.req.param("id");
+      const recipe = c.req.param("recipe");
+      const requestedVersionId = c.req.query("versionId");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const asset = await tx.media.getAsset(assetId);
+        if (!asset) return { kind: "missing" as const };
+        const versionId = requestedVersionId ?? asset.currentVersionId;
+        if (!versionId) return { kind: "missing" as const };
+        const version = await tx.media.getVersion(versionId);
+        if (!version || version.assetId !== assetId) return { kind: "missing" as const };
+        const variant = await tx.media.getVariant(versionId, recipe);
+        if (!variant) return { kind: "missing" as const };
+        return { kind: "ok" as const, variant };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage media.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "VARIANT_NOT_FOUND",
+          "That media variant does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.variant.blobKey);
+      if (sha256HexBytes(bytes) !== result.variant.digest) {
+        throw new Error("Variant digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.variant.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "private, max-age=0",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/assets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const assets = await tx.media.listAssets();
+        const ready = assets.filter(
+          (asset) => asset.state === "ready" && asset.visibility === "public",
+        );
+        const mapped = [];
+        for (const asset of ready) {
+          if (!asset.currentVersionId) continue;
+          const version = await tx.media.getVersion(asset.currentVersionId);
+          if (!version || version.assetId !== asset.id) continue;
+          const blob = await tx.media.getBlob(version.blobId);
+          const variants = await tx.media.listVariants(version.id);
+          mapped.push({
+            id: asset.id,
+            title: asset.title,
+            alt: asset.alt,
+            tags: [...asset.tags],
+            currentVersionId: version.id,
+            width: blob?.width ?? null,
+            height: blob?.height ?? null,
+            variants: variants.map((variant) => ({
+              recipe: variant.recipe,
+              contentType: variant.contentType,
+              width: variant.width,
+              height: variant.height,
+              size: variant.size,
+            })),
+          });
+        }
+        return mapped;
+      });
+      return c.json(publicAssetListResponseSchema.parse({ assets: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/assets/:id/variants/:recipe/content", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const assetId = c.req.param("id");
+      const recipe = c.req.param("recipe");
+      const result = await runtime.database.transaction(async (tx) => {
+        const asset = await tx.media.getAsset(assetId);
+        if (
+          !asset ||
+          asset.state !== "ready" ||
+          asset.visibility !== "public" ||
+          !asset.currentVersionId
+        ) {
+          return null;
+        }
+        const version = await tx.media.getVersion(asset.currentVersionId);
+        if (!version || version.assetId !== asset.id) return null;
+        const variant = await tx.media.getVariant(version.id, recipe);
+        return variant;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "VARIANT_NOT_FOUND",
+          "That public media variant does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      const storage = mediaStorage(runtime.config);
+      const bytes = await storage.getObject(result.blobKey);
+      if (sha256HexBytes(bytes) !== result.digest) {
+        throw new Error("Public variant digest mismatch");
+      }
+      return new Response(bytes as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          "content-type": result.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "public, max-age=60",
+          "x-content-type-options": "nosniff",
+        },
+      });
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

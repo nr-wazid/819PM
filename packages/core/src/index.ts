@@ -45,6 +45,26 @@ export {
   resolveLocalizedFields,
 } from "./localization";
 export {
+  createMediaThumbnail,
+  detectImageContentType,
+  type GeneratedThumbnail,
+  type InspectedImage,
+  inspectImageBytes,
+  MEDIA_IMAGE_TYPES,
+  MEDIA_THUMBNAIL_BOX,
+  MEDIA_THUMBNAIL_QUALITY,
+  MEDIA_THUMBNAIL_RECIPE,
+  type MediaImageContentType,
+  mediaContentTypeExtension,
+  sha256HexBytes,
+} from "./media";
+export {
+  createObjectStorage,
+  type ObjectStorage,
+  type ObjectStorageConfig,
+  ObjectStorageError,
+} from "./object-storage";
+export {
   isValidTimeZone,
   nextScheduleOccurrence,
   SCHEDULE_CATCH_UP_POLICIES,

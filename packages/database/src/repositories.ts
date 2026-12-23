@@ -25,6 +25,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { createBusinessOperations } from "./business-ops";
 import { createIntegrationOperations } from "./integrations-ops";
 import { createLocalizationOperations } from "./localization-ops";
+import { createMediaOperations } from "./media-ops";
 import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNotificationOperations } from "./notifications-ops";
@@ -1276,6 +1277,7 @@ export function createUnitOfWorkContext(
     integrations: createIntegrationOperations(dialect, session),
     business: createBusinessOperations(dialect, session),
     localization: createLocalizationOperations(dialect, session),
+    media: createMediaOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),

@@ -18,6 +18,12 @@ export interface AppConfig {
   readonly backupManifestPath: string;
   readonly backupMaxAgeMs: number;
   readonly providerProbeTimeoutMs: number;
+  readonly storageEndpoint: string;
+  readonly storageRegion: string;
+  readonly storageAccessKeyId: string;
+  readonly storageSecretAccessKey: string;
+  readonly storageBucket: string;
+  readonly mediaMaxUploadBytes: number;
 }
 
 export class ConfigError extends Error {
@@ -150,6 +156,49 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       providerProbeTimeoutMs = result.data;
     }
   }
+  const storageEndpoint =
+    env.S3_ENDPOINT && env.S3_ENDPOINT.trim().length > 0
+      ? env.S3_ENDPOINT.trim().replace(/\/+$/, "")
+      : "http://localhost:9000";
+  try {
+    const endpointUrl = new URL(storageEndpoint);
+    if (endpointUrl.protocol !== "http:" && endpointUrl.protocol !== "https:") {
+      issues.push("S3_ENDPOINT must be an absolute http(s) URL.");
+    }
+  } catch {
+    issues.push("S3_ENDPOINT must be an absolute http(s) URL.");
+  }
+  const storageRegion =
+    env.S3_REGION && env.S3_REGION.trim().length > 0 ? env.S3_REGION.trim() : "us-east-1";
+  const storageAccessKeyId =
+    env.S3_ACCESS_KEY && env.S3_ACCESS_KEY.trim().length > 0
+      ? env.S3_ACCESS_KEY.trim()
+      : "rustfsadmin";
+  const storageSecretAccessKey =
+    env.S3_SECRET_KEY && env.S3_SECRET_KEY.trim().length > 0
+      ? env.S3_SECRET_KEY.trim()
+      : "rustfsadmin";
+  const storageBucket =
+    env.S3_BUCKET && env.S3_BUCKET.trim().length > 0 ? env.S3_BUCKET.trim() : "service-platform";
+  if (!/^[a-z0-9][a-z0-9.-]{1,62}$/.test(storageBucket)) {
+    issues.push("S3_BUCKET must be 3-63 lowercase letters, digits, dots or hyphens.");
+  }
+  let mediaMaxUploadBytes = 5 * 1024 * 1024;
+  if (env.MEDIA_MAX_UPLOAD_BYTES !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,9}$/, "must be a positive integer byte count")
+      .transform((value) => Number(value))
+      .refine((value) => value <= 100 * 1024 * 1024, {
+        message: "must not exceed 104857600 bytes",
+      })
+      .safeParse(env.MEDIA_MAX_UPLOAD_BYTES);
+    if (!result.success) {
+      issues.push("MEDIA_MAX_UPLOAD_BYTES must be a positive integer up to 104857600.");
+    } else {
+      mediaMaxUploadBytes = result.data;
+    }
+  }
   const smtpHost = env.SMTP_HOST && env.SMTP_HOST.trim().length > 0 ? env.SMTP_HOST : "localhost";
   const smtpFrom =
     env.SMTP_FROM && env.SMTP_FROM.trim().length > 0 ? env.SMTP_FROM : "no-reply@localhost.test";
@@ -208,5 +257,11 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     backupManifestPath,
     backupMaxAgeMs,
     providerProbeTimeoutMs,
+    storageEndpoint,
+    storageRegion,
+    storageAccessKeyId,
+    storageSecretAccessKey,
+    storageBucket,
+    mediaMaxUploadBytes,
   };
 }
