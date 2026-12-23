@@ -180,6 +180,7 @@ export type {
   ShortLinkQrRecord,
   ShortLinkRecord,
   ShortLinkTouchRecord,
+  ShortLinkUtmPresetRecord,
   SiteActivateOutcome,
   SiteCookieCategoryRecord,
   SiteCreateReleaseOutcome,

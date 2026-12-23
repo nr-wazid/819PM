@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { normalizeDomainHostname } from "../src/installation";
 import {
   buildShortLinkDestination,
+  buildShortLinkPublicUrl,
   buildShortLinkUrl,
   normalizeShortLinkSlug,
   shortLinkStatus,
@@ -57,6 +59,15 @@ describe("short link rules", () => {
       }),
     ).toBe("/catalog?utm_source=qr&utm_campaign=winter");
     expect(buildShortLinkUrl("https://shop.example/", "menu")).toBe("https://shop.example/r/menu");
+    expect(buildShortLinkPublicUrl("https://shop.example", "menu", null)).toBe(
+      "https://shop.example/r/menu",
+    );
+    expect(buildShortLinkPublicUrl("https://shop.example", "menu", "qr.cafe.example")).toBe(
+      "https://qr.cafe.example/r/menu",
+    );
+    expect(normalizeDomainHostname(" QR.Cafe.Example ")).toBe("qr.cafe.example");
+    expect(normalizeDomainHostname("https://qr.cafe.example/path")).toBeNull();
+    expect(normalizeDomainHostname("localhost")).toBeNull();
     expect(shortLinkStatus({ enabled: false, expiresAt: 1 }, 2)).toBe("disabled");
     expect(shortLinkStatus({ enabled: true, expiresAt: 2 }, 2)).toBe("expired");
     expect(shortLinkStatus({ enabled: true, expiresAt: 3 }, 2)).toBe("active");

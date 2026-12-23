@@ -5,6 +5,7 @@ import type {
   ShortLinkQrRecord,
   ShortLinkRecord,
   ShortLinkTouchRecord,
+  ShortLinkUtmPresetRecord,
 } from "./types";
 
 export interface LinkSession {
@@ -42,10 +43,26 @@ function mapLink(row: Record<string, unknown>): ShortLinkRecord {
   return {
     id: String(row.id),
     slug: String(row.slug),
+    domain: row.domain === null || row.domain === undefined ? null : String(row.domain),
     target: String(row.target),
     utm,
     expiresAt: nullableNumber(row.expires_at, "expires_at"),
     enabled: Boolean(row.enabled),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapUtmPreset(row: Record<string, unknown>): ShortLinkUtmPresetRecord {
+  const rawUtm = toJson<unknown>(row.utm);
+  const utm =
+    rawUtm !== null && typeof rawUtm === "object" && !Array.isArray(rawUtm)
+      ? (rawUtm as Record<string, string>)
+      : {};
+  return {
+    id: String(row.id),
+    label: String(row.label),
+    utm,
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
     revision: toNumber(row.revision, "revision"),
@@ -72,7 +89,8 @@ function mapTouch(row: Record<string, unknown>): ShortLinkTouchRecord {
   };
 }
 
-const LINK_COLUMNS = sql`id, slug, target, utm, expires_at, enabled, created_at, updated_at, revision`;
+const LINK_COLUMNS = sql`id, slug, domain, target, utm, expires_at, enabled, created_at, updated_at, revision`;
+const PRESET_COLUMNS = sql`id, label, utm, created_at, updated_at, revision`;
 const QR_COLUMNS = sql`id, link_id, format, version, created_at, updated_at`;
 const TOUCH_COLUMNS = sql`id, link_id, visit_key, occurred_at, source_key, created_at`;
 
@@ -82,6 +100,12 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
       SELECT ${LINK_COLUMNS} FROM short_link WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapLink(rows[0]) : null;
+  };
+  const getUtmPreset = async (id: string): Promise<ShortLinkUtmPresetRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${PRESET_COLUMNS} FROM short_link_utm_preset WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapUtmPreset(rows[0]) : null;
   };
   const getQr = async (linkId: string, format: "svg"): Promise<ShortLinkQrRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -101,6 +125,7 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
   return {
     async createLink(input: {
       slug: string;
+      domain: string | null;
       target: string;
       utm: Record<string, string>;
       expiresAt: number | null;
@@ -110,9 +135,9 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
       const id = newId();
       await session.run(sql`
         INSERT INTO short_link (
-          id, slug, target, utm, expires_at, enabled, created_at, updated_at, revision
+          id, slug, domain, target, utm, expires_at, enabled, created_at, updated_at, revision
         ) VALUES (
-          ${id}, ${input.slug}, ${input.target}, ${jsonValue(dialect, input.utm)},
+          ${id}, ${input.slug}, ${input.domain}, ${input.target}, ${jsonValue(dialect, input.utm)},
           ${input.expiresAt}, ${boolValue(dialect, input.enabled)}, ${input.at}, ${input.at}, 1
         )
       `);
@@ -159,6 +184,7 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
     },
     async updateLink(input: {
       id: string;
+      domain?: string | null;
       target?: string;
       utm?: Record<string, string>;
       expiresAt?: number | null;
@@ -167,6 +193,7 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
     }): Promise<ShortLinkRecord | null> {
       const existing = await getLink(input.id);
       if (!existing) return null;
+      const domain = Object.hasOwn(input, "domain") ? (input.domain ?? null) : existing.domain;
       const target = input.target ?? existing.target;
       const utm = input.utm ?? existing.utm;
       const expiresAt = Object.hasOwn(input, "expiresAt")
@@ -175,7 +202,7 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
       const enabled = input.enabled ?? existing.enabled;
       await session.run(sql`
         UPDATE short_link
-        SET target = ${target}, utm = ${jsonValue(dialect, utm)},
+        SET domain = ${domain}, target = ${target}, utm = ${jsonValue(dialect, utm)},
             expires_at = ${expiresAt}, enabled = ${boolValue(dialect, enabled)},
             updated_at = ${input.at}, revision = revision + 1
         WHERE id = ${input.id}
@@ -256,6 +283,51 @@ export function createLinkOperations(dialect: DatabaseDialect, session: LinkSess
         SELECT COUNT(*) AS count FROM short_link_touch WHERE link_id = ${linkId}
       `);
       return toNumber(rows[0]?.count ?? 0, "count");
+    },
+    async listUtmPresets(): Promise<readonly ShortLinkUtmPresetRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PRESET_COLUMNS} FROM short_link_utm_preset ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapUtmPreset);
+    },
+    getUtmPreset,
+    async createUtmPreset(input: {
+      label: string;
+      utm: Record<string, string>;
+      at: number;
+    }): Promise<ShortLinkUtmPresetRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO short_link_utm_preset (id, label, utm, created_at, updated_at, revision)
+        VALUES (${id}, ${input.label}, ${jsonValue(dialect, input.utm)}, ${input.at}, ${input.at}, 1)
+      `);
+      const created = await getUtmPreset(id);
+      if (!created) throw new Error("Short link UTM preset create failed");
+      return created;
+    },
+    async updateUtmPreset(input: {
+      id: string;
+      label?: string;
+      utm?: Record<string, string>;
+      at: number;
+    }): Promise<ShortLinkUtmPresetRecord | null> {
+      const existing = await getUtmPreset(input.id);
+      if (!existing) return null;
+      const label = input.label ?? existing.label;
+      const utm = input.utm ?? existing.utm;
+      await session.run(sql`
+        UPDATE short_link_utm_preset
+        SET label = ${label}, utm = ${jsonValue(dialect, utm)},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getUtmPreset(input.id);
+    },
+    async deleteUtmPreset(id: string): Promise<boolean> {
+      const existing = await getUtmPreset(id);
+      if (!existing) return false;
+      await session.run(sql`DELETE FROM short_link_utm_preset WHERE id = ${id}`);
+      return true;
     },
   };
 }

@@ -7,6 +7,15 @@ export type OperatingState = (typeof OPERATING_STATES)[number];
 export const AUDIT_OUTCOMES = ["success", "denied", "failure"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 
+export const DOMAIN_HOSTNAME_PATTERN =
+  /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export function normalizeDomainHostname(raw: string): string | null {
+  const normalized = raw.trim().toLowerCase();
+  if (!DOMAIN_HOSTNAME_PATTERN.test(normalized)) return null;
+  return normalized;
+}
+
 export interface DomainMapping {
   readonly hostname: string;
   readonly verifiedAt: number;

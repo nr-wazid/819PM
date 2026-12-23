@@ -268,12 +268,19 @@ import {
   setupStatusResponseSchema,
   shortLinkCreateRequestSchema,
   shortLinkCreateResponseSchema,
+  shortLinkDomainListResponseSchema,
   shortLinkListResponseSchema,
+  shortLinkQrExportFormatSchema,
   shortLinkQrResponseSchema,
   shortLinkResponseSchema,
   shortLinkScanTestResponseSchema,
   shortLinkUpdateRequestSchema,
   shortLinkUpdateResponseSchema,
+  shortLinkUtmPresetCreateRequestSchema,
+  shortLinkUtmPresetDeleteResponseSchema,
+  shortLinkUtmPresetListResponseSchema,
+  shortLinkUtmPresetResponseSchema,
+  shortLinkUtmPresetUpdateRequestSchema,
   siteActivateRequestSchema,
   siteActivateResponseSchema,
   siteCookieCategoryListResponseSchema,
@@ -348,7 +355,6 @@ import {
   adaptStudioTree,
   buildShortLinkDestination,
   buildShortLinkPath,
-  buildShortLinkUrl,
   CMS_COLLECTION_PRESETS,
   type CmsFieldDefinition,
   createObjectStorage,
@@ -371,6 +377,7 @@ import {
   moduleProvidedActions,
   newId,
   nextScheduleOccurrence,
+  normalizeDomainHostname,
   normalizeLocalPath,
   normalizeShortLinkSlug,
   normalizeSitePath,
@@ -487,7 +494,12 @@ import {
 } from "../developer";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
-import { renderShortLinkQr, shortLinkViewFor } from "../links";
+import {
+  renderShortLinkQr,
+  renderShortLinkQrPng,
+  shortLinkQrPayload,
+  shortLinkViewFor,
+} from "../links";
 import { resolvePublishedLanguageLinks } from "../localization-links";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
 import { resolvePrivacySubject } from "../privacy-subject";
@@ -25626,6 +25638,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
     }
+    if (parsed.data.utm !== undefined && parsed.data.utmPresetId !== undefined) {
+      const { traceId, body } = errorBody(
+        "LINK_INVALID_UTM",
+        "Provide either explicit campaign parameters or a preset, not both.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
     const slug = normalizeShortLinkSlug(parsed.data.slug);
     if (slug === null) {
       const { traceId, body } = errorBody(
@@ -25635,6 +25656,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       );
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
+    }
+    let requestedDomain: string | null = null;
+    if (parsed.data.domain !== undefined && parsed.data.domain !== null) {
+      requestedDomain = normalizeDomainHostname(parsed.data.domain);
+      if (requestedDomain === null) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Branded domain must be a verified lowercase DNS hostname without scheme or path.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
     }
     const targetCheck = validateShortLinkTarget(parsed.data.target);
     if (!targetCheck.ok) {
@@ -25682,12 +25716,33 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
+        let utmValues = utmCheck.utm;
+        let utmPresetApplied = false;
+        if (parsed.data.utmPresetId !== undefined) {
+          const preset = await tx.links.getUtmPreset(parsed.data.utmPresetId);
+          if (!preset) return { kind: "preset_missing" as const };
+          const presetUtmCheck = validateShortLinkUtm(preset.utm);
+          if (!presetUtmCheck.ok || Object.keys(presetUtmCheck.utm).length === 0) {
+            return { kind: "preset_missing" as const };
+          }
+          utmValues = presetUtmCheck.utm;
+          utmPresetApplied = true;
+        }
+        if (requestedDomain !== null) {
+          const installation = await tx.installations.getSingleton();
+          if (
+            !installation?.domainMappings.some((mapping) => mapping.hostname === requestedDomain)
+          ) {
+            return { kind: "domain_unverified" as const };
+          }
+        }
         const existing = await tx.links.getLinkBySlug(slug);
         if (existing) return { kind: "conflict" as const };
         const link = await tx.links.createLink({
           slug,
+          domain: requestedDomain,
           target: targetCheck.target,
-          utm: utmCheck.utm,
+          utm: utmValues,
           expiresAt,
           enabled: true,
           at,
@@ -25706,8 +25761,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           change: {
             linkId: link.id,
             slug: link.slug,
+            domain: link.domain,
             target: link.target,
             utmKeys: Object.keys(link.utm),
+            utmPresetApplied,
             hasExpiry: link.expiresAt !== null,
             expiresAt: link.expiresAt,
             qrId: qr.id,
@@ -25737,7 +25794,25 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 409);
       }
-      const url = buildShortLinkUrl(runtime.config.appUrl, result.link.slug);
+      if (result.kind === "preset_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_UTM_PRESET_NOT_FOUND",
+          "That UTM preset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "domain_unverified") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_DOMAIN_UNVERIFIED",
+          "Branded domain must be verified for this installation before use.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const url = shortLinkQrPayload(runtime.config.appUrl, result.link.slug, result.link.domain);
       const response = shortLinkCreateResponseSchema.parse({
         linkId: result.link.id,
         url,
@@ -25801,6 +25876,444 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(shortLinkListResponseSchema.parse({ links: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links/domains", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const installation = await tx.installations.getSingleton();
+        return (installation?.domainMappings ?? []).map((mapping) => mapping.hostname).sort();
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(shortLinkDomainListResponseSchema.parse({ domains: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links/utm-presets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const presets = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.links.listUtmPresets();
+      });
+      if (!presets) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(shortLinkUtmPresetListResponseSchema.parse({ presets }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/links/utm-presets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = shortLinkUtmPresetCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check preset label and campaign parameters.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const utmCheck = validateShortLinkUtm(parsed.data.utm);
+    if (!utmCheck.ok || Object.keys(utmCheck.utm).length === 0) {
+      const { traceId, body } = errorBody(
+        "LINK_INVALID_UTM",
+        utmCheck.ok ? "Provide at least one approved campaign parameter." : utmCheck.message,
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const label = parsed.data.label.trim();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const presets = await tx.links.listUtmPresets();
+        if (presets.some((preset) => preset.label.toLowerCase() === label.toLowerCase())) {
+          return { kind: "conflict" as const };
+        }
+        const preset = await tx.links.createUtmPreset({ label, utm: utmCheck.utm, at });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "link.utm_preset_created",
+          targetKey: `short_link_utm_preset:${preset.id}`,
+          outcome: "success",
+          change: {
+            presetId: preset.id,
+            utmKeys: Object.keys(preset.utm),
+            revision: preset.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, preset };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_UTM_PRESET_CONFLICT",
+          "A UTM preset already uses that label.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(shortLinkUtmPresetResponseSchema.parse({ preset: result.preset }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/links/utm-presets/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = shortLinkUtmPresetUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check preset label or campaign parameters.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let utmCheck: ReturnType<typeof validateShortLinkUtm> | null = null;
+    if (parsed.data.utm !== undefined) {
+      utmCheck = validateShortLinkUtm(parsed.data.utm);
+      if (!utmCheck.ok || Object.keys(utmCheck.utm).length === 0) {
+        const { traceId, body } = errorBody(
+          "LINK_INVALID_UTM",
+          utmCheck.ok ? "Provide at least one approved campaign parameter." : utmCheck.message,
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.links.getUtmPreset(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const label = parsed.data.label?.trim() ?? existing.label;
+        if (parsed.data.label !== undefined) {
+          const presets = await tx.links.listUtmPresets();
+          if (
+            presets.some(
+              (preset) =>
+                preset.id !== existing.id && preset.label.toLowerCase() === label.toLowerCase(),
+            )
+          ) {
+            return { kind: "conflict" as const };
+          }
+        }
+        const changed: string[] = [];
+        if (label !== existing.label) changed.push("label");
+        if (utmCheck?.ok) {
+          const canonical = (utm: Record<string, string>) =>
+            JSON.stringify(
+              Object.keys(utm)
+                .sort()
+                .map((key) => [key, utm[key]]),
+            );
+          if (canonical(utmCheck.utm) !== canonical(existing.utm)) changed.push("utm");
+        }
+        if (changed.length === 0) {
+          return { kind: "ok" as const, preset: existing, changed: false };
+        }
+        const updated = await tx.links.updateUtmPreset({
+          id: existing.id,
+          ...(parsed.data.label !== undefined ? { label } : {}),
+          ...(utmCheck?.ok ? { utm: utmCheck.utm } : {}),
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "link.utm_preset_updated",
+          targetKey: `short_link_utm_preset:${updated.id}`,
+          outcome: "success",
+          change: {
+            presetId: updated.id,
+            changedFields: changed,
+            utmKeys: Object.keys(updated.utm),
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, preset: updated, changed: true };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_UTM_PRESET_NOT_FOUND",
+          "That UTM preset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_UTM_PRESET_CONFLICT",
+          "A UTM preset already uses that label.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(shortLinkUtmPresetResponseSchema.parse({ preset: result.preset }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.delete("/links/utm-presets/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.links.getUtmPreset(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        await tx.links.deleteUtmPreset(existing.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "link.utm_preset_deleted",
+          targetKey: `short_link_utm_preset:${existing.id}`,
+          outcome: "success",
+          change: { presetId: existing.id, revision: existing.revision },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_UTM_PRESET_NOT_FOUND",
+          "That UTM preset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(shortLinkUtmPresetDeleteResponseSchema.parse({ deleted: true }), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -25906,6 +26419,30 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
     }
+    if (parsed.data.utm !== undefined && parsed.data.utmPresetId !== undefined) {
+      const { traceId, body } = errorBody(
+        "LINK_INVALID_UTM",
+        "Provide either explicit campaign parameters or a preset, not both.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const domainProvided = Object.hasOwn(parsed.data, "domain");
+    let domainValue: string | null = null;
+    if (domainProvided && parsed.data.domain !== null) {
+      const normalized = normalizeDomainHostname(parsed.data.domain ?? "");
+      if (normalized === null) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Branded domain must be a verified lowercase DNS hostname without scheme or path.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      domainValue = normalized;
+    }
     let targetCheck: ReturnType<typeof validateShortLinkTarget> | null = null;
     if (parsed.data.target !== undefined) {
       targetCheck = validateShortLinkTarget(parsed.data.target);
@@ -25963,16 +26500,35 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!decision.allowed) return { kind: "forbidden" as const };
         const existing = await tx.links.getLinkForUpdate(c.req.param("id"));
         if (!existing) return { kind: "missing" as const };
+        let utmValues: Record<string, string> | null = utmCheck?.ok ? utmCheck.utm : null;
+        let utmPresetApplied = false;
+        if (parsed.data.utmPresetId !== undefined) {
+          const preset = await tx.links.getUtmPreset(parsed.data.utmPresetId);
+          if (!preset) return { kind: "preset_missing" as const };
+          const presetUtmCheck = validateShortLinkUtm(preset.utm);
+          if (!presetUtmCheck.ok || Object.keys(presetUtmCheck.utm).length === 0) {
+            return { kind: "preset_missing" as const };
+          }
+          utmValues = presetUtmCheck.utm;
+          utmPresetApplied = true;
+        }
+        if (domainProvided && domainValue !== null) {
+          const installation = await tx.installations.getSingleton();
+          if (!installation?.domainMappings.some((mapping) => mapping.hostname === domainValue)) {
+            return { kind: "domain_unverified" as const };
+          }
+        }
+        const canonical = (utm: Record<string, string>) =>
+          JSON.stringify(
+            Object.keys(utm)
+              .sort()
+              .map((key) => [key, utm[key]]),
+          );
         const changed: string[] = [];
+        if (domainProvided && domainValue !== existing.domain) changed.push("domain");
         if (targetCheck?.ok && targetCheck.target !== existing.target) changed.push("target");
-        if (utmCheck?.ok) {
-          const canonical = (utm: Record<string, string>) =>
-            JSON.stringify(
-              Object.keys(utm)
-                .sort()
-                .map((key) => [key, utm[key]]),
-            );
-          if (canonical(utmCheck.utm) !== canonical(existing.utm)) changed.push("utm");
+        if (utmValues !== null && canonical(utmValues) !== canonical(existing.utm)) {
+          changed.push("utm");
         }
         if (
           Object.hasOwn(parsed.data, "expiresAt") &&
@@ -25989,8 +26545,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }
         const updated = await tx.links.updateLink({
           id: existing.id,
+          ...(domainProvided ? { domain: domainValue } : {}),
           ...(targetCheck?.ok ? { target: targetCheck.target } : {}),
-          ...(utmCheck?.ok ? { utm: utmCheck.utm } : {}),
+          ...(utmValues !== null ? { utm: utmValues } : {}),
           ...(Object.hasOwn(parsed.data, "expiresAt")
             ? { expiresAt: parsed.data.expiresAt ?? null }
             : {}),
@@ -25998,9 +26555,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           at,
         });
         if (!updated) return { kind: "missing" as const };
-        const warning = changed.includes("target")
-          ? "Destination changed. Existing printed QR codes stay valid and now lead to the new destination."
-          : null;
+        const warnings: string[] = [];
+        if (changed.includes("target")) {
+          warnings.push(
+            "Destination changed. Existing printed QR codes stay valid and now lead to the new destination.",
+          );
+        }
+        if (changed.includes("domain")) {
+          warnings.push(
+            "Branded domain changed. Existing printed QR codes still resolve through the previous address; reprint to encode the new branded URL.",
+          );
+        }
+        const warning = warnings.length > 0 ? warnings.join(" ") : null;
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
           action: "link.updated",
@@ -26009,13 +26575,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           change: {
             linkId: updated.id,
             slug: updated.slug,
+            domain: updated.domain,
             changedFields: changed,
             target: updated.target,
             enabled: updated.enabled,
             hasExpiry: updated.expiresAt !== null,
             expiresAt: updated.expiresAt,
             utmKeys: Object.keys(updated.utm),
+            utmPresetApplied,
             destinationChanged: changed.includes("target"),
+            domainChanged: changed.includes("domain"),
             revision: updated.revision,
           },
           trace: traceId,
@@ -26041,6 +26610,24 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 404);
+      }
+      if (result.kind === "preset_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_UTM_PRESET_NOT_FOUND",
+          "That UTM preset does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "domain_unverified") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_DOMAIN_UNVERIFIED",
+          "Branded domain must be verified for this installation before use.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(
@@ -26112,7 +26699,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const payload = buildShortLinkUrl(runtime.config.appUrl, result.link.slug);
+      const payload = shortLinkQrPayload(
+        runtime.config.appUrl,
+        result.link.slug,
+        result.link.domain,
+      );
       const svg = await renderShortLinkQr(payload);
       return c.json(shortLinkQrResponseSchema.parse({ qr: result.qr, payload, svg }), 200);
     } catch {
@@ -26176,11 +26767,117 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const payload = buildShortLinkUrl(runtime.config.appUrl, result.link.slug);
+      const payload = shortLinkQrPayload(
+        runtime.config.appUrl,
+        result.link.slug,
+        result.link.domain,
+      );
       const svg = await renderShortLinkQr(payload);
       c.header("Content-Type", "image/svg+xml; charset=utf-8");
       c.header("Cache-Control", "no-store");
       return c.body(svg, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/links/:id/qr/export", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const formatResult = shortLinkQrExportFormatSchema.safeParse(c.req.query("format") ?? "svg");
+    const sizeRaw = c.req.query("size") ?? "1024";
+    const size = Number(sizeRaw);
+    if (
+      !formatResult.success ||
+      !/^\d{3,4}$/.test(sizeRaw) ||
+      !Number.isInteger(size) ||
+      size < 128 ||
+      size > 2048
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "QR export accepts format svg or png and size 128 to 2048.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "links.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const link = await tx.links.getLink(c.req.param("id"));
+        if (!link) return { kind: "missing" as const };
+        return { kind: "ok" as const, link };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage tracking links.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LINK_NOT_FOUND",
+          "That short link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      const link = result.link;
+      const payload = shortLinkQrPayload(runtime.config.appUrl, link.slug, link.domain);
+      const format = formatResult.data;
+      let bytes: Buffer;
+      let contentType: string;
+      if (format === "svg") {
+        bytes = Buffer.from(await renderShortLinkQr(payload, size), "utf8");
+        contentType = "image/svg+xml; charset=utf-8";
+      } else {
+        bytes = await renderShortLinkQrPng(payload, size);
+        contentType = "image/png";
+      }
+      c.header("Content-Type", contentType);
+      c.header(
+        "Content-Disposition",
+        `attachment; filename="short-link-${link.slug}-${size}.${format}"`,
+      );
+      c.header("Cache-Control", "no-store");
+      c.header("X-Content-Type-Options", "nosniff");
+      c.header("X-QR-Format", format);
+      c.header("X-QR-Size", String(size));
+      c.header("X-QR-Payload-SHA256", createHash("sha256").update(payload).digest("hex"));
+      c.header(TRACE_HEADER, traceId);
+      return c.body(new Uint8Array(bytes), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -26249,7 +26946,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           status,
           path: buildShortLinkPath(result.link.slug),
           destination,
-          qrPayload: buildShortLinkUrl(runtime.config.appUrl, result.link.slug),
+          qrPayload: shortLinkQrPayload(
+            runtime.config.appUrl,
+            result.link.slug,
+            result.link.domain,
+          ),
           redirectable: status === "active",
           message:
             status === "active"

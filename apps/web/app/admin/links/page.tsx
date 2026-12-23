@@ -5,6 +5,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 interface LinkRecord {
   id: string;
   slug: string;
+  domain: string | null;
   target: string;
   utm: Record<string, string>;
   expiresAt: number | null;
@@ -31,6 +32,13 @@ interface LinkView {
   plainText: string;
   printWarning: string | null;
   touchCount: number;
+}
+
+interface UtmPreset {
+  id: string;
+  label: string;
+  utm: Record<string, string>;
+  revision: number;
 }
 
 interface UtmFields {
@@ -89,32 +97,58 @@ export default function LinksAdminPage() {
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [links, setLinks] = useState<LinkView[]>([]);
+  const [domains, setDomains] = useState<string[]>([]);
+  const [presets, setPresets] = useState<UtmPreset[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [presetForm, setPresetForm] = useState({
+    label: "",
+    utm: { ...EMPTY_UTM },
+  });
   const [createForm, setCreateForm] = useState({
     slug: "",
+    domain: "",
     target: "",
+    presetId: "",
     expiresAt: "",
     utm: { ...EMPTY_UTM },
   });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
+    domain: "",
     target: "",
+    presetId: "",
     enabled: true,
     expiresAt: "",
     utm: { ...EMPTY_UTM },
   });
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/v1/links", { credentials: "same-origin" });
-    if (!response.ok) {
-      setError(await errorMessage(response, "Tracking links could not be loaded."));
+    const [linksResponse, domainsResponse, presetsResponse] = await Promise.all([
+      fetch("/api/v1/links", { credentials: "same-origin" }),
+      fetch("/api/v1/links/domains", { credentials: "same-origin" }),
+      fetch("/api/v1/links/utm-presets", { credentials: "same-origin" }),
+    ]);
+    if (!linksResponse.ok) {
+      setError(await errorMessage(linksResponse, "Tracking links could not be loaded."));
       setLinks([]);
       return;
     }
-    const data = (await response.json()) as { links: LinkView[] };
+    const data = (await linksResponse.json()) as { links: LinkView[] };
     setLinks(data.links);
+    if (domainsResponse.ok) {
+      const domainData = (await domainsResponse.json()) as { domains: string[] };
+      setDomains(domainData.domains);
+    } else {
+      setDomains([]);
+    }
+    if (presetsResponse.ok) {
+      const presetData = (await presetsResponse.json()) as { presets: UtmPreset[] };
+      setPresets(presetData.presets);
+    } else {
+      setPresets([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -165,7 +199,10 @@ export default function LinksAdminPage() {
         body: JSON.stringify({
           slug: createForm.slug,
           target: createForm.target,
-          utm: utmObject(createForm.utm),
+          domain: createForm.domain.trim().length > 0 ? createForm.domain.trim() : null,
+          ...(createForm.presetId.length > 0
+            ? { utmPresetId: createForm.presetId }
+            : { utm: utmObject(createForm.utm) }),
           ...(expiresAt !== null ? { expiresAt } : {}),
         }),
       });
@@ -175,7 +212,14 @@ export default function LinksAdminPage() {
       }
       const data = (await response.json()) as { url: string; link: LinkRecord };
       setMessage(`Created ${data.url}. The QR code encodes this stable address.`);
-      setCreateForm({ slug: "", target: "", expiresAt: "", utm: { ...EMPTY_UTM } });
+      setCreateForm({
+        slug: "",
+        domain: "",
+        target: "",
+        presetId: "",
+        expiresAt: "",
+        utm: { ...EMPTY_UTM },
+      });
       await load();
     } catch {
       setError("Short link could not be created. Check the connection and try again.");
@@ -187,7 +231,9 @@ export default function LinksAdminPage() {
   function startEdit(view: LinkView) {
     setEditingId(view.link.id);
     setEditForm({
+      domain: view.link.domain ?? "",
       target: view.link.target,
+      presetId: "",
       enabled: view.link.enabled,
       expiresAt: view.link.expiresAt === null ? "" : String(view.link.expiresAt),
       utm: utmFieldsFrom(view.link.utm),
@@ -211,8 +257,11 @@ export default function LinksAdminPage() {
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
+          domain: editForm.domain.trim().length > 0 ? editForm.domain.trim() : null,
           target: editForm.target,
-          utm: utmObject(editForm.utm),
+          ...(editForm.presetId.length > 0
+            ? { utmPresetId: editForm.presetId }
+            : { utm: utmObject(editForm.utm) }),
           expiresAt,
           enabled: editForm.enabled,
         }),
@@ -294,11 +343,67 @@ export default function LinksAdminPage() {
     }
   }
 
+  async function createPreset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/links/utm-presets", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          label: presetForm.label.trim(),
+          utm: utmObject(presetForm.utm),
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "UTM preset could not be saved."));
+        return;
+      }
+      const data = (await response.json()) as { preset: UtmPreset };
+      setMessage(`UTM preset ${data.preset.label} saved.`);
+      setPresetForm({ label: "", utm: { ...EMPTY_UTM } });
+      await load();
+    } catch {
+      setError("UTM preset could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deletePreset(presetId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/v1/links/utm-presets/${encodeURIComponent(presetId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "UTM preset could not be deleted."));
+        return;
+      }
+      setMessage("UTM preset deleted; existing links keep their copied campaign parameters.");
+      await load();
+    } catch {
+      setError("UTM preset could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
         <h1>Tracking links and QR codes</h1>
-        <p role="status">Loading tracking links…</p>
+        <p role="status">
+          Loading tracking links, verified branded domains, UTM presets and lossless QR export…
+        </p>
       </>
     );
   }
@@ -308,7 +413,9 @@ export default function LinksAdminPage() {
       <h1>Tracking links and QR codes</h1>
       <p>
         One stable short address per printed QR code. Change a destination without replacing the
-        print. Signed in as <strong>{email}</strong>.
+        print, choose a verified branded domain, apply a saved UTM preset and export the same code
+        as vector SVG or lossless PNG at mobile and print widths. Signed in as{" "}
+        <strong>{email}</strong>.
       </p>
       <p className="notice">
         Changing a link destination changes where every printed QR code for that short address
@@ -347,9 +454,41 @@ export default function LinksAdminPage() {
               }
               placeholder="/catalog"
             />
+          </label>{" "}
+          <label>
+            Branded domain (verified only)
+            <select
+              value={createForm.domain}
+              onChange={(event) =>
+                setCreateForm((current) => ({ ...current, domain: event.target.value }))
+              }
+            >
+              <option value="">Default site address</option>
+              {domains.map((domain) => (
+                <option key={domain} value={domain}>
+                  {domain}
+                </option>
+              ))}
+            </select>
+          </label>{" "}
+          <label>
+            UTM preset
+            <select
+              value={createForm.presetId}
+              onChange={(event) =>
+                setCreateForm((current) => ({ ...current, presetId: event.target.value }))
+              }
+            >
+              <option value="">Custom / typed parameters</option>
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
           </label>
           <fieldset>
-            <legend>Approved campaign parameters (optional)</legend>
+            <legend>Approved campaign parameters (ignored when a preset is selected)</legend>
             {Object.keys(EMPTY_UTM).map((key) => (
               <label key={key}>
                 {key}
@@ -380,6 +519,58 @@ export default function LinksAdminPage() {
         </form>
       </section>
 
+      <section aria-labelledby="presets-heading">
+        <h2 id="presets-heading">UTM presets</h2>
+        <p>
+          Save approved campaign parameters once and apply them by preset ID. Deleting a preset
+          never changes existing links because links keep their own copied parameter values.
+        </p>
+        {presets.length === 0 ? <p>No UTM presets saved yet.</p> : null}
+        <ul>
+          {presets.map((preset) => (
+            <li key={preset.id}>
+              <strong>{preset.label}</strong> · <code>{JSON.stringify(preset.utm)}</code> · rev{" "}
+              {preset.revision}{" "}
+              <button type="button" disabled={busy} onClick={() => void deletePreset(preset.id)}>
+                Delete preset
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={createPreset}>
+          <label>
+            Preset label
+            <input
+              value={presetForm.label}
+              onChange={(event) =>
+                setPresetForm((current) => ({ ...current, label: event.target.value }))
+              }
+              placeholder="Winter menu print"
+            />
+          </label>{" "}
+          <fieldset>
+            <legend>Approved preset campaign parameters</legend>
+            {Object.keys(EMPTY_UTM).map((key) => (
+              <label key={key}>
+                {key}
+                <input
+                  value={presetForm.utm[key as keyof UtmFields]}
+                  onChange={(event) =>
+                    setPresetForm((current) => ({
+                      ...current,
+                      utm: { ...current.utm, [key]: event.target.value },
+                    }))
+                  }
+                />
+              </label>
+            ))}
+          </fieldset>
+          <button type="submit" disabled={busy || presetForm.label.trim().length === 0}>
+            Save UTM preset
+          </button>
+        </form>
+      </section>
+
       <section aria-labelledby="links-heading">
         <h2 id="links-heading">Links and printable QR codes</h2>
         {links.length === 0 ? <p>No tracking links yet.</p> : null}
@@ -390,6 +581,12 @@ export default function LinksAdminPage() {
             </h3>
             <p>
               Plain text link: <code>{view.plainText}</code>
+              {view.link.domain !== null ? (
+                <>
+                  {" "}
+                  · branded domain <code>{view.link.domain}</code>
+                </>
+              ) : null}
             </p>
             <p>
               Destination: <code>{view.finalUrl}</code> (target {view.destination}) · touches{" "}
@@ -418,6 +615,20 @@ export default function LinksAdminPage() {
               QR format {view.qr.format}, version {view.qr.version}. Printed QR payload:{" "}
               <code>{view.url}</code>
             </p>
+            <p>
+              Lossless QR export (same payload, no image resampling):{" "}
+              <a href={`/api/v1/links/${view.link.id}/qr/export?format=svg&size=1024`}>
+                SVG vector 1024
+              </a>{" "}
+              ·{" "}
+              <a href={`/api/v1/links/${view.link.id}/qr/export?format=png&size=256`}>
+                PNG 256 mobile
+              </a>{" "}
+              ·{" "}
+              <a href={`/api/v1/links/${view.link.id}/qr/export?format=png&size=1024`}>
+                PNG 1024 print
+              </a>
+            </p>
             <div>
               <button type="button" disabled={busy} onClick={() => void scanTest(view)}>
                 Test scan
@@ -435,9 +646,26 @@ export default function LinksAdminPage() {
             {editingId === view.link.id ? (
               <form onSubmit={(event) => void updateLink(event, view.link.id)}>
                 <p className="notice">
-                  Changing this destination updates the existing print; the QR payload stays{" "}
-                  <code>{view.url}</code>.
+                  Changing the destination updates where every existing print leads while the short
+                  path stays /r/{view.link.slug}. Changing the branded domain changes the QR payload
+                  from <code>{view.url}</code> and needs a reprint for the new host.
                 </p>
+                <label>
+                  Branded domain (verified only)
+                  <select
+                    value={editForm.domain}
+                    onChange={(event) =>
+                      setEditForm((current) => ({ ...current, domain: event.target.value }))
+                    }
+                  >
+                    <option value="">Default site address</option>
+                    {domains.map((domain) => (
+                      <option key={domain} value={domain}>
+                        {domain}
+                      </option>
+                    ))}
+                  </select>
+                </label>{" "}
                 <label>
                   Destination path
                   <input
@@ -446,9 +674,25 @@ export default function LinksAdminPage() {
                       setEditForm((current) => ({ ...current, target: event.target.value }))
                     }
                   />
+                </label>{" "}
+                <label>
+                  UTM preset
+                  <select
+                    value={editForm.presetId}
+                    onChange={(event) =>
+                      setEditForm((current) => ({ ...current, presetId: event.target.value }))
+                    }
+                  >
+                    <option value="">Custom / keep typed parameters</option>
+                    {presets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <fieldset>
-                  <legend>Approved campaign parameters</legend>
+                  <legend>Approved campaign parameters (ignored when a preset is selected)</legend>
                   {Object.keys(EMPTY_UTM).map((key) => (
                     <label key={key}>
                       {key}

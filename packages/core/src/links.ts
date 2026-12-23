@@ -145,6 +145,14 @@ export function buildShortLinkUrl(appUrl: string, slug: string): string {
   return `${appUrl.replace(/\/+$/, "")}${buildShortLinkPath(slug)}`;
 }
 
+export function buildShortLinkPublicUrl(
+  appUrl: string,
+  slug: string,
+  domain: string | null | undefined,
+): string {
+  return buildShortLinkUrl(domain ? `https://${domain}` : appUrl, slug);
+}
+
 export function shortLinkStatus(
   link: { readonly enabled: boolean; readonly expiresAt: number | null },
   at: number,

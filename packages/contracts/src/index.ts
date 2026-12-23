@@ -112,6 +112,9 @@ export const apiErrorCodeSchema = z.enum([
   "LINK_RESERVED_PATH",
   "LINK_REDIRECT_LOOP",
   "LINK_INVALID_UTM",
+  "LINK_DOMAIN_UNVERIFIED",
+  "LINK_UTM_PRESET_NOT_FOUND",
+  "LINK_UTM_PRESET_CONFLICT",
   "BACKUP_NOT_FOUND",
   "BACKUP_DESTINATION_EXISTS",
   "BACKUP_FAILED",
@@ -4905,6 +4908,7 @@ export const shortLinkSchema = z
   .object({
     id: z.string().min(1),
     slug: z.string().min(1),
+    domain: z.string().min(1).max(253).nullable(),
     target: z.string().min(1),
     utm: z.record(z.string(), z.string()),
     expiresAt: z.number().int().positive().nullable(),
@@ -4943,8 +4947,10 @@ export type ShortLinkTouch = z.infer<typeof shortLinkTouchSchema>;
 export const shortLinkCreateRequestSchema = z
   .object({
     slug: z.string().trim().min(1).max(64),
+    domain: z.string().trim().min(1).max(253).nullable().optional(),
     target: z.string().trim().min(1).max(300),
     utm: z.record(z.string(), z.string()).optional(),
+    utmPresetId: z.string().min(1).max(120).optional(),
     expiresAt: z.number().int().positive().nullable().optional(),
   })
   .strict();
@@ -4962,8 +4968,10 @@ export type ShortLinkCreateResponse = z.infer<typeof shortLinkCreateResponseSche
 
 export const shortLinkUpdateRequestSchema = z
   .object({
+    domain: z.string().trim().min(1).max(253).nullable().optional(),
     target: z.string().trim().min(1).max(300).optional(),
     utm: z.record(z.string(), z.string()).optional(),
+    utmPresetId: z.string().min(1).max(120).optional(),
     expiresAt: z.number().int().positive().nullable().optional(),
     enabled: z.boolean().optional(),
   })
@@ -5027,6 +5035,53 @@ export const shortLinkScanTestResponseSchema = z
   })
   .strict();
 export type ShortLinkScanTestResponse = z.infer<typeof shortLinkScanTestResponseSchema>;
+
+export const shortLinkQrExportFormatSchema = z.enum(["svg", "png"]);
+export type ShortLinkQrExportFormat = z.infer<typeof shortLinkQrExportFormatSchema>;
+
+export const shortLinkUtmPresetSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    utm: z.record(z.string(), z.string()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type ShortLinkUtmPreset = z.infer<typeof shortLinkUtmPresetSchema>;
+
+export const shortLinkUtmPresetCreateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80),
+    utm: z.record(z.string(), z.string()),
+  })
+  .strict();
+export type ShortLinkUtmPresetCreateRequest = z.infer<typeof shortLinkUtmPresetCreateRequestSchema>;
+
+export const shortLinkUtmPresetUpdateRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80).optional(),
+    utm: z.record(z.string(), z.string()).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Provide a label or campaign parameters to update the preset.",
+  });
+export type ShortLinkUtmPresetUpdateRequest = z.infer<typeof shortLinkUtmPresetUpdateRequestSchema>;
+
+export const shortLinkUtmPresetResponseSchema = z
+  .object({ preset: shortLinkUtmPresetSchema })
+  .strict();
+export const shortLinkUtmPresetListResponseSchema = z
+  .object({ presets: z.array(shortLinkUtmPresetSchema) })
+  .strict();
+export const shortLinkUtmPresetDeleteResponseSchema = z
+  .object({ deleted: z.literal(true) })
+  .strict();
+export const shortLinkDomainListResponseSchema = z
+  .object({ domains: z.array(z.string().min(1)) })
+  .strict();
 
 export const backupKindSchema = z.enum(["disaster"]);
 export type BackupKind = z.infer<typeof backupKindSchema>;

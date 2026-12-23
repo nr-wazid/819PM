@@ -1584,6 +1584,7 @@ export const shortLink = sqliteTable(
   {
     id: text("id").primaryKey(),
     slug: text("slug").notNull(),
+    domain: text("domain"),
     target: text("target").notNull(),
     utm: text("utm", { mode: "json" }).$type<Record<string, string>>().notNull().default(sql`'{}'`),
     expiresAt: integer("expires_at"),
@@ -1636,6 +1637,22 @@ export const shortLinkTouch = sqliteTable(
     uniqueIndex("short_link_touch_source_key_uq").on(table.sourceKey),
     index("short_link_touch_link_occurred_idx").on(table.linkId, table.occurredAt),
     check("short_link_touch_version_check", sql.raw("occurred_at >= 0")),
+  ],
+);
+
+export const shortLinkUtmPreset = sqliteTable(
+  "short_link_utm_preset",
+  {
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    utm: text("utm", { mode: "json" }).$type<Record<string, string>>().notNull().default(sql`'{}'`),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("short_link_utm_preset_label_uq").on(table.label),
+    check("short_link_utm_preset_revision_check", sql.raw("revision > 0")),
   ],
 );
 
@@ -2709,6 +2726,7 @@ export const sqliteSchema = {
   shortLink,
   shortLinkQr,
   shortLinkTouch,
+  shortLinkUtmPreset,
   backup,
   backupObject,
   restore,

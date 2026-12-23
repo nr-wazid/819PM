@@ -3,7 +3,7 @@ import type { ShortLinkView } from "@sbp/contracts";
 import {
   buildShortLinkDestination,
   buildShortLinkPath,
-  buildShortLinkUrl,
+  buildShortLinkPublicUrl,
   normalizeShortLinkSlug,
   shortLinkStatus,
 } from "@sbp/core";
@@ -15,16 +15,29 @@ import type { AppRuntime } from "./runtime";
 export const SHORT_LINK_PRINT_WARNING =
   "Existing printed QR codes for this link stay valid. Changing the destination only changes where future scans lead.";
 
-export function shortLinkQrPayload(appUrl: string, slug: string): string {
-  return buildShortLinkUrl(appUrl, slug);
+export function shortLinkQrPayload(
+  appUrl: string,
+  slug: string,
+  domain: string | null = null,
+): string {
+  return buildShortLinkPublicUrl(appUrl, slug, domain);
 }
 
-export async function renderShortLinkQr(payload: string): Promise<string> {
+export async function renderShortLinkQr(payload: string, width = 256): Promise<string> {
   return QRCode.toString(payload, {
     type: "svg",
     errorCorrectionLevel: "M",
     margin: 2,
-    width: 256,
+    width,
+  });
+}
+
+export async function renderShortLinkQrPng(payload: string, width = 256): Promise<Buffer> {
+  return QRCode.toBuffer(payload, {
+    type: "png",
+    errorCorrectionLevel: "M",
+    margin: 2,
+    width,
   });
 }
 
@@ -36,11 +49,12 @@ export function buildShortLinkView(input: {
   readonly at: number;
 }): ShortLinkView {
   const { link, qr, touchCount, appUrl, at } = input;
-  const url = buildShortLinkUrl(appUrl, link.slug);
+  const url = shortLinkQrPayload(appUrl, link.slug, link.domain);
   return {
     link: {
       id: link.id,
       slug: link.slug,
+      domain: link.domain,
       target: link.target,
       utm: link.utm,
       expiresAt: link.expiresAt,

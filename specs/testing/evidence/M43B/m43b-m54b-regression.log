@@ -1,0 +1,9 @@
+PASS M54.B sqlite: published exports.run action blocks disable with review detail; route/search stay registered and audit unchanged
+PASS M54.B sqlite: pending exports job paused while inactive and resumed at generation 4 after re-enable with single route/search registration
+PASS M54.B sqlite: stale worker at generation 4 stopped after replacement to generation 6, job paused then completed once at generation 6; audit/outbox redacted
+PASS M54.B sqlite: drained page, single route/search registration, generation 6 and paused-then-completed jobs persisted after restart
+PASS M54.B postgres: published exports.run action blocks disable with review detail; route/search stay registered and audit unchanged
+PASS M54.B postgres: pending exports job paused while inactive and resumed at generation 4 after re-enable with single route/search registration
+PASS M54.B postgres: stale worker at generation 4 stopped after replacement to generation 6, job paused then completed once at generation 6; audit/outbox redacted
+PASS M54.B postgres: drained page, single route/search registration, generation 6 and paused-then-completed jobs persisted after restart
+M54.B checks passed

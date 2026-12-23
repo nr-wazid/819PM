@@ -1568,6 +1568,7 @@ export const shortLink = pgTable(
   {
     id: text("id").primaryKey(),
     slug: text("slug").notNull(),
+    domain: text("domain"),
     target: text("target").notNull(),
     utm: jsonb("utm").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     expiresAt: bigint("expires_at", { mode: "number" }),
@@ -1620,6 +1621,22 @@ export const shortLinkTouch = pgTable(
     uniqueIndex("short_link_touch_source_key_uq").on(table.sourceKey),
     index("short_link_touch_link_occurred_idx").on(table.linkId, table.occurredAt),
     check("short_link_touch_version_check", sql.raw("occurred_at >= 0")),
+  ],
+);
+
+export const shortLinkUtmPreset = pgTable(
+  "short_link_utm_preset",
+  {
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    utm: jsonb("utm").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("short_link_utm_preset_label_uq").on(table.label),
+    check("short_link_utm_preset_revision_check", sql.raw("revision > 0")),
   ],
 );
 
@@ -2682,6 +2699,7 @@ export const postgresSchema = {
   shortLink,
   shortLinkQr,
   shortLinkTouch,
+  shortLinkUtmPreset,
   backup,
   backupObject,
   restore,

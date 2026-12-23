@@ -293,10 +293,20 @@ export interface SnapshotInspection {
 export interface ShortLinkRecord {
   readonly id: string;
   readonly slug: string;
+  readonly domain: string | null;
   readonly target: string;
   readonly utm: Record<string, string>;
   readonly expiresAt: number | null;
   readonly enabled: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ShortLinkUtmPresetRecord {
+  readonly id: string;
+  readonly label: string;
+  readonly utm: Record<string, string>;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly revision: number;
@@ -2865,6 +2875,7 @@ export interface UnitOfWorkContext {
   readonly links: {
     createLink(input: {
       slug: string;
+      domain: string | null;
       target: string;
       utm: Record<string, string>;
       expiresAt: number | null;
@@ -2883,6 +2894,7 @@ export interface UnitOfWorkContext {
     listLinks(): Promise<readonly ShortLinkRecord[]>;
     updateLink(input: {
       id: string;
+      domain?: string | null;
       target?: string;
       utm?: Record<string, string>;
       expiresAt?: number | null;
@@ -2902,6 +2914,20 @@ export interface UnitOfWorkContext {
     getTouchBySourceKey(sourceKey: string): Promise<ShortLinkTouchRecord | null>;
     listTouches(linkId: string): Promise<readonly ShortLinkTouchRecord[]>;
     countTouches(linkId: string): Promise<number>;
+    listUtmPresets(): Promise<readonly ShortLinkUtmPresetRecord[]>;
+    getUtmPreset(id: string): Promise<ShortLinkUtmPresetRecord | null>;
+    createUtmPreset(input: {
+      label: string;
+      utm: Record<string, string>;
+      at: number;
+    }): Promise<ShortLinkUtmPresetRecord>;
+    updateUtmPreset(input: {
+      id: string;
+      label?: string;
+      utm?: Record<string, string>;
+      at: number;
+    }): Promise<ShortLinkUtmPresetRecord | null>;
+    deleteUtmPreset(id: string): Promise<boolean>;
   };
   readonly backup: {
     createBackup(input: {

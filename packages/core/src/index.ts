@@ -57,17 +57,20 @@ export { newId } from "./ids";
 export {
   AUDIT_OUTCOMES,
   type AuditOutcome,
+  DOMAIN_HOSTNAME_PATTERN,
   type DomainMapping,
   ENVIRONMENT_CLASSES,
   type EnvironmentClass,
   type InstallationRecord,
   type NewInstallation,
+  normalizeDomainHostname,
   OPERATING_STATES,
   type OperatingState,
 } from "./installation";
 export {
   buildShortLinkDestination,
   buildShortLinkPath,
+  buildShortLinkPublicUrl,
   buildShortLinkUrl,
   normalizeShortLinkSlug,
   SHORT_LINK_SLUG_PATTERN,

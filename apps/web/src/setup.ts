@@ -7,16 +7,12 @@ import {
   setupCheckResponseSchema,
   setupOverviewResponseSchema,
 } from "@sbp/contracts";
-import type { DomainMapping } from "@sbp/core";
+import { type DomainMapping, normalizeDomainHostname } from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
 import { buildSiteCandidate } from "./site-build";
 
-const HOSTNAME_PATTERN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
 export function normalizeSetupHostname(raw: string): string | null {
-  const normalized = raw.trim().toLowerCase();
-  if (!HOSTNAME_PATTERN.test(normalized)) return null;
-  return normalized;
+  return normalizeDomainHostname(raw);
 }
 
 function domainProofValue(hostname: string, secret: string): string {
