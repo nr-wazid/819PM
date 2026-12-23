@@ -1,0 +1,9 @@
+PASS M10.A-1 sqlite: form validation, durable draft/publish, public metadata and authorization verified
+PASS M10.A-2 sqlite: two-step submission retry produced one submission/activity/notification intent; hidden answer discarded; consent, CRM contact/activity, audit, outbox and CSV verified
+PASS M10.A-3 sqlite: missing visible required field and unknown field rejected without writes; hidden required field not enforced
+PASS M10.A-4 sqlite: outdated version conflict wrote nothing; idempotency conflict/trap/list/retry guards and schema level 57 verified
+PASS M10.A-1 postgres: form validation, durable draft/publish, public metadata and authorization verified
+PASS M10.A-2 postgres: two-step submission retry produced one submission/activity/notification intent; hidden answer discarded; consent, CRM contact/activity, audit, outbox and CSV verified
+PASS M10.A-3 postgres: missing visible required field and unknown field rejected without writes; hidden required field not enforced
+PASS M10.A-4 postgres: outdated version conflict wrote nothing; idempotency conflict/trap/list/retry guards and schema level 57 verified
+M10.A checks passed

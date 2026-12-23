@@ -1,0 +1,11 @@
+PASS M05.B sqlite: dropdown menu HTML rendered escaped labels/hrefs, disclosure summaries without hover, all destinations as anchors and aria-current for the current page
+PASS M05.B sqlite: mega menu columns and compact drawer disclosure rendered all destinations with escaped nested links, aria-current and no hover-only behavior
+PASS M05.B sqlite: release2 captured the header mega revision and rendered mega columns; public navigation reads were read-only and rollback restored release1 dropdown rendering
+PASS M05.B sqlite: both release manifests persisted their menu layouts/revisions, site.published stream 1-3 remained atomic and schema 57 verified
+PASS M05.B sqlite: dropdown, mega and drawer HTML rendering persisted after server restart from live release1
+PASS M05.B postgres: dropdown menu HTML rendered escaped labels/hrefs, disclosure summaries without hover, all destinations as anchors and aria-current for the current page
+PASS M05.B postgres: mega menu columns and compact drawer disclosure rendered all destinations with escaped nested links, aria-current and no hover-only behavior
+PASS M05.B postgres: release2 captured the header mega revision and rendered mega columns; public navigation reads were read-only and rollback restored release1 dropdown rendering
+PASS M05.B postgres: both release manifests persisted their menu layouts/revisions, site.published stream 1-3 remained atomic and schema 57 verified
+PASS M05.B postgres: dropdown, mega and drawer HTML rendering persisted after server restart from live release1
+M05.B checks passed

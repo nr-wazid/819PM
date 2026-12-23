@@ -1,0 +1,13 @@
+PASS M04.C sqlite: crop 0.1/0.8 plus quality 65 and responsive 200/320 WebP variants produced deterministic 256x192, 200x150 and 320x240 outputs smaller than source, served via admin/public verified bytes; invalid crop/quality/width inputs rejected 400
+PASS M04.C sqlite: release1 with five pages referencing V1 recorded exactly five page-scoped asset usages, returned them via the usage API and served V1 bytes
+PASS M04.C sqlite: replacing the five-page asset created V2 as current, kept V1 pinning old bytes via versionId and preserved its five recorded usages while V2 had no page release yet
+PASS M04.C sqlite: release2 recorded five V2 usages; rollback restored V1 manifest and pinned original/variant bytes while current asset version remained V2
+PASS M04.C sqlite: asset_usage 5+5 rows, V1/V2 variant counts 3/2, media.ready audit/outbox streams and redaction plus schema 57 verified
+PASS M04.C sqlite: after restart rollback still served V1 bytes/usages and reactivating release2 served V2 bytes
+PASS M04.C postgres: crop 0.1/0.8 plus quality 65 and responsive 200/320 WebP variants produced deterministic 256x192, 200x150 and 320x240 outputs smaller than source, served via admin/public verified bytes; invalid crop/quality/width inputs rejected 400
+PASS M04.C postgres: release1 with five pages referencing V1 recorded exactly five page-scoped asset usages, returned them via the usage API and served V1 bytes
+PASS M04.C postgres: replacing the five-page asset created V2 as current, kept V1 pinning old bytes via versionId and preserved its five recorded usages while V2 had no page release yet
+PASS M04.C postgres: release2 recorded five V2 usages; rollback restored V1 manifest and pinned original/variant bytes while current asset version remained V2
+PASS M04.C postgres: asset_usage 5+5 rows, V1/V2 variant counts 3/2, media.ready audit/outbox streams and redaction plus schema 57 verified
+PASS M04.C postgres: after restart rollback still served V1 bytes/usages and reactivating release2 served V2 bytes
+M04.C checks passed

@@ -649,6 +649,23 @@ export type StaffProfileUpdateOutcome =
   | { readonly status: "not_found" }
   | { readonly status: "user_conflict" };
 
+export interface ResourceCalendarSyncRecord {
+  readonly id: string;
+  readonly resourceId: string;
+  readonly connectionId: string;
+  readonly provider: "google" | "outlook";
+  readonly calendarId: string;
+  readonly lastSyncAt: number | null;
+  readonly lastErrorCode: string | null;
+  readonly state: "active" | "stale";
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type ResourceCalendarSyncCreateOutcome =
+  | { readonly status: "ok"; readonly calendar: ResourceCalendarSyncRecord }
+  | { readonly status: "exists" };
+
 export interface ResourceRosterSaveInput {
   readonly resourceId: string;
   readonly zone: string;
@@ -3886,6 +3903,34 @@ export interface UnitOfWorkContext {
     saveRoster(input: ResourceRosterSaveInput): Promise<ResourceRosterSaveOutcome>;
     listShiftRules(resourceId: string): Promise<readonly ResourceShiftRuleRecord[]>;
     listBlocks(resourceId: string): Promise<readonly ResourceBlockRecord[]>;
+    createCalendarSync(input: {
+      id?: string;
+      resourceId: string;
+      connectionId: string;
+      provider: "google" | "outlook";
+      calendarId: string;
+      at: number;
+    }): Promise<ResourceCalendarSyncCreateOutcome>;
+    getCalendarSync(id: string): Promise<ResourceCalendarSyncRecord | null>;
+    listCalendarSyncs(resourceId?: string): Promise<readonly ResourceCalendarSyncRecord[]>;
+    updateCalendarSync(input: {
+      id: string;
+      state?: "active" | "stale";
+      lastSyncAt?: number | null;
+      lastErrorCode?: string | null;
+      at: number;
+    }): Promise<ResourceCalendarSyncRecord | null>;
+    deleteCalendarSync(id: string): Promise<boolean>;
+    syncCalendarBlocks(input: {
+      resourceId: string;
+      sourceKeyPrefix: string;
+      blocks: readonly {
+        readonly sourceKey: string;
+        readonly start: number;
+        readonly end: number;
+      }[];
+      at: number;
+    }): Promise<{ readonly upserted: number; readonly removed: number; readonly total: number }>;
   };
   readonly tasks: {
     createTask(input: TaskCreateInput): Promise<TaskCreateOutcome>;

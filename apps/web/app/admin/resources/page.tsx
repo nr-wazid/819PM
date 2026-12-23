@@ -3,6 +3,18 @@
 import type { ResourceListResponse, ResourceView } from "@sbp/contracts";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 
+interface CalendarSync {
+  id: string;
+  connectionId: string;
+  provider: string;
+  calendarId: string;
+  lastSyncAt: number | null;
+  lastErrorCode: string | null;
+  state: string;
+  stale: boolean;
+  revision: number;
+}
+
 interface ScheduleResponse {
   resourceId: string;
   zone: string;
@@ -105,6 +117,14 @@ export default function ResourcesAdminPage() {
     end: "",
   });
   const [allocation, setAllocation] = useState<AllocationResponse | null>(null);
+  const [calendarResourceId, setCalendarResourceId] = useState("");
+  const [calendars, setCalendars] = useState<CalendarSync[]>([]);
+  const [calendarForm, setCalendarForm] = useState({
+    resourceId: "",
+    connectionId: "",
+    provider: "google",
+    calendarId: "primary",
+  });
 
   const load = useCallback(async () => {
     const response = await fetch("/api/v1/resources", { credentials: "same-origin" });
@@ -374,6 +394,146 @@ export default function ResourcesAdminPage() {
       setAllocation((await response.json()) as AllocationResponse);
     } catch {
       setError("Allocation preview failed. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadCalendars(event?: FormEvent<HTMLFormElement>) {
+    if (event) event.preventDefault();
+    if (busy) return;
+    const resourceId = event ? calendarResourceId : calendarResourceId;
+    if (!resourceId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/v1/resources/${encodeURIComponent(resourceId)}/calendars`,
+        { credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Calendar sync connections could not be loaded."));
+        return;
+      }
+      setCalendars(((await response.json()) as { calendars: CalendarSync[] }).calendars);
+    } catch {
+      setError("Calendar sync connections could not be loaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectCalendar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/resources/${encodeURIComponent(calendarForm.resourceId)}/calendars`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            connectionId: calendarForm.connectionId,
+            provider: calendarForm.provider,
+            calendarId: calendarForm.calendarId,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Calendar connection could not be created."));
+        return;
+      }
+      setMessage("Calendar connected. Sync to import busy intervals.");
+      setCalendarResourceId(calendarForm.resourceId);
+      const listResponse = await fetch(
+        `/api/v1/resources/${encodeURIComponent(calendarForm.resourceId)}/calendars`,
+        { credentials: "same-origin" },
+      );
+      if (listResponse.ok) {
+        setCalendars(((await listResponse.json()) as { calendars: CalendarSync[] }).calendars);
+      }
+    } catch {
+      setError("Calendar connection could not be created.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function syncCalendar(resourceId: string, linkId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/resources/${encodeURIComponent(resourceId)}/calendars/${encodeURIComponent(linkId)}/sync`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        },
+      );
+      if (!response.ok) {
+        setError(
+          await errorMessage(response, "Calendar sync failed; previous busy blocks were kept."),
+        );
+        if (calendarResourceId) {
+          const listResponse = await fetch(
+            `/api/v1/resources/${encodeURIComponent(calendarResourceId)}/calendars`,
+            { credentials: "same-origin" },
+          );
+          if (listResponse.ok) {
+            setCalendars(((await listResponse.json()) as { calendars: CalendarSync[] }).calendars);
+          }
+        }
+        return;
+      }
+      const data = (await response.json()) as {
+        blocks: { upserted: number; removed: number; total: number };
+      };
+      setMessage(
+        `Calendar synced: ${data.blocks.upserted} upserted, ${data.blocks.removed} released, ${data.blocks.total} calendar block(s).`,
+      );
+      if (calendarResourceId) {
+        const listResponse = await fetch(
+          `/api/v1/resources/${encodeURIComponent(calendarResourceId)}/calendars`,
+          { credentials: "same-origin" },
+        );
+        if (listResponse.ok) {
+          setCalendars(((await listResponse.json()) as { calendars: CalendarSync[] }).calendars);
+        }
+      }
+    } catch {
+      setError("Calendar sync failed; previous busy blocks were kept.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnectCalendar(resourceId: string, linkId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/resources/${encodeURIComponent(resourceId)}/calendars/${encodeURIComponent(linkId)}`,
+        { method: "DELETE", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Calendar connection could not be removed."));
+        return;
+      }
+      const data = (await response.json()) as { removedBlocks: number };
+      setMessage(`Calendar disconnected and ${data.removedBlocks} calendar block(s) released.`);
+      await loadCalendars();
+    } catch {
+      setError("Calendar connection could not be removed.");
     } finally {
       setBusy(false);
     }
@@ -742,6 +902,95 @@ export default function ResourcesAdminPage() {
               </>
             ) : null}
           </>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="calendar-sync-heading">
+        <h2 id="calendar-sync-heading">Calendar sync (Google and Outlook)</h2>
+        <p>
+          Connected calendars import busy occurrences as stable blocks. Duplicate occurrences block
+          once; a deleted occurrence releases only its own calendar block, leaving manual and other
+          calendar blocks intact. Stale or failed syncs keep previous blocks and show the error
+          code.
+        </p>
+        <form onSubmit={connectCalendar}>
+          <label htmlFor="calendar-resource">Resource ID</label>
+          <input
+            id="calendar-resource"
+            value={calendarForm.resourceId}
+            onChange={(event) =>
+              setCalendarForm({ ...calendarForm, resourceId: event.target.value })
+            }
+            required
+          />
+          <label htmlFor="calendar-connection">Connection ID</label>
+          <input
+            id="calendar-connection"
+            value={calendarForm.connectionId}
+            onChange={(event) =>
+              setCalendarForm({ ...calendarForm, connectionId: event.target.value })
+            }
+            required
+          />
+          <label htmlFor="calendar-provider">Provider</label>
+          <select
+            id="calendar-provider"
+            value={calendarForm.provider}
+            onChange={(event) => setCalendarForm({ ...calendarForm, provider: event.target.value })}
+          >
+            <option value="google">Google Calendar</option>
+            <option value="outlook">Outlook Calendar</option>
+          </select>
+          <label htmlFor="calendar-id">Calendar ID</label>
+          <input
+            id="calendar-id"
+            value={calendarForm.calendarId}
+            onChange={(event) =>
+              setCalendarForm({ ...calendarForm, calendarId: event.target.value })
+            }
+            required
+          />
+          <button type="submit" disabled={busy}>
+            Connect calendar
+          </button>
+        </form>
+        <form onSubmit={loadCalendars}>
+          <label htmlFor="calendar-list-resource">List calendars for resource ID</label>
+          <input
+            id="calendar-list-resource"
+            value={calendarResourceId}
+            onChange={(event) => setCalendarResourceId(event.target.value)}
+            required
+          />
+          <button type="submit" disabled={busy}>
+            Load calendars
+          </button>
+        </form>
+        {calendars.length > 0 ? (
+          <ul>
+            {calendars.map((calendar) => (
+              <li key={calendar.id}>
+                {calendar.provider} · calendar <code>{calendar.calendarId}</code> ·{" "}
+                {calendar.stale ? "Stale — sync needed" : "Synced"} · last sync{" "}
+                {calendar.lastSyncAt === null ? "never" : localTime(calendar.lastSyncAt)}
+                {calendar.lastErrorCode ? ` · error ${calendar.lastErrorCode}` : ""}{" "}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void syncCalendar(calendarResourceId, calendar.id)}
+                >
+                  Sync now
+                </button>{" "}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void disconnectCalendar(calendarResourceId, calendar.id)}
+                >
+                  Disconnect
+                </button>
+              </li>
+            ))}
+          </ul>
         ) : null}
       </section>
 

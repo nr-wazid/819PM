@@ -68,7 +68,55 @@ function testProvider(): ProviderAdapter {
   };
 }
 
+function calendarProvider(kind: "google" | "outlook"): ProviderAdapter {
+  return {
+    requiresSecret: true,
+    async test({ config, secret, timeoutMs }) {
+      const baseUrl = typeof config.baseUrl === "string" ? config.baseUrl : "";
+      let base: URL;
+      try {
+        base = new URL(baseUrl);
+        if (base.protocol !== "http:" && base.protocol !== "https:") throw new Error("bad");
+      } catch {
+        return { ok: false, capabilities: [], errorCode: "invalid_config" };
+      }
+      if (!secret) return { ok: false, capabilities: [], errorCode: "missing_secret" };
+      const path = kind === "google" ? "/calendar/v3/calendars/primary" : "/v1.0/me/calendars";
+      try {
+        const response = await fetch(new URL(path, base), {
+          method: "GET",
+          headers: { authorization: `Bearer ${secret}` },
+          signal: AbortSignal.timeout(timeoutMs ?? 3000),
+        });
+        if (response.status === 401 || response.status === 403) {
+          return { ok: false, capabilities: [], errorCode: "provider_unauthorized" };
+        }
+        if (!response.ok) return { ok: false, capabilities: [], errorCode: "provider_http_error" };
+        const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+        const valid =
+          kind === "google"
+            ? Boolean(data && typeof data.id === "string")
+            : Boolean(data && Array.isArray(data.value));
+        if (!valid) return { ok: false, capabilities: [], errorCode: "provider_invalid_response" };
+        return { ok: true, capabilities: ["calendar.read"] };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        return {
+          ok: false,
+          capabilities: [],
+          errorCode:
+            name === "TimeoutError" || name === "AbortError"
+              ? "provider_timeout"
+              : "provider_unreachable",
+        };
+      }
+    },
+  };
+}
+
 const PROVIDERS: Record<string, ProviderAdapter> = {
+  google: calendarProvider("google"),
+  outlook: calendarProvider("outlook"),
   test: testProvider(),
   internal: {
     requiresSecret: false,

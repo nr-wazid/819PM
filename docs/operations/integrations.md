@@ -31,3 +31,8 @@ Each connection can have one outbound subscription with its own AES-256-GCM encr
 ## Limits
 
 M49.C per-provider qualification (email/payments/calendar/maps/ads), event-driven subscription fan-out from every outbox event (subscriptions currently dispatch explicit outbound deliveries), a dedicated `/admin/integrations` UI (M60.B adds subscription/retry controls and scoped keys to `/admin/developer`), and Playwright automation remain open. Only `test` and `internal` provider adapters exist in M49.A; signed outbound delivery uses the real local HTTP receiver in verification.
+
+
+## Calendar providers (M15.C)
+
+Connection providers `google` and `outlook` support kind `calendar` credentials/config `{baseUrl}` with Bearer credentials and `calendar.read` capability; see `docs/operations/resources.md` for resource calendar sync, stable block identity, stale/failure semantics and release behavior.

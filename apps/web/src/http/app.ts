@@ -107,6 +107,11 @@ import {
   type CrmIntakeRequest,
   type CrmSegmentRules,
   catalogAvailabilityRequestSchema,
+  calendarSyncConnectRequestSchema,
+  calendarSyncDeleteResponseSchema,
+  calendarSyncListResponseSchema,
+  calendarSyncResponseSchema,
+  calendarSyncResultSchema,
   catalogAvailabilityResponseSchema,
   catalogCategoryCreateRequestSchema,
   catalogCategoryListResponseSchema,
@@ -626,6 +631,14 @@ import {
   validateDateRange,
 } from "../resources";
 import {
+  CalendarSyncError,
+  calendarBlockPrefix,
+  calendarConnectionBaseUrl,
+  calendarSyncView,
+  decryptCalendarConnectionSecret,
+  fetchCalendarBusyOccurrences,
+} from "../calendar-sync";
+import {
   executeFormActions,
   formRequestHash,
   formSubmissionToContract,
@@ -784,7 +797,7 @@ function errorBody(code: string, message: string, retryable: boolean) {
 
 function sendError(
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 429 | 500,
+  status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502,
   code: string,
   message: string,
 ) {
@@ -36015,6 +36028,344 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       });
       if (!result) return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
       return c.json(offeringRequirementsResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/resources/:id/calendars", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = calendarSyncConnectRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "CALENDAR_SYNC_INVALID", "Check connectionId, provider and calendarId.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "resource_missing" as const };
+        const connection = await tx.integrations.getConnection(parsed.data.connectionId);
+        if (!connection || connection.provider !== parsed.data.provider) {
+          return { kind: "connection_invalid" as const, reason: "connection provider mismatch" };
+        }
+        try {
+          calendarConnectionBaseUrl(connection);
+        } catch {
+          return { kind: "connection_invalid" as const, reason: "connection baseUrl is invalid" };
+        }
+        const secret = connection.secretRef
+          ? await tx.integrations.getSecret(connection.secretRef)
+          : null;
+        if (!secret) {
+          return { kind: "connection_invalid" as const, reason: "connection credential is missing" };
+        }
+        const outcome = await tx.resources.createCalendarSync({
+          resourceId: resource.id,
+          connectionId: connection.id,
+          provider: parsed.data.provider,
+          calendarId: parsed.data.calendarId,
+          at,
+        });
+        if (outcome.status === "exists") return { kind: "exists" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.calendar_connected",
+          targetKey: `resource_calendar:${outcome.calendar.id}`,
+          outcome: "success",
+          change: {
+            calendarLinkId: outcome.calendar.id,
+            resourceId: resource.id,
+            connectionId: connection.id,
+            provider: outcome.calendar.provider,
+            calendarId: outcome.calendar.calendarId,
+            state: outcome.calendar.state,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, calendar: outcome.calendar };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "resource_missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "connection_invalid") return sendError(c, 400, "CALENDAR_SYNC_INVALID", `Calendar connection is invalid: ${result.reason}.`);
+      if (result.kind === "exists") return sendError(c, 409, "CALENDAR_SYNC_INVALID", "That calendar is already connected to this resource.");
+      return c.json(
+        calendarSyncResponseSchema.parse({ calendar: calendarSyncView(result.calendar, at) }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/resources/:id/calendars", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "missing" as const };
+        return { kind: "ok" as const, calendars: await tx.resources.listCalendarSyncs(resource.id) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      return c.json(
+        calendarSyncListResponseSchema.parse({
+          calendars: result.calendars.map((calendar) => calendarSyncView(calendar, at)),
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/resources/:id/calendars/:linkId/sync", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let runtime: AppRuntime;
+    let session: NonNullable<Awaited<ReturnType<AppRuntime["auth"]["api"]["getSession"]>>>;
+    try {
+      runtime = await deps.getRuntime();
+      const currentSession = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!currentSession) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      session = currentSession;
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const loaded = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "resource_missing" as const };
+        const link = await tx.resources.getCalendarSync(c.req.param("linkId"));
+        if (!link || link.resourceId !== resource.id) return { kind: "link_missing" as const };
+        const connection = await tx.integrations.getConnection(link.connectionId);
+        if (!connection || connection.provider !== link.provider) {
+          return { kind: "connection_invalid" as const };
+        }
+        const encrypted = connection.secretRef
+          ? await tx.integrations.getSecret(connection.secretRef)
+          : null;
+        return { kind: "ok" as const, resource, link, connection, encrypted };
+      });
+      if (loaded.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (loaded.kind === "resource_missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (loaded.kind === "link_missing") return sendError(c, 404, "CALENDAR_SYNC_NOT_FOUND", "That calendar sync connection does not exist.");
+      if (loaded.kind === "connection_invalid") return sendError(c, 400, "CALENDAR_SYNC_INVALID", "Calendar connection is invalid.");
+      let occurrences;
+      try {
+        const baseUrl = calendarConnectionBaseUrl(loaded.connection);
+        const secret = decryptCalendarConnectionSecret(
+          runtime.config,
+          loaded.connection,
+          loaded.encrypted,
+        );
+        occurrences = await fetchCalendarBusyOccurrences({
+          provider: loaded.link.provider,
+          baseUrl,
+          secret,
+          calendarId: loaded.link.calendarId,
+          start: at - 24 * 60 * 60 * 1000,
+          end: at + 90 * 24 * 60 * 60 * 1000,
+        });
+      } catch (error) {
+        const errorCode =
+          error instanceof CalendarSyncError ? error.code.slice(0, 120) : "provider_failed";
+        await runtime.database.transaction(async (tx) => {
+          const updated = await tx.resources.updateCalendarSync({
+            id: loaded.link.id,
+            state: "stale",
+            lastErrorCode: errorCode,
+            at,
+          });
+          if (updated) {
+            await tx.audit.append({
+              actorKey: `user:${session.user.id}`,
+              action: "resource.calendar_sync_failed",
+              targetKey: `resource_calendar:${updated.id}`,
+              outcome: "failure",
+              change: {
+                calendarLinkId: updated.id,
+                resourceId: updated.resourceId,
+                connectionId: updated.connectionId,
+                provider: updated.provider,
+                errorCode,
+                state: updated.state,
+              },
+              trace: traceId,
+              at,
+            });
+          }
+        });
+        return sendError(c, 502, "CALENDAR_PROVIDER_FAILED", `Calendar sync failed (${errorCode}).`);
+      }
+      const prefix = calendarBlockPrefix(loaded.link.connectionId, loaded.link.calendarId);
+      const blocks = occurrences.map((occurrence) => ({
+        sourceKey: `${prefix}${occurrence.occurrenceKey}`,
+        start: occurrence.start,
+        end: occurrence.end,
+      }));
+      const result = await runtime.database.transaction(async (tx) => {
+        const counts = await tx.resources.syncCalendarBlocks({
+          resourceId: loaded.resource.id,
+          sourceKeyPrefix: prefix,
+          blocks,
+          at,
+        });
+        const updated = await tx.resources.updateCalendarSync({
+          id: loaded.link.id,
+          state: "active",
+          lastSyncAt: at,
+          lastErrorCode: null,
+          at,
+        });
+        if (!updated) throw new Error("Calendar sync link disappeared");
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.calendar_synced",
+          targetKey: `resource_calendar:${updated.id}`,
+          outcome: "success",
+          change: {
+            calendarLinkId: updated.id,
+            resourceId: updated.resourceId,
+            connectionId: updated.connectionId,
+            provider: updated.provider,
+            upserted: counts.upserted,
+            removed: counts.removed,
+            total: counts.total,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence(
+          "resource_calendar",
+          updated.id,
+        );
+        await tx.outbox.append({
+          aggregateType: "resource_calendar",
+          aggregateId: updated.id,
+          streamSequence,
+          eventType: "calendar.synced",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            resourceId: updated.resourceId,
+            calendarLinkId: updated.id,
+            upserted: counts.upserted,
+            removed: counts.removed,
+          },
+          availableAt: at,
+        });
+        return { updated, counts };
+      });
+      return c.json(
+        calendarSyncResultSchema.parse({
+          calendar: calendarSyncView(result.updated, at),
+          blocks: result.counts,
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.delete("/resources/:id/calendars/:linkId", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "resources.schedule",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const resource = await tx.resources.getResource(c.req.param("id"));
+        if (!resource) return { kind: "resource_missing" as const };
+        const link = await tx.resources.getCalendarSync(c.req.param("linkId"));
+        if (!link || link.resourceId !== resource.id) return { kind: "link_missing" as const };
+        const prefix = calendarBlockPrefix(link.connectionId, link.calendarId);
+        const removed = await tx.resources.syncCalendarBlocks({
+          resourceId: resource.id,
+          sourceKeyPrefix: prefix,
+          blocks: [],
+          at,
+        });
+        await tx.resources.deleteCalendarSync(link.id);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "resource.calendar_disconnected",
+          targetKey: `resource_calendar:${link.id}`,
+          outcome: "success",
+          change: {
+            calendarLinkId: link.id,
+            resourceId: resource.id,
+            connectionId: link.connectionId,
+            provider: link.provider,
+            removedBlocks: removed.removed,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, removedBlocks: removed.removed };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to schedule resources.");
+      if (result.kind === "resource_missing") return sendError(c, 404, "RESOURCE_NOT_FOUND", "That resource does not exist.");
+      if (result.kind === "link_missing") return sendError(c, 404, "CALENDAR_SYNC_NOT_FOUND", "That calendar sync connection does not exist.");
+      return c.json(
+        calendarSyncDeleteResponseSchema.parse({ deleted: true, removedBlocks: result.removedBlocks }),
+        200,
+      );
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }

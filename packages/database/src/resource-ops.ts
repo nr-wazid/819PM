@@ -4,6 +4,8 @@ import type {
   DatabaseDialect,
   OfferingRequirementRecord,
   ResourceBlockRecord,
+  ResourceCalendarSyncCreateOutcome,
+  ResourceCalendarSyncRecord,
   ResourceCreateInput,
   ResourceCreateOutcome,
   ResourceKind,
@@ -55,6 +57,7 @@ const QUALIFICATION_COLUMNS = sql`resource_id, service_id, location_id, created_
 const REQUIREMENT_COLUMNS = sql`service_id, location_id, kind, units, created_at, updated_at`;
 const SHIFT_COLUMNS = sql`id, resource_id, position, zone, effective_date, rule, created_at, updated_at`;
 const BLOCK_COLUMNS = sql`id, resource_id, source_key, start_at, end_at, created_at, updated_at`;
+const CALENDAR_COLUMNS = sql`id, resource_id, connection_id, provider, calendar_id, last_sync_at, last_error_code, state, created_at, updated_at, revision`;
 
 function mapResource(row: Record<string, unknown>): ResourceRecord {
   return {
@@ -110,6 +113,21 @@ function mapShift(row: Record<string, unknown>): ResourceShiftRuleRecord {
     rule: toJson<Record<string, unknown>>(row.rule),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+function mapCalendarSync(row: Record<string, unknown>): ResourceCalendarSyncRecord {
+  return {
+    id: String(row.id),
+    resourceId: String(row.resource_id),
+    connectionId: String(row.connection_id),
+    provider: String(row.provider) as ResourceCalendarSyncRecord["provider"],
+    calendarId: String(row.calendar_id),
+    lastSyncAt: nullableNumber(row.last_sync_at, "last_sync_at"),
+    lastErrorCode: nullableString(row.last_error_code),
+    state: String(row.state) as ResourceCalendarSyncRecord["state"],
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
   };
 }
 function mapBlock(row: Record<string, unknown>): ResourceBlockRecord {
@@ -450,5 +468,159 @@ export function createResourceOperations(dialect: DatabaseDialect, session: Reso
 
     listShiftRules,
     listBlocks,
+
+    async createCalendarSync(input: {
+      id?: string;
+      resourceId: string;
+      connectionId: string;
+      provider: "google" | "outlook";
+      calendarId: string;
+      at: number;
+    }): Promise<ResourceCalendarSyncCreateOutcome> {
+      const existing = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync
+        WHERE resource_id = ${input.resourceId} AND connection_id = ${input.connectionId}
+          AND calendar_id = ${input.calendarId}
+        LIMIT 1
+      `);
+      if (existing[0]) return { status: "exists" };
+      const id = input.id ?? newId();
+      try {
+        await session.run(sql`
+          INSERT INTO resource_calendar_sync (
+            id, resource_id, connection_id, provider, calendar_id, last_sync_at,
+            last_error_code, state, created_at, updated_at, revision
+          ) VALUES (
+            ${id}, ${input.resourceId}, ${input.connectionId}, ${input.provider},
+            ${input.calendarId}, NULL, NULL, 'stale', ${input.at}, ${input.at}, 1
+          )
+        `);
+      } catch (error) {
+        if (isUniqueViolation(error)) return { status: "exists" };
+        throw error;
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("Calendar sync create failed");
+      return { status: "ok", calendar: mapCalendarSync(rows[0]) };
+    },
+
+    async getCalendarSync(id: string): Promise<ResourceCalendarSyncRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync WHERE id = ${id} LIMIT 1
+      `);
+      return rows[0] ? mapCalendarSync(rows[0]) : null;
+    },
+
+    async listCalendarSyncs(resourceId?: string): Promise<readonly ResourceCalendarSyncRecord[]> {
+      const rows = resourceId
+        ? await session.all<Record<string, unknown>>(sql`
+            SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync
+            WHERE resource_id = ${resourceId}
+            ORDER BY created_at ASC, id ASC
+          `)
+        : await session.all<Record<string, unknown>>(sql`
+            SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync
+            ORDER BY resource_id ASC, created_at ASC, id ASC
+          `);
+      return rows.map(mapCalendarSync);
+    },
+
+    async updateCalendarSync(input: {
+      id: string;
+      state?: "active" | "stale";
+      lastSyncAt?: number | null;
+      lastErrorCode?: string | null;
+      at: number;
+    }): Promise<ResourceCalendarSyncRecord | null> {
+      const existingRows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync WHERE id = ${input.id} LIMIT 1
+      `);
+      if (!existingRows[0]) return null;
+      const existing = mapCalendarSync(existingRows[0]);
+      const state = input.state ?? existing.state;
+      const lastSyncAt = Object.hasOwn(input, "lastSyncAt")
+        ? (input.lastSyncAt ?? null)
+        : existing.lastSyncAt;
+      const lastErrorCode = Object.hasOwn(input, "lastErrorCode")
+        ? (input.lastErrorCode ?? null)
+        : existing.lastErrorCode;
+      await session.run(sql`
+        UPDATE resource_calendar_sync
+        SET state = ${state}, last_sync_at = ${lastSyncAt}, last_error_code = ${lastErrorCode},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CALENDAR_COLUMNS} FROM resource_calendar_sync WHERE id = ${input.id} LIMIT 1
+      `);
+      return rows[0] ? mapCalendarSync(rows[0]) : null;
+    },
+
+    async deleteCalendarSync(id: string): Promise<boolean> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        DELETE FROM resource_calendar_sync WHERE id = ${id} RETURNING id
+      `);
+      return rows.length > 0;
+    },
+
+    async syncCalendarBlocks(input: {
+      resourceId: string;
+      sourceKeyPrefix: string;
+      blocks: readonly {
+        readonly sourceKey: string;
+        readonly start: number;
+        readonly end: number;
+      }[];
+      at: number;
+    }): Promise<{ readonly upserted: number; readonly removed: number; readonly total: number }> {
+      const prefixLength = input.sourceKeyPrefix.length;
+      const keys = [...new Set(input.blocks.map((block) => block.sourceKey))];
+      let removed = 0;
+      if (keys.length === 0) {
+        const deleted = await session.all<Record<string, unknown>>(sql`
+          DELETE FROM resource_block
+          WHERE resource_id = ${input.resourceId}
+            AND substr(source_key, 1, ${prefixLength}) = ${input.sourceKeyPrefix}
+          RETURNING source_key
+        `);
+        removed = deleted.length;
+      } else {
+        const placeholders = sql.join(
+          keys.map((key) => sql`${key}`),
+          sql`, `,
+        );
+        const deleted = await session.all<Record<string, unknown>>(sql`
+          DELETE FROM resource_block
+          WHERE resource_id = ${input.resourceId}
+            AND substr(source_key, 1, ${prefixLength}) = ${input.sourceKeyPrefix}
+            AND source_key NOT IN (${placeholders})
+          RETURNING source_key
+        `);
+        removed = deleted.length;
+      }
+      for (const block of input.blocks) {
+        await session.run(sql`
+          INSERT INTO resource_block (
+            id, resource_id, source_key, start_at, end_at, created_at, updated_at
+          ) VALUES (
+            ${newId()}, ${input.resourceId}, ${block.sourceKey}, ${block.start}, ${block.end},
+            ${input.at}, ${input.at}
+          )
+          ON CONFLICT (resource_id, source_key) DO UPDATE SET
+            start_at = excluded.start_at,
+            end_at = excluded.end_at,
+            updated_at = excluded.updated_at
+        `);
+      }
+      const countRows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM resource_block
+        WHERE resource_id = ${input.resourceId}
+          AND substr(source_key, 1, ${prefixLength}) = ${input.sourceKeyPrefix}
+      `);
+      const total = toNumber(countRows[0]?.count ?? 0, "count");
+      return { upserted: keys.length, removed, total };
+    },
   };
 }

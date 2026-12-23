@@ -238,6 +238,9 @@ export const apiErrorCodeSchema = z.enum([
   "FORM_RATE_LIMITED",
   "FORM_ACTION_NOT_FOUND",
   "FORM_ACTION_NOT_RETRYABLE",
+  "CALENDAR_SYNC_NOT_FOUND",
+  "CALENDAR_SYNC_INVALID",
+  "CALENDAR_PROVIDER_FAILED",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -7477,6 +7480,50 @@ export const resourceScheduleResponseSchema = z
     ),
     conflicts: z.array(rosterConflictSchema),
   })
+  .strict();
+
+export const calendarProviderSchema = z.enum(["google", "outlook"]);
+export const calendarSyncSchema = z
+  .object({
+    id: z.string().min(1),
+    resourceId: z.string().min(1),
+    connectionId: z.string().min(1),
+    provider: calendarProviderSchema,
+    calendarId: z.string().min(1).max(200),
+    lastSyncAt: z.number().int().nonnegative().nullable(),
+    lastErrorCode: z.string().min(1).max(120).nullable(),
+    state: z.enum(["active", "stale"]),
+    stale: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const calendarSyncListResponseSchema = z
+  .object({ calendars: z.array(calendarSyncSchema) })
+  .strict();
+export const calendarSyncResponseSchema = z.object({ calendar: calendarSyncSchema }).strict();
+export const calendarSyncConnectRequestSchema = z
+  .object({
+    connectionId: z.string().min(1).max(120),
+    provider: calendarProviderSchema,
+    calendarId: z.string().trim().min(1).max(200),
+  })
+  .strict();
+export const calendarSyncResultSchema = z
+  .object({
+    calendar: calendarSyncSchema,
+    blocks: z
+      .object({
+        upserted: z.number().int().nonnegative(),
+        removed: z.number().int().nonnegative(),
+        total: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export const calendarSyncDeleteResponseSchema = z
+  .object({ deleted: z.literal(true), removedBlocks: z.number().int().nonnegative() })
   .strict();
 
 export const resourceAllocationRequestSchema = z

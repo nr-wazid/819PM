@@ -203,6 +203,8 @@ export type {
   RecoveryGateRecord,
   ReserveClaimResult,
   ResourceBlockRecord,
+  ResourceCalendarSyncCreateOutcome,
+  ResourceCalendarSyncRecord,
   ResourceCreateInput,
   ResourceCreateOutcome,
   ResourceKind,
