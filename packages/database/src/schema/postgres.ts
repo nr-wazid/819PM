@@ -1143,6 +1143,49 @@ export const siteDependency = pgTable(
   (table) => [index("site_dependency_release_source_idx").on(table.releaseId, table.sourceKey)],
 );
 
+export const siteSchedule = pgTable(
+  "site_schedule",
+  {
+    id: text("id").primaryKey(),
+    action: text("action").notNull(),
+    scope: text("scope").notNull(),
+    pageKey: text("page_key"),
+    locale: text("locale"),
+    releaseId: text("release_id").references(() => siteRelease.id),
+    baseGeneration: integer("base_generation").notNull(),
+    baseReleaseId: text("base_release_id"),
+    scheduledAt: bigint("scheduled_at", { mode: "number" }).notNull(),
+    state: text("state").notNull().default("scheduled"),
+    failureCode: text("failure_code"),
+    failureDetail: jsonb("failure_detail").$type<Record<string, unknown>>(),
+    appliedGeneration: integer("applied_generation"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("site_schedule_state_scheduled_idx").on(table.state, table.scheduledAt),
+    check("site_schedule_action_check", sql.raw("action in ('publish', 'unpublish', 'expire')")),
+    check("site_schedule_scope_check", sql.raw("scope in ('page', 'site')")),
+    check(
+      "site_schedule_target_check",
+      sql.raw(
+        "(scope = 'site' and page_key is null and locale is null) or (scope = 'page' and page_key is not null)",
+      ),
+    ),
+    check(
+      "site_schedule_state_check",
+      sql.raw("state in ('scheduled', 'applied', 'cancelled', 'missed', 'failed')"),
+    ),
+    check("site_schedule_base_generation_check", sql.raw("base_generation >= 0")),
+    check(
+      "site_schedule_applied_generation_check",
+      sql.raw("applied_generation is null or applied_generation > 0"),
+    ),
+    check("site_schedule_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const sitePolicy = pgTable(
   "site_policy",
   {
@@ -2163,6 +2206,7 @@ export const postgresSchema = {
   siteScript,
   siteLegalPage,
   siteFinding,
+  siteSchedule,
   brandRevision,
   fontFace,
   icon,

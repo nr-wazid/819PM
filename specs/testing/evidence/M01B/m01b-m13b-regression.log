@@ -1,0 +1,11 @@
+PASS M13-B sqlite: department > location > business contact precedence with fallback and public projection
+PASS M13-B sqlite: clearing a scope override restores inherited channels while deeper overrides remain
+PASS M13-B sqlite: audit records department/contact changes with safe counts and no channel values or addresses
+PASS M13-B sqlite: archived branch preserves readable departments/contact overrides; mutations refused and public listing excludes it
+PASS M13-B sqlite: archived branch history and scoped contact overrides persisted after server reload
+PASS M13-B postgres: department > location > business contact precedence with fallback and public projection
+PASS M13-B postgres: clearing a scope override restores inherited channels while deeper overrides remain
+PASS M13-B postgres: audit records department/contact changes with safe counts and no channel values or addresses
+PASS M13-B postgres: archived branch preserves readable departments/contact overrides; mutations refused and public listing excludes it
+PASS M13-B postgres: archived branch history and scoped contact overrides persisted after server reload
+M13.B checks passed

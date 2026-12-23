@@ -60,3 +60,7 @@ The worker also processes `integration.webhook` jobs (signed outbound subscripti
 ## Module-bound jobs and stale worker cutoff (M54.B)
 
 Jobs may carry `requiredModule` (durable `job.module_key`/`job.module_generation`). Pending jobs whose module is not active are skipped by `claimNextDue` and keep their attempt count. A claimed job records the active module generation; before completing a module-owned handler (currently `export`), the worker rechecks the activation. If the module became inactive or its generation changed (for example after a disable/re-enable replacement), the worker releases the lease back to pending (`job_attempt.result = 'module_paused'`, fence advanced) and audits `job.module_paused` with IDs/generations only. The summary exposes a `paused` count. Re-enabled modules let a fresh worker claim and complete the job at the new generation; expired attempts and lease fences continue to enforce stale-lease rejection.
+
+## Scheduled site jobs (M01.B)
+
+`site.schedule` jobs carry `{scheduleId}` and run in `apps/worker/src/site-schedule.ts`. They activate a prepared `ready` release only when the live generation/release still matches the schedule base; otherwise they mark the schedule `missed` (`base_changed`), audit/outbox the miss and complete without changing live. Applied/failed outcomes update `site_schedule`, audit, outbox and attempt results atomically. `WorkerRunOptions.appUrl` (populated from `APP_URL` in the CLI) supports setup-completion checks during scheduled activation.

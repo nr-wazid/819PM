@@ -967,6 +967,29 @@ export interface SiteDependencyRecord {
   readonly createdAt: number;
 }
 
+export type SiteScheduleAction = "publish" | "unpublish" | "expire";
+export type SiteScheduleScope = "page" | "site";
+export type SiteScheduleState = "scheduled" | "applied" | "cancelled" | "missed" | "failed";
+
+export interface SiteScheduleRecord {
+  readonly id: string;
+  readonly action: SiteScheduleAction;
+  readonly scope: SiteScheduleScope;
+  readonly pageKey: string | null;
+  readonly locale: string | null;
+  readonly releaseId: string | null;
+  readonly baseGeneration: number;
+  readonly baseReleaseId: string | null;
+  readonly scheduledAt: number;
+  readonly state: SiteScheduleState;
+  readonly failureCode: string | null;
+  readonly failureDetail: Record<string, unknown> | null;
+  readonly appliedGeneration: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export type SiteCreateReleaseOutcome =
   | { readonly status: "stale_generation"; readonly currentGeneration: number }
   | { readonly status: "ok"; readonly release: SiteReleaseRecord };
@@ -1988,6 +2011,60 @@ export interface UnitOfWorkContext {
       baseGeneration: number;
       at: number;
     }): Promise<SiteActivateOutcome>;
+    createReadyRelease(input: {
+      baseGeneration: number;
+      manifest: Record<string, unknown>;
+      digest: string;
+      effectiveAt: number;
+      routes?: readonly {
+        readonly locale: string;
+        readonly path: string;
+        readonly kind: "page" | "redirect";
+        readonly targetKey: string;
+      }[];
+      dependencies?: readonly {
+        readonly sourceKey: string;
+        readonly consumer: string;
+      }[];
+      at: number;
+    }): Promise<SiteCreateReleaseOutcome>;
+    markReleaseFailed(input: {
+      releaseId: string;
+      failureCode: string;
+      failureDetail: Record<string, unknown>;
+      at: number;
+    }): Promise<SiteReleaseRecord | null>;
+    listSchedules(): Promise<readonly SiteScheduleRecord[]>;
+    getSchedule(id: string): Promise<SiteScheduleRecord | null>;
+    createSchedule(input: {
+      action: SiteScheduleAction;
+      scope: SiteScheduleScope;
+      pageKey: string | null;
+      locale: string | null;
+      releaseId: string | null;
+      baseGeneration: number;
+      baseReleaseId: string | null;
+      scheduledAt: number;
+      at: number;
+    }): Promise<SiteScheduleRecord>;
+    markScheduleApplied(input: {
+      id: string;
+      appliedGeneration: number;
+      at: number;
+    }): Promise<SiteScheduleRecord | null>;
+    markScheduleMissed(input: {
+      id: string;
+      failureCode: string;
+      failureDetail: Record<string, unknown>;
+      at: number;
+    }): Promise<SiteScheduleRecord | null>;
+    markScheduleFailed(input: {
+      id: string;
+      failureCode: string;
+      failureDetail: Record<string, unknown>;
+      at: number;
+    }): Promise<SiteScheduleRecord | null>;
+    cancelSchedule(input: { id: string; at: number }): Promise<SiteScheduleRecord | null>;
   };
   readonly navigation: {
     getOrCreateMenu(input: {

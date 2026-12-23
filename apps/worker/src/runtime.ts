@@ -8,6 +8,7 @@ import { processMediaJob } from "./media-process";
 import { materializeDueSchedules } from "./scheduler";
 import { processSearchReindexJob, processSearchUpdateJob } from "./search-index";
 import { processSeoScanJob } from "./seo-scan";
+import { processSiteScheduleJob } from "./site-schedule";
 
 export type WorkerMode = "local" | "separate";
 
@@ -21,6 +22,7 @@ export interface WorkerRunOptions {
   readonly maxAttempts?: number;
   readonly betterAuthSecret?: string;
   readonly storage?: ObjectStorage;
+  readonly appUrl?: string;
 }
 
 export interface WorkerJobResult {
@@ -1075,6 +1077,40 @@ export async function runDueJobsOnce(
       if (status === "completed") completed += 1;
       else if (status === "retried") retried += 1;
       else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
+
+    if (claimed.job.kind === "site.schedule") {
+      let status: WorkerJobResult["status"];
+      try {
+        status = await processSiteScheduleJob({
+          database,
+          claimed,
+          workerId: options.workerId,
+          mode: options.mode,
+          now: clock.nowMs(),
+          appUrl: options.appUrl ?? process.env.APP_URL ?? "http://localhost:3000",
+          logger: options.logger,
+        });
+      } catch (error) {
+        status = await finalizeFailure({
+          database,
+          claimed,
+          error,
+          workerId: options.workerId,
+          mode: options.mode,
+          now: clock.nowMs(),
+          maxAttempts,
+          logger: options.logger,
+        });
+      }
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
+      else if (status === "paused") paused += 1;
       else leaseLost += 1;
       continue;
     }

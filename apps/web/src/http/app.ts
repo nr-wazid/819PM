@@ -239,6 +239,10 @@ import {
   siteReleaseDetailResponseSchema,
   siteReleaseListResponseSchema,
   siteReleaseSchema,
+  siteScheduleCreateRequestSchema,
+  siteScheduleListResponseSchema,
+  siteScheduleResponseSchema,
+  siteScheduleSchema,
   siteScriptApprovalRequestSchema,
   siteScriptCreateRequestSchema,
   siteScriptListResponseSchema,
@@ -337,6 +341,7 @@ import {
   type SessionWarningRecord,
   type SitePageRecord,
   type SiteReleaseRecord,
+  type SiteScheduleRecord,
   schemaLevelFor,
   type TimingSpanRecord,
   type TranslationRecord,
@@ -407,6 +412,8 @@ import {
   siteScriptToContract,
 } from "../site-admin";
 import { buildSiteCandidate } from "../site-build";
+import { activatePreparedSiteRelease } from "../site-publish";
+import { buildSiteRemovalManifest, validateScheduledPagePublish } from "../site-schedule";
 import {
   applyTemplateInstantiation,
   buildTemplatePreview,
@@ -876,6 +883,27 @@ function siteReleaseBody(record: SiteReleaseRecord) {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     activatedAt: record.activatedAt,
+  });
+}
+
+function siteScheduleBody(record: SiteScheduleRecord) {
+  return siteScheduleSchema.parse({
+    id: record.id,
+    action: record.action,
+    scope: record.scope,
+    pageKey: record.pageKey,
+    locale: record.locale,
+    releaseId: record.releaseId,
+    baseGeneration: record.baseGeneration,
+    baseReleaseId: record.baseReleaseId,
+    scheduledAt: record.scheduledAt,
+    state: record.state,
+    failureCode: record.failureCode,
+    failureDetail: record.failureDetail,
+    appliedGeneration: record.appliedGeneration,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
   });
 }
 
@@ -18577,67 +18605,26 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
-        const liveBefore = await tx.site.getLive();
-        if (liveBefore.generation !== parsed.data.baseGeneration) {
-          return { kind: "stale" as const, currentGeneration: liveBefore.generation };
-        }
-        const outcome = await tx.site.activateRelease({
+        const activation = await activatePreparedSiteRelease(tx, {
           releaseId,
           baseGeneration: parsed.data.baseGeneration,
           at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+          appUrl: runtime.config.appUrl,
         });
-        if (outcome.status === "stale_generation") {
-          return { kind: "stale" as const, currentGeneration: outcome.currentGeneration };
+        if (activation.status === "stale_generation") {
+          return { kind: "stale" as const, currentGeneration: activation.currentGeneration };
         }
-        if (outcome.status === "release_missing") return { kind: "missing" as const };
-        if (outcome.status === "release_not_ready") {
-          return { kind: "not_ready" as const, state: outcome.state };
+        if (activation.status === "release_missing") return { kind: "missing" as const };
+        if (activation.status === "release_not_ready") {
+          return { kind: "not_ready" as const, state: activation.state };
         }
-        const release = outcome.release;
-        if (liveBefore.releaseId !== release.id) {
-          await tx.audit.append({
-            actorKey: `user:${session.user.id}`,
-            action: "site.published",
-            targetKey: `site_release:${release.id}`,
-            outcome: "success",
-            change: {
-              releaseId: release.id,
-              generation: outcome.generation,
-              baseReleaseId: outcome.previousReleaseId,
-              digest: release.digest,
-              rolledBack: true,
-            },
-            trace: traceId,
-            at,
-          });
-          await tx.outbox.append({
-            aggregateType: "site",
-            aggregateId: "live",
-            streamSequence: outcome.generation,
-            eventType: "site.published",
-            eventVersion: 1,
-            occurredAt: at,
-            trace: traceId,
-            payload: { releaseId: release.id, generation: outcome.generation },
-            availableAt: at,
-          });
-          await tx.jobs.enqueue({
-            kind: "search.reindex",
-            dedupeKey: `search.reindex:public:site:${release.id}:gen:${outcome.generation}`,
-            dueAt: at,
-            payload: { audience: "public", reason: "site.activated" },
-            trace: traceId,
-            now: at,
-          });
-          await evaluateSetupCompletion(tx, {
-            appUrl: runtime.config.appUrl,
-            at,
-            traceId,
-            actorKey: `user:${session.user.id}`,
-            releaseId: release.id,
-          });
-        }
-        return { kind: "ok" as const, release, generation: outcome.generation };
+        return {
+          kind: "ok" as const,
+          release: activation.release,
+          generation: activation.generation,
+        };
       });
       if (result.kind === "forbidden") {
         const { traceId: errorTrace, body } = errorBody(
@@ -18801,6 +18788,459 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 403);
       }
       return c.json(sitePreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/schedules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        return { kind: "ok" as const, schedules: await tx.site.listSchedules() };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        siteScheduleListResponseSchema.parse({
+          schedules: result.schedules.map(siteScheduleBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/site/schedules/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const scheduleId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const schedule = await tx.site.getSchedule(scheduleId);
+        if (!schedule) return { kind: "missing" as const };
+        return { kind: "ok" as const, schedule };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "SITE_SCHEDULE_NOT_FOUND",
+          "That site schedule does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        siteScheduleResponseSchema.parse({ schedule: siteScheduleBody(result.schedule) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/schedules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = siteScheduleCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check scheduled site action, scope, target, baseGeneration and scheduledAt.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (parsed.data.scheduledAt <= at) {
+          return {
+            kind: "invalid" as const,
+            message: "scheduledAt must be in the future relative to the current time.",
+          };
+        }
+        const live = await tx.site.getLive();
+        if (live.generation !== parsed.data.baseGeneration) {
+          return { kind: "stale" as const, currentGeneration: live.generation };
+        }
+        let liveManifest: SiteManifest | null = null;
+        if (live.releaseId) {
+          const raw = await tx.site.getReleaseManifest(live.releaseId);
+          if (raw) {
+            const parsedManifest = siteManifestSchema.safeParse(raw);
+            if (parsedManifest.success) liveManifest = parsedManifest.data;
+          }
+        }
+        let manifest: SiteManifest;
+        let digest: string;
+        if (parsed.data.action === "publish") {
+          const candidate = await buildSiteCandidate(tx, {
+            revisionIds: parsed.data.revisionIds ?? [],
+            liveManifest,
+          });
+          if (!candidate.ok) {
+            return {
+              kind: "invalid" as const,
+              message: candidate.failure.message,
+            };
+          }
+          const scopeError = validateScheduledPagePublish(liveManifest, candidate.manifest, {
+            scope: parsed.data.scope,
+            ...(parsed.data.pageKey !== undefined ? { pageKey: parsed.data.pageKey } : {}),
+            ...(parsed.data.locale !== undefined ? { locale: parsed.data.locale } : {}),
+          });
+          if (scopeError) return { kind: "invalid" as const, message: scopeError };
+          manifest = candidate.manifest;
+          digest = candidate.digest;
+        } else {
+          if (!liveManifest) {
+            return {
+              kind: "invalid" as const,
+              message: "No live site release is available to schedule an unpublish or expiration.",
+            };
+          }
+          const removal = buildSiteRemovalManifest(liveManifest, {
+            scope: parsed.data.scope,
+            ...(parsed.data.pageKey !== undefined ? { pageKey: parsed.data.pageKey } : {}),
+            ...(parsed.data.locale !== undefined ? { locale: parsed.data.locale } : {}),
+          });
+          if (!removal.ok) {
+            return { kind: "invalid" as const, message: removal.message };
+          }
+          manifest = removal.manifest;
+          digest = removal.digest;
+        }
+        const readyOutcome = await tx.site.createReadyRelease({
+          baseGeneration: parsed.data.baseGeneration,
+          manifest: manifest as unknown as Record<string, unknown>,
+          digest,
+          effectiveAt: parsed.data.scheduledAt,
+          routes: manifest.routes,
+          dependencies: manifest.dependencies,
+          at,
+        });
+        if (readyOutcome.status === "stale_generation") {
+          return { kind: "stale" as const, currentGeneration: readyOutcome.currentGeneration };
+        }
+        const release = readyOutcome.release;
+        const schedule = await tx.site.createSchedule({
+          action: parsed.data.action,
+          scope: parsed.data.scope,
+          pageKey: parsed.data.scope === "page" ? (parsed.data.pageKey ?? null) : null,
+          locale: parsed.data.scope === "page" ? (parsed.data.locale ?? null) : null,
+          releaseId: release.id,
+          baseGeneration: parsed.data.baseGeneration,
+          baseReleaseId: live.releaseId,
+          scheduledAt: parsed.data.scheduledAt,
+          at,
+        });
+        const job = await tx.jobs.enqueue({
+          kind: "site.schedule",
+          dedupeKey: `site.schedule:${schedule.id}`,
+          dueAt: parsed.data.scheduledAt,
+          payload: { scheduleId: schedule.id },
+          trace: traceId,
+          now: at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.scheduled",
+          targetKey: `site_schedule:${schedule.id}`,
+          outcome: "success",
+          change: {
+            scheduleId: schedule.id,
+            action: schedule.action,
+            scope: schedule.scope,
+            pageKey: schedule.pageKey,
+            locale: schedule.locale,
+            releaseId: release.id,
+            baseGeneration: schedule.baseGeneration,
+            scheduledAt: schedule.scheduledAt,
+            jobId: job.job.id,
+            pageCount: manifest.pages.length,
+            routeCount: manifest.routes.length,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "site_schedule",
+          aggregateId: schedule.id,
+          streamSequence: 1,
+          eventType: "site.scheduled",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            scheduleId: schedule.id,
+            action: schedule.action,
+            scope: schedule.scope,
+            releaseId: release.id,
+            baseGeneration: schedule.baseGeneration,
+            scheduledAt: schedule.scheduledAt,
+          },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, schedule };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "stale") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_GENERATION",
+          `Site generation is ${result.currentGeneration}; refresh baseGeneration before scheduling.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          result.message.slice(0, 500),
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteScheduleResponseSchema.parse({ schedule: siteScheduleBody(result.schedule) }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/site/schedules/:id/cancel", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const scheduleId = c.req.param("id");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.site.getSchedule(scheduleId);
+        if (!existing) return { kind: "missing" as const };
+        if (existing.state !== "scheduled") {
+          return { kind: "not_cancellable" as const, state: existing.state };
+        }
+        const cancelled = await tx.site.cancelSchedule({ id: scheduleId, at });
+        if (!cancelled || cancelled.state !== "cancelled") {
+          return { kind: "not_cancellable" as const, state: cancelled?.state ?? existing.state };
+        }
+        if (cancelled.releaseId) {
+          await tx.site.markReleaseFailed({
+            releaseId: cancelled.releaseId,
+            failureCode: "schedule_cancelled",
+            failureDetail: { scheduleId: cancelled.id, action: cancelled.action },
+            at,
+          });
+        }
+        const job = await tx.jobs.getByDedupeKey(`site.schedule:${cancelled.id}`);
+        if (job && (job.state === "pending" || job.state === "leased" || job.state === "failed")) {
+          await tx.jobs.cancel({ jobId: job.id, at });
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "site.schedule_cancelled",
+          targetKey: `site_schedule:${cancelled.id}`,
+          outcome: "success",
+          change: {
+            scheduleId: cancelled.id,
+            action: cancelled.action,
+            scope: cancelled.scope,
+            pageKey: cancelled.pageKey,
+            locale: cancelled.locale,
+            releaseId: cancelled.releaseId,
+            jobId: job?.id ?? null,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, schedule: cancelled };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SITE_SCHEDULE_NOT_FOUND",
+          "That site schedule does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "not_cancellable") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SITE_SCHEDULE_NOT_CANCELLABLE",
+          `Site schedule is ${result.state} and cannot be cancelled.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        siteScheduleResponseSchema.parse({ schedule: siteScheduleBody(result.schedule) }),
+        200,
+      );
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

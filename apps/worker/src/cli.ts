@@ -90,6 +90,7 @@ try {
         ...(process.env.BETTER_AUTH_SECRET
           ? { betterAuthSecret: process.env.BETTER_AUTH_SECRET }
           : {}),
+        ...(process.env.APP_URL ? { appUrl: process.env.APP_URL } : {}),
         logger,
       });
       logger.info(

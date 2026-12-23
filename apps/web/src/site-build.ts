@@ -25,11 +25,11 @@ export type SiteCandidateResult =
   | { readonly ok: true; readonly manifest: SiteManifest; readonly digest: string }
   | { readonly ok: false; readonly failure: SiteCandidateFailure };
 
-function digestManifest(manifest: SiteManifest): string {
+export function digestManifest(manifest: SiteManifest): string {
   return createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
 }
 
-function sortManifest(manifest: SiteManifest): SiteManifest {
+export function sortManifest(manifest: SiteManifest): SiteManifest {
   return {
     pages: [...manifest.pages].sort((a, b) =>
       `${a.locale}:${a.pageKey}`.localeCompare(`${b.locale}:${b.pageKey}`),

@@ -11,6 +11,10 @@ import type {
   SitePublishedActionRecord,
   SiteReleaseRecord,
   SiteRouteRecord,
+  SiteScheduleAction,
+  SiteScheduleRecord,
+  SiteScheduleScope,
+  SiteScheduleState,
 } from "./types";
 
 export interface SiteSession {
@@ -92,6 +96,33 @@ function mapLive(row: Record<string, unknown>): SiteLiveRecord {
   };
 }
 
+function mapSchedule(row: Record<string, unknown>): SiteScheduleRecord {
+  const rawDetail = row.failure_detail;
+  const failureDetail =
+    rawDetail === null || rawDetail === undefined
+      ? null
+      : toJson<Record<string, unknown>>(rawDetail);
+  return {
+    id: String(row.id),
+    action: String(row.action) as SiteScheduleAction,
+    scope: String(row.scope) as SiteScheduleScope,
+    pageKey: nullableString(row.page_key),
+    locale: nullableString(row.locale),
+    releaseId: nullableString(row.release_id),
+    baseGeneration: toNumber(row.base_generation, "base_generation"),
+    baseReleaseId: nullableString(row.base_release_id),
+    scheduledAt: toNumber(row.scheduled_at, "scheduled_at"),
+    state: String(row.state) as SiteScheduleState,
+    failureCode: nullableString(row.failure_code),
+    failureDetail,
+    appliedGeneration: nullableNumber(row.applied_generation, "applied_generation"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+const SCHEDULE_COLUMNS = sql`id, action, scope, page_key, locale, release_id, base_generation, base_release_id, scheduled_at, state, failure_code, failure_detail, applied_generation, created_at, updated_at, revision`;
+
 const PAGE_COLUMNS = sql`key, access, layout_key, created_at, updated_at, revision`;
 const LIVE_COLUMNS = sql`release_id, generation, updated_at`;
 const RELEASE_COLUMNS = sql`id, base_release_id, digest, state, generation, effective_at, failure_code, failure_detail, created_at, updated_at, activated_at`;
@@ -114,6 +145,12 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
     const row = rows[0];
     if (!row) throw new Error("Site policy row is missing");
     return mapPolicy(row);
+  };
+  const getScheduleRow = async (id: string): Promise<SiteScheduleRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${SCHEDULE_COLUMNS} FROM site_schedule WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapSchedule(rows[0]) : null;
   };
   const getRelease = async (id: string): Promise<SiteReleaseRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -383,6 +420,161 @@ export function createSiteOperations(dialect: DatabaseDialect, session: SiteSess
         generation,
         previousReleaseId: live.releaseId,
       };
+    },
+    async createReadyRelease(input: {
+      baseGeneration: number;
+      manifest: Record<string, unknown>;
+      digest: string;
+      effectiveAt: number;
+      routes?: readonly {
+        readonly locale: string;
+        readonly path: string;
+        readonly kind: "page" | "redirect";
+        readonly targetKey: string;
+      }[];
+      dependencies?: readonly {
+        readonly sourceKey: string;
+        readonly consumer: string;
+      }[];
+      at: number;
+    }): Promise<SiteCreateReleaseOutcome> {
+      const live = await readLive(true);
+      if (live.generation !== input.baseGeneration) {
+        return { status: "stale_generation", currentGeneration: live.generation };
+      }
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO site_release (
+          id, base_release_id, manifest, digest, state, generation, effective_at,
+          failure_code, failure_detail, created_at, updated_at, activated_at
+        ) VALUES (
+          ${id}, ${live.releaseId}, ${jsonValue(dialect, input.manifest)}, ${input.digest},
+          'ready', NULL, ${input.effectiveAt}, NULL, NULL, ${input.at}, ${input.at}, NULL
+        )
+      `);
+      for (const route of input.routes ?? []) {
+        await session.run(sql`
+          INSERT INTO site_route (id, release_id, locale, path, kind, target_key, created_at)
+          VALUES (
+            ${newId()}, ${id}, ${route.locale}, ${route.path}, ${route.kind},
+            ${route.targetKey}, ${input.at}
+          )
+        `);
+      }
+      for (const dependency of input.dependencies ?? []) {
+        await session.run(sql`
+          INSERT INTO site_dependency (id, release_id, source_key, consumer, created_at)
+          VALUES (
+            ${newId()}, ${id}, ${dependency.sourceKey}, ${dependency.consumer}, ${input.at}
+          )
+        `);
+      }
+      const created = await getRelease(id);
+      if (!created) throw new Error("Ready release insert failed");
+      return { status: "ok", release: created };
+    },
+    async markReleaseFailed(input: {
+      releaseId: string;
+      failureCode: string;
+      failureDetail: Record<string, unknown>;
+      at: number;
+    }): Promise<SiteReleaseRecord | null> {
+      await session.run(sql`
+        UPDATE site_release
+        SET state = 'failed', failure_code = ${input.failureCode},
+            failure_detail = ${jsonValue(dialect, input.failureDetail)},
+            updated_at = ${input.at}
+        WHERE id = ${input.releaseId} AND state = 'ready'
+      `);
+      return getRelease(input.releaseId);
+    },
+    async listSchedules(): Promise<readonly SiteScheduleRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SCHEDULE_COLUMNS} FROM site_schedule
+        ORDER BY scheduled_at ASC, created_at ASC, id ASC
+      `);
+      return rows.map(mapSchedule);
+    },
+    async getSchedule(id: string): Promise<SiteScheduleRecord | null> {
+      return getScheduleRow(id);
+    },
+    async createSchedule(input: {
+      action: SiteScheduleAction;
+      scope: SiteScheduleScope;
+      pageKey: string | null;
+      locale: string | null;
+      releaseId: string | null;
+      baseGeneration: number;
+      baseReleaseId: string | null;
+      scheduledAt: number;
+      at: number;
+    }): Promise<SiteScheduleRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO site_schedule (
+          id, action, scope, page_key, locale, release_id, base_generation,
+          base_release_id, scheduled_at, state, failure_code, failure_detail,
+          applied_generation, created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.action}, ${input.scope}, ${input.pageKey}, ${input.locale},
+          ${input.releaseId}, ${input.baseGeneration}, ${input.baseReleaseId},
+          ${input.scheduledAt}, 'scheduled', NULL, NULL, NULL, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const created = await getScheduleRow(id);
+      if (!created) throw new Error("Site schedule insert failed");
+      return created;
+    },
+    async markScheduleApplied(input: {
+      id: string;
+      appliedGeneration: number;
+      at: number;
+    }): Promise<SiteScheduleRecord | null> {
+      await session.run(sql`
+        UPDATE site_schedule
+        SET state = 'applied', applied_generation = ${input.appliedGeneration},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id} AND state = 'scheduled'
+      `);
+      return getScheduleRow(input.id);
+    },
+    async markScheduleMissed(input: {
+      id: string;
+      failureCode: string;
+      failureDetail: Record<string, unknown>;
+      at: number;
+    }): Promise<SiteScheduleRecord | null> {
+      await session.run(sql`
+        UPDATE site_schedule
+        SET state = 'missed', failure_code = ${input.failureCode},
+            failure_detail = ${jsonValue(dialect, input.failureDetail)},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id} AND state = 'scheduled'
+      `);
+      return getScheduleRow(input.id);
+    },
+    async markScheduleFailed(input: {
+      id: string;
+      failureCode: string;
+      failureDetail: Record<string, unknown>;
+      at: number;
+    }): Promise<SiteScheduleRecord | null> {
+      await session.run(sql`
+        UPDATE site_schedule
+        SET state = 'failed', failure_code = ${input.failureCode},
+            failure_detail = ${jsonValue(dialect, input.failureDetail)},
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id} AND state = 'scheduled'
+      `);
+      return getScheduleRow(input.id);
+    },
+    async cancelSchedule(input: { id: string; at: number }): Promise<SiteScheduleRecord | null> {
+      await session.run(sql`
+        UPDATE site_schedule
+        SET state = 'cancelled', updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id} AND state = 'scheduled'
+      `);
+      return getScheduleRow(input.id);
     },
     async getPolicy(): Promise<SitePolicyRecord> {
       return getPolicy(false);

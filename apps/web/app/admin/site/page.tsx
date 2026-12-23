@@ -40,6 +40,25 @@ interface SiteManifest {
   dependencies: Array<{ sourceKey: string; consumer: string }>;
 }
 
+interface SiteSchedule {
+  id: string;
+  action: "publish" | "unpublish" | "expire";
+  scope: "page" | "site";
+  pageKey: string | null;
+  locale: string | null;
+  releaseId: string | null;
+  baseGeneration: number;
+  baseReleaseId: string | null;
+  scheduledAt: number;
+  state: "scheduled" | "applied" | "cancelled" | "missed" | "failed";
+  failureCode: string | null;
+  failureDetail: Record<string, unknown> | null;
+  appliedGeneration: number | null;
+  createdAt: number;
+  updatedAt: number;
+  revision: number;
+}
+
 interface StudioRevisionOption {
   id: string;
   pageKey: string;
@@ -55,6 +74,14 @@ export default function SiteAdminPage() {
   const [liveReleaseId, setLiveReleaseId] = useState<string | null>(null);
   const [pages, setPages] = useState<SitePage[]>([]);
   const [releases, setReleases] = useState<SiteRelease[]>([]);
+  const [schedules, setSchedules] = useState<SiteSchedule[]>([]);
+  const [scheduleForm, setScheduleForm] = useState({
+    action: "publish" as "publish" | "unpublish" | "expire",
+    scope: "site" as "site" | "page",
+    pageKey: "home",
+    locale: "en",
+    scheduledAt: "",
+  });
   const [revisionOptions, setRevisionOptions] = useState<StudioRevisionOption[]>([]);
   const [selectedRevisions, setSelectedRevisions] = useState<string[]>([]);
   const [baseGeneration, setBaseGeneration] = useState(0);
@@ -102,18 +129,26 @@ export default function SiteAdminPage() {
         return;
       }
       setEmail(session.user.email ?? "");
-      const [liveResponse, pagesResponse, releasesResponse, designsResponse, maintenanceResponse] =
-        await Promise.all([
-          fetch("/api/v1/site", { credentials: "same-origin" }),
-          fetch("/api/v1/site/pages", { credentials: "same-origin" }),
-          fetch("/api/v1/site/releases", { credentials: "same-origin" }),
-          fetch("/api/v1/designs", { credentials: "same-origin" }),
-          fetch("/api/v1/site/maintenance", { credentials: "same-origin" }),
-        ]);
+      const [
+        liveResponse,
+        pagesResponse,
+        releasesResponse,
+        schedulesResponse,
+        designsResponse,
+        maintenanceResponse,
+      ] = await Promise.all([
+        fetch("/api/v1/site", { credentials: "same-origin" }),
+        fetch("/api/v1/site/pages", { credentials: "same-origin" }),
+        fetch("/api/v1/site/releases", { credentials: "same-origin" }),
+        fetch("/api/v1/site/schedules", { credentials: "same-origin" }),
+        fetch("/api/v1/designs", { credentials: "same-origin" }),
+        fetch("/api/v1/site/maintenance", { credentials: "same-origin" }),
+      ]);
       if (
         !liveResponse.ok ||
         !pagesResponse.ok ||
         !releasesResponse.ok ||
+        !schedulesResponse.ok ||
         !maintenanceResponse.ok
       ) {
         setError("You do not have access to publish or configure the site.");
@@ -142,6 +177,8 @@ export default function SiteAdminPage() {
         releases: SiteRelease[];
         live: { releaseId: string | null; generation: number };
       };
+      const scheduleData = (await schedulesResponse.json()) as { schedules: SiteSchedule[] };
+      setSchedules(scheduleData.schedules);
       setLiveGeneration(liveData.generation);
       setLiveReleaseId(liveData.releaseId);
       setPages(pageData.pages);
@@ -328,6 +365,86 @@ export default function SiteAdminPage() {
     }
   }
 
+  async function scheduleAction() {
+    if (busy) return;
+    const scheduledAt = Number(scheduleForm.scheduledAt);
+    if (!Number.isInteger(scheduledAt) || scheduledAt <= 0) {
+      setError("Scheduled time must be a positive epoch millisecond timestamp.");
+      return;
+    }
+    if (scheduleForm.action === "publish" && selectedRevisions.length === 0) {
+      setError("Select at least one released design revision for a publish schedule.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const body: Record<string, unknown> = {
+        action: scheduleForm.action,
+        scope: scheduleForm.scope,
+        baseGeneration: Number(baseGeneration),
+        scheduledAt,
+      };
+      if (scheduleForm.action === "publish") body.revisionIds = selectedRevisions;
+      if (scheduleForm.scope === "page") {
+        body.pageKey = scheduleForm.pageKey.trim();
+        if (scheduleForm.locale.trim().length > 0) body.locale = scheduleForm.locale.trim();
+      }
+      const response = await fetch("/api/v1/site/schedules", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(body),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        schedule?: SiteSchedule;
+        message?: string;
+      } | null;
+      if (!response.ok || !data?.schedule) {
+        setError(data?.message ?? "Site schedule could not be created.");
+        return;
+      }
+      setMessage(
+        `Scheduled ${data.schedule.action} (${data.schedule.scope}) for generation ${data.schedule.baseGeneration} at ${data.schedule.scheduledAt}; release ${data.schedule.releaseId ?? "none"}.`,
+      );
+      await load();
+    } catch {
+      setError("Site schedule could not be created. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelSchedule(scheduleId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/site/schedules/${encodeURIComponent(scheduleId)}/cancel`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({}),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as { message?: string } | null;
+      if (!response.ok) {
+        setError(data?.message ?? "Site schedule could not be cancelled.");
+        return;
+      }
+      setMessage(`Schedule ${scheduleId} cancelled.`);
+      await load();
+    } catch {
+      setError("Site schedule could not be cancelled. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -501,6 +618,111 @@ export default function SiteAdminPage() {
             Build and promote release
           </button>
         </div>
+      </section>
+
+      <section aria-labelledby="schedules-heading">
+        <h2 id="schedules-heading">Scheduled publishing, unpublishing and expiration</h2>
+        <p>
+          Schedules prepare an immutable ready release against base generation {liveGeneration}. At
+          the scheduled time the worker rechecks that base; if another release advanced the live
+          site, the schedule is marked missed instead of overwriting newer content.
+        </p>
+        <div>
+          <label htmlFor="schedule-action">Action</label>
+          <select
+            id="schedule-action"
+            value={scheduleForm.action}
+            onChange={(event) =>
+              setScheduleForm((current) => ({
+                ...current,
+                action:
+                  event.target.value === "unpublish" || event.target.value === "expire"
+                    ? event.target.value
+                    : "publish",
+              }))
+            }
+          >
+            <option value="publish">publish</option>
+            <option value="unpublish">unpublish</option>
+            <option value="expire">expire</option>
+          </select>
+          <label htmlFor="schedule-scope">Scope</label>
+          <select
+            id="schedule-scope"
+            value={scheduleForm.scope}
+            onChange={(event) =>
+              setScheduleForm((current) => ({
+                ...current,
+                scope: event.target.value === "page" ? "page" : "site",
+              }))
+            }
+          >
+            <option value="site">whole site</option>
+            <option value="page">single page</option>
+          </select>
+          {scheduleForm.scope === "page" ? (
+            <>
+              <label htmlFor="schedule-page-key">Page key</label>
+              <input
+                id="schedule-page-key"
+                type="text"
+                value={scheduleForm.pageKey}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({ ...current, pageKey: event.target.value }))
+                }
+              />
+              <label htmlFor="schedule-locale">Locale (optional)</label>
+              <input
+                id="schedule-locale"
+                type="text"
+                value={scheduleForm.locale}
+                onChange={(event) =>
+                  setScheduleForm((current) => ({ ...current, locale: event.target.value }))
+                }
+              />
+            </>
+          ) : null}
+          <label htmlFor="schedule-at">Scheduled at (epoch ms)</label>
+          <input
+            id="schedule-at"
+            type="number"
+            min={1}
+            value={scheduleForm.scheduledAt}
+            onChange={(event) =>
+              setScheduleForm((current) => ({ ...current, scheduledAt: event.target.value }))
+            }
+          />
+          <button type="button" disabled={busy} onClick={() => void scheduleAction()}>
+            Schedule site action
+          </button>
+        </div>
+        <ul className="session-list">
+          {schedules.map((schedule) => (
+            <li key={schedule.id}>
+              <strong>{schedule.action}</strong> · {schedule.scope}
+              {schedule.scope === "page"
+                ? ` ${schedule.pageKey ?? "?"}${schedule.locale ? ` (${schedule.locale})` : ""}`
+                : ""}{" "}
+              · state <strong>{schedule.state}</strong> · gen{" "}
+              {schedule.appliedGeneration ?? "pending"} · base gen {schedule.baseGeneration} · due{" "}
+              {schedule.scheduledAt} · release {schedule.releaseId ?? "none"}
+              {schedule.failureCode ? <> · failure {schedule.failureCode}</> : null}
+              {schedule.state === "scheduled" ? (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => void cancelSchedule(schedule.id)}
+                  >
+                    Cancel schedule
+                  </button>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section aria-labelledby="releases-heading">

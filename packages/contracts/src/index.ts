@@ -56,6 +56,8 @@ export const apiErrorCodeSchema = z.enum([
   "DEVELOPER_CLIENT_NAME_CONFLICT",
   "EXTENSION_INCOMPATIBLE",
   "TRACE_NOT_FOUND",
+  "SITE_SCHEDULE_NOT_FOUND",
+  "SITE_SCHEDULE_NOT_CANCELLABLE",
   "STALE_GENERATION",
   "ROUTE_CONFLICT",
   "MODULE_DISABLED",
@@ -4122,3 +4124,96 @@ export const developerTraceResponseSchema = z
   })
   .strict();
 export type DeveloperTraceResponse = z.infer<typeof developerTraceResponseSchema>;
+
+export const siteScheduleActionSchema = z.enum(["publish", "unpublish", "expire"]);
+export type SiteScheduleAction = z.infer<typeof siteScheduleActionSchema>;
+
+export const siteScheduleScopeSchema = z.enum(["page", "site"]);
+export type SiteScheduleScope = z.infer<typeof siteScheduleScopeSchema>;
+
+export const siteScheduleStateSchema = z.enum([
+  "scheduled",
+  "applied",
+  "cancelled",
+  "missed",
+  "failed",
+]);
+export type SiteScheduleState = z.infer<typeof siteScheduleStateSchema>;
+
+export const siteScheduleSchema = z
+  .object({
+    id: z.string().min(1),
+    action: siteScheduleActionSchema,
+    scope: siteScheduleScopeSchema,
+    pageKey: sitePageKeySchema.nullable(),
+    locale: localeTagSchema.nullable(),
+    releaseId: z.string().min(1).nullable(),
+    baseGeneration: z.number().int().nonnegative(),
+    baseReleaseId: z.string().min(1).nullable(),
+    scheduledAt: z.number().int().nonnegative(),
+    state: siteScheduleStateSchema,
+    failureCode: z.string().min(1).nullable(),
+    failureDetail: z.record(z.string(), z.unknown()).nullable(),
+    appliedGeneration: z.number().int().positive().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type SiteSchedule = z.infer<typeof siteScheduleSchema>;
+
+export const siteScheduleCreateRequestSchema = z
+  .object({
+    action: siteScheduleActionSchema,
+    scope: siteScheduleScopeSchema,
+    pageKey: sitePageKeySchema.optional(),
+    locale: localeTagSchema.optional(),
+    revisionIds: z.array(z.string().min(1)).min(1).max(50).optional(),
+    baseGeneration: z.number().int().nonnegative(),
+    scheduledAt: z.number().int().positive(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.scope === "site") {
+      if (value.pageKey !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["pageKey"],
+          message: "Site scope cannot set pageKey.",
+        });
+      }
+      if (value.locale !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["locale"],
+          message: "Site scope cannot set locale.",
+        });
+      }
+    }
+    if (value.scope === "page" && value.pageKey === undefined) {
+      ctx.addIssue({ code: "custom", path: ["pageKey"], message: "Page scope requires pageKey." });
+    }
+    if (value.action === "publish" && value.revisionIds === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["revisionIds"],
+        message: "Publishing schedules require revisionIds.",
+      });
+    }
+    if (value.action !== "publish" && value.revisionIds !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["revisionIds"],
+        message: "Unpublish and expire schedules cannot set revisionIds.",
+      });
+    }
+  });
+export type SiteScheduleCreateRequest = z.infer<typeof siteScheduleCreateRequestSchema>;
+
+export const siteScheduleResponseSchema = z.object({ schedule: siteScheduleSchema }).strict();
+export type SiteScheduleResponse = z.infer<typeof siteScheduleResponseSchema>;
+
+export const siteScheduleListResponseSchema = z
+  .object({ schedules: z.array(siteScheduleSchema) })
+  .strict();
+export type SiteScheduleListResponse = z.infer<typeof siteScheduleListResponseSchema>;
