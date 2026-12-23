@@ -31,6 +31,7 @@ import { createCmsOperations } from "./cms-ops";
 import { createCrmOperations } from "./crm-ops";
 import { createDeveloperOperations } from "./developer-ops";
 import { createEngagementOperations } from "./engagement-ops";
+import { createExperimentOperations } from "./experiment-ops";
 import { createFormOperations } from "./form-ops";
 import { createFunnelOperations } from "./funnel-ops";
 import { createHelpOperations } from "./help-ops";
@@ -1450,6 +1451,7 @@ export function createUnitOfWorkContext(
     engagement: createEngagementOperations(dialect, session),
     offers: createOfferOperations(dialect, session),
     funnels: createFunnelOperations(dialect, session),
+    experiments: createExperimentOperations(dialect, session),
     backup: createBackupOperations(dialect, session),
     developer: createDeveloperOperations(dialect, session),
   };

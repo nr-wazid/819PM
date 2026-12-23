@@ -80,6 +80,7 @@ export {
 } from "./crm";
 export * from "./engagement";
 export { PlatformError } from "./errors";
+export * from "./experiments";
 export * from "./forms";
 export * from "./funnels";
 export { newId } from "./ids";

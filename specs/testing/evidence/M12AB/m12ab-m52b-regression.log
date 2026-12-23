@@ -1,0 +1,17 @@
+PASS M51.C-1 sqlite: field mask persisted with policy revision/audit/outbox and rejected invalid abilities
+PASS M51.C-2 sqlite: masked contact channel omitted for owner and visible with crm.private.read
+PASS M51.C-3 sqlite: search indexing kept stored data while masked queries omitted the column and granted queries included it
+PASS M51.C-4 sqlite: scoped service identities checked branch scope, masked fields, rotated and revoked immediately without token leakage
+PASS M52.B-1 sqlite: request identity verified by session or signed preference link; unverified and spoofed subjects created no request
+PASS M52.B-2 sqlite: session-verified scoped export compiled contributors, omitted masked email and served a no-store private link
+PASS M52.B-3 sqlite: private export link expired with 410 and unknown links returned 404
+PASS M51.C-5 sqlite: masked values stayed absent from audit/outbox events, export payloads/tokens did not leak, and unmasking took effect
+PASS M51.C-1 postgres: field mask persisted with policy revision/audit/outbox and rejected invalid abilities
+PASS M51.C-2 postgres: masked contact channel omitted for owner and visible with crm.private.read
+PASS M51.C-3 postgres: search indexing kept stored data while masked queries omitted the column and granted queries included it
+PASS M51.C-4 postgres: scoped service identities checked branch scope, masked fields, rotated and revoked immediately without token leakage
+PASS M52.B-1 postgres: request identity verified by session or signed preference link; unverified and spoofed subjects created no request
+PASS M52.B-2 postgres: session-verified scoped export compiled contributors, omitted masked email and served a no-store private link
+PASS M52.B-3 postgres: private export link expired with 410 and unknown links returned 404
+PASS M51.C-5 postgres: masked values stayed absent from audit/outbox events, export payloads/tokens did not leak, and unmasking took effect
+M52.B checks passed

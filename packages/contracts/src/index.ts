@@ -289,6 +289,16 @@ export const apiErrorCodeSchema = z.enum([
   "FUNNEL_STEP_NOT_FOUND",
   "FUNNEL_INVALID_GRAPH",
   "FUNNEL_FACT_INVALID",
+  "EXPERIMENT_NOT_FOUND",
+  "EXPERIMENT_INVALID_VARIANTS",
+  "EXPERIMENT_INVALID_WEIGHTS",
+  "EXPERIMENT_INVALID_WINDOW",
+  "EXPERIMENT_INVALID_END",
+  "EXPERIMENT_CONTENT_UNPUBLISHED",
+  "EXPERIMENT_STATE_CONFLICT",
+  "EXPERIMENT_NOT_ASSIGNED",
+  "EXPERIMENT_NOT_EXPOSED",
+  "EXPERIMENT_CONVERSION_WINDOW_EXPIRED",
   "QUEUE_TICKET_NOT_FOUND",
   "QUEUE_TICKET_NOT_CALLABLE",
   "QUEUE_VERSION_CONFLICT",
@@ -9532,3 +9542,210 @@ export const funnelReportResponseSchema = z
   })
   .strict();
 export type FunnelReportResponse = z.infer<typeof funnelReportResponseSchema>;
+
+export const experimentKindSchema = z.enum(["page", "headline", "form", "offer"]);
+export type ExperimentKind = z.infer<typeof experimentKindSchema>;
+export const experimentStateSchema = z.enum(["draft", "running", "ended"]);
+export type ExperimentState = z.infer<typeof experimentStateSchema>;
+export const experimentGoalSchema = z.enum([
+  "form_submission",
+  "booking_confirmed",
+  "offer_redeemed",
+  "funnel_completed",
+]);
+export type ExperimentGoal = z.infer<typeof experimentGoalSchema>;
+export const experimentVariantContentSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160),
+    body: z.string().trim().max(600).optional(),
+    ctaLabel: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
+export const experimentVariantSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    label: z.string().trim().min(1).max(160),
+    content: experimentVariantContentSchema,
+    formId: z.string().min(1).max(120).optional(),
+    offerId: z.string().min(1).max(120).optional(),
+    creativeId: z.string().min(1).max(120).optional(),
+    designRevisionId: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+export type ExperimentVariant = z.infer<typeof experimentVariantSchema>;
+export const experimentWeightSchema = z
+  .object({
+    key: z.string().min(1).max(80),
+    weightBps: z.number().int().min(0).max(10_000),
+  })
+  .strict();
+export type ExperimentWeight = z.infer<typeof experimentWeightSchema>;
+export const experimentSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    target: z.string().min(1),
+    kind: experimentKindSchema,
+    exclusionGroup: z.string().min(1),
+    variants: z.array(experimentVariantSchema),
+    controlKey: z.string().min(1),
+    weights: z.array(experimentWeightSchema).nullable(),
+    goal: experimentGoalSchema.nullable(),
+    state: experimentStateSchema,
+    startAt: z.number().int().nonnegative().nullable(),
+    endAt: z.number().int().nonnegative().nullable(),
+    conversionWindowMs: z.number().int().positive().nullable(),
+    outcome: z.record(z.string(), z.unknown()).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Experiment = z.infer<typeof experimentSchema>;
+export const experimentResponseSchema = z.object({ experiment: experimentSchema }).strict();
+export type ExperimentResponse = z.infer<typeof experimentResponseSchema>;
+export const experimentListResponseSchema = z
+  .object({ experiments: z.array(experimentSchema) })
+  .strict();
+export type ExperimentListResponse = z.infer<typeof experimentListResponseSchema>;
+export const experimentCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    target: z.string().trim().min(1).max(200),
+    kind: experimentKindSchema,
+    exclusionGroup: z.string().trim().min(2).max(80),
+    variants: z.array(experimentVariantSchema).min(2).max(10),
+    controlKey: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+export type ExperimentCreateRequest = z.infer<typeof experimentCreateRequestSchema>;
+export const experimentStartRequestSchema = z
+  .object({
+    weights: z.array(experimentWeightSchema).min(2).max(10),
+    goal: experimentGoalSchema,
+    window: z
+      .object({
+        start: z.number().int().nonnegative(),
+        end: z.number().int().nonnegative(),
+      })
+      .strict(),
+    conversionWindowMs: z.number().int().min(1000).max(7_776_000_000).optional(),
+  })
+  .strict();
+export type ExperimentStartRequest = z.infer<typeof experimentStartRequestSchema>;
+export const experimentEndRequestSchema = z
+  .object({
+    decision: z.enum(["restore_control", "release_variant"]),
+    variantKey: z.string().min(1).max(80).optional(),
+  })
+  .strict();
+export const experimentPreviewRequestSchema = z
+  .object({ device: z.enum(["mobile", "desktop"]).default("desktop") })
+  .strict();
+export type ExperimentPreviewRequest = z.infer<typeof experimentPreviewRequestSchema>;
+export const experimentPreviewVariantSchema = experimentVariantSchema
+  .extend({ weightBps: z.number().int().min(0).max(10_000).nullable() })
+  .strict();
+export const experimentPreviewResponseSchema = z
+  .object({
+    experimentId: z.string().min(1),
+    name: z.string().min(1),
+    target: z.string().min(1),
+    kind: experimentKindSchema,
+    exclusionGroup: z.string().min(1),
+    controlKey: z.string().min(1),
+    state: experimentStateSchema,
+    device: z.enum(["mobile", "desktop"]),
+    weightsFrozen: z.boolean(),
+    variants: z.array(experimentPreviewVariantSchema),
+  })
+  .strict();
+export type ExperimentPreviewResponse = z.infer<typeof experimentPreviewResponseSchema>;
+export const experimentResolveResponseSchema = z
+  .object({
+    experimentId: z.string().min(1),
+    target: z.string().min(1),
+    variantKey: z.string().min(1),
+    variant: experimentVariantSchema,
+    assignmentId: z.string().min(1).nullable(),
+    assigned: z.boolean(),
+    measured: z.boolean(),
+    exposed: z.boolean(),
+    reason: z.string().min(1).nullable(),
+  })
+  .strict();
+export type ExperimentResolveResponse = z.infer<typeof experimentResolveResponseSchema>;
+export const experimentExposeResponseSchema = z
+  .object({
+    counted: z.boolean(),
+    reason: z.string().min(1).nullable(),
+    experimentId: z.string().min(1),
+    assignmentId: z.string().min(1).nullable(),
+    variant: z.string().min(1).nullable(),
+    exposedAt: z.number().int().nonnegative().nullable(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export type ExperimentExposeResponse = z.infer<typeof experimentExposeResponseSchema>;
+export const experimentConversionRequestSchema = z
+  .object({ factKey: z.string().trim().min(1).max(160) })
+  .strict();
+export const experimentConversionResponseSchema = z
+  .object({
+    counted: z.boolean(),
+    reason: z.string().min(1).nullable(),
+    experimentId: z.string().min(1),
+    assignmentId: z.string().min(1).nullable(),
+    conversionId: z.string().min(1).nullable(),
+    goal: experimentGoalSchema.nullable(),
+    factKey: z.string().min(1).nullable(),
+    occurredAt: z.number().int().nonnegative().nullable(),
+    replayed: z.boolean(),
+  })
+  .strict();
+export type ExperimentConversionResponse = z.infer<typeof experimentConversionResponseSchema>;
+export const experimentReportVariantSchema = z
+  .object({
+    key: z.string().min(1),
+    label: z.string().min(1),
+    weightBps: z.number().int().min(0).max(10_000),
+    assigned: z.number().int().nonnegative(),
+    exposed: z.number().int().nonnegative(),
+    converted: z.number().int().nonnegative(),
+    exposureRateBps: z.number().int().min(0).max(10_000).nullable(),
+    conversionRateBps: z.number().int().min(0).max(10_000).nullable(),
+    insufficientData: z.boolean(),
+  })
+  .strict();
+export const experimentReportResponseSchema = z
+  .object({
+    experimentId: z.string().min(1),
+    name: z.string().min(1),
+    state: experimentStateSchema,
+    goal: experimentGoalSchema.nullable(),
+    exclusionGroup: z.string().min(1),
+    minSample: z.number().int().positive(),
+    weightsFrozen: z.boolean(),
+    window: z
+      .object({
+        start: z.number().int().nonnegative().nullable(),
+        end: z.number().int().nonnegative().nullable(),
+        conversionWindowMs: z.number().int().positive().nullable(),
+      })
+      .strict(),
+    totals: z
+      .object({
+        assigned: z.number().int().nonnegative(),
+        exposed: z.number().int().nonnegative(),
+        converted: z.number().int().nonnegative(),
+      })
+      .strict(),
+    variants: z.array(experimentReportVariantSchema),
+  })
+  .strict();
+export type ExperimentReportResponse = z.infer<typeof experimentReportResponseSchema>;

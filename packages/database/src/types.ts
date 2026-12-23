@@ -319,6 +319,54 @@ export interface SnapshotInspection {
   readonly configVersions: Readonly<Record<string, unknown>>;
 }
 
+export type ExperimentKind = "page" | "headline" | "form" | "offer";
+export type ExperimentState = "draft" | "running" | "ended";
+export type ExperimentGoal =
+  "form_submission" | "booking_confirmed" | "offer_redeemed" | "funnel_completed";
+export interface ExperimentWeightRecord {
+  readonly key: string;
+  readonly weightBps: number;
+}
+export interface ExperimentRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly target: string;
+  readonly kind: ExperimentKind;
+  readonly exclusionGroup: string;
+  readonly variants: Record<string, unknown>[];
+  readonly controlKey: string;
+  readonly weights: ExperimentWeightRecord[] | null;
+  readonly goal: ExperimentGoal | null;
+  readonly state: ExperimentState;
+  readonly startAt: number | null;
+  readonly endAt: number | null;
+  readonly conversionWindowMs: number | null;
+  readonly outcome: Record<string, unknown> | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ExperimentAssignmentRecord {
+  readonly id: string;
+  readonly experimentId: string;
+  readonly exclusionGroup: string;
+  readonly subjectKey: string;
+  readonly variantKey: string;
+  readonly exposedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ExperimentConversionRecord {
+  readonly id: string;
+  readonly assignmentId: string;
+  readonly experimentId: string;
+  readonly goal: ExperimentGoal;
+  readonly factKey: string;
+  readonly occurredAt: number;
+  readonly createdAt: number;
+}
+
 export type FunnelJourneyState = "active" | "completed" | "abandoned";
 export interface FunnelVersionRecord {
   readonly id: string;
@@ -5028,6 +5076,74 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<FunnelStepFactRecord>;
     listStepFacts(journeyId: string): Promise<readonly FunnelStepFactRecord[]>;
+  };
+  readonly experiments: {
+    createExperiment(input: {
+      name: string;
+      target: string;
+      kind: ExperimentKind;
+      exclusionGroup: string;
+      variants: readonly Record<string, unknown>[];
+      controlKey: string;
+      at: number;
+    }): Promise<ExperimentRecord>;
+    getExperiment(id: string): Promise<ExperimentRecord | null>;
+    getExperimentForUpdate(id: string): Promise<ExperimentRecord | null>;
+    listExperiments(): Promise<readonly ExperimentRecord[]>;
+    startExperiment(input: {
+      id: string;
+      weights: readonly ExperimentWeightRecord[];
+      goal: ExperimentGoal;
+      startAt: number;
+      endAt: number;
+      conversionWindowMs: number;
+      at: number;
+    }): Promise<ExperimentRecord | null>;
+    endExperiment(input: {
+      id: string;
+      outcome: Record<string, unknown>;
+      at: number;
+    }): Promise<ExperimentRecord | null>;
+    getAssignment(id: string): Promise<ExperimentAssignmentRecord | null>;
+    getAssignmentForUpdate(id: string): Promise<ExperimentAssignmentRecord | null>;
+    getAssignmentByExperimentSubject(
+      experimentId: string,
+      subjectKey: string,
+    ): Promise<ExperimentAssignmentRecord | null>;
+    getAssignmentByGroupSubject(
+      exclusionGroup: string,
+      subjectKey: string,
+    ): Promise<ExperimentAssignmentRecord | null>;
+    listAssignments(experimentId: string): Promise<readonly ExperimentAssignmentRecord[]>;
+    createAssignmentIfAbsent(input: {
+      experimentId: string;
+      exclusionGroup: string;
+      subjectKey: string;
+      variantKey: string;
+      at: number;
+    }): Promise<{ readonly assignment: ExperimentAssignmentRecord; readonly created: boolean }>;
+    setAssignmentExposed(input: {
+      id: string;
+      exposedAt: number;
+      at: number;
+    }): Promise<ExperimentAssignmentRecord | null>;
+    getConversionByAssignmentFact(
+      assignmentId: string,
+      factKey: string,
+    ): Promise<ExperimentConversionRecord | null>;
+    getConversionByAssignmentGoal(
+      assignmentId: string,
+      goal: ExperimentGoal,
+    ): Promise<ExperimentConversionRecord | null>;
+    createConversion(input: {
+      assignmentId: string;
+      experimentId: string;
+      goal: ExperimentGoal;
+      factKey: string;
+      occurredAt: number;
+      at: number;
+    }): Promise<ExperimentConversionRecord>;
+    listConversions(experimentId: string): Promise<readonly ExperimentConversionRecord[]>;
   };
   readonly backup: {
     createBackup(input: {

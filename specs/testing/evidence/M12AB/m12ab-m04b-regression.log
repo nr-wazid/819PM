@@ -1,0 +1,11 @@
+PASS M04.B sqlite: folders created/renamed/moved/cycle-checked/deleted, assets tagged/folder-moved/filtered and non-empty folders protected
+PASS M04.B sqlite: idempotent batch reservation, image/video/PDF content validation and worker produced one image variant with verified original video/file bytes
+PASS M04.B sqlite: rejected batch item retried on same asset without touching peers; restricted text file stayed hidden publicly and served only to media.write
+PASS M04.B sqlite: folder/asset/upload/version/variant/blob/outbox/audit counts, redaction and schema 68 verified
+PASS M04.B sqlite: folders, tags, batch item states/retry, video/PDF/text bytes and restricted isolation persisted after restart
+PASS M04.B postgres: folders created/renamed/moved/cycle-checked/deleted, assets tagged/folder-moved/filtered and non-empty folders protected
+PASS M04.B postgres: idempotent batch reservation, image/video/PDF content validation and worker produced one image variant with verified original video/file bytes
+PASS M04.B postgres: rejected batch item retried on same asset without touching peers; restricted text file stayed hidden publicly and served only to media.write
+PASS M04.B postgres: folder/asset/upload/version/variant/blob/outbox/audit counts, redaction and schema 68 verified
+PASS M04.B postgres: folders, tags, batch item states/retry, video/PDF/text bytes and restricted isolation persisted after restart
+M04.B checks passed

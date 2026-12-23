@@ -626,7 +626,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 67, "schema level 67 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 68, "schema level 68 not recorded");
     const dbCounts = await inspector.query<{
       categories: number | string;
       services: number | string;
@@ -643,7 +643,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       `catalog DB counts mismatch: ${JSON.stringify(dbCounts)}`,
     );
     pass(
-      `M14.B ${dialect}: catalog categories/services/offerings/extras and schema 67 invariants verified with no read-path side effects`,
+      `M14.B ${dialect}: catalog categories/services/offerings/extras and schema 68 invariants verified with no read-path side effects`,
     );
 
     await server.stop();

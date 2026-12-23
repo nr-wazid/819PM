@@ -1117,9 +1117,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 67, "schema 67 mismatch");
+    check(Number(schemaRow[0]?.schema_level) === 68, "schema 68 mismatch");
     pass(
-      `M22.A-4 ${dialect}: archive preserved redemption history, blocked new quotes/reservations, allowed existing settlement, and engagement offer action routed only for active offer; schema 67 verified`,
+      `M22.A-4 ${dialect}: archive preserved redemption history, blocked new quotes/reservations, allowed existing settlement, and engagement offer action routed only for active offer; schema 68 verified`,
     );
   } finally {
     await server.stop();

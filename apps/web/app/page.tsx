@@ -93,7 +93,7 @@ export default function HomePage() {
         </li>
         <li>
           <a href="/admin/offers">Offers and promotions</a> · <a href="/offers">Public offers</a> ·{" "}
-          <a href="/admin/funnels">Funnels</a>
+          <a href="/admin/funnels">Funnels</a> · <a href="/admin/experiments">Experiments</a>
         </li>
         <li>
           <a href="/admin/backups">Backup and recovery</a>

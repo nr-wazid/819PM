@@ -162,6 +162,18 @@ import {
   funnelReportResponseSchema,
   funnelVersionCreateRequestSchema,
   funnelVersionResponseSchema,
+  experimentConversionRequestSchema,
+  experimentConversionResponseSchema,
+  experimentCreateRequestSchema,
+  experimentEndRequestSchema,
+  experimentExposeResponseSchema,
+  experimentListResponseSchema,
+  experimentPreviewRequestSchema,
+  experimentPreviewResponseSchema,
+  experimentReportResponseSchema,
+  experimentResolveResponseSchema,
+  experimentResponseSchema,
+  experimentStartRequestSchema,
   bookingEmbedListResponseSchema,
   bookingEmbedRevokeResponseSchema,
   queueCallNextRequestSchema,
@@ -614,6 +626,7 @@ import {
   normalizeCrmChannelValue,
   normalizeOfferCode,
   normalizeOfferRuleInput,
+  validateExperimentVariantKeys,
   validateFunnelDefinition,
   normalizeDomainHostname,
   normalizeLocalPath,
@@ -759,6 +772,17 @@ import {
   requireBookingEmbed,
   slotToUtc,
 } from "../booking";
+import {
+  ExperimentError,
+  buildExperimentPreview,
+  buildExperimentReport,
+  convertExperimentAssignment,
+  endExperiment,
+  experimentToContract,
+  exposeExperimentAssignment,
+  resolveExperiment,
+  startExperiment,
+} from "../experiments";
 import {
   FunnelError,
   buildFunnelReport,
@@ -42629,6 +42653,426 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(funnelFactResponseSchema.parse(result.response), result.httpStatus);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  // M12.A/M12.B · Experiment variants, deterministic assignment, exposure, conversions, exclusion groups and reports.
+  const experimentAccess = async (runtime: AppRuntime, c: Context, ability: string) => {
+    const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session) return { kind: "unauthenticated" as const };
+    return { kind: "session" as const, userId: session.user.id, ability };
+  };
+
+  app.post("/experiments", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = experimentCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check name, target, kind, exclusionGroup and variants.");
+    }
+    const controlKey = parsed.data.controlKey ?? parsed.data.variants[0]?.key ?? "";
+    const variantCheck = validateExperimentVariantKeys(parsed.data.variants, controlKey);
+    if (!variantCheck.ok) return sendError(c, 400, "EXPERIMENT_INVALID_VARIANTS", variantCheck.message);
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "experiments.launch",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const experiment = await tx.experiments.createExperiment({
+          name: parsed.data.name,
+          target: parsed.data.target,
+          kind: parsed.data.kind,
+          exclusionGroup: parsed.data.exclusionGroup,
+          variants: parsed.data.variants as unknown as Record<string, unknown>[],
+          controlKey,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${auth.userId}`,
+          action: "experiment.created",
+          targetKey: `experiment:${experiment.id}`,
+          outcome: "success",
+          change: {
+            experimentId: experiment.id,
+            kind: experiment.kind,
+            target: experiment.target,
+            exclusionGroup: experiment.exclusionGroup,
+            variantCount: experiment.variants.length,
+            controlKey: experiment.controlKey,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, experiment };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        experimentResponseSchema.parse({ experiment: experimentToContract(result.experiment) }),
+        201,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/experiments", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "experiments.launch",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const experiments = await tx.experiments.listExperiments();
+        return { kind: "ok" as const, experiments };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      return c.json(
+        experimentListResponseSchema.parse({
+          experiments: result.experiments.map(experimentToContract),
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/experiments/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "experiments.launch",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const experiment = await tx.experiments.getExperiment(c.req.param("id"));
+        if (!experiment) return { kind: "missing" as const };
+        return { kind: "ok" as const, experiment };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      if (result.kind === "missing") return sendError(c, 404, "EXPERIMENT_NOT_FOUND", "That experiment does not exist.");
+      return c.json(
+        experimentResponseSchema.parse({ experiment: experimentToContract(result.experiment) }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/experiments/:id/start", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = experimentStartRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check weights, goal, window and conversionWindowMs.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "experiments.launch",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const experiment = await startExperiment(tx, {
+            experimentId: c.req.param("id"),
+            request: parsed.data,
+            actorKey: `user:${auth.userId}`,
+            traceId,
+            now: at,
+          });
+          return { kind: "ok" as const, experiment };
+        });
+      } catch (error) {
+        if (error instanceof ExperimentError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        experimentResponseSchema.parse({ experiment: experimentToContract(result.experiment) }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/experiments/:id/end", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = experimentEndRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide decision and optional variantKey.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: auth.userId,
+              ability: "experiments.launch",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const ended = await endExperiment(tx, {
+            experimentId: c.req.param("id"),
+            decision: parsed.data.decision,
+            ...(parsed.data.variantKey ? { variantKey: parsed.data.variantKey } : {}),
+            actorKey: `user:${auth.userId}`,
+            traceId,
+            now: at,
+          });
+          return { kind: "ok" as const, experiment: ended.experiment };
+        });
+      } catch (error) {
+        if (error instanceof ExperimentError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        experimentResponseSchema.parse({ experiment: experimentToContract(result.experiment) }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/experiments/:id/preview", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown = {};
+    try {
+      payload = await c.req.json();
+    } catch {
+      payload = {};
+    }
+    const parsed = experimentPreviewRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "device must be mobile or desktop.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "experiments.launch",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const experiment = await tx.experiments.getExperiment(c.req.param("id"));
+        if (!experiment) return { kind: "missing" as const };
+        return { kind: "ok" as const, preview: buildExperimentPreview(experiment, parsed.data) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      if (result.kind === "missing") return sendError(c, 404, "EXPERIMENT_NOT_FOUND", "That experiment does not exist.");
+      return c.json(experimentPreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/experiments/:id/report", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await experimentAccess(runtime, c, "experiments.launch");
+      if (auth.kind === "unauthenticated") return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: auth.userId,
+            ability: "experiments.launch",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const experiment = await tx.experiments.getExperiment(c.req.param("id"));
+        if (!experiment) return { kind: "missing" as const };
+        return { kind: "ok" as const, report: await buildExperimentReport(tx, experiment) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to launch experiments.");
+      if (result.kind === "missing") return sendError(c, 404, "EXPERIMENT_NOT_FOUND", "That experiment does not exist.");
+      return c.json(experimentReportResponseSchema.parse(result.report), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/experiments/:id/resolve", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const consentGranted = await engagementConsentGranted(tx, resolved.subject);
+          return resolveExperiment(tx, {
+            experimentId: c.req.param("id"),
+            subjectKey: resolved.subject,
+            consentGranted,
+            traceId,
+            now: at,
+          });
+        });
+      } catch (error) {
+        if (error instanceof ExperimentError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      return c.json(experimentResolveResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/experiments/:id/expose", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const consentGranted = await engagementConsentGranted(tx, resolved.subject);
+          return exposeExperimentAssignment(tx, {
+            experimentId: c.req.param("id"),
+            subjectKey: resolved.subject,
+            consentGranted,
+            traceId,
+            now: at,
+          });
+        });
+      } catch (error) {
+        if (error instanceof ExperimentError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      return c.json(experimentExposeResponseSchema.parse(result), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/experiments/:id/conversions", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = experimentConversionRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide factKey.");
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await resolvePrivacySubject(runtime, c.req.raw.headers);
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const consentGranted = await engagementConsentGranted(tx, resolved.subject);
+          return convertExperimentAssignment(tx, {
+            experimentId: c.req.param("id"),
+            subjectKey: resolved.subject,
+            consentGranted,
+            factKey: parsed.data.factKey,
+            traceId,
+            now: at,
+          });
+        });
+      } catch (error) {
+        if (error instanceof ExperimentError) return sendKnownError(c, requestTraceId(c), error);
+        throw error;
+      }
+      if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      return c.json(experimentConversionResponseSchema.parse(result), 200);
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }
