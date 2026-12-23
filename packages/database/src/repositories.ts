@@ -23,6 +23,7 @@ import {
 } from "@sbp/permissions";
 import { type SQL, sql } from "drizzle-orm";
 import { createBackupOperations } from "./backup-ops";
+import { createBillingOperations } from "./billing-ops";
 import { createBookingOperations } from "./booking-ops";
 import { createBrandOperations } from "./brand-ops";
 import { createBusinessOperations } from "./business-ops";
@@ -1443,6 +1444,7 @@ export function createUnitOfWorkContext(
     notifications: createNotificationOperations(dialect, session),
     interactive: createInteractiveOperations(dialect, session),
     orders: createOrderOperations(dialect, session),
+    billing: createBillingOperations(dialect, session),
     payments: createPaymentOperations(dialect, session),
     portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),

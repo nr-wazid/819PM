@@ -1,0 +1,9 @@
+PASS M35.A-1 sqlite: quote acceptance (including replay) created one planned order assigned to the quote author with the frozen agreement snapshot, digest and default Kickoff milestone
+PASS M35.A-2 sqlite: direct order replay stayed single, milestone completion was idempotent, and completing with unmet required milestone named "Internal QA" without changing state/version
+PASS M35.A-3 sqlite: private notes stayed off portal projections, public progress/milestones projected correctly, completion emitted one order.completed event, and reasoned reopen preserved completion history and milestone state
+PASS M35.A-4 sqlite: incomplete required document checklist blocked completion without mutation, audit kept notes/titles out, and DB counts/schema 74 verified
+PASS M35.A-1 postgres: quote acceptance (including replay) created one planned order assigned to the quote author with the frozen agreement snapshot, digest and default Kickoff milestone
+PASS M35.A-2 postgres: direct order replay stayed single, milestone completion was idempotent, and completing with unmet required milestone named "Internal QA" without changing state/version
+PASS M35.A-3 postgres: private notes stayed off portal projections, public progress/milestones projected correctly, completion emitted one order.completed event, and reasoned reopen preserved completion history and milestone state
+PASS M35.A-4 postgres: incomplete required document checklist blocked completion without mutation, audit kept notes/titles out, and DB counts/schema 74 verified
+M35.A checks passed

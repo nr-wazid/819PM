@@ -422,7 +422,7 @@ export default function PortalPage() {
         <p role="status">Loading portal…</p>
         <p>
           <a href="/portal/documents">Documents</a> · <a href="/portal/quotes">Quotes</a> ·{" "}
-          <a href="/portal/orders">Orders</a>
+          <a href="/portal/orders">Orders</a> · <a href="/portal/invoices">Invoices</a>
         </p>
       </>
     );

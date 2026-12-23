@@ -3317,6 +3317,78 @@ export const paymentRefund = pgTable(
   (table) => [uniqueIndex("payment_refund_request_uq").on(table.paymentId, table.requestKey)],
 );
 
+export const billingSeries = pgTable("billing_series", {
+  name: text("name").primaryKey(),
+  nextNumber: integer("next_number").notNull().default(1),
+});
+export const invoice = pgTable(
+  "invoice",
+  {
+    id: text("id").primaryKey(),
+    sourceKey: text("source_key").notNull(),
+    number: text("number"),
+    contactId: text("contact_id").notNull(),
+    currency: text("currency").notNull(),
+    lines: jsonb("lines").$type<Record<string, unknown>[]>().notNull(),
+    totalMinor: bigint("total_minor", { mode: "number" }).notNull(),
+    dueDate: text("due_date").notNull(),
+    state: text("state")
+      .$type<"draft" | "issued" | "partial" | "paid" | "credited" | "void">()
+      .notNull()
+      .default("draft"),
+    sellerSnapshot: jsonb("seller_snapshot").$type<Record<string, unknown>>(),
+    recipientSnapshot: jsonb("recipient_snapshot").$type<Record<string, unknown>>(),
+    issuedAt: bigint("issued_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("invoice_source_key_uq").on(table.sourceKey),
+    uniqueIndex("invoice_number_uq").on(table.number),
+  ],
+);
+export const invoiceApplication = pgTable(
+  "invoice_application",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    movementId: text("movement_id").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("invoice_application_invoice_movement_uq").on(table.invoiceId, table.movementId),
+  ],
+);
+export const billingReceipt = pgTable(
+  "billing_receipt",
+  {
+    id: text("id").primaryKey(),
+    movementId: text("movement_id").notNull(),
+    invoiceId: text("invoice_id").notNull(),
+    number: text("number").notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("billing_receipt_movement_uq").on(table.movementId),
+    uniqueIndex("billing_receipt_number_uq").on(table.number),
+  ],
+);
+export const invoiceCredit = pgTable(
+  "invoice_credit",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    number: text("number").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("invoice_credit_number_uq").on(table.number)],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3419,6 +3491,11 @@ export const postgresSchema = {
   paymentAttemptRef,
   paymentMovement,
   paymentRefund,
+  billingSeries,
+  invoice,
+  invoiceApplication,
+  billingReceipt,
+  invoiceCredit,
   setup,
   setupCheck,
   preset,

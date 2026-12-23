@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export * from "./billing";
 export * from "./documents";
 export * from "./orders";
 export * from "./payments";
@@ -385,6 +386,18 @@ export const apiErrorCodeSchema = z.enum([
   "PAYMENT_ACCOUNT_UNAVAILABLE",
   "REFUND_EXCEEDS_AVAILABLE",
   "REFUND_REQUEST_CONFLICT",
+  "INVOICE_NOT_FOUND",
+  "INVOICE_TOTAL_MISMATCH",
+  "INVOICE_ALREADY_VOID",
+  "INVOICE_NOT_ISSUED",
+  "INVOICE_MOVEMENT_NOT_FOUND",
+  "INVOICE_MOVEMENT_INVALID",
+  "INVOICE_CURRENCY_MISMATCH",
+  "INVOICE_MOVEMENT_ALREADY_APPLIED",
+  "INVOICE_ALREADY_PAID",
+  "INVOICE_CREDIT_EXCEEDS_BALANCE",
+  "INVOICE_NOT_VOIDABLE",
+  "RECEIPT_NOT_FOUND",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

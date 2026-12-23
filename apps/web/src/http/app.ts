@@ -694,6 +694,7 @@ import {
   TRACE_HEADER,
 } from "./core";
 import { registerBackupRoutes } from "./routes/backups";
+import { registerBillingRoutes } from "./routes/billing";
 import { registerDocumentRoutes } from "./routes/documents";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerPaymentRoutes } from "./routes/payments";
@@ -40748,6 +40749,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerQuoteRoutes(app, deps);
   registerOrderRoutes(app, deps);
   registerPaymentRoutes(app, deps);
+  registerBillingRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

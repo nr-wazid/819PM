@@ -3008,6 +3008,47 @@ export interface PaymentRefundRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export type InvoiceState = "draft" | "issued" | "partial" | "paid" | "credited" | "void";
+export interface InvoiceRecord {
+  readonly id: string;
+  readonly sourceKey: string;
+  readonly number: string | null;
+  readonly contactId: string;
+  readonly currency: string;
+  readonly lines: readonly Readonly<Record<string, unknown>>[];
+  readonly totalMinor: number;
+  readonly dueDate: string;
+  readonly state: InvoiceState;
+  readonly sellerSnapshot: Record<string, unknown> | null;
+  readonly recipientSnapshot: Record<string, unknown> | null;
+  readonly issuedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface InvoiceApplicationRecord {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly movementId: string;
+  readonly amountMinor: number;
+  readonly createdAt: number;
+}
+export interface BillingReceiptRecord {
+  readonly id: string;
+  readonly movementId: string;
+  readonly invoiceId: string;
+  readonly number: string;
+  readonly snapshot: Record<string, unknown>;
+  readonly createdAt: number;
+}
+export interface InvoiceCreditRecord {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly number: string;
+  readonly amountMinor: number;
+  readonly reason: string;
+  readonly createdAt: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5573,6 +5614,7 @@ export interface UnitOfWorkContext {
       connectionId: string,
       providerRef: string,
     ): Promise<PaymentAttemptRecord | null>;
+    getMovement(id: string): Promise<PaymentMovementRecord | null>;
     createMovement(input: {
       id?: string;
       paymentId: string;
@@ -5601,6 +5643,65 @@ export interface UnitOfWorkContext {
       state: PaymentRefundState;
       at: number;
     }): Promise<PaymentRefundRecord | null>;
+  };
+  readonly billing: {
+    allocateNumber(series: "invoice" | "receipt" | "credit", prefix: string): Promise<string>;
+    listInvoices(filter?: {
+      contactId?: string;
+      state?: InvoiceState;
+    }): Promise<readonly InvoiceRecord[]>;
+    getInvoice(id: string): Promise<InvoiceRecord | null>;
+    getInvoiceForUpdate(id: string): Promise<InvoiceRecord | null>;
+    getInvoiceBySourceKey(sourceKey: string): Promise<InvoiceRecord | null>;
+    createInvoice(input: {
+      id?: string;
+      sourceKey: string;
+      contactId: string;
+      currency: string;
+      lines: readonly Record<string, unknown>[];
+      totalMinor: number;
+      dueDate: string;
+      at: number;
+    }): Promise<InvoiceRecord>;
+    updateInvoice(input: {
+      id: string;
+      number?: string | null;
+      state?: InvoiceState;
+      sellerSnapshot?: Record<string, unknown> | null;
+      recipientSnapshot?: Record<string, unknown> | null;
+      issuedAt?: number | null;
+      at: number;
+    }): Promise<InvoiceRecord | null>;
+    listApplications(invoiceId: string): Promise<readonly InvoiceApplicationRecord[]>;
+    getApplication(invoiceId: string, movementId: string): Promise<InvoiceApplicationRecord | null>;
+    sumApplicationsForMovement(movementId: string): Promise<number>;
+    createApplication(input: {
+      id?: string;
+      invoiceId: string;
+      movementId: string;
+      amountMinor: number;
+      at: number;
+    }): Promise<InvoiceApplicationRecord>;
+    listReceipts(invoiceId: string): Promise<readonly BillingReceiptRecord[]>;
+    getReceipt(id: string): Promise<BillingReceiptRecord | null>;
+    getReceiptByMovement(movementId: string): Promise<BillingReceiptRecord | null>;
+    createReceipt(input: {
+      id?: string;
+      movementId: string;
+      invoiceId: string;
+      number: string;
+      snapshot: Record<string, unknown>;
+      at: number;
+    }): Promise<BillingReceiptRecord>;
+    listCredits(invoiceId: string): Promise<readonly InvoiceCreditRecord[]>;
+    createCredit(input: {
+      id?: string;
+      invoiceId: string;
+      number: string;
+      amountMinor: number;
+      reason: string;
+      at: number;
+    }): Promise<InvoiceCreditRecord>;
   };
   readonly backup: {
     createBackup(input: {

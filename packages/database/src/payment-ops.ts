@@ -186,6 +186,12 @@ export function createPaymentOperations(dialect: DatabaseDialect, session: Payme
       );
       return rows[0] ? mapAttempt(rows[0]) : null;
     },
+    async getMovement(id: string): Promise<PaymentMovementRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(
+        sql`SELECT ${MOVEMENT_COLUMNS} FROM payment_movement WHERE id = ${id} LIMIT 1`,
+      );
+      return rows[0] ? mapMovement(rows[0]) : null;
+    },
     async createMovement(input: {
       id?: string;
       paymentId: string;

@@ -3349,6 +3349,80 @@ export const paymentRefund = sqliteTable(
   (table) => [uniqueIndex("payment_refund_request_uq").on(table.paymentId, table.requestKey)],
 );
 
+export const billingSeries = sqliteTable("billing_series", {
+  name: text("name").primaryKey(),
+  nextNumber: integer("next_number").notNull().default(1),
+});
+export const invoice = sqliteTable(
+  "invoice",
+  {
+    id: text("id").primaryKey(),
+    sourceKey: text("source_key").notNull(),
+    number: text("number"),
+    contactId: text("contact_id").notNull(),
+    currency: text("currency").notNull(),
+    lines: text("lines", { mode: "json" }).$type<Record<string, unknown>[]>().notNull(),
+    totalMinor: integer("total_minor").notNull(),
+    dueDate: text("due_date").notNull(),
+    state: text("state")
+      .$type<"draft" | "issued" | "partial" | "paid" | "credited" | "void">()
+      .notNull()
+      .default("draft"),
+    sellerSnapshot: text("seller_snapshot", { mode: "json" }).$type<Record<string, unknown>>(),
+    recipientSnapshot: text("recipient_snapshot", { mode: "json" }).$type<
+      Record<string, unknown>
+    >(),
+    issuedAt: integer("issued_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("invoice_source_key_uq").on(table.sourceKey),
+    uniqueIndex("invoice_number_uq").on(table.number),
+  ],
+);
+export const invoiceApplication = sqliteTable(
+  "invoice_application",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    movementId: text("movement_id").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("invoice_application_invoice_movement_uq").on(table.invoiceId, table.movementId),
+  ],
+);
+export const billingReceipt = sqliteTable(
+  "billing_receipt",
+  {
+    id: text("id").primaryKey(),
+    movementId: text("movement_id").notNull(),
+    invoiceId: text("invoice_id").notNull(),
+    number: text("number").notNull(),
+    snapshot: text("snapshot", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("billing_receipt_movement_uq").on(table.movementId),
+    uniqueIndex("billing_receipt_number_uq").on(table.number),
+  ],
+);
+export const invoiceCredit = sqliteTable(
+  "invoice_credit",
+  {
+    id: text("id").primaryKey(),
+    invoiceId: text("invoice_id").notNull(),
+    number: text("number").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [uniqueIndex("invoice_credit_number_uq").on(table.number)],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3451,6 +3525,11 @@ export const sqliteSchema = {
   paymentAttemptRef,
   paymentMovement,
   paymentRefund,
+  billingSeries,
+  invoice,
+  invoiceApplication,
+  billingReceipt,
+  invoiceCredit,
   setup,
   setupCheck,
   preset,
