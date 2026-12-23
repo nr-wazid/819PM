@@ -5101,6 +5101,97 @@ export type DeveloperClientListResponse = z.infer<typeof developerClientListResp
 export const extensionTrustSchema = z.enum(["trusted", "untrusted"]);
 export type ExtensionTrust = z.infer<typeof extensionTrustSchema>;
 
+export const sdkRegistrationKindSchema = z.enum([
+  "component",
+  "route",
+  "adminPage",
+  "widget",
+  "action",
+  "provider",
+  "permission",
+  "subscriber",
+]);
+export type SdkRegistrationKind = z.infer<typeof sdkRegistrationKindSchema>;
+
+export const sdkIdentifierSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9][a-z0-9_.:-]*$/);
+export const sdkRoutePathSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^\/[a-z0-9][a-z0-9/_:.-]*$/);
+const sdkDescriptionSchema = z.string().trim().min(1).max(300);
+
+export const sdkComponentContractSchema = z
+  .object({
+    kind: z.literal("component"),
+    key: sdkIdentifierSchema,
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkRouteContractSchema = z
+  .object({
+    kind: z.literal("route"),
+    path: sdkRoutePathSchema,
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkAdminPageContractSchema = z
+  .object({
+    kind: z.literal("adminPage"),
+    path: sdkRoutePathSchema,
+    title: z.string().trim().min(1).max(160),
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkWidgetContractSchema = z
+  .object({
+    kind: z.literal("widget"),
+    key: sdkIdentifierSchema,
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkActionContractSchema = z
+  .object({
+    kind: z.literal("action"),
+    key: sdkIdentifierSchema,
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkProviderContractSchema = z
+  .object({
+    kind: z.literal("provider"),
+    key: sdkIdentifierSchema,
+    capability: z.string().trim().min(1).max(120).optional(),
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkPermissionContractSchema = z
+  .object({
+    kind: z.literal("permission"),
+    key: sdkIdentifierSchema,
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+export const sdkSubscriberContractSchema = z
+  .object({
+    kind: z.literal("subscriber"),
+    key: sdkIdentifierSchema,
+    event: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/^[a-z0-9][a-z0-9_.:*:-]*$/),
+    description: sdkDescriptionSchema.optional(),
+  })
+  .strict();
+
 export const extensionManifestSchema = z
   .object({
     apiMajor: z.number().int().min(1).max(999),
@@ -5134,6 +5225,11 @@ export const extensionManifestSchema = z
       )
       .max(20)
       .optional(),
+    components: z.array(sdkIdentifierSchema).max(50).optional(),
+    adminPages: z.array(sdkRoutePathSchema).max(20).optional(),
+    widgets: z.array(sdkIdentifierSchema).max(50).optional(),
+    providers: z.array(sdkIdentifierSchema).max(20).optional(),
+    subscribers: z.array(sdkIdentifierSchema).max(50).optional(),
   })
   .strict();
 export type ExtensionManifest = z.infer<typeof extensionManifestSchema>;
@@ -5194,12 +5290,77 @@ export const extensionPreviewResponseSchema = z
         declarative: z.boolean(),
         routeCount: z.number().int().nonnegative(),
         jobCount: z.number().int().nonnegative(),
+        componentCount: z.number().int().nonnegative(),
+        adminPageCount: z.number().int().nonnegative(),
+        widgetCount: z.number().int().nonnegative(),
+        actionCount: z.number().int().nonnegative(),
+        providerCount: z.number().int().nonnegative(),
+        permissionCount: z.number().int().nonnegative(),
+        subscriberCount: z.number().int().nonnegative(),
+        registrationCount: z.number().int().nonnegative(),
       })
       .strict(),
     pendingJobs: z.number().int().nonnegative(),
   })
   .strict();
 export type ExtensionPreviewResponse = z.infer<typeof extensionPreviewResponseSchema>;
+
+export const sdkContractEntrySchema = z
+  .object({
+    schema: z.record(z.string(), z.unknown()),
+    example: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export const sdkContractsSchema = z
+  .object({
+    component: sdkContractEntrySchema,
+    route: sdkContractEntrySchema,
+    adminPage: sdkContractEntrySchema,
+    widget: sdkContractEntrySchema,
+    action: sdkContractEntrySchema,
+    provider: sdkContractEntrySchema,
+    permission: sdkContractEntrySchema,
+    subscriber: sdkContractEntrySchema,
+  })
+  .strict();
+export const sdkInstalledDeclarationsSchema = z
+  .object({
+    components: z.array(sdkIdentifierSchema),
+    routes: z.array(z.string()),
+    adminPages: z.array(sdkRoutePathSchema),
+    widgets: z.array(sdkIdentifierSchema),
+    actions: z.array(sdkIdentifierSchema),
+    providers: z.array(sdkIdentifierSchema),
+    permissions: z.array(z.string()),
+    subscribers: z.array(sdkIdentifierSchema),
+  })
+  .strict();
+export const sdkInstalledExtensionSchema = z
+  .object({
+    extensionKey: z.string().min(1),
+    version: z.string().min(1),
+    trust: extensionTrustSchema,
+    state: z.enum(["installed", "disabled"]),
+    declarations: sdkInstalledDeclarationsSchema,
+  })
+  .strict();
+export const developerSdkResponseSchema = z
+  .object({
+    contractVersion: z.string().min(1),
+    apiMajor: z.number().int().positive(),
+    kinds: z.array(sdkRegistrationKindSchema),
+    contracts: sdkContractsSchema,
+    installed: z.array(sdkInstalledExtensionSchema),
+    rules: z
+      .object({
+        trustedRequiredForRegistrations: z.literal(true),
+        undeclaredRegistrationsRejected: z.literal(true),
+        partialInstallRollback: z.literal(true),
+      })
+      .strict(),
+  })
+  .strict();
+export type DeveloperSdkResponse = z.infer<typeof developerSdkResponseSchema>;
 
 export const developerOperationGrantSchema = z
   .object({
@@ -5465,7 +5626,18 @@ export const siteRefreshResponseSchema = z
   .strict();
 export type SiteRefreshResponse = z.infer<typeof siteRefreshResponseSchema>;
 
-export const thirdPartyCapabilityKindSchema = z.enum(["route", "action", "search", "job"]);
+export const thirdPartyCapabilityKindSchema = z.enum([
+  "route",
+  "action",
+  "search",
+  "job",
+  "component",
+  "admin_page",
+  "widget",
+  "provider",
+  "subscriber",
+  "permission",
+]);
 export type ThirdPartyCapabilityKind = z.infer<typeof thirdPartyCapabilityKindSchema>;
 
 export const thirdPartyCapabilitySchema = z
@@ -5494,6 +5666,27 @@ export const thirdPartyModuleProvidesSchema = z
       .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
       .max(50)
       .optional(),
+    components: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+    adminPages: z
+      .array(z.string().regex(/^\/[a-z0-9][a-z0-9/_:.-]*$/))
+      .max(50)
+      .optional(),
+    widgets: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+    providers: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+    subscribers: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_.:-]*$/))
+      .max(50)
+      .optional(),
+    permissions: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
   })
   .strict();
 export type ThirdPartyModuleProvides = z.infer<typeof thirdPartyModuleProvidesSchema>;

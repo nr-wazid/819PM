@@ -645,6 +645,7 @@ import {
   reverseCrmMerge,
 } from "../crm";
 import {
+  buildDeveloperSdk,
   DEVELOPER_INTENTS,
   developerClientScopesAreUnique,
   developerOperationsFor,
@@ -27746,6 +27747,67 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/developer/sdk", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+        }
+        const extensions = await tx.developer.listExtensions();
+        return { kind: "ok" as const, sdk: buildDeveloperSdk(extensions) };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish SDK contracts.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(result.sdk, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.post("/developer/extensions/preview", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -28020,6 +28082,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             scopeCount: parsed.data.manifest.scopes.length,
             routeCount: preview.changes.routeCount,
             jobCount: preview.changes.jobCount,
+            componentCount: preview.changes.componentCount,
+            adminPageCount: preview.changes.adminPageCount,
+            widgetCount: preview.changes.widgetCount,
+            actionCount: preview.changes.actionCount,
+            providerCount: preview.changes.providerCount,
+            permissionCount: preview.changes.permissionCount,
+            subscriberCount: preview.changes.subscriberCount,
+            registrationCount: preview.changes.registrationCount,
             declarative: preview.changes.declarative,
             revision: saved.revision,
           },

@@ -37,8 +37,31 @@ interface PreviewResult {
     declarative: boolean;
     routeCount: number;
     jobCount: number;
+    componentCount: number;
+    adminPageCount: number;
+    widgetCount: number;
+    actionCount: number;
+    providerCount: number;
+    permissionCount: number;
+    subscriberCount: number;
+    registrationCount: number;
   };
   pendingJobs: number;
+}
+
+interface DeveloperSdk {
+  contractVersion: string;
+  apiMajor: number;
+  kinds: string[];
+  contracts: Record<string, { schema: Record<string, unknown>; example: Record<string, unknown> }>;
+  installed: Array<{
+    extensionKey: string;
+    version: string;
+    trust: string;
+    state: string;
+    declarations: Record<string, string[]>;
+  }>;
+  rules: Record<string, boolean>;
 }
 
 interface ApiCredentialSummary {
@@ -106,6 +129,7 @@ export default function DeveloperToolsPage() {
   const [contractVersion, setContractVersion] = useState("");
   const [operations, setOperations] = useState<Operation[]>([]);
   const [extensions, setExtensions] = useState<ExtensionSummary[]>([]);
+  const [sdk, setSdk] = useState<DeveloperSdk | null>(null);
   const [traceQuery, setTraceQuery] = useState("");
   const [traceResult, setTraceResult] = useState<unknown>(null);
   const [manifestText, setManifestText] = useState(EXAMPLE_MANIFEST);
@@ -132,12 +156,14 @@ export default function DeveloperToolsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [operationsRes, extensionsRes, credentialsRes, connectionsRes] = await Promise.all([
-        fetch("/api/v1/developer/operations", { credentials: "same-origin" }),
-        fetch("/api/v1/developer/extensions", { credentials: "same-origin" }),
-        fetch("/api/v1/api-credentials", { credentials: "same-origin" }),
-        fetch("/api/v1/connections", { credentials: "same-origin" }),
-      ]);
+      const [operationsRes, extensionsRes, sdkRes, credentialsRes, connectionsRes] =
+        await Promise.all([
+          fetch("/api/v1/developer/operations", { credentials: "same-origin" }),
+          fetch("/api/v1/developer/extensions", { credentials: "same-origin" }),
+          fetch("/api/v1/developer/sdk", { credentials: "same-origin" }),
+          fetch("/api/v1/api-credentials", { credentials: "same-origin" }),
+          fetch("/api/v1/connections", { credentials: "same-origin" }),
+        ]);
       if (operationsRes.ok) {
         const data = (await operationsRes.json()) as {
           contractVersion: string;
@@ -149,6 +175,9 @@ export default function DeveloperToolsPage() {
       if (extensionsRes.ok) {
         const data = (await extensionsRes.json()) as { extensions: ExtensionSummary[] };
         setExtensions(data.extensions);
+      }
+      if (sdkRes.ok) {
+        setSdk((await sdkRes.json()) as DeveloperSdk);
       }
       if (credentialsRes.ok) {
         const data = (await credentialsRes.json()) as {
@@ -596,6 +625,54 @@ export default function DeveloperToolsPage() {
         )}
       </section>
 
+      <section aria-labelledby="sdk-heading">
+        <h2 id="sdk-heading">SDK contracts and registrations</h2>
+        <p>
+          Published contracts for components, routes, admin pages, widgets, actions, providers,
+          permissions and subscribers. Undeclared registrations fail before installation.
+        </p>
+        {sdk ? (
+          <>
+            <p>
+              Contract {sdk.contractVersion} · API major {sdk.apiMajor} · kinds{" "}
+              {sdk.kinds.join(", ")} · trusted required for registrations:{" "}
+              {sdk.rules.trustedRequiredForRegistrations ? "yes" : "no"} · undeclared rejected:{" "}
+              {sdk.rules.undeclaredRegistrationsRejected ? "yes" : "no"} · partial install rollback:{" "}
+              {sdk.rules.partialInstallRollback ? "yes" : "no"}
+            </p>
+            <ul>
+              {sdk.kinds.map((kind) => (
+                <li key={kind}>
+                  <strong>{kind}</strong>
+                  <details>
+                    <summary>Contract schema and example</summary>
+                    <pre>{JSON.stringify(sdk.contracts[kind]?.schema)}</pre>
+                    <p>Example only:</p>
+                    <pre>{JSON.stringify(sdk.contracts[kind]?.example)}</pre>
+                  </details>
+                </li>
+              ))}
+            </ul>
+            <h3>Installed declarations</h3>
+            {sdk.installed.length === 0 ? (
+              <p>No installed extensions declare SDK registrations.</p>
+            ) : null}
+            <ul>
+              {sdk.installed.map((entry) => (
+                <li key={`${entry.extensionKey}-${entry.version}`}>
+                  {entry.extensionKey} v{entry.version} ({entry.trust}, {entry.state}):{" "}
+                  {Object.entries(entry.declarations)
+                    .map(([kind, keys]) => `${kind}: ${keys.join(", ") || "none"}`)
+                    .join(" · ")}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>Loading SDK contracts…</p>
+        )}
+      </section>
+
       <section aria-labelledby="extensions-heading">
         <h2 id="extensions-heading">Extensions</h2>
         <ul>
@@ -649,7 +726,11 @@ export default function DeveloperToolsPage() {
                 : "install "}
               {preview.changes.nextVersion} · declarative{" "}
               {preview.changes.declarative ? "yes" : "no"} · {preview.changes.routeCount} routes ·{" "}
-              {preview.changes.jobCount} jobs
+              {preview.changes.jobCount} jobs · {preview.changes.componentCount} components ·{" "}
+              {preview.changes.adminPageCount} admin pages · {preview.changes.widgetCount} widgets ·{" "}
+              {preview.changes.actionCount} actions · {preview.changes.providerCount} providers ·{" "}
+              {preview.changes.permissionCount} permissions · {preview.changes.subscriberCount}{" "}
+              subscribers
             </p>
             <label>
               <input

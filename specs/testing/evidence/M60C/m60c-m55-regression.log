@@ -1,0 +1,7 @@
+PASS M55-1 sqlite: worker stopped before due and restarted after produced exactly one persisted health effect
+PASS M55-2 sqlite: expired lease reclaimed with higher fence and old lease returned lease_lost without effects
+PASS M55-3 sqlite: permanent failure emitted job.exhausted and stopped retrying; authorized retry resumed same job and resolved after cause fixed
+PASS M55-1 postgres: worker stopped before due and restarted after produced exactly one persisted health effect
+PASS M55-2 postgres: expired lease reclaimed with higher fence and old lease returned lease_lost without effects
+PASS M55-3 postgres: permanent failure emitted job.exhausted and stopped retrying; authorized retry resumed same job and resolved after cause fixed
+M55 checks passed

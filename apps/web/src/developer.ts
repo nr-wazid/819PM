@@ -7,6 +7,7 @@ import {
   type DeveloperOperation,
   type DeveloperOperationGrant,
   developerOperationsResponseSchema,
+  developerSdkResponseSchema,
   developerTraceResponseSchema,
   type ExtensionIssue,
   type ExtensionManifest,
@@ -25,6 +26,14 @@ import {
   outboundSubscriptionResponseSchema,
   outboundSubscriptionSecretResponseSchema,
   outboundSubscriptionUpsertRequestSchema,
+  sdkActionContractSchema,
+  sdkAdminPageContractSchema,
+  sdkComponentContractSchema,
+  sdkPermissionContractSchema,
+  sdkProviderContractSchema,
+  sdkRouteContractSchema,
+  sdkSubscriberContractSchema,
+  sdkWidgetContractSchema,
   type ThirdPartyCapability,
   type ThirdPartyModuleIssue,
   type ThirdPartyModuleManifest,
@@ -328,6 +337,73 @@ const OPERATION_DEFINITIONS: readonly OperationDefinition[] = Object.freeze([
     },
   },
   {
+    id: "developer.sdk",
+    method: "GET",
+    path: "/api/v1/developer/sdk",
+    summary:
+      "Publish SDK contracts and installed extension declarations for all registration kinds",
+    mutation: false,
+    requiresIntent: false,
+    requiresIdempotency: false,
+    grant: { kind: "ability", key: "developer.inspect" },
+    request: emptyRequestSchema,
+    response: developerSdkResponseSchema,
+    examples: {
+      request: {},
+      response: {
+        contractVersion: "1.0.0",
+        apiMajor: 1,
+        kinds: [
+          "component",
+          "route",
+          "adminPage",
+          "widget",
+          "action",
+          "provider",
+          "permission",
+          "subscriber",
+        ],
+        contracts: {
+          component: {
+            schema: { type: "object" },
+            example: { kind: "component", key: "example.hero" },
+          },
+          route: {
+            schema: { type: "object" },
+            example: { kind: "route", path: "/api/v1/example" },
+          },
+          adminPage: {
+            schema: { type: "object" },
+            example: { kind: "adminPage", path: "/admin/example", title: "Example admin page" },
+          },
+          widget: {
+            schema: { type: "object" },
+            example: { kind: "widget", key: "example.widget" },
+          },
+          action: { schema: { type: "object" }, example: { kind: "action", key: "example.run" } },
+          provider: {
+            schema: { type: "object" },
+            example: { kind: "provider", key: "example.provider" },
+          },
+          permission: {
+            schema: { type: "object" },
+            example: { kind: "permission", key: "example.read" },
+          },
+          subscriber: {
+            schema: { type: "object" },
+            example: { kind: "subscriber", key: "example.subscriber", event: "contact.created" },
+          },
+        },
+        installed: [],
+        rules: {
+          trustedRequiredForRegistrations: true,
+          undeclaredRegistrationsRejected: true,
+          partialInstallRollback: true,
+        },
+      },
+    },
+  },
+  {
     id: "extensions.preview",
     method: "POST",
     path: "/api/v1/developer/extensions/preview",
@@ -362,6 +438,14 @@ const OPERATION_DEFINITIONS: readonly OperationDefinition[] = Object.freeze([
           declarative: true,
           routeCount: 0,
           jobCount: 0,
+          componentCount: 0,
+          adminPageCount: 0,
+          widgetCount: 0,
+          actionCount: 0,
+          providerCount: 0,
+          permissionCount: 1,
+          subscriberCount: 0,
+          registrationCount: 1,
         },
         pendingJobs: 0,
       },
@@ -497,14 +581,62 @@ export function evaluateExtensionCandidate(input: {
     }
     seenPermissions.add(permission);
   });
+  const checkDuplicates = (
+    field:
+      | "routes"
+      | "actions"
+      | "searchRegistrations"
+      | "jobs"
+      | "components"
+      | "adminPages"
+      | "widgets"
+      | "providers"
+      | "subscribers",
+    label: string,
+  ) => {
+    const values = manifest[field] ?? [];
+    const seen = new Set<string>();
+    values.forEach((value, index) => {
+      if (seen.has(value)) {
+        issues.push({
+          code: "registration_duplicate",
+          field: `manifest.${field}[${index}]`,
+          message: `Declared ${label} ${value} is duplicated.`,
+        });
+      }
+      seen.add(value);
+    });
+  };
+  checkDuplicates("routes", "route");
+  checkDuplicates("actions", "action");
+  checkDuplicates("searchRegistrations", "search registration");
+  checkDuplicates("jobs", "job");
+  checkDuplicates("components", "component");
+  checkDuplicates("adminPages", "admin page");
+  checkDuplicates("widgets", "widget");
+  checkDuplicates("providers", "provider");
+  checkDuplicates("subscribers", "subscriber");
   const routeCount = manifest.routes?.length ?? 0;
   const jobCount = manifest.jobs?.length ?? 0;
   const actionCount = manifest.actions?.length ?? 0;
   const searchCount = manifest.searchRegistrations?.length ?? 0;
-  if (
-    input.trust === "untrusted" &&
-    (routeCount > 0 || jobCount > 0 || actionCount > 0 || searchCount > 0)
-  ) {
+  const componentCount = manifest.components?.length ?? 0;
+  const adminPageCount = manifest.adminPages?.length ?? 0;
+  const widgetCount = manifest.widgets?.length ?? 0;
+  const providerCount = manifest.providers?.length ?? 0;
+  const permissionCount = manifest.permissions.length;
+  const subscriberCount = manifest.subscribers?.length ?? 0;
+  const executableCount =
+    routeCount +
+    jobCount +
+    actionCount +
+    searchCount +
+    componentCount +
+    adminPageCount +
+    widgetCount +
+    providerCount +
+    subscriberCount;
+  if (input.trust === "untrusted" && executableCount > 0) {
     const field =
       routeCount > 0
         ? "manifest.routes"
@@ -512,15 +644,25 @@ export function evaluateExtensionCandidate(input: {
           ? "manifest.jobs"
           : actionCount > 0
             ? "manifest.actions"
-            : "manifest.searchRegistrations";
+            : searchCount > 0
+              ? "manifest.searchRegistrations"
+              : componentCount > 0
+                ? "manifest.components"
+                : adminPageCount > 0
+                  ? "manifest.adminPages"
+                  : widgetCount > 0
+                    ? "manifest.widgets"
+                    : providerCount > 0
+                      ? "manifest.providers"
+                      : "manifest.subscribers";
     issues.push({
       code: "untrusted_executable_claims",
       field,
       message:
-        "Untrusted extensions remain declarative and cannot declare routes, jobs, actions or search registrations.",
+        "Untrusted extensions remain declarative and cannot declare routes, jobs, actions, search, components, admin pages, widgets, providers or subscribers.",
     });
   }
-  const declarative = routeCount === 0 && jobCount === 0 && actionCount === 0 && searchCount === 0;
+  const declarative = executableCount === 0;
   return extensionPreviewResponseSchema.parse({
     compatible: issues.length === 0,
     issues,
@@ -533,6 +675,22 @@ export function evaluateExtensionCandidate(input: {
       declarative,
       routeCount,
       jobCount,
+      componentCount,
+      adminPageCount,
+      widgetCount,
+      actionCount,
+      providerCount,
+      permissionCount,
+      subscriberCount,
+      registrationCount:
+        componentCount +
+        routeCount +
+        adminPageCount +
+        widgetCount +
+        actionCount +
+        providerCount +
+        permissionCount +
+        subscriberCount,
     },
     pendingJobs: input.pendingJobs,
   });
@@ -588,13 +746,31 @@ const THIRD_PARTY_CAPABILITY_FIELDS = Object.freeze({
   action: "actions",
   search: "searchRegistrations",
   job: "jobs",
+  component: "components",
+  admin_page: "adminPages",
+  widget: "widgets",
+  provider: "providers",
+  subscriber: "subscribers",
+  permission: "permissions",
 } as const);
+const THIRD_PARTY_CAPABILITY_KINDS = [
+  "route",
+  "action",
+  "search",
+  "job",
+  "component",
+  "admin_page",
+  "widget",
+  "provider",
+  "subscriber",
+  "permission",
+] as const;
 
 export function thirdPartyModuleCapabilities(
   manifest: ThirdPartyModuleManifest,
 ): ThirdPartyCapability[] {
   const capabilities: ThirdPartyCapability[] = [];
-  for (const kind of ["route", "action", "search", "job"] as const) {
+  for (const kind of THIRD_PARTY_CAPABILITY_KINDS) {
     const field = THIRD_PARTY_CAPABILITY_FIELDS[kind];
     for (const key of manifest.provides[field] ?? []) {
       capabilities.push({ kind, key });
@@ -662,13 +838,19 @@ export function validateExtensionModuleManifest(
       message: "Untrusted extensions remain declarative and cannot activate module capabilities.",
     });
   }
-  const declared: Record<"route" | "action" | "search" | "job", Set<string>> = {
+  const declared: Record<(typeof THIRD_PARTY_CAPABILITY_KINDS)[number], Set<string>> = {
     route: new Set(extensionManifest.routes ?? []),
     action: new Set(extensionManifest.actions ?? []),
     search: new Set(extensionManifest.searchRegistrations ?? []),
     job: new Set(extensionManifest.jobs ?? []),
+    component: new Set(extensionManifest.components ?? []),
+    admin_page: new Set(extensionManifest.adminPages ?? []),
+    widget: new Set(extensionManifest.widgets ?? []),
+    provider: new Set(extensionManifest.providers ?? []),
+    subscriber: new Set(extensionManifest.subscribers ?? []),
+    permission: new Set(extensionManifest.permissions),
   };
-  for (const kind of ["route", "action", "search", "job"] as const) {
+  for (const kind of THIRD_PARTY_CAPABILITY_KINDS) {
     const field = THIRD_PARTY_CAPABILITY_FIELDS[kind];
     const list = manifest.provides[field] ?? [];
     const seen = new Set<string>();
@@ -718,6 +900,103 @@ export function validateExtensionModuleManifest(
     seenRequires.add(requirement.key);
   }
   return { valid: issues.length === 0, issues, capabilities };
+}
+
+export function buildDeveloperSdk(
+  extensions: readonly {
+    key: string;
+    version: string;
+    manifest: Record<string, unknown>;
+    trust: string;
+    state: string;
+  }[],
+) {
+  const contract = (schema: z.ZodType, example: Record<string, unknown>) => ({
+    schema: jsonSchema(schema, "output"),
+    example,
+  });
+  const installed = extensions.flatMap((extension) => {
+    const parsed = extensionManifestSchema.safeParse(extension.manifest);
+    if (!parsed.success) return [];
+    const manifest = parsed.data;
+    return [
+      {
+        extensionKey: extension.key,
+        version: extension.version,
+        trust: extension.trust === "trusted" ? ("trusted" as const) : ("untrusted" as const),
+        state: extension.state === "disabled" ? ("disabled" as const) : ("installed" as const),
+        declarations: {
+          components: [...(manifest.components ?? [])],
+          routes: [...(manifest.routes ?? [])],
+          adminPages: [...(manifest.adminPages ?? [])],
+          widgets: [...(manifest.widgets ?? [])],
+          actions: [...(manifest.actions ?? [])],
+          providers: [...(manifest.providers ?? [])],
+          permissions: [...manifest.permissions],
+          subscribers: [...(manifest.subscribers ?? [])],
+        },
+      },
+    ];
+  });
+  return developerSdkResponseSchema.parse({
+    contractVersion: DEVELOPER_CONTRACT_VERSION,
+    apiMajor: API_MAJOR,
+    kinds: [
+      "component",
+      "route",
+      "adminPage",
+      "widget",
+      "action",
+      "provider",
+      "permission",
+      "subscriber",
+    ],
+    contracts: {
+      component: contract(sdkComponentContractSchema, {
+        kind: "component",
+        key: "example.hero",
+        description: "Example component declaration",
+      }),
+      route: contract(sdkRouteContractSchema, {
+        kind: "route",
+        path: "/api/v1/example",
+        description: "Example route declaration",
+      }),
+      adminPage: contract(sdkAdminPageContractSchema, {
+        kind: "adminPage",
+        path: "/admin/example",
+        title: "Example admin page",
+      }),
+      widget: contract(sdkWidgetContractSchema, {
+        kind: "widget",
+        key: "example.widget",
+      }),
+      action: contract(sdkActionContractSchema, {
+        kind: "action",
+        key: "example.run",
+      }),
+      provider: contract(sdkProviderContractSchema, {
+        kind: "provider",
+        key: "example.provider",
+        capability: "contacts.read",
+      }),
+      permission: contract(sdkPermissionContractSchema, {
+        kind: "permission",
+        key: "example.read",
+      }),
+      subscriber: contract(sdkSubscriberContractSchema, {
+        kind: "subscriber",
+        key: "example.subscriber",
+        event: "contact.created",
+      }),
+    },
+    installed,
+    rules: {
+      trustedRequiredForRegistrations: true,
+      undeclaredRegistrationsRejected: true,
+      partialInstallRollback: true,
+    },
+  });
 }
 
 const SENSITIVE_TRACE_KEY =
