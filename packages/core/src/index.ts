@@ -208,6 +208,7 @@ export {
   SCHEDULE_CATCH_UP_POLICIES,
   type ScheduleCatchUpPolicy,
   type ScheduleRule,
+  zonedDateTimeToUtc,
 } from "./schedule";
 export {
   buildPublicSearchProjection,

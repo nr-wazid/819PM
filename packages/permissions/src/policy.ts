@@ -41,6 +41,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "resources.schedule",
   "forms.manage",
   "forms.submit",
+  "booking.confirm",
   "links.manage",
   "backup.operate",
 ] as const;
@@ -102,6 +103,7 @@ export const DELEGABLE_ABILITIES = [
   "resources.schedule",
   "forms.manage",
   "forms.submit",
+  "booking.confirm",
   "links.manage",
   "backup.operate",
   "crm.private.read",

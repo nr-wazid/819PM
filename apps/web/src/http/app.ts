@@ -107,6 +107,16 @@ import {
   type CrmIntakeRequest,
   type CrmSegmentRules,
   catalogAvailabilityRequestSchema,
+  bookingCancelRequestSchema,
+  bookingConfirmRequestSchema,
+  bookingConfirmResponseSchema,
+  bookingDetailResponseSchema,
+  bookingHoldCreateRequestSchema,
+  bookingHoldCreateResponseSchema,
+  bookingListResponseSchema,
+  bookingMoveRequestSchema,
+  bookingResponseSchema,
+  bookingStatusRequestSchema,
   calendarSyncConnectRequestSchema,
   calendarSyncDeleteResponseSchema,
   calendarSyncListResponseSchema,
@@ -511,6 +521,7 @@ import {
   nextScheduleOccurrence,
   nextTaskOccurrence,
   normalizeApprovedOrigin,
+  normalizeCrmChannelValue,
   normalizeDomainHostname,
   normalizeLocalPath,
   normalizeShortLinkSlug,
@@ -630,6 +641,17 @@ import {
   scheduleForResource,
   validateDateRange,
 } from "../resources";
+import {
+  BookingError,
+  bookingHistoryView,
+  bookingRequestHash,
+  bookingWindowForService,
+  buildBookingTerms,
+  loadBookingView,
+  loadHoldView,
+  planBookingResources,
+  slotToUtc,
+} from "../booking";
 import {
   CalendarSyncError,
   calendarBlockPrefix,
@@ -34927,6 +34949,933 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+
+  app.get("/public/booking/availability", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const query = {
+      locationId: c.req.query("locationId") ?? "",
+      serviceId: c.req.query("serviceId") ?? "",
+      date: c.req.query("date") ?? "",
+      ...(c.req.query("stepMin") ? { stepMin: Number(c.req.query("stepMin")) } : {}),
+    };
+    const parsed = catalogAvailabilityRequestSchema.safeParse(query);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check locationId, serviceId, date and stepMin.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const availability = await buildCatalogAvailability(tx, parsed.data);
+        if (availability.status !== "ok") return { kind: "availability_error" as const, availability };
+        const service = await tx.catalog.getService(parsed.data.serviceId);
+        if (!service) return { kind: "service_missing" as const };
+        const availableSlots = [];
+        for (const slot of availability.availability.slots) {
+          const occupiedStart = slotToUtc(
+            parsed.data.date,
+            slot.startMinute,
+            availability.availability.zone,
+          );
+          const occupiedEnd = slotToUtc(
+            parsed.data.date,
+            slot.endMinute,
+            availability.availability.zone,
+          );
+          const start = occupiedStart + service.beforeMin * 60_000;
+          const window = bookingWindowForService(service, start);
+          if (window.occupiedFrom < at) continue;
+          try {
+            await planBookingResources({
+              tx,
+              locationId: parsed.data.locationId,
+              serviceId: parsed.data.serviceId,
+              occupiedFrom: window.occupiedFrom,
+              occupiedTo: window.occupiedTo,
+              now: at,
+            });
+            availableSlots.push(slot);
+          } catch (error) {
+            if (!(error instanceof BookingError)) throw error;
+          }
+        }
+        return {
+          kind: "ok" as const,
+          response: { ...availability.availability, slots: availableSlots },
+        };
+      });
+      if (result.kind === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", "That service does not exist.");
+      if (result.kind === "availability_error") {
+        const status = result.availability.status;
+        if (status === "location_missing") return sendError(c, 404, "LOCATION_NOT_FOUND", result.availability.message);
+        if (status === "service_missing") return sendError(c, 404, "CATALOG_SERVICE_NOT_FOUND", result.availability.message);
+        return sendError(c, 400, "INVALID_REQUEST", result.availability.message);
+      }
+      return c.json(catalogAvailabilityResponseSchema.parse(result.response), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/public/booking/holds", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = bookingHoldCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Check locationId, serviceId, start and contact.");
+    }
+    const rawKey = c.req.header("idempotency-key");
+    if (!rawKey || rawKey.trim().length < 8 || rawKey.trim().length > 120) {
+      return sendError(c, 400, "INVALID_REQUEST", "Idempotency-Key header (8-120 chars) is required.");
+    }
+    const idempotencyKey = rawKey.trim();
+    const contact = parsed.data.contact;
+    if (!contact.display && !contact.email && !contact.phone) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide display, email or phone for the booking contact.");
+    }
+    if (
+      (contact.email !== undefined && normalizeCrmChannelValue("email", contact.email) === null) ||
+      (contact.phone !== undefined && normalizeCrmChannelValue("phone", contact.phone) === null)
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "Contact email or phone is invalid.");
+    }
+    const requestHash = bookingRequestHash({
+      locationId: parsed.data.locationId,
+      serviceId: parsed.data.serviceId,
+      start: parsed.data.start,
+      contact,
+    });
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const existing = await tx.booking.getHoldByIdempotency(idempotencyKey);
+          if (existing) {
+            if (existing.requestHash !== requestHash) {
+              throw new BookingError(
+                "BOOKING_IDEMPOTENCY_CONFLICT",
+                "That idempotency key was already used with different hold details.",
+                409,
+              );
+            }
+            return {
+              kind: "replayed" as const,
+              hold: await loadHoldView(tx, existing),
+              ownerKey: existing.ownerKey,
+            };
+          }
+          const location = await tx.business.getLocation(parsed.data.locationId);
+          if (!location || !location.active) {
+            throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That location is not active.", 409);
+          }
+          const service = await tx.catalog.getService(parsed.data.serviceId);
+          if (!service || !service.active) {
+            throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That service is not active.", 409);
+          }
+          const offering = await tx.catalog.getOffering(service.id, location.id);
+          if (!offering || !offering.visible) {
+            throw new BookingError(
+              "BOOKING_SLOT_UNAVAILABLE",
+              "That service is not offered publicly at this location.",
+              409,
+            );
+          }
+          const window = bookingWindowForService(service, parsed.data.start);
+          if (window.start < at) {
+            throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That slot is in the past.", 409);
+          }
+          const planned = await planBookingResources({
+            tx,
+            locationId: location.id,
+            serviceId: service.id,
+            occupiedFrom: window.occupiedFrom,
+            occupiedTo: window.occupiedTo,
+            now: at,
+            lock: true,
+          });
+          const expiresAt = at + runtime.config.bookingHoldTtlMs;
+          const terms = await buildBookingTerms({
+            service,
+            offering,
+            location,
+            window,
+            expiresAt,
+          });
+          const ownerKey = `bh_${randomBytes(24).toString("hex")}`;
+          const hold = await tx.booking.createHold({
+            serviceId: service.id,
+            locationId: location.id,
+            ownerKey,
+            idempotencyKey,
+            requestHash,
+            contact,
+            startAt: window.start,
+            endAt: window.end,
+            occupiedFrom: window.occupiedFrom,
+            occupiedTo: window.occupiedTo,
+            zone: location.zone,
+            expiresAt,
+            state: "active",
+            terms,
+            at,
+          });
+          for (const allocation of planned) {
+            await tx.booking.createAllocation({
+              resourceId: allocation.resource.id,
+              holdId: hold.id,
+              bookingId: null,
+              kind: allocation.kind,
+              units: allocation.units,
+              fromUtc: window.occupiedFrom,
+              toUtc: window.occupiedTo,
+              status: "active",
+              at,
+            });
+          }
+          const traceId = requestTraceId(c);
+          await tx.audit.append({
+            actorKey: "public:booking",
+            action: "booking.hold_created",
+            targetKey: `booking_hold:${hold.id}`,
+            outcome: "success",
+            change: {
+              holdId: hold.id,
+              serviceId: service.id,
+              locationId: location.id,
+              start: hold.startAt,
+              end: hold.endAt,
+              occupiedFrom: hold.occupiedFrom,
+              occupiedTo: hold.occupiedTo,
+              expiresAt: hold.expiresAt,
+              allocations: planned.map((allocation) => ({
+                resourceId: allocation.resource.id,
+                kind: allocation.kind,
+                units: allocation.units,
+              })),
+            },
+            trace: traceId,
+            at,
+          });
+          return {
+            kind: "created" as const,
+            hold: await loadHoldView(tx, hold),
+            ownerKey,
+          };
+        });
+      } catch (error) {
+        if (error instanceof BookingError) {
+          c.header(TRACE_HEADER, requestTraceId(c));
+          return c.json(errorBody(error.code, error.message, false).body, error.httpStatus);
+        }
+        throw error;
+      }
+      return c.json(
+        bookingHoldCreateResponseSchema.parse({
+          hold: result.hold,
+          ownerKey: result.ownerKey,
+        }),
+        result.kind === "created" ? 201 : 200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/holds/:id/confirm", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = bookingConfirmRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      return sendError(c, 400, "INVALID_REQUEST", "Provide contactProof and termsVersion.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const hold = await tx.booking.getHoldForUpdate(c.req.param("id"));
+          if (!hold) {
+            throw new BookingError("BOOKING_HOLD_NOT_FOUND", "That booking hold does not exist.", 404);
+          }
+          if (hold.ownerKey !== parsed.data.contactProof) {
+            throw new BookingError("BOOKING_PROOF_INVALID", "The booking contact proof is invalid.", 403);
+          }
+          const termsVersion = Number((hold.terms as Record<string, unknown>).termsVersion ?? 1);
+          if (parsed.data.termsVersion !== termsVersion) {
+            throw new BookingError(
+              "BOOKING_TERMS_MISMATCH",
+              "The booking terms changed; review the current hold terms.",
+              409,
+            );
+          }
+          if (hold.state === "converted") {
+            const existing = await tx.booking.getBookingByHold(hold.id);
+            if (!existing) throw new BookingError("BOOKING_NOT_FOUND", "Confirmed booking is missing.", 404);
+            return {
+              kind: "replayed" as const,
+              bookingId: existing.id,
+              status: existing.status,
+              version: existing.revision,
+            };
+          }
+          if (hold.state === "expired") {
+            throw new BookingError("BOOKING_HOLD_EXPIRED", "That booking hold has expired.", 409);
+          }
+          if (hold.state === "released") {
+            throw new BookingError("BOOKING_HOLD_RELEASED", "That booking hold was released.", 409);
+          }
+          if (hold.expiresAt <= at) {
+            await tx.booking.releaseAllocationsForHold(hold.id, at);
+            await tx.booking.updateHold({ id: hold.id, state: "expired", at });
+            await tx.audit.append({
+              actorKey: "public:booking",
+              action: "booking.hold_expired",
+              targetKey: `booking_hold:${hold.id}`,
+              outcome: "failure",
+              change: { holdId: hold.id, expiresAt: hold.expiresAt, state: "expired" },
+              trace: traceId,
+              at,
+            });
+            return { kind: "expired" as const };
+          }
+          let planned;
+          try {
+            planned = await planBookingResources({
+              tx,
+              locationId: hold.locationId,
+              serviceId: hold.serviceId,
+              occupiedFrom: hold.occupiedFrom,
+              occupiedTo: hold.occupiedTo,
+              now: at,
+              lock: true,
+              excludeHoldId: hold.id,
+            });
+          } catch (error) {
+            if (!(error instanceof BookingError)) throw error;
+            await tx.booking.releaseAllocationsForHold(hold.id, at);
+            await tx.booking.updateHold({ id: hold.id, state: "released", at });
+            await tx.audit.append({
+              actorKey: "public:booking",
+              action: "booking.confirm_rejected",
+              targetKey: `booking_hold:${hold.id}`,
+              outcome: "failure",
+              change: {
+                holdId: hold.id,
+                serviceId: hold.serviceId,
+                locationId: hold.locationId,
+                reasonCode: error.code,
+                state: "released",
+              },
+              trace: traceId,
+              at,
+            });
+            return { kind: "rejected" as const, message: error.message };
+          }
+          const contactInput = hold.contact as Record<string, unknown>;
+          const channels: Array<{ kind: "email" | "phone"; value: string }> = [];
+          if (typeof contactInput.email === "string") {
+            channels.push({ kind: "email", value: contactInput.email });
+          }
+          if (typeof contactInput.phone === "string") {
+            channels.push({ kind: "phone", value: contactInput.phone });
+          }
+          const display =
+            typeof contactInput.display === "string" && contactInput.display.trim().length > 0
+              ? contactInput.display.trim()
+              : "Booking guest";
+          const outcome = await processCrmIntake(tx, {
+            request: {
+              display,
+              ...(channels.length > 0 ? { channels } : {}),
+              source: "booking",
+              activity: {
+                sourceKey: `booking:${hold.id}`,
+                kind: "booking_confirmed",
+                at,
+                summary: {
+                  holdId: hold.id,
+                  serviceId: hold.serviceId,
+                  locationId: hold.locationId,
+                  start: hold.startAt,
+                  end: hold.endAt,
+                },
+              },
+            },
+            at,
+            traceId,
+            actorKey: "public:booking",
+          });
+          if (!outcome.ok) {
+            throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Booking contact could not be resolved.", 409);
+          }
+          const booking = await tx.booking.createBooking({
+            holdId: hold.id,
+            contactId: outcome.contact.id,
+            serviceId: hold.serviceId,
+            locationId: hold.locationId,
+            startAt: hold.startAt,
+            endAt: hold.endAt,
+            occupiedFrom: hold.occupiedFrom,
+            occupiedTo: hold.occupiedTo,
+            zone: hold.zone,
+            status: "confirmed",
+            seriesId: null,
+            policy: hold.terms,
+            identityStatus: outcome.resolution,
+            reviewId: outcome.reviewId,
+            activityId: outcome.activity.id,
+            at,
+          });
+          await tx.booking.releaseAllocationsForHold(hold.id, at);
+          for (const allocation of planned) {
+            await tx.booking.createAllocation({
+              resourceId: allocation.resource.id,
+              holdId: hold.id,
+              bookingId: booking.id,
+              kind: allocation.kind,
+              units: allocation.units,
+              fromUtc: hold.occupiedFrom,
+              toUtc: hold.occupiedTo,
+              status: "converted",
+              at,
+            });
+          }
+          await tx.booking.updateHold({ id: hold.id, state: "converted", at });
+          await tx.booking.appendHistory({
+            bookingId: booking.id,
+            action: "confirmed",
+            actorKey: "public:booking",
+            detail: {
+              holdId: hold.id,
+              start: booking.startAt,
+              end: booking.endAt,
+              resourceIds: planned.map((allocation) => allocation.resource.id),
+            },
+            at,
+          });
+          await tx.audit.append({
+            actorKey: "public:booking",
+            action: "booking.confirmed",
+            targetKey: `booking:${booking.id}`,
+            outcome: "success",
+            change: {
+              bookingId: booking.id,
+              holdId: hold.id,
+              contactId: booking.contactId,
+              serviceId: booking.serviceId,
+              locationId: booking.locationId,
+              start: booking.startAt,
+              end: booking.endAt,
+              status: booking.status,
+              version: booking.revision,
+              allocationCount: planned.length,
+              identityStatus: booking.identityStatus,
+              reviewId: booking.reviewId,
+              activityId: booking.activityId,
+            },
+            trace: traceId,
+            at,
+          });
+          const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+          await tx.outbox.append({
+            aggregateType: "booking",
+            aggregateId: booking.id,
+            streamSequence,
+            eventType: "booking.confirmed",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { bookingId: booking.id, version: booking.revision },
+            availableAt: at,
+          });
+          return {
+            kind: "confirmed" as const,
+            bookingId: booking.id,
+            status: booking.status,
+            version: booking.revision,
+          };
+        });
+      } catch (error) {
+        if (error instanceof BookingError) {
+          c.header(TRACE_HEADER, traceId);
+          return c.json(errorBody(error.code, error.message, false).body, error.httpStatus);
+        }
+        throw error;
+      }
+      if (result.kind === "expired") {
+        return sendError(c, 409, "BOOKING_HOLD_EXPIRED", "That booking hold has expired.");
+      }
+      if (result.kind === "rejected") {
+        return sendError(c, 409, "BOOKING_SLOT_UNAVAILABLE", result.message);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        bookingConfirmResponseSchema.parse({
+          bookingId: result.bookingId,
+          status: result.status,
+          version: result.version,
+        }),
+        result.kind === "confirmed" ? 201 : 200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/bookings", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const statusParam = c.req.query("status");
+    if (
+      statusParam !== undefined &&
+      statusParam !== "confirmed" &&
+      statusParam !== "cancelled" &&
+      statusParam !== "completed" &&
+      statusParam !== "no_show"
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "Invalid booking status filter.");
+    }
+    const limitParam = c.req.query("limit");
+    const limit = limitParam === undefined ? 100 : Number(limitParam);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+      return sendError(c, 400, "INVALID_REQUEST", "limit must be between 1 and 500.");
+    }
+    const fromParam = c.req.query("from");
+    const toParam = c.req.query("to");
+    const from = fromParam === undefined ? undefined : Number(fromParam);
+    const to = toParam === undefined ? undefined : Number(toParam);
+    if (
+      (from !== undefined && !Number.isSafeInteger(from)) ||
+      (to !== undefined && !Number.isSafeInteger(to))
+    ) {
+      return sendError(c, 400, "INVALID_REQUEST", "from and to must be epoch milliseconds.");
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return null;
+        }
+        const bookings = await tx.booking.listBookings({
+          ...(c.req.query("locationId") ? { locationId: c.req.query("locationId") ?? "" } : {}),
+          ...(statusParam ? { status: statusParam } : {}),
+          ...(from !== undefined ? { from } : {}),
+          ...(to !== undefined ? { to } : {}),
+          limit,
+        });
+        const views = [];
+        for (const booking of bookings) views.push(await loadBookingView(tx, booking));
+        return views;
+      });
+      if (!result) return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      return c.json(bookingListResponseSchema.parse({ bookings: result }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.get("/bookings/:id", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const booking = await tx.booking.getBooking(c.req.param("id"));
+        if (!booking) return { kind: "missing" as const };
+        const history = await tx.booking.listHistory(booking.id);
+        return {
+          kind: "ok" as const,
+          booking: await loadBookingView(tx, booking),
+          history: history.map(bookingHistoryView),
+        };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      if (result.kind === "missing") return sendError(c, 404, "BOOKING_NOT_FOUND", "That booking does not exist.");
+      return c.json(
+        bookingDetailResponseSchema.parse({
+          booking: result.booking,
+          history: result.history,
+        }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/:id/cancel", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown = {};
+    try {
+      const raw = await c.req.text();
+      payload = raw.trim().length > 0 ? JSON.parse(raw) : {};
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = bookingCancelRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check cancellation reason.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const booking = await tx.booking.getBooking(c.req.param("id"));
+        if (!booking) return { kind: "missing" as const };
+        if (booking.status === "cancelled") {
+          return { kind: "ok" as const, booking: await loadBookingView(tx, booking) };
+        }
+        if (booking.status !== "confirmed") return { kind: "conflict" as const };
+        await tx.resources.lockLocationResources(booking.locationId);
+        await tx.booking.releaseAllocationsForBooking(booking.id, at);
+        const updated = await tx.booking.updateBooking({
+          id: booking.id,
+          status: "cancelled",
+          cancelledAt: at,
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.booking.appendHistory({
+          bookingId: booking.id,
+          action: "cancelled",
+          actorKey: `user:${session.user.id}`,
+          detail: {
+            previousStatus: booking.status,
+            newStatus: "cancelled",
+            ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+          },
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "booking.cancelled",
+          targetKey: `booking:${booking.id}`,
+          outcome: "success",
+          change: {
+            bookingId: booking.id,
+            previousStatus: booking.status,
+            status: updated.status,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+        await tx.outbox.append({
+          aggregateType: "booking",
+          aggregateId: booking.id,
+          streamSequence,
+          eventType: "booking.cancelled",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { bookingId: booking.id, version: updated.revision },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, booking: await loadBookingView(tx, updated) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      if (result.kind === "missing") return sendError(c, 404, "BOOKING_NOT_FOUND", "That booking does not exist.");
+      if (result.kind === "conflict") return sendError(c, 409, "BOOKING_STATE_CONFLICT", "Only confirmed bookings can be cancelled.");
+      return c.json(bookingResponseSchema.parse({ booking: result.booking }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/:id/move", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = bookingMoveRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide a valid new start and optional reason.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      let result;
+      try {
+        result = await runtime.database.transaction(async (tx) => {
+          const snapshot = await tx.policy.getSnapshot();
+          if (
+            !evaluatePolicy(snapshot, {
+              userId: session.user.id,
+              ability: "booking.confirm",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed
+          ) {
+            return { kind: "forbidden" as const };
+          }
+          const booking = await tx.booking.getBooking(c.req.param("id"));
+          if (!booking) return { kind: "missing" as const };
+          if (booking.status !== "confirmed") return { kind: "conflict" as const };
+          const service = await tx.catalog.getService(booking.serviceId);
+          if (!service) throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Service no longer exists.", 409);
+          const window = bookingWindowForService(service, parsed.data.start);
+          if (window.start < at) {
+            throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "The new slot is in the past.", 409);
+          }
+          const planned = await planBookingResources({
+            tx,
+            locationId: booking.locationId,
+            serviceId: booking.serviceId,
+            occupiedFrom: window.occupiedFrom,
+            occupiedTo: window.occupiedTo,
+            now: at,
+            lock: true,
+            excludeBookingId: booking.id,
+          });
+          const location = await tx.business.getLocation(booking.locationId);
+          const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
+          if (!location || !offering) {
+            throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Booking offering is unavailable.", 409);
+          }
+          const oldPolicy = booking.policy as Record<string, unknown>;
+          const newTerms = await buildBookingTerms({
+            service,
+            offering,
+            location,
+            window,
+            expiresAt: Number(oldPolicy.expiresAt ?? at),
+            termsVersion: Number(oldPolicy.termsVersion ?? 1),
+          });
+          await tx.booking.releaseAllocationsForBooking(booking.id, at);
+          for (const allocation of planned) {
+            await tx.booking.createAllocation({
+              resourceId: allocation.resource.id,
+              holdId: booking.holdId,
+              bookingId: booking.id,
+              kind: allocation.kind,
+              units: allocation.units,
+              fromUtc: window.occupiedFrom,
+              toUtc: window.occupiedTo,
+              status: "converted",
+              at,
+            });
+          }
+          const updated = await tx.booking.updateBooking({
+            id: booking.id,
+            startAt: window.start,
+            endAt: window.end,
+            occupiedFrom: window.occupiedFrom,
+            occupiedTo: window.occupiedTo,
+            policy: newTerms,
+            at,
+          });
+          const updatedHold = await tx.booking.updateHold({
+            id: booking.holdId,
+            startAt: window.start,
+            endAt: window.end,
+            occupiedFrom: window.occupiedFrom,
+            occupiedTo: window.occupiedTo,
+            terms: newTerms,
+            at,
+          });
+          if (!updated || !updatedHold) {
+            throw new BookingError("BOOKING_NOT_FOUND", "Booking update failed.", 404);
+          }
+          await tx.booking.appendHistory({
+            bookingId: booking.id,
+            action: "moved",
+            actorKey: `user:${session.user.id}`,
+            detail: {
+              from: {
+                start: booking.startAt,
+                end: booking.endAt,
+                occupiedFrom: booking.occupiedFrom,
+                occupiedTo: booking.occupiedTo,
+              },
+              to: {
+                start: window.start,
+                end: window.end,
+                occupiedFrom: window.occupiedFrom,
+                occupiedTo: window.occupiedTo,
+              },
+              ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+            },
+            at,
+          });
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "booking.moved",
+            targetKey: `booking:${booking.id}`,
+            outcome: "success",
+            change: {
+              bookingId: booking.id,
+              previousStart: booking.startAt,
+              newStart: window.start,
+              previousEnd: booking.endAt,
+              newEnd: window.end,
+              revision: updated.revision,
+            },
+            trace: traceId,
+            at,
+          });
+          const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+          await tx.outbox.append({
+            aggregateType: "booking",
+            aggregateId: booking.id,
+            streamSequence,
+            eventType: "booking.moved",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: { bookingId: booking.id, version: updated.revision },
+            availableAt: at,
+          });
+          return { kind: "ok" as const, booking: await loadBookingView(tx, updated) };
+        });
+      } catch (error) {
+        if (error instanceof BookingError) {
+          c.header(TRACE_HEADER, traceId);
+          return c.json(errorBody(error.code, error.message, false).body, error.httpStatus);
+        }
+        throw error;
+      }
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      if (result.kind === "missing") return sendError(c, 404, "BOOKING_NOT_FOUND", "That booking does not exist.");
+      if (result.kind === "conflict") return sendError(c, 409, "BOOKING_STATE_CONFLICT", "Only confirmed bookings can be moved.");
+      return c.json(bookingResponseSchema.parse({ booking: result.booking }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/bookings/:id/status", async (c) => {
+    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
+    }
+    const parsed = bookingStatusRequestSchema.safeParse(payload);
+    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "status must be completed or no_show.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        if (
+          !evaluatePolicy(snapshot, {
+            userId: session.user.id,
+            ability: "booking.confirm",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          }).allowed
+        ) {
+          return { kind: "forbidden" as const };
+        }
+        const booking = await tx.booking.getBooking(c.req.param("id"));
+        if (!booking) return { kind: "missing" as const };
+        if (booking.status !== "confirmed") return { kind: "conflict" as const };
+        await tx.booking.releaseAllocationsForBooking(booking.id, at);
+        const updated = await tx.booking.updateBooking({
+          id: booking.id,
+          status: parsed.data.status,
+          completedAt: at,
+          at,
+        });
+        if (!updated) return { kind: "missing" as const };
+        await tx.booking.appendHistory({
+          bookingId: booking.id,
+          action: parsed.data.status === "completed" ? "completed" : "no_show",
+          actorKey: `user:${session.user.id}`,
+          detail: {
+            previousStatus: booking.status,
+            newStatus: parsed.data.status,
+            ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+          },
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "booking.status_changed",
+          targetKey: `booking:${booking.id}`,
+          outcome: "success",
+          change: {
+            bookingId: booking.id,
+            previousStatus: booking.status,
+            status: updated.status,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+        await tx.outbox.append({
+          aggregateType: "booking",
+          aggregateId: booking.id,
+          streamSequence,
+          eventType: "booking.status_changed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { bookingId: booking.id, status: updated.status, version: updated.revision },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, booking: await loadBookingView(tx, updated) };
+      });
+      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
+      if (result.kind === "missing") return sendError(c, 404, "BOOKING_NOT_FOUND", "That booking does not exist.");
+      if (result.kind === "conflict") return sendError(c, 409, "BOOKING_STATE_CONFLICT", "Only confirmed bookings can change status.");
+      return c.json(bookingResponseSchema.parse({ booking: result.booking }), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
 
   app.post("/forms", async (c) => {
     if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");

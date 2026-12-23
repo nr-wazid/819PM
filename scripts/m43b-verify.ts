@@ -1107,9 +1107,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 57, "schema level 57 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 58, "schema level 58 not recorded");
     pass(
-      `M43.B ${dialect}: link/preset/QR/touch/outbox/audit counts, domain/preset rows, redaction and schema 57 verified`,
+      `M43.B ${dialect}: link/preset/QR/touch/outbox/audit counts, domain/preset rows, redaction and schema 58 verified`,
     );
 
     await server.stop();

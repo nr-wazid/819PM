@@ -1,0 +1,427 @@
+import {
+  addCalendarDays,
+  localCalendarNow,
+  parseCalendarDate,
+  planResourceAllocation,
+  type ShiftRule,
+  sha256HexBytes,
+  zonedDateTimeToUtc,
+} from "@sbp/core";
+import type {
+  BookingAllocationRecord,
+  BookingConflictRecord,
+  BookingHoldRecord,
+  BookingRecord,
+  BookingStatus,
+  CatalogOfferingRecord,
+  CatalogServiceRecord,
+  LocationRecord,
+  ResourceRecord,
+  UnitOfWorkContext,
+} from "@sbp/database";
+
+export class BookingError extends Error {
+  readonly code: string;
+  readonly httpStatus: 400 | 403 | 404 | 409;
+  constructor(code: string, message: string, httpStatus: 400 | 403 | 404 | 409) {
+    super(message);
+    this.name = "BookingError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export function canonicalBookingJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalBookingJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalBookingJson(entry)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function bookingRequestHash(value: unknown): string {
+  return sha256HexBytes(Buffer.from(canonicalBookingJson(value), "utf8"));
+}
+
+export interface BookingWindow {
+  readonly start: number;
+  readonly end: number;
+  readonly occupiedFrom: number;
+  readonly occupiedTo: number;
+}
+
+export function bookingWindowForService(
+  service: CatalogServiceRecord,
+  start: number,
+): BookingWindow {
+  if (!Number.isSafeInteger(start) || start < 0) {
+    throw new BookingError(
+      "INVALID_REQUEST",
+      "start must be a non-negative integer timestamp.",
+      400,
+    );
+  }
+  if (!service.bookable || service.durationMin === null || service.durationMin <= 0) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That service is not bookable.", 409);
+  }
+  const end = start + service.durationMin * 60_000;
+  return {
+    start,
+    end,
+    occupiedFrom: start - service.beforeMin * 60_000,
+    occupiedTo: end + service.afterMin * 60_000,
+  };
+}
+
+export async function buildBookingTerms(input: {
+  readonly service: CatalogServiceRecord;
+  readonly offering: CatalogOfferingRecord;
+  readonly location: LocationRecord;
+  readonly window: BookingWindow;
+  readonly expiresAt: number;
+  readonly termsVersion?: number;
+}) {
+  return {
+    termsVersion: input.termsVersion ?? 1,
+    serviceId: input.service.id,
+    locationId: input.location.id,
+    start: input.window.start,
+    end: input.window.end,
+    occupiedFrom: input.window.occupiedFrom,
+    occupiedTo: input.window.occupiedTo,
+    durationMinutes: input.service.durationMin ?? 1,
+    beforeMinutes: input.service.beforeMin,
+    afterMinutes: input.service.afterMin,
+    zone: input.location.zone,
+    expiresAt: input.expiresAt,
+    fee: {
+      pricing: input.service.pricing,
+      amount: input.offering.amount,
+      currency: input.offering.currency,
+    },
+    policy: {
+      cancellation: "Free cancellation releases the slot immediately.",
+      reschedule:
+        "Reschedule only when a replacement slot is available; failed moves keep the old slot.",
+      lateFeeMinor: 0,
+    },
+  };
+}
+
+function subtractIntervals(
+  intervals: readonly { readonly start: number; readonly end: number }[],
+  conflicts: readonly { readonly fromUtc: number; readonly toUtc: number }[],
+): { start: number; end: number }[] {
+  let segments = intervals.map((interval) => ({ start: interval.start, end: interval.end }));
+  for (const conflict of conflicts) {
+    const next: { start: number; end: number }[] = [];
+    for (const segment of segments) {
+      if (conflict.toUtc <= segment.start || conflict.fromUtc >= segment.end) {
+        next.push(segment);
+        continue;
+      }
+      if (conflict.fromUtc > segment.start)
+        next.push({ start: segment.start, end: conflict.fromUtc });
+      if (conflict.toUtc < segment.end) next.push({ start: conflict.toUtc, end: segment.end });
+    }
+    segments = next;
+    if (segments.length === 0) break;
+  }
+  return segments;
+}
+
+export async function planBookingResources(input: {
+  readonly tx: UnitOfWorkContext;
+  readonly locationId: string;
+  readonly serviceId: string;
+  readonly occupiedFrom: number;
+  readonly occupiedTo: number;
+  readonly now: number;
+  readonly lock?: boolean;
+  readonly excludeHoldId?: string | null;
+  readonly excludeBookingId?: string | null;
+}): Promise<
+  readonly {
+    readonly kind: "staff" | "room" | "chair" | "equipment";
+    readonly units: number;
+    readonly resource: ResourceRecord;
+  }[]
+> {
+  const { tx } = input;
+  if (input.lock) await tx.resources.lockLocationResources(input.locationId);
+  const location = await tx.business.getLocation(input.locationId);
+  if (!location || !location.active) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That location is not active.", 409);
+  }
+  const service = await tx.catalog.getService(input.serviceId);
+  if (!service || !service.active) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That service is not active.", 409);
+  }
+  const offering = await tx.catalog.getOffering(service.id, location.id);
+  if (!offering || !offering.visible) {
+    throw new BookingError(
+      "BOOKING_SLOT_UNAVAILABLE",
+      "That service is not offered publicly at this location.",
+      409,
+    );
+  }
+  const requirements = await tx.resources.listRequirements(service.id, location.id);
+  if (requirements.length === 0) {
+    throw new BookingError(
+      "BOOKING_SLOT_UNAVAILABLE",
+      "The offering has no configured resource requirements.",
+      409,
+    );
+  }
+  const hours = await tx.business.getHoursConfig(location.id);
+  const qualifications = await tx.resources.listQualifications();
+  const resources = (await tx.resources.listResources()).filter(
+    (resource) => resource.locationId === location.id && resource.enabled,
+  );
+  const resourceIds = resources.map((resource) => resource.id);
+  const conflicts = await tx.booking.listConflictingAllocations({
+    resourceIds,
+    from: input.occupiedFrom,
+    to: input.occupiedTo,
+    now: input.now,
+    excludeHoldId: input.excludeHoldId ?? null,
+    excludeBookingId: input.excludeBookingId ?? null,
+  });
+  const conflictsByResource = new Map<string, BookingConflictRecord[]>();
+  for (const conflict of conflicts) {
+    const list = conflictsByResource.get(conflict.resourceId) ?? [];
+    list.push(conflict);
+    conflictsByResource.set(conflict.resourceId, list);
+  }
+  const candidates = [];
+  for (const resource of resources) {
+    const zone = resource.rosterZone ?? location.zone;
+    const fromDate = localCalendarNow(input.occupiedFrom, zone).date;
+    const toDate = localCalendarNow(input.occupiedTo, zone).date;
+    let days = 0;
+    let cursor = fromDate;
+    while (cursor <= toDate) {
+      days += 1;
+      if (days > 62) {
+        throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Booking window is too large.", 409);
+      }
+      cursor = addCalendarDays(cursor, 1);
+    }
+    const rules = await tx.resources.listShiftRules(resource.id);
+    const blocks = await tx.resources.listBlocks(resource.id);
+    const schedule = await import("./resources").then(({ scheduleForResource }) =>
+      scheduleForResource({
+        resource,
+        zone,
+        rules,
+        blocks,
+        hours: hours ? { week: hours.week, exceptions: hours.exceptions } : null,
+        from: fromDate,
+        to: toDate,
+      }),
+    );
+    const availableIntervals = subtractIntervals(
+      schedule.intervals,
+      conflictsByResource.get(resource.id) ?? [],
+    );
+    const qualified =
+      resource.kind !== "staff" ||
+      qualifications.some(
+        (qualification) =>
+          qualification.resourceId === resource.id &&
+          qualification.serviceId === service.id &&
+          qualification.locationId === location.id,
+      );
+    candidates.push({
+      id: resource.id,
+      name: resource.name,
+      kind: resource.kind,
+      capacity: resource.capacity,
+      enabled: resource.enabled,
+      locationId: resource.locationId,
+      qualified,
+      intervals: availableIntervals,
+    });
+  }
+  const plan = planResourceAllocation({
+    locationId: location.id,
+    start: input.occupiedFrom,
+    end: input.occupiedTo,
+    requirements: requirements.map((requirement) => ({
+      kind: requirement.kind,
+      units: requirement.units,
+    })),
+    candidates,
+  });
+  if (!plan.allocated || plan.allocations.length === 0) {
+    throw new BookingError(
+      "BOOKING_SLOT_UNAVAILABLE",
+      `No available resources for: ${plan.missingKinds.join(", ") || "requested slot"}.`,
+      409,
+    );
+  }
+  const byId = new Map(resources.map((resource) => [resource.id, resource]));
+  return plan.allocations.map((entry) => {
+    const resource = byId.get(entry.resource.id);
+    if (!resource) {
+      throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Selected resource disappeared.", 409);
+    }
+    return { kind: entry.kind, units: entry.units, resource };
+  });
+}
+
+export function bookingAllocationView(
+  allocation: BookingAllocationRecord,
+  resources: ReadonlyMap<string, ResourceRecord>,
+) {
+  const resource = resources.get(allocation.resourceId);
+  return {
+    resourceId: allocation.resourceId,
+    resourceName: resource?.name ?? allocation.resourceId,
+    resourceKind: (resource?.kind ?? "staff") as "staff" | "room" | "chair" | "equipment",
+    units: allocation.units,
+    fromUtc: allocation.fromUtc,
+    toUtc: allocation.toUtc,
+    status: allocation.status,
+  };
+}
+
+export async function loadHoldView(tx: UnitOfWorkContext, hold: BookingHoldRecord) {
+  const allocations = await tx.booking.listAllocationsForHold(hold.id);
+  const resources = new Map(
+    (await tx.resources.listResources()).map((resource) => [resource.id, resource]),
+  );
+  const terms = hold.terms as Record<string, unknown>;
+  return {
+    id: hold.id,
+    serviceId: hold.serviceId,
+    locationId: hold.locationId,
+    start: hold.startAt,
+    end: hold.endAt,
+    occupiedFrom: hold.occupiedFrom,
+    occupiedTo: hold.occupiedTo,
+    zone: hold.zone,
+    expiresAt: hold.expiresAt,
+    state: hold.state,
+    terms: {
+      termsVersion: Number(terms.termsVersion ?? 1),
+      serviceId: String(terms.serviceId ?? hold.serviceId),
+      locationId: String(terms.locationId ?? hold.locationId),
+      start: Number(terms.start ?? hold.startAt),
+      end: Number(terms.end ?? hold.endAt),
+      occupiedFrom: Number(terms.occupiedFrom ?? hold.occupiedFrom),
+      occupiedTo: Number(terms.occupiedTo ?? hold.occupiedTo),
+      durationMinutes: Number(terms.durationMinutes ?? 1),
+      beforeMinutes: Number(terms.beforeMinutes ?? 0),
+      afterMinutes: Number(terms.afterMinutes ?? 0),
+      zone: String(terms.zone ?? hold.zone),
+      expiresAt: Number(terms.expiresAt ?? hold.expiresAt),
+      fee: terms.fee ?? { pricing: "quote", amount: null, currency: "USD" },
+      policy: terms.policy ?? {
+        cancellation: "Free cancellation",
+        reschedule: "Availability recheck",
+        lateFeeMinor: 0,
+      },
+    },
+    allocations: allocations.map((allocation) => bookingAllocationView(allocation, resources)),
+    createdAt: hold.createdAt,
+    updatedAt: hold.updatedAt,
+    revision: hold.revision,
+  };
+}
+
+export async function loadBookingView(tx: UnitOfWorkContext, booking: BookingRecord) {
+  const allocations = await tx.booking.listAllocationsForBooking(booking.id);
+  const resources = new Map(
+    (await tx.resources.listResources()).map((resource) => [resource.id, resource]),
+  );
+  const policy = booking.policy as Record<string, unknown>;
+  return {
+    id: booking.id,
+    holdId: booking.holdId,
+    contactId: booking.contactId,
+    serviceId: booking.serviceId,
+    locationId: booking.locationId,
+    start: booking.startAt,
+    end: booking.endAt,
+    occupiedFrom: booking.occupiedFrom,
+    occupiedTo: booking.occupiedTo,
+    zone: booking.zone,
+    status: booking.status,
+    policy: {
+      termsVersion: Number(policy.termsVersion ?? 1),
+      serviceId: String(policy.serviceId ?? booking.serviceId),
+      locationId: String(policy.locationId ?? booking.locationId),
+      start: Number(policy.start ?? booking.startAt),
+      end: Number(policy.end ?? booking.endAt),
+      occupiedFrom: Number(policy.occupiedFrom ?? booking.occupiedFrom),
+      occupiedTo: Number(policy.occupiedTo ?? booking.occupiedTo),
+      durationMinutes: Number(policy.durationMinutes ?? 1),
+      beforeMinutes: Number(policy.beforeMinutes ?? 0),
+      afterMinutes: Number(policy.afterMinutes ?? 0),
+      zone: String(policy.zone ?? booking.zone),
+      expiresAt: Number(policy.expiresAt ?? booking.createdAt),
+      fee: policy.fee ?? { pricing: "quote", amount: null, currency: "USD" },
+      policy: policy.policy ?? {
+        cancellation: "Free cancellation",
+        reschedule: "Availability recheck",
+        lateFeeMinor: 0,
+      },
+    },
+    identityStatus: booking.identityStatus,
+    reviewId: booking.reviewId,
+    activityId: booking.activityId,
+    allocations: allocations.map((allocation) => bookingAllocationView(allocation, resources)),
+    createdAt: booking.createdAt,
+    updatedAt: booking.updatedAt,
+    cancelledAt: booking.cancelledAt,
+    completedAt: booking.completedAt,
+    revision: booking.revision,
+  };
+}
+
+export function bookingHistoryView(record: {
+  id: string;
+  bookingId: string;
+  seq: number;
+  action: string;
+  actorKey: string;
+  detail: Record<string, unknown>;
+  createdAt: number;
+}) {
+  return {
+    id: record.id,
+    bookingId: record.bookingId,
+    seq: record.seq,
+    action: record.action,
+    actorKey: record.actorKey,
+    detail: record.detail,
+    createdAt: record.createdAt,
+  };
+}
+
+export function slotToUtc(date: string, minutes: number, zone: string): number {
+  const parts = parseCalendarDate(date);
+  if (!parts) throw new BookingError("INVALID_REQUEST", "Invalid calendar date.", 400);
+  const dayOffset = Math.floor(minutes / 1440);
+  const minuteOfDay = ((minutes % 1440) + 1440) % 1440;
+  const target = addCalendarDays(date, dayOffset);
+  const targetParts = parseCalendarDate(target);
+  if (!targetParts) throw new BookingError("INVALID_REQUEST", "Invalid calendar date.", 400);
+  return zonedDateTimeToUtc(
+    targetParts.year,
+    targetParts.month,
+    targetParts.day,
+    Math.floor(minuteOfDay / 60),
+    minuteOfDay % 60,
+    zone,
+  );
+}
+
+export function normalizeBookingStatus(status: BookingStatus): BookingStatus {
+  return status;
+}

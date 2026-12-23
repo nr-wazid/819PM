@@ -78,7 +78,8 @@ export default function HomePage() {
         </li>
         <li>
           <a href="/admin/crm">CRM contacts</a> · <a href="/admin/tasks">Tasks</a> ·{" "}
-          <a href="/admin/forms">Forms</a> · <a href="/admin/resources">Resources and roster</a>
+          <a href="/admin/bookings">Bookings</a> · <a href="/admin/forms">Forms</a> ·{" "}
+          <a href="/admin/resources">Resources and roster</a>
         </li>
         <li>
           <a href="/admin/links">Tracking links</a>

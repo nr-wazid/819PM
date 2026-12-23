@@ -241,6 +241,15 @@ export const apiErrorCodeSchema = z.enum([
   "CALENDAR_SYNC_NOT_FOUND",
   "CALENDAR_SYNC_INVALID",
   "CALENDAR_PROVIDER_FAILED",
+  "BOOKING_HOLD_NOT_FOUND",
+  "BOOKING_HOLD_EXPIRED",
+  "BOOKING_HOLD_RELEASED",
+  "BOOKING_PROOF_INVALID",
+  "BOOKING_TERMS_MISMATCH",
+  "BOOKING_SLOT_UNAVAILABLE",
+  "BOOKING_IDEMPOTENCY_CONFLICT",
+  "BOOKING_NOT_FOUND",
+  "BOOKING_STATE_CONFLICT",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -7524,6 +7533,157 @@ export const calendarSyncResultSchema = z
   .strict();
 export const calendarSyncDeleteResponseSchema = z
   .object({ deleted: z.literal(true), removedBlocks: z.number().int().nonnegative() })
+  .strict();
+
+export const bookingHoldStateSchema = z.enum(["active", "converted", "expired", "released"]);
+export const bookingStatusSchema = z.enum(["confirmed", "cancelled", "completed", "no_show"]);
+export const bookingAllocationStatusSchema = z.enum(["active", "converted", "released"]);
+export const bookingContactSchema = z
+  .object({
+    display: z.string().trim().min(1).max(200).optional(),
+    email: z.string().trim().min(1).max(300).optional(),
+    phone: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+export const bookingTermsSchema = z
+  .object({
+    termsVersion: z.number().int().positive(),
+    serviceId: z.string().min(1),
+    locationId: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    occupiedFrom: z.number().int().nonnegative(),
+    occupiedTo: z.number().int().nonnegative(),
+    durationMinutes: z.number().int().positive(),
+    beforeMinutes: z.number().int().nonnegative(),
+    afterMinutes: z.number().int().nonnegative(),
+    zone: z.string().min(1),
+    expiresAt: z.number().int().nonnegative(),
+    fee: z
+      .object({
+        pricing: z.enum(["fixed", "starting", "free", "quote"]),
+        amount: z.number().int().nonnegative().nullable(),
+        currency: z.string().length(3),
+      })
+      .strict(),
+    policy: z
+      .object({
+        cancellation: z.string().min(1),
+        reschedule: z.string().min(1),
+        lateFeeMinor: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export const bookingAllocationViewSchema = z
+  .object({
+    resourceId: z.string().min(1),
+    resourceName: z.string().min(1),
+    resourceKind: resourceKindSchema,
+    units: z.number().int().positive(),
+    fromUtc: z.number().int().nonnegative(),
+    toUtc: z.number().int().nonnegative(),
+    status: bookingAllocationStatusSchema,
+  })
+  .strict();
+export const bookingHoldSchema = z
+  .object({
+    id: z.string().min(1),
+    serviceId: z.string().min(1),
+    locationId: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    occupiedFrom: z.number().int().nonnegative(),
+    occupiedTo: z.number().int().nonnegative(),
+    zone: z.string().min(1),
+    expiresAt: z.number().int().nonnegative(),
+    state: bookingHoldStateSchema,
+    terms: bookingTermsSchema,
+    allocations: z.array(bookingAllocationViewSchema),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const bookingHoldCreateRequestSchema = z
+  .object({
+    locationId: z.string().min(1).max(120),
+    serviceId: z.string().min(1).max(120),
+    start: z.number().int().nonnegative(),
+    contact: bookingContactSchema,
+  })
+  .strict();
+export const bookingHoldCreateResponseSchema = z
+  .object({ hold: bookingHoldSchema, ownerKey: z.string().min(1) })
+  .strict();
+export const bookingConfirmRequestSchema = z
+  .object({
+    contactProof: z.string().min(1).max(200),
+    termsVersion: z.number().int().positive(),
+  })
+  .strict();
+export const bookingConfirmResponseSchema = z
+  .object({
+    bookingId: z.string().min(1),
+    status: bookingStatusSchema,
+    version: z.number().int().positive(),
+  })
+  .strict();
+export const bookingHistorySchema = z
+  .object({
+    id: z.string().min(1),
+    bookingId: z.string().min(1),
+    seq: z.number().int().positive(),
+    action: z.string().min(1),
+    actorKey: z.string().min(1),
+    detail: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const bookingSchema = z
+  .object({
+    id: z.string().min(1),
+    holdId: z.string().min(1),
+    contactId: z.string().min(1),
+    serviceId: z.string().min(1),
+    locationId: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    occupiedFrom: z.number().int().nonnegative(),
+    occupiedTo: z.number().int().nonnegative(),
+    zone: z.string().min(1),
+    status: bookingStatusSchema,
+    policy: bookingTermsSchema,
+    identityStatus: z.string().min(1),
+    reviewId: z.string().min(1).nullable(),
+    activityId: z.string().min(1).nullable(),
+    allocations: z.array(bookingAllocationViewSchema),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    cancelledAt: z.number().int().nonnegative().nullable(),
+    completedAt: z.number().int().nonnegative().nullable(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const bookingResponseSchema = z.object({ booking: bookingSchema }).strict();
+export const bookingDetailResponseSchema = z
+  .object({ booking: bookingSchema, history: z.array(bookingHistorySchema) })
+  .strict();
+export const bookingListResponseSchema = z.object({ bookings: z.array(bookingSchema) }).strict();
+export const bookingCancelRequestSchema = z
+  .object({ reason: z.string().trim().max(500).optional() })
+  .strict();
+export const bookingMoveRequestSchema = z
+  .object({
+    start: z.number().int().nonnegative(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export const bookingStatusRequestSchema = z
+  .object({
+    status: z.enum(["completed", "no_show"]),
+    reason: z.string().trim().max(500).optional(),
+  })
   .strict();
 
 export const resourceAllocationRequestSchema = z

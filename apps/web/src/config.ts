@@ -25,6 +25,7 @@ export interface AppConfig {
   readonly backupOffsitePrefix: string;
   readonly backupRetentionKeep: number;
   readonly backupCopyScheduleMinutes: number;
+  readonly bookingHoldTtlMs: number;
   readonly pgDumpCommand: string;
   readonly pgRestoreCommand: string;
   readonly providerProbeTimeoutMs: number;
@@ -237,6 +238,19 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
       providerProbeTimeoutMs = result.data;
     }
   }
+  let bookingHoldTtlMs = 15 * 60_000;
+  if (env.BOOKING_HOLD_TTL_MS !== undefined) {
+    const result = z
+      .string()
+      .regex(/^[1-9]\d{0,8}$/, "must be an integer between 100 and 86400000")
+      .transform((value) => Number(value))
+      .safeParse(env.BOOKING_HOLD_TTL_MS);
+    if (!result.success || !Number.isSafeInteger(result.data) || result.data > 86_400_000) {
+      issues.push("BOOKING_HOLD_TTL_MS must be an integer between 100 and 86400000.");
+    } else {
+      bookingHoldTtlMs = result.data;
+    }
+  }
   const storageEndpoint =
     env.S3_ENDPOINT && env.S3_ENDPOINT.trim().length > 0
       ? env.S3_ENDPOINT.trim().replace(/\/+$/, "")
@@ -345,6 +359,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     backupOffsitePrefix,
     backupRetentionKeep,
     backupCopyScheduleMinutes,
+    bookingHoldTtlMs,
     pgDumpCommand,
     pgRestoreCommand,
     providerProbeTimeoutMs,

@@ -758,6 +758,92 @@ export type FormPublishOutcome =
   | { readonly status: "version_not_found" }
   | { readonly status: "version_mismatch" };
 
+export interface BookingSeriesRecord {
+  readonly id: string;
+  readonly rule: Record<string, unknown>;
+  readonly zone: string;
+  readonly until: string;
+  readonly createdAt: number;
+}
+export type BookingHoldState = "active" | "converted" | "expired" | "released";
+export interface BookingHoldRecord {
+  readonly id: string;
+  readonly serviceId: string;
+  readonly locationId: string;
+  readonly ownerKey: string;
+  readonly idempotencyKey: string;
+  readonly requestHash: string;
+  readonly contact: Record<string, unknown>;
+  readonly startAt: number;
+  readonly endAt: number;
+  readonly occupiedFrom: number;
+  readonly occupiedTo: number;
+  readonly zone: string;
+  readonly expiresAt: number;
+  readonly state: BookingHoldState;
+  readonly terms: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type BookingStatus = "confirmed" | "cancelled" | "completed" | "no_show";
+export interface BookingRecord {
+  readonly id: string;
+  readonly holdId: string;
+  readonly contactId: string;
+  readonly serviceId: string;
+  readonly locationId: string;
+  readonly startAt: number;
+  readonly endAt: number;
+  readonly occupiedFrom: number;
+  readonly occupiedTo: number;
+  readonly zone: string;
+  readonly status: BookingStatus;
+  readonly seriesId: string | null;
+  readonly policy: Record<string, unknown>;
+  readonly identityStatus: string;
+  readonly reviewId: string | null;
+  readonly activityId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly cancelledAt: number | null;
+  readonly completedAt: number | null;
+  readonly revision: number;
+}
+export type BookingAllocationStatus = "active" | "converted" | "released";
+export interface BookingAllocationRecord {
+  readonly id: string;
+  readonly resourceId: string;
+  readonly holdId: string;
+  readonly bookingId: string | null;
+  readonly kind: string;
+  readonly units: number;
+  readonly fromUtc: number;
+  readonly toUtc: number;
+  readonly status: BookingAllocationStatus;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface BookingConflictRecord {
+  readonly resourceId: string;
+  readonly holdId: string;
+  readonly bookingId: string | null;
+  readonly fromUtc: number;
+  readonly toUtc: number;
+  readonly units: number;
+  readonly status: BookingAllocationStatus;
+}
+export interface BookingHistoryRecord {
+  readonly id: string;
+  readonly bookingId: string;
+  readonly seq: number;
+  readonly action: string;
+  readonly actorKey: string;
+  readonly detail: Record<string, unknown>;
+  readonly createdAt: number;
+}
+
 export type TaskState = "open" | "in_progress" | "done" | "cancelled";
 
 export type TaskRecurrenceFrequency = "daily" | "weekly" | "monthly";
@@ -3762,6 +3848,111 @@ export interface UnitOfWorkContext {
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
   };
+  readonly booking: {
+    createHold(input: {
+      id?: string;
+      serviceId: string;
+      locationId: string;
+      ownerKey: string;
+      idempotencyKey: string;
+      requestHash: string;
+      contact: Record<string, unknown>;
+      startAt: number;
+      endAt: number;
+      occupiedFrom: number;
+      occupiedTo: number;
+      zone: string;
+      expiresAt: number;
+      state: BookingHoldState;
+      terms: Record<string, unknown>;
+      at: number;
+    }): Promise<BookingHoldRecord>;
+    getHold(id: string): Promise<BookingHoldRecord | null>;
+    getHoldByIdempotency(idempotencyKey: string): Promise<BookingHoldRecord | null>;
+    getHoldForUpdate(id: string): Promise<BookingHoldRecord | null>;
+    updateHold(input: {
+      id: string;
+      state?: BookingHoldState;
+      startAt?: number;
+      endAt?: number;
+      occupiedFrom?: number;
+      occupiedTo?: number;
+      expiresAt?: number;
+      terms?: Record<string, unknown>;
+      at: number;
+    }): Promise<BookingHoldRecord | null>;
+    createAllocation(input: {
+      resourceId: string;
+      holdId: string;
+      bookingId: string | null;
+      kind: string;
+      units: number;
+      fromUtc: number;
+      toUtc: number;
+      status: BookingAllocationStatus;
+      at: number;
+    }): Promise<BookingAllocationRecord>;
+    listAllocationsForHold(holdId: string): Promise<readonly BookingAllocationRecord[]>;
+    listAllocationsForBooking(bookingId: string): Promise<readonly BookingAllocationRecord[]>;
+    releaseAllocationsForHold(holdId: string, at: number): Promise<number>;
+    releaseAllocationsForBooking(bookingId: string, at: number): Promise<number>;
+    listConflictingAllocations(input: {
+      resourceIds: readonly string[];
+      from: number;
+      to: number;
+      now: number;
+      excludeHoldId?: string | null;
+      excludeBookingId?: string | null;
+    }): Promise<readonly BookingConflictRecord[]>;
+    createBooking(input: {
+      id?: string;
+      holdId: string;
+      contactId: string;
+      serviceId: string;
+      locationId: string;
+      startAt: number;
+      endAt: number;
+      occupiedFrom: number;
+      occupiedTo: number;
+      zone: string;
+      status: BookingStatus;
+      seriesId: string | null;
+      policy: Record<string, unknown>;
+      identityStatus: string;
+      reviewId: string | null;
+      activityId: string | null;
+      at: number;
+    }): Promise<BookingRecord>;
+    getBooking(id: string): Promise<BookingRecord | null>;
+    getBookingByHold(holdId: string): Promise<BookingRecord | null>;
+    listBookings(input?: {
+      locationId?: string;
+      status?: BookingStatus;
+      from?: number;
+      to?: number;
+      limit?: number;
+    }): Promise<readonly BookingRecord[]>;
+    updateBooking(input: {
+      id: string;
+      status?: BookingStatus;
+      startAt?: number;
+      endAt?: number;
+      occupiedFrom?: number;
+      occupiedTo?: number;
+      policy?: Record<string, unknown>;
+      cancelledAt?: number | null;
+      completedAt?: number | null;
+      at: number;
+    }): Promise<BookingRecord | null>;
+    appendHistory(input: {
+      bookingId: string;
+      action: string;
+      actorKey: string;
+      detail: Record<string, unknown>;
+      at: number;
+    }): Promise<BookingHistoryRecord>;
+    listHistory(bookingId: string): Promise<readonly BookingHistoryRecord[]>;
+  };
   readonly forms: {
     createForm(input: {
       id?: string;
@@ -3901,6 +4092,7 @@ export interface UnitOfWorkContext {
       locationId: string,
     ): Promise<readonly OfferingRequirementRecord[]>;
     saveRoster(input: ResourceRosterSaveInput): Promise<ResourceRosterSaveOutcome>;
+    lockLocationResources(locationId: string): Promise<readonly string[]>;
     listShiftRules(resourceId: string): Promise<readonly ResourceShiftRuleRecord[]>;
     listBlocks(resourceId: string): Promise<readonly ResourceBlockRecord[]>;
     createCalendarSync(input: {

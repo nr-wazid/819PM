@@ -466,6 +466,13 @@ export function createResourceOperations(dialect: DatabaseDialect, session: Reso
       };
     },
 
+    async lockLocationResources(locationId: string): Promise<readonly string[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM resource WHERE location_id = ${locationId} ORDER BY id ASC${lockClause}
+      `);
+      return rows.map((row) => String(row.id));
+    },
+
     listShiftRules,
     listBlocks,
 
