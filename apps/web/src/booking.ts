@@ -20,6 +20,7 @@ import type {
 } from "@sbp/database";
 import { enqueueBusinessAlert } from "./business-alerts";
 import { processCrmIntake } from "./crm";
+import { releaseMembershipUsageForBooking } from "./memberships";
 
 export class BookingError extends Error {
   readonly code: string;
@@ -691,6 +692,7 @@ export async function cancelBooking(
     traceId: input.traceId,
     at: input.at,
   });
+  await releaseMembershipUsageForBooking(tx, updated.id, input.at, input.traceId, input.actorKey);
   return { booking: updated, changed: true };
 }
 

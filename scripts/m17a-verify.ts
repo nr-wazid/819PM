@@ -870,9 +870,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 77, "schema level 77 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 78, "schema level 78 not recorded");
     pass(
-      `M17.A-4 ${dialect}: failed move kept old slot, successful move swapped allocations atomically, cancellation/completion/no-show freed slots with separate history/events; schema 77 verified`,
+      `M17.A-4 ${dialect}: failed move kept old slot, successful move swapped allocations atomically, cancellation/completion/no-show freed slots with separate history/events; schema 78 verified`,
     );
   } finally {
     await server.stop();

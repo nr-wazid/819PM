@@ -3183,6 +3183,53 @@ export interface ReferralRewardRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export type MembershipState = "active" | "expired" | "cancelled";
+export type MembershipUsageState = "reserved" | "consumed" | "released";
+export interface MembershipPlanVersionRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly version: number;
+  readonly services: readonly string[];
+  readonly units: number;
+  readonly period: Record<string, unknown>;
+  readonly priceMinor: number;
+  readonly currency: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface MembershipRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly planVersionId: string;
+  readonly providerRef: string | null;
+  readonly state: MembershipState;
+  readonly paidUntil: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface MembershipPeriodRecord {
+  readonly id: string;
+  readonly membershipId: string;
+  readonly sourceKey: string;
+  readonly starts: number;
+  readonly ends: number;
+  readonly granted: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface MembershipUsageRecord {
+  readonly id: string;
+  readonly periodId: string;
+  readonly bookingId: string;
+  readonly units: number;
+  readonly state: MembershipUsageState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -6016,6 +6063,81 @@ export interface UnitOfWorkContext {
       grantedAt: number | null;
       at: number;
     }): Promise<ReferralRewardRecord | null>;
+  };
+  readonly memberships: {
+    getPlanVersion(id: string): Promise<MembershipPlanVersionRecord | null>;
+    getPlanVersionByKeyVersion(
+      key: string,
+      version: number,
+    ): Promise<MembershipPlanVersionRecord | null>;
+    listPlanVersions(): Promise<readonly MembershipPlanVersionRecord[]>;
+    createPlanVersion(input: {
+      id?: string;
+      key: string;
+      version: number;
+      services: readonly string[];
+      units: number;
+      period: Record<string, unknown>;
+      priceMinor: number;
+      currency: string;
+      at: number;
+    }): Promise<MembershipPlanVersionRecord>;
+    getMembership(id: string): Promise<MembershipRecord | null>;
+    getMembershipForUpdate(id: string): Promise<MembershipRecord | null>;
+    getMembershipByContactPlan(
+      contactId: string,
+      planVersionId: string,
+    ): Promise<MembershipRecord | null>;
+    listMemberships(contactId?: string): Promise<readonly MembershipRecord[]>;
+    createMembership(input: {
+      id?: string;
+      contactId: string;
+      planVersionId: string;
+      providerRef: string | null;
+      state: MembershipState;
+      paidUntil: number;
+      at: number;
+    }): Promise<MembershipRecord>;
+    updateMembership(input: {
+      id: string;
+      state?: MembershipState;
+      paidUntil?: number;
+      providerRef?: string | null;
+      at: number;
+    }): Promise<MembershipRecord | null>;
+    getPeriod(id: string): Promise<MembershipPeriodRecord | null>;
+    getPeriodBySourceKey(sourceKey: string): Promise<MembershipPeriodRecord | null>;
+    listPeriods(membershipId: string): Promise<readonly MembershipPeriodRecord[]>;
+    createPeriod(input: {
+      id?: string;
+      membershipId: string;
+      sourceKey: string;
+      starts: number;
+      ends: number;
+      granted: number;
+      at: number;
+    }): Promise<MembershipPeriodRecord>;
+    getUsage(id: string): Promise<MembershipUsageRecord | null>;
+    getUsageForUpdate(id: string): Promise<MembershipUsageRecord | null>;
+    getUsageByBooking(bookingId: string): Promise<MembershipUsageRecord | null>;
+    getUsageByPeriodBooking(
+      periodId: string,
+      bookingId: string,
+    ): Promise<MembershipUsageRecord | null>;
+    listUsagesForPeriod(periodId: string): Promise<readonly MembershipUsageRecord[]>;
+    createUsage(input: {
+      id?: string;
+      periodId: string;
+      bookingId: string;
+      units: number;
+      state: MembershipUsageState;
+      at: number;
+    }): Promise<MembershipUsageRecord>;
+    updateUsageState(input: {
+      id: string;
+      state: MembershipUsageState;
+      at: number;
+    }): Promise<MembershipUsageRecord | null>;
   };
   readonly backup: {
     createBackup(input: {

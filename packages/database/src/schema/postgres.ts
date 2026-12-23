@@ -3590,6 +3590,82 @@ export const referralReward = pgTable(
   ],
 );
 
+export const membershipPlanVersion = pgTable(
+  "membership_plan_version",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull(),
+    version: integer("version").notNull(),
+    services: jsonb("services").$type<string[]>().notNull(),
+    units: integer("units").notNull(),
+    period: jsonb("period").$type<Record<string, unknown>>().notNull(),
+    priceMinor: bigint("price_minor", { mode: "number" }).notNull(),
+    currency: text("currency").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [uniqueIndex("membership_plan_key_version_uq").on(table.key, table.version)],
+);
+export const membership = pgTable(
+  "membership",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    planVersionId: text("plan_version_id").notNull(),
+    providerRef: text("provider_ref"),
+    state: text("state").$type<"active" | "expired" | "cancelled">().notNull().default("active"),
+    paidUntil: bigint("paid_until", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("membership_contact_plan_uq").on(table.contactId, table.planVersionId),
+    index("membership_contact_idx").on(table.contactId),
+  ],
+);
+export const membershipPeriod = pgTable(
+  "membership_period",
+  {
+    id: text("id").primaryKey(),
+    membershipId: text("membership_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    starts: bigint("starts", { mode: "number" }).notNull(),
+    ends: bigint("ends", { mode: "number" }).notNull(),
+    granted: integer("granted").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("membership_period_source_key_uq").on(table.sourceKey),
+    uniqueIndex("membership_period_start_uq").on(table.membershipId, table.starts),
+    index("membership_period_membership_idx").on(table.membershipId),
+  ],
+);
+export const membershipUsage = pgTable(
+  "membership_usage",
+  {
+    id: text("id").primaryKey(),
+    periodId: text("period_id").notNull(),
+    bookingId: text("booking_id").notNull(),
+    units: integer("units").notNull(),
+    state: text("state")
+      .$type<"reserved" | "consumed" | "released">()
+      .notNull()
+      .default("reserved"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("membership_usage_booking_uq").on(table.bookingId),
+    uniqueIndex("membership_usage_period_booking_uq").on(table.periodId, table.bookingId),
+    index("membership_usage_period_idx").on(table.periodId),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3709,6 +3785,10 @@ export const postgresSchema = {
   referralInvite,
   referralAttribution,
   referralReward,
+  membershipPlanVersion,
+  membership,
+  membershipPeriod,
+  membershipUsage,
   setup,
   setupCheck,
   preset,

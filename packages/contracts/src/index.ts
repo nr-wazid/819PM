@@ -4,6 +4,7 @@ export * from "./billing";
 export * from "./documents";
 export * from "./gift-cards";
 export * from "./loyalty";
+export * from "./memberships";
 export * from "./orders";
 export * from "./payments";
 export * from "./quotes";
@@ -423,6 +424,18 @@ export const apiErrorCodeSchema = z.enum([
   "REFERRAL_PROGRAM_INACTIVE",
   "REFERRAL_PROGRAM_NOT_FOUND",
   "REFERRAL_REFERRER_REQUIRED",
+  "MEMBERSHIP_USAGE_BOOKING_CONFLICT",
+  "MEMBERSHIP_USAGE_BOOKING_INVALID",
+  "MEMBERSHIP_USAGE_BOOKING_NOT_FOUND",
+  "MEMBERSHIP_INSUFFICIENT_UNITS",
+  "MEMBERSHIP_SERVICE_NOT_INCLUDED",
+  "MEMBERSHIP_NO_ACTIVE_PERIOD",
+  "MEMBERSHIP_INACTIVE",
+  "MEMBERSHIP_CONTACT_MISMATCH",
+  "MEMBERSHIP_NOT_FOUND",
+  "MEMBERSHIP_PLAN_SERVICE_NOT_FOUND",
+  "MEMBERSHIP_PLAN_NOT_FOUND",
+  "MEMBERSHIP_PLAN_VERSION_EXISTS",
   "LOYALTY_DEFICIT",
   "LOYALTY_INSUFFICIENT_POINTS",
   "LOYALTY_SOURCE_CONFLICT",

@@ -1,0 +1,10 @@
+$ bun scripts/m32a-verify.ts
+PASS M32.A-1 sqlite: verified membership settlement activated one 5-visit one-time period; five confirmed bookings exhausted the pack with remaining 4→0, a sixth failed MEMBERSHIP_INSUFFICIENT_UNITS and replay reused the first usage
+PASS M32.A-2 sqlite: cancelling one reserved visit restored the unit once (replay left one release audit and remaining 1); completed and no-show bookings consumed their usages, and the restored visit was then reserved by the waiting sixth booking
+PASS M32.A-3 sqlite: reservation of 4 visits left 1 unit; two parallel last-unit reservations produced one 201 and one 409 MEMBERSHIP_INSUFFICIENT_UNITS with exactly two usage rows totaling 5 units
+PASS M32.A-4 sqlite: 1 plan version, 2 memberships, 2 periods, 8 usages (5 reserved, 2 consumed, 1 released) and 2 membership.renewed events persisted at schema 78; portal lists stayed contact-scoped and audit carried no customer emails
+PASS M32.A-1 postgres: verified membership settlement activated one 5-visit one-time period; five confirmed bookings exhausted the pack with remaining 4→0, a sixth failed MEMBERSHIP_INSUFFICIENT_UNITS and replay reused the first usage
+PASS M32.A-2 postgres: cancelling one reserved visit restored the unit once (replay left one release audit and remaining 1); completed and no-show bookings consumed their usages, and the restored visit was then reserved by the waiting sixth booking
+PASS M32.A-3 postgres: reservation of 4 visits left 1 unit; two parallel last-unit reservations produced one 201 and one 409 MEMBERSHIP_INSUFFICIENT_UNITS with exactly two usage rows totaling 5 units
+PASS M32.A-4 postgres: 1 plan version, 2 memberships, 2 periods, 8 usages (5 reserved, 2 consumed, 1 released) and 2 membership.renewed events persisted at schema 78; portal lists stayed contact-scoped and audit carried no customer emails
+M32.A checks passed

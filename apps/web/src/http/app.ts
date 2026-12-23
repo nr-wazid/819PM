@@ -682,6 +682,7 @@ import {
   resolveActiveFieldMasks,
 } from "@sbp/permissions";
 import { type Context, Hono } from "hono";
+import { consumeMembershipUsageForBooking } from "../memberships";
 import {
   API_BASE_PATH,
   type ApiDependencies,
@@ -698,6 +699,7 @@ import { registerBillingRoutes } from "./routes/billing";
 import { registerDocumentRoutes } from "./routes/documents";
 import { registerGiftCardRoutes } from "./routes/gift-cards";
 import { registerLoyaltyRoutes } from "./routes/loyalty";
+import { registerMembershipRoutes } from "./routes/memberships";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerPortalRoutes } from "./routes/portal";
@@ -34535,19 +34537,34 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const at = runtime.clock.nowMs();
       const traceId = requestTraceId(c);
       let result;
+      const session = await runtime.auth.api
+        .getSession({ headers: c.req.raw.headers })
+        .catch(() => null);
       try {
-        result = await runtime.database.transaction(async (tx) =>
-          confirmBookingHold(tx, {
+        result = await runtime.database.transaction(async (tx) => {
+          let knownContactId: string | undefined;
+          if (session) {
+            const links = await tx.portal.listLinksForUser(session.user.id);
+            const active = links.find((link) => link.revokedAt === null);
+            if (active) {
+              const contact = await tx.crm.getContact(active.contactId);
+              if (contact && contact.state !== "merged" && contact.mergedIntoId === null) {
+                knownContactId = contact.id;
+              }
+            }
+          }
+          return confirmBookingHold(tx, {
             holdId: c.req.param("id"),
             contactProof: parsed.data.contactProof,
             termsVersion: parsed.data.termsVersion,
             ...(parsed.data.correlation ? { correlation: parsed.data.correlation } : {}),
+            ...(knownContactId ? { knownContactId } : {}),
             at,
             traceId,
             actorKey: "public:booking",
             source: "booking",
-          }),
-        );
+          });
+        });
       } catch (error) {
         if (error instanceof BookingError) {
           c.header(TRACE_HEADER, traceId);
@@ -35179,6 +35196,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           traceId,
           at,
         });
+        await consumeMembershipUsageForBooking(
+          tx,
+          updated.id,
+          updated.status,
+          at,
+          traceId,
+          `user:${session.user.id}`,
+        );
         return { kind: "ok" as const, booking: await loadBookingView(tx, updated) };
       });
       if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to manage bookings.");
@@ -40756,6 +40781,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerGiftCardRoutes(app, deps);
   registerLoyaltyRoutes(app, deps);
   registerReferralRoutes(app, deps);
+  registerMembershipRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

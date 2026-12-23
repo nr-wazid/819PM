@@ -223,9 +223,9 @@ export default function AccountPage() {
           <a href="/admin/orders">Orders</a> · <a href="/admin/payments">Payments</a> ·{" "}
           <a href="/admin/invoices">Invoices</a> · <a href="/admin/gift-cards">Gift cards</a> ·{" "}
           <a href="/admin/loyalty">Loyalty</a> · <a href="/admin/referrals">Referrals</a> ·{" "}
-          <a href="/admin/queue">Queue</a> · <a href="/check-in">Self check-in</a> ·{" "}
-          <a href="/admin/portal">Portal links</a> · <a href="/portal">Customer portal</a> ·{" "}
-          <a href="/admin/forms">Forms</a> ·{" "}
+          <a href="/admin/memberships">Memberships</a> · <a href="/admin/queue">Queue</a> ·{" "}
+          <a href="/check-in">Self check-in</a> · <a href="/admin/portal">Portal links</a> ·{" "}
+          <a href="/portal">Customer portal</a> · <a href="/admin/forms">Forms</a> ·{" "}
           <a href="/admin/interactive">Interactive questionnaires</a> ·{" "}
           <a href="/admin/resources">Resources and roster</a> ·{" "}
           <a href="/admin/links">Tracking links</a> ·{" "}

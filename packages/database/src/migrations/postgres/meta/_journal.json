@@ -540,6 +540,13 @@
       "when": 1798057001000,
       "tag": "0076_referrals",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798058001000,
+      "tag": "0077_memberships",
+      "breakpoints": true
     }
   ]
 }

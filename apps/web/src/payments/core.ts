@@ -217,6 +217,44 @@ export async function resolvePayable(
       pricingVersion: expected,
     };
   }
+  if (purpose.startsWith("membership:")) {
+    const parts = purpose.slice("membership:".length).split(":");
+    const planVersionId = parts.shift() ?? "";
+    const contactId = parts.join(":");
+    if (!planVersionId || !contactId) {
+      throw new PaymentError(
+        "PAYMENT_PAYABLE_INVALID",
+        "The membership payment purpose is invalid.",
+        400,
+      );
+    }
+    const plan = await tx.memberships.getPlanVersion(planVersionId);
+    if (!plan) {
+      throw new PaymentError(
+        "PAYMENT_PAYABLE_NOT_FOUND",
+        "That membership plan does not exist.",
+        404,
+      );
+    }
+    const contact = await tx.crm.getContact(contactId);
+    if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) {
+      throw new PaymentError("PAYMENT_PAYABLE_NOT_FOUND", "That contact does not exist.", 404);
+    }
+    const expected = `membership:${plan.priceMinor}:${plan.currency}`;
+    if (pricingVersion !== expected) {
+      throw new PaymentError(
+        "PAYMENT_PRICING_MISMATCH",
+        "The pricing version does not match the membership plan snapshot.",
+        409,
+      );
+    }
+    return {
+      purposeType: "membership",
+      amountMinor: plan.priceMinor,
+      currency: plan.currency,
+      pricingVersion: expected,
+    };
+  }
   throw new PaymentError(
     "PAYMENT_PAYABLE_INVALID",
     "The payment purpose is not a supported payable snapshot.",

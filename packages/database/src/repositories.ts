@@ -44,6 +44,7 @@ import { createLinkOperations } from "./links-ops";
 import { createLocalizationOperations } from "./localization-ops";
 import { createLoyaltyOperations } from "./loyalty-ops";
 import { createMediaOperations } from "./media-ops";
+import { createMembershipOperations } from "./membership-ops";
 import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNavigationOperations } from "./navigation-ops";
@@ -1450,6 +1451,7 @@ export function createUnitOfWorkContext(
     billing: createBillingOperations(dialect, session),
     giftCards: createGiftCardOperations(dialect, session),
     loyalty: createLoyaltyOperations(dialect, session),
+    memberships: createMembershipOperations(dialect, session),
     referrals: createReferralOperations(dialect, session),
     payments: createPaymentOperations(dialect, session),
     portal: createPortalOperations(dialect, session),

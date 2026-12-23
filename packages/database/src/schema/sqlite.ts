@@ -3624,6 +3624,82 @@ export const referralReward = sqliteTable(
   ],
 );
 
+export const membershipPlanVersion = sqliteTable(
+  "membership_plan_version",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull(),
+    version: integer("version").notNull(),
+    services: text("services", { mode: "json" }).$type<string[]>().notNull(),
+    units: integer("units").notNull(),
+    period: text("period", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    priceMinor: integer("price_minor").notNull(),
+    currency: text("currency").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [uniqueIndex("membership_plan_key_version_uq").on(table.key, table.version)],
+);
+export const membership = sqliteTable(
+  "membership",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    planVersionId: text("plan_version_id").notNull(),
+    providerRef: text("provider_ref"),
+    state: text("state").$type<"active" | "expired" | "cancelled">().notNull().default("active"),
+    paidUntil: integer("paid_until").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("membership_contact_plan_uq").on(table.contactId, table.planVersionId),
+    index("membership_contact_idx").on(table.contactId),
+  ],
+);
+export const membershipPeriod = sqliteTable(
+  "membership_period",
+  {
+    id: text("id").primaryKey(),
+    membershipId: text("membership_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    starts: integer("starts").notNull(),
+    ends: integer("ends").notNull(),
+    granted: integer("granted").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("membership_period_source_key_uq").on(table.sourceKey),
+    uniqueIndex("membership_period_start_uq").on(table.membershipId, table.starts),
+    index("membership_period_membership_idx").on(table.membershipId),
+  ],
+);
+export const membershipUsage = sqliteTable(
+  "membership_usage",
+  {
+    id: text("id").primaryKey(),
+    periodId: text("period_id").notNull(),
+    bookingId: text("booking_id").notNull(),
+    units: integer("units").notNull(),
+    state: text("state")
+      .$type<"reserved" | "consumed" | "released">()
+      .notNull()
+      .default("reserved"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("membership_usage_booking_uq").on(table.bookingId),
+    uniqueIndex("membership_usage_period_booking_uq").on(table.periodId, table.bookingId),
+    index("membership_usage_period_idx").on(table.periodId),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3743,6 +3819,10 @@ export const sqliteSchema = {
   referralInvite,
   referralAttribution,
   referralReward,
+  membershipPlanVersion,
+  membership,
+  membershipPeriod,
+  membershipUsage,
   setup,
   setupCheck,
   preset,
