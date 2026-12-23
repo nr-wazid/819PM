@@ -25,12 +25,27 @@ interface HelpGuide {
   progress: { step: string; completed: boolean };
 }
 
+interface HelpRouteAuditEntry {
+  href: string;
+  kind: "admin" | "public";
+  status: "ok" | "route_not_found" | "navigation_missing";
+  sources: Array<{
+    source: "article" | "guide";
+    key: string;
+    locale: string | null;
+    stepId: string | null;
+  }>;
+  requiredModules: string[];
+  requiredAbilities: string[];
+}
+
 export default function HelpCenterPage() {
   const [context, setContext] = useState("publish:path_unresolved");
   const [locale, setLocale] = useState("en");
   const [missingTitle, setMissingTitle] = useState("");
   const [articles, setArticles] = useState<HelpArticle[]>([]);
   const [guides, setGuides] = useState<HelpGuide[]>([]);
+  const [routeAudit, setRouteAudit] = useState<HelpRouteAuditEntry[]>([]);
   const [missingTranslation, setMissingTranslation] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,9 +67,11 @@ export default function HelpCenterPage() {
         missingTranslation: boolean;
         articles: HelpArticle[];
         guides: HelpGuide[];
+        routeAudit: HelpRouteAuditEntry[];
       };
       setMissingTranslation(data.missingTranslation);
       setArticles(data.articles);
+      setRouteAudit(data.routeAudit ?? []);
       setMissingTitle(
         data.articles.find((article) => article.missingTranslation)?.fallbackLocale ??
           data.articles[0]?.title ??
@@ -129,7 +146,8 @@ export default function HelpCenterPage() {
       <p>
         Local help articles and guided walkthroughs. Related actions: filtered by current
         permissions before rendering. Missing translation is labelled separately from localized
-        content. Never performs a business action or grants access.
+        content. Documented route audit checks every documented route against current admin pages
+        and the live release enabled navigation. Never performs a business action or grants access.
       </p>
       <p>
         <a href="/account">Back to account</a> · <a href="/admin/studio">Studio designs</a>
@@ -251,6 +269,38 @@ export default function HelpCenterPage() {
             </section>
           );
         })}
+      </section>
+      <section aria-labelledby="help-routes-heading">
+        <h2 id="help-routes-heading">Documented route audit</h2>
+        <p>
+          Every documented help action route is checked against known admin pages and the live
+          release's public routes plus enabled navigation menus. Missing or unlinked routes are
+          omitted from related actions.
+        </p>
+        {routeAudit.length > 0 ? (
+          <ul>
+            {routeAudit.map((entry) => (
+              <li key={`${entry.kind}-${entry.href}`}>
+                <strong>{entry.status}</strong> · {entry.kind} · {entry.href}
+                {entry.requiredModules.length > 0
+                  ? ` · modules: ${entry.requiredModules.join(", ")}`
+                  : ""}
+                {entry.requiredAbilities.length > 0
+                  ? ` · abilities: ${entry.requiredAbilities.join(", ")}`
+                  : ""}{" "}
+                · sources:{" "}
+                {entry.sources
+                  .map(
+                    (source) =>
+                      `${source.source}:${source.key}${source.locale ? `(${source.locale})` : ""}${source.stepId ? `#${source.stepId}` : ""}`,
+                  )
+                  .join(", ")}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No documented routes available for this context.</p>
+        )}
       </section>
     </>
   );

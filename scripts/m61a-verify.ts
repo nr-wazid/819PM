@@ -700,7 +700,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       [ownerId],
     );
     check(
-      Number(articleCount[0]?.count) === 4 &&
+      Number(articleCount[0]?.count) === 8 &&
         Number(guideCount[0]?.count) === 2 &&
         progressRows.length === 2 &&
         progressRows.find((row) => row.guide_key === "fix-publish-check")?.step ===

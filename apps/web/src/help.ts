@@ -5,11 +5,16 @@ import {
   type HelpGuideStep,
   type HelpProgressRequest,
   type HelpResponse,
+  type HelpRouteAuditEntry,
+  type HelpRouteAuditSource,
+  type HelpRouteAuditStatus,
   helpArticleSchema,
   helpGuideSchema,
   helpProgressResponseSchema,
   helpResponseSchema,
+  siteManifestSchema,
 } from "@sbp/contracts";
+import { normalizeSitePath } from "@sbp/core";
 import type { HelpArticleRecord, HelpGuideRecord, UnitOfWorkContext } from "@sbp/database";
 import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
 
@@ -70,9 +75,119 @@ interface AccessFilter {
   readonly allowed: (ability: string) => boolean;
 }
 
+const KNOWN_ADMIN_ROUTES = new Set([
+  "/account",
+  "/account/mfa",
+  "/admin/backups",
+  "/admin/brand",
+  "/admin/business",
+  "/admin/catalog",
+  "/admin/cms",
+  "/admin/crm",
+  "/admin/developer",
+  "/admin/health",
+  "/admin/help",
+  "/admin/jobs",
+  "/admin/links",
+  "/admin/localization",
+  "/admin/media",
+  "/admin/modules",
+  "/admin/navigation",
+  "/admin/presets",
+  "/admin/roles",
+  "/admin/security",
+  "/admin/seo",
+  "/admin/setup",
+  "/admin/site",
+  "/admin/studio",
+  "/admin/templates",
+]);
+
+interface HelpRouteState {
+  readonly publicPaths: ReadonlySet<string>;
+  readonly navigationPaths: ReadonlySet<string>;
+  readonly checked: Map<
+    string,
+    { readonly kind: "admin" | "public"; readonly status: HelpRouteAuditStatus }
+  >;
+}
+
+async function loadHelpRouteState(tx: UnitOfWorkContext): Promise<HelpRouteState> {
+  const publicPaths = new Set<string>();
+  const navigationPaths = new Set<string>();
+  const live = await tx.site.getLive();
+  if (live.releaseId) {
+    const raw = await tx.site.getReleaseManifest(live.releaseId);
+    const parsed = raw ? siteManifestSchema.safeParse(raw) : null;
+    if (parsed?.success) {
+      const manifest = parsed.data;
+      for (const route of manifest.routes) {
+        if (route.kind !== "page") continue;
+        const page = manifest.pages.find(
+          (entry) => entry.locale === route.locale && entry.path === route.path,
+        );
+        if (page && page.access === "public") publicPaths.add(route.path);
+      }
+      for (const menu of manifest.menus) {
+        for (const target of menu.targets) {
+          if (!target.destination || !target.destination.startsWith("/")) continue;
+          const pathOnly = target.destination.split(/[?#]/)[0] ?? target.destination;
+          const normalized = normalizeSitePath(pathOnly);
+          if (normalized !== null) navigationPaths.add(normalized);
+        }
+      }
+    }
+  }
+  const checked = new Map<
+    string,
+    { readonly kind: "admin" | "public"; readonly status: HelpRouteAuditStatus }
+  >();
+  return { publicPaths, navigationPaths, checked };
+}
+
+function checkHelpRoute(
+  state: HelpRouteState,
+  href: string,
+): { readonly kind: "admin" | "public"; readonly status: HelpRouteAuditStatus } {
+  const cached = state.checked.get(href);
+  if (cached) return cached;
+  const trimmed = href.trim();
+  let result: { readonly kind: "admin" | "public"; readonly status: HelpRouteAuditStatus };
+  if (trimmed.length === 0 || /^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) {
+    result = { kind: "public", status: "route_not_found" };
+  } else {
+    const pathOnly = trimmed.split(/[?#]/)[0] ?? trimmed;
+    const normalized = normalizeSitePath(pathOnly);
+    if (normalized === null) {
+      result = { kind: "public", status: "route_not_found" };
+    } else {
+      const admin =
+        normalized === "/admin" ||
+        normalized.startsWith("/admin/") ||
+        normalized === "/account" ||
+        normalized.startsWith("/account/");
+      if (admin) {
+        result = {
+          kind: "admin",
+          status: KNOWN_ADMIN_ROUTES.has(normalized) ? "ok" : "route_not_found",
+        };
+      } else if (!state.publicPaths.has(normalized)) {
+        result = { kind: "public", status: "route_not_found" };
+      } else if (!state.navigationPaths.has(normalized)) {
+        result = { kind: "public", status: "navigation_missing" };
+      } else {
+        result = { kind: "public", status: "ok" };
+      }
+    }
+  }
+  state.checked.set(href, result);
+  return result;
+}
+
 function filterActions(
   rawActions: readonly Record<string, unknown>[],
   filter: AccessFilter,
+  routeState: HelpRouteState,
 ): HelpArticleAction[] {
   const actions: HelpArticleAction[] = [];
   for (const action of rawActions) {
@@ -90,6 +205,7 @@ function filterActions(
     if (moduleKey !== null && !filter.activeModules.has(moduleKey)) continue;
     const ability = typeof action.ability === "string" ? action.ability : null;
     if (ability !== null && !filter.allowed(ability)) continue;
+    if (checkHelpRoute(routeState, href).status !== "ok") continue;
     actions.push({ label, href });
   }
   return actions;
@@ -148,15 +264,120 @@ function parseGuideSteps(record: HelpGuideRecord): ParsedGuideStep[] {
   return steps;
 }
 
-function publicStep(step: ParsedGuideStep | null, filter: AccessFilter): HelpGuideStep | null {
+function publicStep(
+  step: ParsedGuideStep | null,
+  filter: AccessFilter,
+  routeState: HelpRouteState,
+): HelpGuideStep | null {
   if (!step) return null;
   return {
     id: step.id,
     title: step.title,
     instruction: step.instruction,
     verify: step.verify,
-    action: step.rawAction ? (filterActions([step.rawAction], filter)[0] ?? null) : null,
+    action: step.rawAction
+      ? (filterActions([step.rawAction], filter, routeState)[0] ?? null)
+      : null,
   };
+}
+
+function collectHelpRouteAudit(
+  articleRecords: readonly HelpArticleRecord[],
+  guideRecords: readonly HelpGuideRecord[],
+  filter: AccessFilter,
+  routeState: HelpRouteState,
+): HelpRouteAuditEntry[] {
+  const entries = new Map<
+    string,
+    {
+      href: string;
+      kind: "admin" | "public";
+      status: HelpRouteAuditStatus;
+      sources: HelpRouteAuditSource[];
+      modules: Set<string>;
+      abilities: Set<string>;
+    }
+  >();
+  const add = (raw: Record<string, unknown> | null, source: HelpRouteAuditSource) => {
+    if (!raw) return;
+    const label = raw.label;
+    const href = raw.href;
+    if (
+      typeof label !== "string" ||
+      label.length === 0 ||
+      typeof href !== "string" ||
+      href.length === 0
+    ) {
+      return;
+    }
+    const moduleKey = typeof raw.moduleKey === "string" ? raw.moduleKey : null;
+    if (moduleKey !== null && !filter.activeModules.has(moduleKey)) return;
+    const ability = typeof raw.ability === "string" ? raw.ability : null;
+    if (ability !== null && !filter.allowed(ability)) return;
+    const check = checkHelpRoute(routeState, href);
+    const key = `${check.kind}:${href}`;
+    let entry = entries.get(key);
+    if (!entry) {
+      entry = {
+        href,
+        kind: check.kind,
+        status: check.status,
+        sources: [],
+        modules: new Set(),
+        abilities: new Set(),
+      };
+      entries.set(key, entry);
+    }
+    if (
+      !entry.sources.some(
+        (existing) =>
+          existing.source === source.source &&
+          existing.key === source.key &&
+          existing.locale === source.locale &&
+          existing.stepId === source.stepId,
+      )
+    ) {
+      entry.sources.push(source);
+    }
+    if (moduleKey !== null) entry.modules.add(moduleKey);
+    if (ability !== null) entry.abilities.add(ability);
+  };
+  for (const record of articleRecords) {
+    for (const action of record.actions) {
+      add(action, {
+        source: "article",
+        key: record.key,
+        locale: record.locale,
+        stepId: null,
+      });
+    }
+  }
+  for (const record of guideRecords) {
+    for (const step of parseGuideSteps(record)) {
+      if (step.rawAction) {
+        add(step.rawAction, {
+          source: "guide",
+          key: record.key,
+          locale: null,
+          stepId: step.id,
+        });
+      }
+    }
+  }
+  return [...entries.values()]
+    .map((entry) => ({
+      href: entry.href,
+      kind: entry.kind,
+      status: entry.status,
+      sources: [...entry.sources].sort((a, b) =>
+        `${a.source}:${a.key}:${a.locale ?? ""}:${a.stepId ?? ""}`.localeCompare(
+          `${b.source}:${b.key}:${b.locale ?? ""}:${b.stepId ?? ""}`,
+        ),
+      ),
+      requiredModules: [...entry.modules].sort(),
+      requiredAbilities: [...entry.abilities].sort(),
+    }))
+    .sort((a, b) => `${a.kind}:${a.href}`.localeCompare(`${b.kind}:${b.href}`));
 }
 
 function guideRequires(record: HelpGuideRecord): {
@@ -194,9 +415,12 @@ export async function resolveHelp(
 ): Promise<HelpResponse> {
   const parsed = parseHelpContext(input.context);
   const filter = await loadAccessFilter(tx, input.userId);
+  const routeState = await loadHelpRouteState(tx);
   const locales = await tx.localization.listLocales();
   const defaultLocale = locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? "en";
   const articleRecords = await tx.help.listArticles();
+  const guideRecords = await tx.help.listGuides();
+  const routeAudit = collectHelpRouteAudit(articleRecords, guideRecords, filter, routeState);
   const candidates = articleRecords.filter(
     (record) =>
       matchesReleaseRange(record.releaseRange, PLATFORM_VERSION) &&
@@ -223,7 +447,7 @@ export async function resolveHelp(
         : undefined;
     const chosen = exact ?? fallback;
     if (!chosen) continue;
-    const actions = filterActions(chosen.actions, filter);
+    const actions = filterActions(chosen.actions, filter, routeState);
     articles.push(
       helpArticleSchema.parse({
         key: chosen.key,
@@ -244,6 +468,7 @@ export async function resolveHelp(
     const localActions = filterActions(
       [{ label: "Open help center", href: "/admin/help", ability: "help.read" }],
       filter,
+      routeState,
     );
     articles.push(
       helpArticleSchema.parse({
@@ -265,7 +490,6 @@ export async function resolveHelp(
     if (a.missingTranslation !== b.missingTranslation) return a.missingTranslation ? 1 : -1;
     return a.key.localeCompare(b.key);
   });
-  const guideRecords = await tx.help.listGuides();
   const guides: HelpGuide[] = [];
   for (const record of guideRecords) {
     const requires = guideRequires(record);
@@ -280,7 +504,7 @@ export async function resolveHelp(
       : parsedSteps.some((step) => step.id === storedStep)
         ? storedStep
         : (parsedSteps[0]?.id ?? "complete");
-    const steps = parsedSteps.map((step) => publicStep(step, filter) as HelpGuideStep);
+    const steps = parsedSteps.map((step) => publicStep(step, filter, routeState) as HelpGuideStep);
     guides.push(
       helpGuideSchema.parse({
         key: record.key,
@@ -302,6 +526,7 @@ export async function resolveHelp(
     missingTranslation,
     articles,
     guides,
+    routeAudit,
   });
 }
 
@@ -326,6 +551,7 @@ export async function advanceHelpProgress(
   const record = await tx.help.getGuide(input.request.guideKey);
   if (!record) return { status: "not_found" };
   const filter = await loadAccessFilter(tx, input.userId);
+  const routeState = await loadHelpRouteState(tx);
   const requires = guideRequires(record);
   if (!guideRequiresSatisfied(requires, filter)) return { status: "not_found" };
   const steps = parseGuideSteps(record);
@@ -344,7 +570,7 @@ export async function advanceHelpProgress(
         guideKey: record.key,
         step: saved.step,
         completed: false,
-        nextStep: publicStep(firstStep, filter),
+        nextStep: publicStep(firstStep, filter, routeState),
       }),
     };
   }
@@ -423,7 +649,7 @@ export async function advanceHelpProgress(
       guideKey: record.key,
       step: saved.step,
       completed: saved.step === "complete",
-      nextStep: publicStep(nextStep, filter),
+      nextStep: publicStep(nextStep, filter, routeState),
     }),
   };
 }

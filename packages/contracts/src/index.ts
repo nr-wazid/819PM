@@ -4128,6 +4128,31 @@ export const helpGuideSchema = z
   .strict();
 export type HelpGuide = z.infer<typeof helpGuideSchema>;
 
+export const helpRouteAuditSourceSchema = z
+  .object({
+    source: z.enum(["article", "guide"]),
+    key: z.string().min(1).max(120),
+    locale: localeTagSchema.nullable(),
+    stepId: z.string().min(1).max(120).nullable(),
+  })
+  .strict();
+export type HelpRouteAuditSource = z.infer<typeof helpRouteAuditSourceSchema>;
+
+export const helpRouteAuditStatusSchema = z.enum(["ok", "route_not_found", "navigation_missing"]);
+export type HelpRouteAuditStatus = z.infer<typeof helpRouteAuditStatusSchema>;
+
+export const helpRouteAuditEntrySchema = z
+  .object({
+    href: z.string().min(1).max(300),
+    kind: z.enum(["admin", "public"]),
+    status: helpRouteAuditStatusSchema,
+    sources: z.array(helpRouteAuditSourceSchema),
+    requiredModules: z.array(z.string().min(1).max(80)),
+    requiredAbilities: z.array(z.string().min(1).max(80)),
+  })
+  .strict();
+export type HelpRouteAuditEntry = z.infer<typeof helpRouteAuditEntrySchema>;
+
 export const helpResponseSchema = z
   .object({
     context: z.string().min(1).max(120),
@@ -4136,6 +4161,7 @@ export const helpResponseSchema = z
     missingTranslation: z.boolean(),
     articles: z.array(helpArticleSchema),
     guides: z.array(helpGuideSchema),
+    routeAudit: z.array(helpRouteAuditEntrySchema),
   })
   .strict();
 export type HelpResponse = z.infer<typeof helpResponseSchema>;
