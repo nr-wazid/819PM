@@ -1,0 +1,14 @@
+$ bun scripts/m30a-verify.ts
+PASS M30.A-1 sqlite: completed 60000 USD order earned 600 points once under program v1 even after completed replay plus reopen/re-complete; qualification preview explained the award and audit had one earning
+PASS M30.A-2 sqlite: activating v2 kept historical v1 entries and awarded a new 250-point expiring lot for a 50000 order; a EUR order was skipped with currency_mismatch and an explainable qualification result
+PASS M30.A-3 sqlite: two parallel 500-point redemptions against 850 produced one redeem entry and one 409; replay returned the original entry and earliest-expiring lot allocation consumed 250 from v2 then 250 from v1
+PASS M30.A-4 sqlite: full refund settled once and appended a single -600 reversal linked to the original v1 earning, leaving a -250 deficit and replaying without a second reversal
+PASS M30.A-5 sqlite: deficit blocked redemption with LOYALTY_DEFICIT; a reasoned +800 adjustment replayed once, covered the deficit and allowed a 500-point reward redemption leaving 50
+PASS M30.A-6 sqlite: 2 programs, 1 reward, 6 immutable points entries, 3 lot-consumption rows and 2 reward.redeemed events persisted at schema 76 with one active program and no customer email in audit
+PASS M30.A-1 postgres: completed 60000 USD order earned 600 points once under program v1 even after completed replay plus reopen/re-complete; qualification preview explained the award and audit had one earning
+PASS M30.A-2 postgres: activating v2 kept historical v1 entries and awarded a new 250-point expiring lot for a 50000 order; a EUR order was skipped with currency_mismatch and an explainable qualification result
+PASS M30.A-3 postgres: two parallel 500-point redemptions against 850 produced one redeem entry and one 409; replay returned the original entry and earliest-expiring lot allocation consumed 250 from v2 then 250 from v1
+PASS M30.A-4 postgres: full refund settled once and appended a single -600 reversal linked to the original v1 earning, leaving a -250 deficit and replaying without a second reversal
+PASS M30.A-5 postgres: deficit blocked redemption with LOYALTY_DEFICIT; a reasoned +800 adjustment replayed once, covered the deficit and allowed a 500-point reward redemption leaving 50
+PASS M30.A-6 postgres: 2 programs, 1 reward, 6 immutable points entries, 3 lot-consumption rows and 2 reward.redeemed events persisted at schema 76 with one active program and no customer email in audit
+M30.A checks passed

@@ -3447,6 +3447,75 @@ export const giftCardHold = pgTable(
   ],
 );
 
+export const loyaltyAccount = pgTable("loyalty_account", {
+  contactId: text("contact_id").primaryKey(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+});
+export const loyaltyProgram = pgTable(
+  "loyalty_program",
+  {
+    id: text("id").primaryKey(),
+    version: integer("version").notNull(),
+    earnRules: jsonb("earn_rules").$type<Record<string, unknown>>().notNull(),
+    expiry: jsonb("expiry").$type<Record<string, unknown>>().notNull(),
+    active: boolean("active").notNull().default(false),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [uniqueIndex("loyalty_program_version_uq").on(table.version)],
+);
+export const loyaltyReward = pgTable(
+  "loyalty_reward",
+  {
+    id: text("id").primaryKey(),
+    programId: text("program_id").notNull(),
+    cost: bigint("cost", { mode: "number" }).notNull(),
+    benefit: jsonb("benefit").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [index("loyalty_reward_program_idx").on(table.programId)],
+);
+export const loyaltyPoints = pgTable(
+  "loyalty_points",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    programId: text("program_id").notNull(),
+    change: bigint("change", { mode: "number" }).notNull(),
+    kind: text("kind").$type<"earn" | "redeem" | "reverse" | "adjust">().notNull(),
+    sourceKey: text("source_key").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    reversesId: text("reverses_id"),
+    rewardId: text("reward_id"),
+    reason: text("reason"),
+    at: bigint("at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("loyalty_points_source_key_uq").on(table.sourceKey),
+    index("loyalty_points_contact_idx").on(table.contactId),
+    index("loyalty_points_program_idx").on(table.programId),
+  ],
+);
+export const loyaltyPointsConsumption = pgTable(
+  "loyalty_points_consumption",
+  {
+    id: text("id").primaryKey(),
+    redeemEntryId: text("redeem_entry_id").notNull(),
+    earnEntryId: text("earn_entry_id").notNull(),
+    points: bigint("points", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("loyalty_points_consumption_pair_uq").on(table.redeemEntryId, table.earnEntryId),
+    index("loyalty_points_consumption_earn_idx").on(table.earnEntryId),
+  ],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3557,6 +3626,11 @@ export const postgresSchema = {
   giftCard,
   giftCardEntry,
   giftCardHold,
+  loyaltyAccount,
+  loyaltyProgram,
+  loyaltyReward,
+  loyaltyPoints,
+  loyaltyPointsConsumption,
   setup,
   setupCheck,
   preset,

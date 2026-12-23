@@ -6,6 +6,7 @@ import type {
   UnitOfWorkContext,
 } from "@sbp/database";
 import type { PolicySnapshot } from "@sbp/permissions";
+import { awardOrderCompletion } from "../loyalty";
 import {
   appendHistory,
   buildOrderView,
@@ -298,6 +299,7 @@ export async function transitionOrder(
       payload: { orderId: order.id, version: updated.version },
       availableAt: at,
     });
+    await awardOrderCompletion(tx, updated, at, traceId);
   }
   return { orderId: updated.id, state: updated.state, version: updated.version };
 }

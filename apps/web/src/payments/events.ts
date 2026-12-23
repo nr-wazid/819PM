@@ -1,4 +1,5 @@
 import type { PaymentMovementRecord, PaymentRecord, UnitOfWorkContext } from "@sbp/database";
+import { reverseOrderEarningForRefund } from "../loyalty";
 import { computeBalance } from "./core";
 
 interface ProviderEvent {
@@ -216,6 +217,12 @@ export async function applyPaymentProviderEvent(
       trace: input.traceId,
       at: input.at,
     });
+    await reverseOrderEarningForRefund(
+      tx,
+      { payment, state, refundId: refund.id, movementId: movement.id },
+      input.at,
+      input.traceId,
+    );
     await emitPosted(tx, payment.id, movement, input.at, input.traceId);
     return { kind: "refund_settled", paymentId: payment.id };
   }

@@ -3086,6 +3086,52 @@ export interface GiftCardHoldRecord {
   readonly updatedAt: number;
   readonly revision: number;
 }
+export type LoyaltyPointsKind = "earn" | "redeem" | "reverse" | "adjust";
+export interface LoyaltyAccountRecord {
+  readonly contactId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+export interface LoyaltyProgramRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly earnRules: Record<string, unknown>;
+  readonly expiry: Record<string, unknown>;
+  readonly active: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface LoyaltyRewardRecord {
+  readonly id: string;
+  readonly programId: string;
+  readonly cost: number;
+  readonly benefit: Record<string, unknown>;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface LoyaltyPointsRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly programId: string;
+  readonly change: number;
+  readonly kind: LoyaltyPointsKind;
+  readonly sourceKey: string;
+  readonly expiresAt: number | null;
+  readonly reversesId: string | null;
+  readonly rewardId: string | null;
+  readonly reason: string | null;
+  readonly at: number;
+  readonly createdAt: number;
+}
+export interface LoyaltyConsumptionRecord {
+  readonly id: string;
+  readonly redeemEntryId: string;
+  readonly earnEntryId: string;
+  readonly points: number;
+  readonly createdAt: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5789,6 +5835,62 @@ export interface UnitOfWorkContext {
       state: GiftCardHoldState;
       at: number;
     }): Promise<GiftCardHoldRecord | null>;
+  };
+  readonly loyalty: {
+    getProgram(id: string): Promise<LoyaltyProgramRecord | null>;
+    getProgramForUpdate(id: string): Promise<LoyaltyProgramRecord | null>;
+    getProgramByVersion(version: number): Promise<LoyaltyProgramRecord | null>;
+    listPrograms(): Promise<readonly LoyaltyProgramRecord[]>;
+    getActiveProgram(): Promise<LoyaltyProgramRecord | null>;
+    createProgram(input: {
+      id?: string;
+      version: number;
+      earnRules: Record<string, unknown>;
+      expiry: Record<string, unknown>;
+      active?: boolean;
+      at: number;
+    }): Promise<LoyaltyProgramRecord>;
+    updateProgramActive(input: {
+      id: string;
+      active: boolean;
+      at: number;
+    }): Promise<LoyaltyProgramRecord | null>;
+    deactivateOtherPrograms(input: { exceptId: string; at: number }): Promise<void>;
+    getReward(id: string): Promise<LoyaltyRewardRecord | null>;
+    listRewards(programId?: string): Promise<readonly LoyaltyRewardRecord[]>;
+    createReward(input: {
+      id?: string;
+      programId: string;
+      cost: number;
+      benefit: Record<string, unknown>;
+      at: number;
+    }): Promise<LoyaltyRewardRecord>;
+    ensureAccount(contactId: string, at: number): Promise<void>;
+    lockAccount(contactId: string): Promise<LoyaltyAccountRecord | null>;
+    listPoints(contactId: string): Promise<readonly LoyaltyPointsRecord[]>;
+    getPointsBySourceKey(sourceKey: string): Promise<LoyaltyPointsRecord | null>;
+    getPointsById(id: string): Promise<LoyaltyPointsRecord | null>;
+    createPoints(input: {
+      id?: string;
+      contactId: string;
+      programId: string;
+      change: number;
+      kind: LoyaltyPointsKind;
+      sourceKey: string;
+      expiresAt: number | null;
+      reversesId: string | null;
+      rewardId: string | null;
+      reason: string | null;
+      at: number;
+    }): Promise<LoyaltyPointsRecord>;
+    getConsumedPointsByEarnEntry(contactId: string): Promise<ReadonlyMap<string, number>>;
+    createConsumption(input: {
+      id?: string;
+      redeemEntryId: string;
+      earnEntryId: string;
+      points: number;
+      at: number;
+    }): Promise<LoyaltyConsumptionRecord>;
   };
   readonly backup: {
     createBackup(input: {

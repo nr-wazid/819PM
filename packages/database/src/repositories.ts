@@ -42,6 +42,7 @@ import { createIntegrationOperations } from "./integrations-ops";
 import { createInteractiveOperations } from "./interactive-ops";
 import { createLinkOperations } from "./links-ops";
 import { createLocalizationOperations } from "./localization-ops";
+import { createLoyaltyOperations } from "./loyalty-ops";
 import { createMediaOperations } from "./media-ops";
 import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
@@ -1447,6 +1448,7 @@ export function createUnitOfWorkContext(
     orders: createOrderOperations(dialect, session),
     billing: createBillingOperations(dialect, session),
     giftCards: createGiftCardOperations(dialect, session),
+    loyalty: createLoyaltyOperations(dialect, session),
     payments: createPaymentOperations(dialect, session),
     portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),

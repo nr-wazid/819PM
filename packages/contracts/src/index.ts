@@ -3,6 +3,7 @@ import { z } from "zod";
 export * from "./billing";
 export * from "./documents";
 export * from "./gift-cards";
+export * from "./loyalty";
 export * from "./orders";
 export * from "./payments";
 export * from "./quotes";
@@ -413,6 +414,15 @@ export const apiErrorCodeSchema = z.enum([
   "CARD_UNAVAILABLE",
   "CARD_SOURCE_CONFLICT",
   "CARD_NOT_FOUND",
+  "LOYALTY_ORDER_NOT_FOUND",
+  "LOYALTY_DEFICIT",
+  "LOYALTY_INSUFFICIENT_POINTS",
+  "LOYALTY_SOURCE_CONFLICT",
+  "LOYALTY_NO_ACTIVE_PROGRAM",
+  "LOYALTY_PROGRAM_INACTIVE",
+  "LOYALTY_REWARD_NOT_FOUND",
+  "LOYALTY_PROGRAM_NOT_FOUND",
+  "LOYALTY_PROGRAM_VERSION_EXISTS",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

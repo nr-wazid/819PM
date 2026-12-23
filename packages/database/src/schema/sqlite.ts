@@ -3481,6 +3481,75 @@ export const giftCardHold = sqliteTable(
   ],
 );
 
+export const loyaltyAccount = sqliteTable("loyalty_account", {
+  contactId: text("contact_id").primaryKey(),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+export const loyaltyProgram = sqliteTable(
+  "loyalty_program",
+  {
+    id: text("id").primaryKey(),
+    version: integer("version").notNull(),
+    earnRules: text("earn_rules", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    expiry: text("expiry", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [uniqueIndex("loyalty_program_version_uq").on(table.version)],
+);
+export const loyaltyReward = sqliteTable(
+  "loyalty_reward",
+  {
+    id: text("id").primaryKey(),
+    programId: text("program_id").notNull(),
+    cost: integer("cost").notNull(),
+    benefit: text("benefit", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [index("loyalty_reward_program_idx").on(table.programId)],
+);
+export const loyaltyPoints = sqliteTable(
+  "loyalty_points",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id").notNull(),
+    programId: text("program_id").notNull(),
+    change: integer("change").notNull(),
+    kind: text("kind").$type<"earn" | "redeem" | "reverse" | "adjust">().notNull(),
+    sourceKey: text("source_key").notNull(),
+    expiresAt: integer("expires_at"),
+    reversesId: text("reverses_id"),
+    rewardId: text("reward_id"),
+    reason: text("reason"),
+    at: integer("at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("loyalty_points_source_key_uq").on(table.sourceKey),
+    index("loyalty_points_contact_idx").on(table.contactId),
+    index("loyalty_points_program_idx").on(table.programId),
+  ],
+);
+export const loyaltyPointsConsumption = sqliteTable(
+  "loyalty_points_consumption",
+  {
+    id: text("id").primaryKey(),
+    redeemEntryId: text("redeem_entry_id").notNull(),
+    earnEntryId: text("earn_entry_id").notNull(),
+    points: integer("points").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("loyalty_points_consumption_pair_uq").on(table.redeemEntryId, table.earnEntryId),
+    index("loyalty_points_consumption_earn_idx").on(table.earnEntryId),
+  ],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3591,6 +3660,11 @@ export const sqliteSchema = {
   giftCard,
   giftCardEntry,
   giftCardHold,
+  loyaltyAccount,
+  loyaltyProgram,
+  loyaltyReward,
+  loyaltyPoints,
+  loyaltyPointsConsumption,
   setup,
   setupCheck,
   preset,

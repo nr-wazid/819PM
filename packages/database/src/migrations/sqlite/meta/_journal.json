@@ -526,6 +526,13 @@
       "when": 1798055000000,
       "tag": "0074_gift_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1798056000000,
+      "tag": "0075_loyalty",
+      "breakpoints": true
     }
   ]
 }

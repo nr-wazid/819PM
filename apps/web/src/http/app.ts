@@ -697,6 +697,7 @@ import { registerBackupRoutes } from "./routes/backups";
 import { registerBillingRoutes } from "./routes/billing";
 import { registerDocumentRoutes } from "./routes/documents";
 import { registerGiftCardRoutes } from "./routes/gift-cards";
+import { registerLoyaltyRoutes } from "./routes/loyalty";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerPortalRoutes } from "./routes/portal";
@@ -40752,6 +40753,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerPaymentRoutes(app, deps);
   registerBillingRoutes(app, deps);
   registerGiftCardRoutes(app, deps);
+  registerLoyaltyRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(
