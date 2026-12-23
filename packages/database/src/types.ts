@@ -564,6 +564,16 @@ export interface PrivacyPolicyRecord {
   readonly version: number;
   readonly textRef: string;
 }
+export interface PrivacyConsentRecord {
+  readonly id: string;
+  readonly subject: string;
+  readonly channel: string;
+  readonly purpose: string;
+  readonly version: number;
+  readonly choice: PrivacyChoice;
+  readonly source: string;
+  readonly at: number;
+}
 export interface PrivacyDecision {
   readonly known: boolean;
   readonly policyVersion: number | null;
@@ -590,6 +600,97 @@ export type PrivacySetOutcome =
     }
   | { readonly status: "unknown_purpose" }
   | { readonly status: "stale_policy"; readonly currentVersion: number };
+export type FieldMaskMode = "omit" | "redact";
+export interface FieldMaskRecord {
+  readonly resourceType: string;
+  readonly fieldKey: string;
+  readonly requiredAbility: string;
+  readonly mode: FieldMaskMode;
+  readonly masked: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface ServiceIdentityRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly keyPrefix: string;
+  readonly abilities: readonly string[];
+  readonly scopeKey: string;
+  readonly state: "active" | "revoked";
+  readonly expiresAt: number | null;
+  readonly createdAt: number;
+  readonly rotatedAt: number | null;
+  readonly revokedAt: number | null;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface PrivacyRequestRecord {
+  readonly id: string;
+  readonly subject: string;
+  readonly kind: string;
+  readonly state: string;
+  readonly due: number;
+  readonly holdReason: string | null;
+  readonly verifiedVia: string;
+  readonly verifiedAt: number | null;
+  readonly requestedAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface PrivacyExportContributor {
+  readonly key: string;
+  readonly count: number;
+}
+export interface PrivacyExportRecord {
+  readonly id: string;
+  readonly requestId: string;
+  readonly subject: string;
+  readonly scopeKey: string;
+  readonly contributors: readonly PrivacyExportContributor[];
+  readonly payload: Record<string, unknown>;
+  readonly digest: string;
+  readonly expiresAt: number;
+  readonly revokedAt: number | null;
+  readonly accessCount: number;
+  readonly lastAccessedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface PrivacyHoldRecord {
+  readonly id: string;
+  readonly subject: string;
+  readonly dataClass: string;
+  readonly reason: string;
+  readonly state: "active" | "released";
+  readonly createdByUserId: string | null;
+  readonly createdAt: number;
+  readonly releasedByUserId: string | null;
+  readonly releasedAt: number | null;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface PrivacyRetentionRuleRecord {
+  readonly dataClass: string;
+  readonly retentionDays: number;
+  readonly action: "delete" | "anonymize";
+  readonly enabled: boolean;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type PrivacyErasureAction = "erased" | "anonymized" | "retained" | "replayed";
+export interface PrivacyErasureEventRecord {
+  readonly id: string;
+  readonly requestId: string;
+  readonly subject: string;
+  readonly dataClass: string;
+  readonly action: PrivacyErasureAction;
+  readonly affected: number;
+  readonly holdReason: string | null;
+  readonly at: number;
+  readonly trace: string;
+}
 export interface LoginRecordInput {
   readonly userId?: string;
   readonly method: string;
@@ -2345,6 +2446,7 @@ export interface UnitOfWorkContext {
       locale: string;
       generation: number;
     }): Promise<void>;
+    deleteRowsForSubject(input: { audience: SearchAudience; subject: string }): Promise<number>;
     incrementMetric(input: {
       day: string;
       termKey: string;
@@ -3043,6 +3145,7 @@ export interface UnitOfWorkContext {
     get(id: string): Promise<ScopeRecord | null>;
     list(): Promise<readonly ScopeRecord[]>;
     listOwnedBy(ownerUserId: string): Promise<readonly ScopeRecord[]>;
+    deleteOwnedBy(ownerUserId: string): Promise<number>;
     userExists(userId: string): Promise<boolean>;
   };
   readonly notifications: {
@@ -3066,6 +3169,132 @@ export interface UnitOfWorkContext {
       channel: string;
     }): Promise<PrivacyDecision>;
     setPreference(input: PrivacySetInput): Promise<PrivacySetOutcome>;
+    listConsentsForSubject(subject: string): Promise<readonly PrivacyConsentRecord[]>;
+    listFieldMasks(): Promise<readonly FieldMaskRecord[]>;
+    upsertFieldMask(input: {
+      resourceType: string;
+      fieldKey: string;
+      requiredAbility: string;
+      mode: FieldMaskMode;
+      masked: boolean;
+      at: number;
+    }): Promise<{ mask: FieldMaskRecord | null; policyRevision: number; changed: boolean }>;
+    createRequest(input: {
+      id?: string;
+      subject: string;
+      kind: string;
+      due: number;
+      state: string;
+      holdReason?: string | null;
+      verifiedVia: string;
+      verifiedAt: number | null;
+      at: number;
+    }): Promise<PrivacyRequestRecord>;
+    getRequest(id: string): Promise<PrivacyRequestRecord | null>;
+    listRequests(input?: {
+      kind?: string;
+      subject?: string;
+      limit?: number;
+    }): Promise<readonly PrivacyRequestRecord[]>;
+    updateRequest(input: {
+      id: string;
+      state: string;
+      holdReason?: string | null;
+      at: number;
+    }): Promise<PrivacyRequestRecord | null>;
+    createExport(input: {
+      id?: string;
+      requestId: string;
+      subject: string;
+      scopeKey: string;
+      contributors: readonly PrivacyExportContributor[];
+      payload: Record<string, unknown>;
+      digest: string;
+      tokenHash: string;
+      expiresAt: number;
+      at: number;
+    }): Promise<PrivacyExportRecord>;
+    getExportByTokenHash(tokenHash: string): Promise<PrivacyExportRecord | null>;
+    getExportById(id: string): Promise<PrivacyExportRecord | null>;
+    recordExportAccess(input: { id: string; at: number }): Promise<PrivacyExportRecord | null>;
+    listExportsBefore(cutoff: number): Promise<readonly PrivacyExportRecord[]>;
+    deleteExport(id: string): Promise<boolean>;
+    eraseConsentForSubject(subject: string): Promise<{ preferences: number; consents: number }>;
+    erasePreferenceFor(input: {
+      subject: string;
+      purpose: string;
+      channel: string;
+    }): Promise<number>;
+    createHold(input: {
+      id?: string;
+      subject: string;
+      dataClass: string;
+      reason: string;
+      createdByUserId: string | null;
+      at: number;
+    }): Promise<PrivacyHoldRecord>;
+    getHold(id: string): Promise<PrivacyHoldRecord | null>;
+    listHolds(input?: {
+      subject?: string;
+      state?: "active" | "released";
+    }): Promise<readonly PrivacyHoldRecord[]>;
+    releaseHold(input: {
+      id: string;
+      releasedByUserId: string | null;
+      reason?: string;
+      at: number;
+    }): Promise<PrivacyHoldRecord | null>;
+    listActiveHolds(subject: string): Promise<readonly PrivacyHoldRecord[]>;
+    upsertRetentionRule(input: {
+      dataClass: string;
+      retentionDays: number;
+      action: "delete" | "anonymize";
+      enabled: boolean;
+      at: number;
+    }): Promise<PrivacyRetentionRuleRecord>;
+    listRetentionRules(): Promise<readonly PrivacyRetentionRuleRecord[]>;
+    getRetentionRule(dataClass: string): Promise<PrivacyRetentionRuleRecord | null>;
+    listCompletedRequestsBefore(cutoff: number): Promise<readonly PrivacyRequestRecord[]>;
+    deleteRequest(id: string): Promise<boolean>;
+    insertErasureEvents(input: {
+      requestId: string;
+      subject: string;
+      at: number;
+      trace: string;
+      results: readonly {
+        dataClass: string;
+        action: PrivacyErasureAction;
+        affected: number;
+        holdReason: string | null;
+      }[];
+    }): Promise<readonly PrivacyErasureEventRecord[]>;
+    listErasureEvents(input?: {
+      requestId?: string;
+      subject?: string;
+    }): Promise<readonly PrivacyErasureEventRecord[]>;
+  };
+  readonly serviceIdentities: {
+    list(): Promise<readonly ServiceIdentityRecord[]>;
+    get(id: string): Promise<ServiceIdentityRecord | null>;
+    getByName(name: string): Promise<ServiceIdentityRecord | null>;
+    getByTokenHash(tokenHash: string): Promise<ServiceIdentityRecord | null>;
+    create(input: {
+      id?: string;
+      name: string;
+      tokenHash: string;
+      keyPrefix: string;
+      abilities: readonly string[];
+      scopeKey: string;
+      expiresAt: number | null;
+      at: number;
+    }): Promise<ServiceIdentityRecord>;
+    rotate(input: {
+      id: string;
+      tokenHash: string;
+      keyPrefix: string;
+      at: number;
+    }): Promise<ServiceIdentityRecord | null>;
+    revoke(input: { id: string; at: number }): Promise<ServiceIdentityRecord | null>;
   };
   readonly modules: {
     list(): Promise<readonly ModuleRecord[]>;
@@ -3113,6 +3342,7 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<CrmChannelRecord>;
     listChannels(contactId: string): Promise<readonly CrmChannelRecord[]>;
+    removeChannel(id: string): Promise<boolean>;
     findChannelMatches(
       kind: "email" | "phone" | "subject",
       normalized: string,

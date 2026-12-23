@@ -1,0 +1,13 @@
+PASS M52.C-seed sqlite: pre-erasure backup captured with consent grant and linked contact
+PASS M52.C-1 sqlite: hold created, listed, released, and active retention hold persisted
+PASS M52.C-2 sqlite: erasure removed consent, anonymized contact, purged search index and preserved held invoice
+PASS M52.C-3 sqlite: restore replayed erasure ledger, anonymized contact, purged search row and preserved held invoice
+PASS M52.C-4 sqlite: fresh host on restored target served denied marketing consent, preserved invoice and erased contact
+PASS M52.C-5 sqlite: retention skipped held export artifact, deleted it after release, purged completed requests and kept erasure history
+PASS M52.C-seed postgres: pre-erasure backup captured with consent grant and linked contact
+PASS M52.C-1 postgres: hold created, listed, released, and active retention hold persisted
+PASS M52.C-2 postgres: erasure removed consent, anonymized contact, purged search index and preserved held invoice
+PASS M52.C-3 postgres: restore replayed erasure ledger, anonymized contact, purged search row and preserved held invoice
+PASS M52.C-4 postgres: fresh host on restored target served denied marketing consent, preserved invoice and erased contact
+PASS M52.C-5 postgres: retention skipped held export artifact, deleted it after release, purged completed requests and kept erasure history
+M52.C checks passed

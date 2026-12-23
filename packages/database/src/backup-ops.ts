@@ -141,6 +141,13 @@ const SNAPSHOT_COUNT_TABLES = [
   "template",
   "locale_config",
   "activation",
+  "privacy_field_mask",
+  "service_identity",
+  "data_request",
+  "privacy_export",
+  "privacy_hold",
+  "privacy_retention_rule",
+  "privacy_erasure_event",
 ] as const;
 
 export function createBackupOperations(dialect: DatabaseDialect, session: BackupSession) {

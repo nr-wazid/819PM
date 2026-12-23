@@ -1,9 +1,11 @@
 export {
   type AuthorizationRequest,
+  actorHasAbility,
   DELEGABLE_ABILITIES,
   type DelegableAbility,
   evaluatePolicy,
   evaluateResourceAccess,
+  type FieldMaskActor,
   type GrantChangeInput,
   type GrantChangeOutcome,
   NOTICE_KIND_ABILITIES,
@@ -19,6 +21,7 @@ export {
   POLICY_SCOPES,
   type PolicyDecision,
   type PolicyDenyReason,
+  type PolicyFieldMask,
   type PolicyGrant,
   type PolicyPort,
   type PolicyResourceContext,
@@ -32,4 +35,5 @@ export {
   type RoleRuleInput,
   type RoleUpsertInput,
   type RoleUpsertOutcome,
+  resolveActiveFieldMasks,
 } from "./policy";

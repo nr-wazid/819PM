@@ -6,14 +6,21 @@ import {
   siteManifestSchema,
 } from "@sbp/contracts";
 import {
+  applyContactFieldMasks,
   buildSearchSnippet,
+  contactSearchText,
   matchedSearchTerms,
   SEARCH_STAFF_DESTINATIONS,
   scoreSearchProjection,
   tokenizeSearchQuery,
 } from "@sbp/core";
 import type { SearchAudience, UnitOfWorkContext } from "@sbp/database";
-import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
+import {
+  actorHasAbility,
+  evaluatePolicy,
+  OWNER_BOOTSTRAP_SCOPE_KEY,
+  resolveActiveFieldMasks,
+} from "@sbp/permissions";
 
 export function searchTermKey(query: string): string {
   const normalized = query.trim().toLowerCase().replace(/\s+/g, " ");
@@ -47,7 +54,7 @@ interface CandidateProjection {
   readonly path: string;
   readonly title: string;
   readonly body: string;
-  readonly kind: "page" | "destination";
+  readonly kind: "page" | "destination" | "contact";
 }
 
 interface RankedCandidate extends CandidateProjection {
@@ -107,18 +114,23 @@ export async function runAuthorizedSearch(
   for (const row of rows) {
     if (row.audience !== input.scope) continue;
     const projection = row.projection;
-    const title = projection.title;
-    const body = projection.body;
-    const path = projection.path;
+    const rawTitle = projection.title;
+    const rawBody = projection.body;
+    const rawPath = projection.path;
+    const isContactProjection = projection.resourceType === "contact";
     if (
-      typeof title !== "string" ||
-      title.length === 0 ||
-      typeof body !== "string" ||
-      typeof path !== "string" ||
-      path.length === 0
+      typeof rawTitle !== "string" ||
+      rawTitle.length === 0 ||
+      (!isContactProjection && typeof rawBody !== "string") ||
+      typeof rawPath !== "string" ||
+      rawPath.length === 0
     ) {
       continue;
     }
+    let title: string = rawTitle;
+    let body: string = typeof rawBody === "string" ? rawBody : "";
+    let path: string = rawPath;
+    let kind: CandidateProjection["kind"] = "page";
     if (input.scope === "public") {
       if (!liveManifest || !liveActive) continue;
       const page = liveManifest.pages.find(
@@ -129,6 +141,53 @@ export async function runAuthorizedSearch(
         (entry) => entry.locale === row.locale && entry.path === page.path && entry.kind === "page",
       );
       if (!route) continue;
+    } else if (projection.resourceType === "contact") {
+      if (!policySnapshot || !input.userId) continue;
+      const allowed =
+        actorHasAbility(policySnapshot, input.userId, "contacts.read") ||
+        actorHasAbility(policySnapshot, input.userId, "crm.manage");
+      if (!allowed) continue;
+      const contactId = row.subject.startsWith("contact:")
+        ? row.subject.slice("contact:".length)
+        : String(projection.resourceId ?? "");
+      if (contactId.length === 0) continue;
+      const display =
+        typeof projection.display === "string" && projection.display.length > 0
+          ? projection.display
+          : title;
+      const rawFields =
+        projection.fields !== null &&
+        typeof projection.fields === "object" &&
+        !Array.isArray(projection.fields)
+          ? (projection.fields as Record<string, unknown>)
+          : {};
+      const rawChannels = Array.isArray(projection.channels)
+        ? projection.channels
+            .filter((entry): entry is Record<string, unknown> => {
+              if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return false;
+              const record = entry as Record<string, unknown>;
+              return typeof record.kind === "string" && typeof record.normalized === "string";
+            })
+            .map((entry) => ({
+              kind: String(entry.kind),
+              normalized: String(entry.normalized),
+              verifiedAt: typeof entry.verifiedAt === "number" ? entry.verifiedAt : null,
+            }))
+        : [];
+      const masks = resolveActiveFieldMasks(policySnapshot, { userId: input.userId })
+        .filter((mask) => mask.resourceType === "contact")
+        .map((mask) => ({ fieldKey: mask.fieldKey, mode: mask.mode }));
+      const masked = applyContactFieldMasks({ display, fields: rawFields }, rawChannels, masks, {
+        alwaysOmit: true,
+      });
+      title = masked.contact.display.length > 0 ? masked.contact.display : "Contact";
+      body = contactSearchText({
+        title,
+        fields: masked.contact.fields,
+        channels: masked.channels,
+      });
+      path = `/admin/crm?contact=${encodeURIComponent(contactId)}`;
+      kind = "contact";
     } else {
       const destination = destinationsById.get(row.subject);
       if (!destination || destination.path !== path) continue;
@@ -139,6 +198,7 @@ export async function runAuthorizedSearch(
         scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
       });
       if (!decision.allowed) continue;
+      kind = "destination";
     }
     const candidate: CandidateProjection = {
       subject: row.subject,
@@ -146,7 +206,7 @@ export async function runAuthorizedSearch(
       path,
       title,
       body,
-      kind: projection.kind === "destination" ? "destination" : "page",
+      kind,
     };
     authorized.push(candidate);
     const score = scoreSearchProjection(tokens, { title, body });

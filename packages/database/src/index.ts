@@ -11,6 +11,13 @@ export {
   splitSqlStatements,
 } from "./migrations";
 export { openPostgresDatabase, PostgresDatabaseHandle } from "./postgres";
+export {
+  applySubjectErasure,
+  PRIVACY_ERASURE_CLASSES,
+  type PrivacyErasureResult,
+  type PrivacyLedgerEntry,
+  replayPrivacyLedger,
+} from "./privacy-erasure";
 export { postgresAuthSchema } from "./schema/postgres";
 export { sqliteAuthSchema } from "./schema/sqlite";
 export type { SqliteDatabaseHandle } from "./sqlite";
@@ -103,6 +110,8 @@ export type {
   EnqueueJobInput,
   EnqueueJobResult,
   ExtensionRecord,
+  FieldMaskMode,
+  FieldMaskRecord,
   FinalizeUploadOutcome,
   FolderRecord,
   FontFaceRecord,
@@ -158,8 +167,16 @@ export type {
   PresetApplicationRecord,
   PresetRecord,
   PrivacyChoice,
+  PrivacyConsentRecord,
   PrivacyDecision,
+  PrivacyErasureAction,
+  PrivacyErasureEventRecord,
+  PrivacyExportContributor,
+  PrivacyExportRecord,
+  PrivacyHoldRecord,
   PrivacyPolicyRecord,
+  PrivacyRequestRecord,
+  PrivacyRetentionRuleRecord,
   PrivacySetInput,
   PrivacySetOutcome,
   ProbeRecord,
@@ -189,6 +206,7 @@ export type {
   SeoPreviewProviderState,
   SeoScanRecord,
   SeoScanResult,
+  ServiceIdentityRecord,
   SessionWarningRecord,
   SetupCheckRecord,
   SetupRecord,

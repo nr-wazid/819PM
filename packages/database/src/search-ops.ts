@@ -166,6 +166,23 @@ export function createSearchOperations(dialect: DatabaseDialect, session: Search
           AND generation = ${input.generation}
       `);
     },
+    async deleteRowsForSubject(input: {
+      audience: SearchAudience;
+      subject: string;
+    }): Promise<number> {
+      const countRows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM search_row
+        WHERE audience = ${input.audience} AND subject = ${input.subject}
+      `);
+      const count = Number(countRows[0]?.count ?? 0);
+      if (count > 0) {
+        await session.run(sql`
+          DELETE FROM search_row
+          WHERE audience = ${input.audience} AND subject = ${input.subject}
+        `);
+      }
+      return count;
+    },
     async incrementMetric(input: {
       day: string;
       termKey: string;

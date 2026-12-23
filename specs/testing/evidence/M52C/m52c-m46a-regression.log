@@ -1,0 +1,9 @@
+PASS M46-1 sqlite: cafe preset activated website module via M54, created menu collection/2 templates/2 draft pages with menu-oriented copy and no booking actions; booking hidden; replay idempotent
+PASS M46-3 sqlite: after logo edit reapply preserved published logo b6cb6877-f117-4553-810d-4189cd3df3ca, conflicted pages/templates/collection with zero new revisions/pages; skip choice left existing content intact
+PASS M46-2 sqlite: missing booking module rejected with requires.modules[5] and zero configuration changes; preset audit/outbox counts and draft-only persistence verified
+PASS M46.A sqlite: preset drafts, conflicts, preserved logo and idempotent application replay persisted after restart
+PASS M46-1 postgres: cafe preset activated website module via M54, created menu collection/2 templates/2 draft pages with menu-oriented copy and no booking actions; booking hidden; replay idempotent
+PASS M46-3 postgres: after logo edit reapply preserved published logo 2773010f-0539-45b2-83f0-61cfbff44a05, conflicted pages/templates/collection with zero new revisions/pages; skip choice left existing content intact
+PASS M46-2 postgres: missing booking module rejected with requires.modules[5] and zero configuration changes; preset audit/outbox counts and draft-only persistence verified
+PASS M46.A postgres: preset drafts, conflicts, preserved logo and idempotent application replay persisted after restart
+M46.A checks passed

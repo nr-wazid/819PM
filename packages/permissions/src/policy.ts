@@ -96,6 +96,7 @@ export const DELEGABLE_ABILITIES = [
   "crm.manage",
   "links.manage",
   "backup.operate",
+  "crm.private.read",
 ] as const;
 export type DelegableAbility = (typeof DELEGABLE_ABILITIES)[number];
 
@@ -128,11 +129,62 @@ export interface PolicyGrant {
   readonly scopeKey: string;
 }
 
+export interface PolicyFieldMask {
+  readonly resourceType: string;
+  readonly fieldKey: string;
+  readonly requiredAbility: string;
+  readonly mode: "omit" | "redact";
+  readonly masked: boolean;
+}
+
 export interface PolicySnapshot {
   readonly revision: number;
   readonly roles: readonly PolicyRole[];
   readonly rules: readonly PolicyRule[];
   readonly grants: readonly PolicyGrant[];
+  readonly fieldMasks?: readonly PolicyFieldMask[];
+}
+
+export interface FieldMaskActor {
+  readonly userId?: string | null;
+  readonly serviceAbilities?: readonly string[] | null;
+}
+
+export function actorHasAbility(
+  snapshot: PolicySnapshot,
+  userId: string,
+  ability: string,
+): boolean {
+  const grants = snapshot.grants.filter((grant) => grant.userId === userId);
+  for (const grant of grants) {
+    const role = snapshot.roles.find((candidate) => candidate.id === grant.roleId);
+    if (!role) continue;
+    const rule = snapshot.rules.find(
+      (candidate) => candidate.roleId === role.id && candidate.ability === ability,
+    );
+    if (!rule) continue;
+    if (rule.scope === "installation") {
+      if (grant.scopeKey === "installation") return true;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function resolveActiveFieldMasks(
+  snapshot: PolicySnapshot,
+  actor: FieldMaskActor,
+): readonly PolicyFieldMask[] {
+  const masks = snapshot.fieldMasks ?? [];
+  return masks.filter((mask) => {
+    if (!mask.masked) return false;
+    if (actor.serviceAbilities) {
+      return !actor.serviceAbilities.includes(mask.requiredAbility);
+    }
+    if (!actor.userId) return true;
+    return !actorHasAbility(snapshot, actor.userId, mask.requiredAbility);
+  });
 }
 
 export interface PolicyResourceContext {

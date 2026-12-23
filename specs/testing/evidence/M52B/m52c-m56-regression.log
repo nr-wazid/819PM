@@ -1,0 +1,9 @@
+PASS M56-1 sqlite: duplicate health event produced one unread notice for each of two entitled owners and none for staff
+PASS M56-2 sqlite: other user's read changed nothing; owner read was idempotent and second device saw count settle
+PASS M56-3 sqlite: polling after reconnect recovered all missed notices with unread count and ordering
+PASS M56-FS sqlite: revoked recipient lost deep-link targets while notice history remained
+PASS M56-1 postgres: duplicate health event produced one unread notice for each of two entitled owners and none for staff
+PASS M56-2 postgres: other user's read changed nothing; owner read was idempotent and second device saw count settle
+PASS M56-3 postgres: polling after reconnect recovered all missed notices with unread count and ordering
+PASS M56-FS postgres: revoked recipient lost deep-link targets while notice history remained
+M56 checks passed

@@ -1,0 +1,11 @@
+PASS M44.B sqlite: font weights registered and approved/licensed only when reviewed; duplicate/missing/type validation and scoped access verified
+PASS M44.B sqlite: unlicensed/disabled font revisions blocked publication; approved family weights published and served with verified bytes
+PASS M44.B sqlite: icons require ready public image assets, bind to keys, serve verified bytes, and delete/re-register controls public projection
+PASS M44.B sqlite: brand/font/icon DB rows, media/font/icon/outbox audit and outbox counts, redaction and schema 51 verified
+PASS M44.B sqlite: reviewed/licensed fonts, disabled font status, icon registry, published brand projection and verified font/icon bytes persisted after restart
+PASS M44.B postgres: font weights registered and approved/licensed only when reviewed; duplicate/missing/type validation and scoped access verified
+PASS M44.B postgres: unlicensed/disabled font revisions blocked publication; approved family weights published and served with verified bytes
+PASS M44.B postgres: icons require ready public image assets, bind to keys, serve verified bytes, and delete/re-register controls public projection
+PASS M44.B postgres: brand/font/icon DB rows, media/font/icon/outbox audit and outbox counts, redaction and schema 51 verified
+PASS M44.B postgres: reviewed/licensed fonts, disabled font status, icon registry, published brand projection and verified font/icon bytes persisted after restart
+M44.B checks passed

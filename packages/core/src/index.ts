@@ -179,6 +179,17 @@ export {
   ObjectStorageError,
 } from "./object-storage";
 export {
+  applyContactFieldMasks,
+  type ContactFieldMaskRule,
+  type ContactMaskOptions,
+  type ContactMaskResult,
+  contactSearchProjection,
+  contactSearchText,
+  type FieldMaskMode,
+  type MaskableChannelShape,
+  type MaskableContactShape,
+} from "./privacy-mask";
+export {
   isValidTimeZone,
   nextScheduleOccurrence,
   SCHEDULE_CATCH_UP_POLICIES,

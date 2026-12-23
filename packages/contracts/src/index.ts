@@ -198,6 +198,19 @@ export const apiErrorCodeSchema = z.enum([
   "EVENT_NOT_SUBSCRIBED",
   "DELIVERY_NOT_FOUND",
   "DELIVERY_NOT_RETRYABLE",
+  "IDENTITY_REQUIRED",
+  "SCOPE_NOT_FOUND",
+  "FIELD_MASK_NOT_FOUND",
+  "SERVICE_IDENTITY_NOT_FOUND",
+  "SERVICE_IDENTITY_NAME_CONFLICT",
+  "SERVICE_IDENTITY_NOT_ACTIVE",
+  "EXPORT_LINK_EXPIRED",
+  "EXPORT_NOT_FOUND",
+  "PRIVACY_REQUEST_NOT_FOUND",
+  "PRIVACY_REQUEST_NOT_PROCESSABLE",
+  "PRIVACY_HOLD_NOT_FOUND",
+  "PRIVACY_HOLD_CONFLICT",
+  "PRIVACY_RETENTION_RULE_NOT_FOUND",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -3649,7 +3662,7 @@ export const searchAlternativeSchema = z
   .object({
     label: z.string().min(1).max(200),
     path: z.string().min(1).max(500),
-    kind: z.enum(["page", "destination"]),
+    kind: z.enum(["page", "destination", "contact"]),
   })
   .strict();
 
@@ -6272,3 +6285,292 @@ export const crmSegmentMembersResponseSchema = z
   })
   .strict();
 export const crmSegmentDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();
+
+// M51.C field masks and scoped service identities
+export const fieldMaskModeSchema = z.enum(["omit", "redact"]);
+export type FieldMaskMode = z.infer<typeof fieldMaskModeSchema>;
+
+export const fieldMaskSchema = z
+  .object({
+    resourceType: z.string().min(1).max(40),
+    fieldKey: z.string().min(1).max(80),
+    requiredAbility: z.string().min(1).max(80),
+    mode: fieldMaskModeSchema,
+    masked: z.boolean(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type FieldMask = z.infer<typeof fieldMaskSchema>;
+
+export const fieldMaskListResponseSchema = z.object({ masks: z.array(fieldMaskSchema) }).strict();
+export type FieldMaskListResponse = z.infer<typeof fieldMaskListResponseSchema>;
+
+export const fieldMaskUpsertRequestSchema = z
+  .object({
+    masked: z.boolean(),
+    requiredAbility: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[a-z][a-z0-9_.-]*$/)
+      .optional(),
+    mode: fieldMaskModeSchema.optional(),
+  })
+  .strict()
+  .refine((value) => (value.masked ? typeof value.requiredAbility === "string" : true), {
+    message: "requiredAbility is required when masked is true.",
+  });
+export type FieldMaskUpsertRequest = z.infer<typeof fieldMaskUpsertRequestSchema>;
+
+export const fieldMaskResponseSchema = z.object({ mask: fieldMaskSchema }).strict();
+export type FieldMaskResponse = z.infer<typeof fieldMaskResponseSchema>;
+
+export const serviceIdentityCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    abilities: z.array(z.string().min(1).max(80)).min(1).max(50),
+    scopeKey: z.string().trim().min(1).max(120),
+    expiresAt: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+export type ServiceIdentityCreateRequest = z.infer<typeof serviceIdentityCreateRequestSchema>;
+
+export const serviceIdentitySummarySchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    keyPrefix: z.string().min(1),
+    abilities: z.array(z.string().min(1)),
+    scopeKey: z.string().min(1),
+    state: z.enum(["active", "revoked"]),
+    expiresAt: z.number().int().positive().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    rotatedAt: z.number().int().nonnegative().nullable(),
+    revokedAt: z.number().int().nonnegative().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type ServiceIdentitySummary = z.infer<typeof serviceIdentitySummarySchema>;
+
+export const serviceIdentityListResponseSchema = z
+  .object({ identities: z.array(serviceIdentitySummarySchema) })
+  .strict();
+export type ServiceIdentityListResponse = z.infer<typeof serviceIdentityListResponseSchema>;
+
+export const serviceIdentityResponseSchema = z
+  .object({
+    identity: serviceIdentitySummarySchema,
+    token: z.string().min(20).max(300).optional(),
+  })
+  .strict();
+export type ServiceIdentityResponse = z.infer<typeof serviceIdentityResponseSchema>;
+
+export const serviceIdentityWhoamiResponseSchema = z
+  .object({
+    identity: serviceIdentitySummarySchema,
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ServiceIdentityWhoamiResponse = z.infer<typeof serviceIdentityWhoamiResponseSchema>;
+
+export const serviceCheckResponseSchema = z
+  .object({
+    allowed: z.boolean(),
+    reason: z.string().min(1),
+    policyRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ServiceCheckResponse = z.infer<typeof serviceCheckResponseSchema>;
+
+// M52.B verified privacy requests, scoped exports and private expiring links
+export const privacyRequestKindSchema = z.enum(["export", "erasure"]);
+export type PrivacyRequestKind = z.infer<typeof privacyRequestKindSchema>;
+
+export const privacyRequestCreateRequestSchema = z
+  .object({
+    kind: privacyRequestKindSchema,
+    scopeKey: z.string().trim().min(1).max(120).optional(),
+    expiresInMs: z.number().int().min(10).max(86_400_000).optional(),
+  })
+  .strict();
+export type PrivacyRequestCreateRequest = z.infer<typeof privacyRequestCreateRequestSchema>;
+
+export const privacyRequestSchema = z
+  .object({
+    id: z.string().min(1),
+    subject: z.string().min(1),
+    kind: privacyRequestKindSchema,
+    state: z.string().min(1),
+    due: z.number().int().nonnegative(),
+    holdReason: z.string().min(1).nullable(),
+    verifiedVia: z.string().min(1),
+    verifiedAt: z.number().int().nonnegative().nullable(),
+    requestedAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type PrivacyRequest = z.infer<typeof privacyRequestSchema>;
+
+export const privacyExportContributorSchema = z
+  .object({
+    key: z.string().min(1),
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const privacyExportSummarySchema = z
+  .object({
+    id: z.string().min(1),
+    requestId: z.string().min(1),
+    scopeKey: z.string().min(1),
+    contributors: z.array(privacyExportContributorSchema),
+    digest: z.string().min(1),
+    expiresAt: z.number().int().nonnegative(),
+    url: z.string().min(1),
+  })
+  .strict();
+export type PrivacyExportSummary = z.infer<typeof privacyExportSummarySchema>;
+
+export const privacyRequestResponseSchema = z
+  .object({
+    request: privacyRequestSchema,
+    export: privacyExportSummarySchema.optional(),
+  })
+  .strict();
+export type PrivacyRequestResponse = z.infer<typeof privacyRequestResponseSchema>;
+
+export const privacyRequestListResponseSchema = z
+  .object({ requests: z.array(privacyRequestSchema) })
+  .strict();
+export type PrivacyRequestListResponse = z.infer<typeof privacyRequestListResponseSchema>;
+
+export const privacyExportDocumentSchema = z
+  .object({
+    exportVersion: z.literal(1),
+    requestId: z.string().min(1),
+    subject: z.string().min(1),
+    scopeKey: z.string().min(1),
+    compiledAt: z.number().int().nonnegative(),
+    policyRevision: z.number().int().nonnegative(),
+    contributors: z.array(privacyExportContributorSchema),
+    data: z.record(z.string(), z.unknown()),
+    maskedFields: z.array(z.string()),
+  })
+  .strict();
+export type PrivacyExportDocument = z.infer<typeof privacyExportDocumentSchema>;
+
+export const privacyErasureActionResultSchema = z
+  .object({
+    dataClass: z.string().min(1),
+    action: z.enum(["erased", "anonymized", "retained", "replayed"]),
+    affected: z.number().int().nonnegative(),
+    holdReason: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const privacyRequestProcessResponseSchema = z
+  .object({
+    request: privacyRequestSchema,
+    results: z.array(privacyErasureActionResultSchema),
+    partial: z.boolean(),
+  })
+  .strict();
+export type PrivacyRequestProcessResponse = z.infer<typeof privacyRequestProcessResponseSchema>;
+
+export const privacyHoldCreateRequestSchema = z
+  .object({
+    subject: z.string().trim().min(1).max(200),
+    dataClass: z
+      .string()
+      .trim()
+      .min(2)
+      .max(40)
+      .regex(/^[a-z][a-z0-9_]*$/),
+    reason: z.string().trim().min(3).max(500),
+  })
+  .strict();
+export type PrivacyHoldCreateRequest = z.infer<typeof privacyHoldCreateRequestSchema>;
+
+export const privacyHoldSchema = z
+  .object({
+    id: z.string().min(1),
+    subject: z.string().min(1),
+    dataClass: z.string().min(1),
+    reason: z.string().min(1),
+    state: z.enum(["active", "released"]),
+    createdByUserId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    releasedByUserId: z.string().min(1).nullable(),
+    releasedAt: z.number().int().nonnegative().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type PrivacyHold = z.infer<typeof privacyHoldSchema>;
+
+export const privacyHoldResponseSchema = z.object({ hold: privacyHoldSchema }).strict();
+export type PrivacyHoldResponse = z.infer<typeof privacyHoldResponseSchema>;
+
+export const privacyHoldListResponseSchema = z
+  .object({ holds: z.array(privacyHoldSchema) })
+  .strict();
+export type PrivacyHoldListResponse = z.infer<typeof privacyHoldListResponseSchema>;
+
+export const privacyHoldReleaseRequestSchema = z
+  .object({ reason: z.string().trim().min(1).max(300).optional() })
+  .strict();
+export type PrivacyHoldReleaseRequest = z.infer<typeof privacyHoldReleaseRequestSchema>;
+
+export const privacyRetentionRuleSchema = z
+  .object({
+    dataClass: z.string().min(1),
+    retentionDays: z.number().int().min(0).max(3650),
+    action: z.enum(["delete", "anonymize"]),
+    enabled: z.boolean(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type PrivacyRetentionRule = z.infer<typeof privacyRetentionRuleSchema>;
+
+export const privacyRetentionRuleListResponseSchema = z
+  .object({ rules: z.array(privacyRetentionRuleSchema) })
+  .strict();
+
+export const privacyRetentionRuleResponseSchema = z
+  .object({ rule: privacyRetentionRuleSchema })
+  .strict();
+
+export const privacyRetentionRuleUpsertRequestSchema = z
+  .object({
+    retentionDays: z.number().int().min(0).max(3650),
+    action: z.enum(["delete", "anonymize"]),
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+export type PrivacyRetentionRuleUpsertRequest = z.infer<
+  typeof privacyRetentionRuleUpsertRequestSchema
+>;
+
+export const privacyRetentionRunResponseSchema = z
+  .object({
+    at: z.number().int().nonnegative(),
+    totalAffected: z.number().int().nonnegative(),
+    rules: z.array(
+      z
+        .object({
+          dataClass: z.string().min(1),
+          action: z.enum(["delete", "anonymize"]),
+          affected: z.number().int().nonnegative(),
+          skippedHeld: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type PrivacyRetentionRunResponse = z.infer<typeof privacyRetentionRunResponseSchema>;

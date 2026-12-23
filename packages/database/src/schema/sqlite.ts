@@ -427,7 +427,154 @@ export const dataRequest = sqliteTable("data_request", {
   due: integer("due").notNull(),
   state: text("state").notNull(),
   holdReason: text("hold_reason"),
+  verifiedVia: text("verified_via"),
+  verifiedAt: integer("verified_at"),
+  requestedAt: integer("requested_at").notNull().default(0),
+  updatedAt: integer("updated_at").notNull().default(0),
+  revision: integer("revision").notNull().default(1),
 });
+
+export const privacyFieldMask = sqliteTable(
+  "privacy_field_mask",
+  {
+    resourceType: text("resource_type").notNull(),
+    fieldKey: text("field_key").notNull(),
+    requiredAbility: text("required_ability").notNull(),
+    mode: text("mode").$type<"omit" | "redact">().notNull().default("omit"),
+    masked: integer("masked", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    primaryKey({ columns: [table.resourceType, table.fieldKey] }),
+    check("privacy_field_mask_mode_check", sql.raw("mode in ('omit', 'redact')")),
+    check("privacy_field_mask_masked_check", sql.raw("masked in (0, 1)")),
+    check("privacy_field_mask_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const serviceIdentity = sqliteTable(
+  "service_identity",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    abilities: text("abilities", { mode: "json" }).$type<string[]>().notNull(),
+    scopeKey: text("scope_key").notNull(),
+    state: text("state").$type<"active" | "revoked">().notNull().default("active"),
+    expiresAt: integer("expires_at"),
+    createdAt: integer("created_at").notNull(),
+    rotatedAt: integer("rotated_at"),
+    revokedAt: integer("revoked_at"),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("service_identity_name_uq").on(table.name),
+    uniqueIndex("service_identity_token_hash_uq").on(table.tokenHash),
+    index("service_identity_state_idx").on(table.state),
+    check("service_identity_state_check", sql.raw("state in ('active', 'revoked')")),
+    check("service_identity_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyExport = sqliteTable(
+  "privacy_export",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => dataRequest.id, { onDelete: "cascade" }),
+    subject: text("subject").notNull(),
+    scopeKey: text("scope_key").notNull(),
+    contributors: text("contributors", { mode: "json" })
+      .$type<Array<{ key: string; count: number }>>()
+      .notNull(),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    digest: text("digest").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    revokedAt: integer("revoked_at"),
+    accessCount: integer("access_count").notNull().default(0),
+    lastAccessedAt: integer("last_accessed_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("privacy_export_token_hash_uq").on(table.tokenHash),
+    index("privacy_export_request_idx").on(table.requestId),
+    index("privacy_export_expires_idx").on(table.expiresAt),
+    check("privacy_export_access_count_check", sql.raw("access_count >= 0")),
+    check("privacy_export_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyHold = sqliteTable(
+  "privacy_hold",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    dataClass: text("data_class").notNull(),
+    reason: text("reason").notNull(),
+    state: text("state").$type<"active" | "released">().notNull().default("active"),
+    createdByUserId: text("created_by_user_id"),
+    createdAt: integer("created_at").notNull(),
+    releasedByUserId: text("released_by_user_id"),
+    releasedAt: integer("released_at"),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("privacy_hold_subject_state_idx").on(table.subject, table.state),
+    check("privacy_hold_state_check", sql.raw("state in ('active', 'released')")),
+    check("privacy_hold_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyRetentionRule = sqliteTable(
+  "privacy_retention_rule",
+  {
+    dataClass: text("data_class").primaryKey(),
+    retentionDays: integer("retention_days").notNull(),
+    action: text("action").$type<"delete" | "anonymize">().notNull().default("delete"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("privacy_retention_rule_days_check", sql.raw("retention_days >= 0")),
+    check("privacy_retention_rule_action_check", sql.raw("action in ('delete', 'anonymize')")),
+    check("privacy_retention_rule_enabled_check", sql.raw("enabled in (0, 1)")),
+    check("privacy_retention_rule_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyErasureEvent = sqliteTable(
+  "privacy_erasure_event",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id").notNull(),
+    subject: text("subject").notNull(),
+    dataClass: text("data_class").notNull(),
+    action: text("action").$type<"erased" | "anonymized" | "retained" | "replayed">().notNull(),
+    affected: integer("affected").notNull().default(0),
+    holdReason: text("hold_reason"),
+    at: integer("at").notNull(),
+    trace: text("trace").notNull(),
+  },
+  (table) => [
+    index("privacy_erasure_event_request_idx").on(table.requestId),
+    index("privacy_erasure_event_subject_idx").on(table.subject),
+    check(
+      "privacy_erasure_event_action_check",
+      sql.raw("action in ('erased', 'anonymized', 'retained', 'replayed')"),
+    ),
+    check("privacy_erasure_event_affected_check", sql.raw("affected >= 0")),
+  ],
+);
 
 export const incident = sqliteTable(
   "incident",
@@ -2884,6 +3031,12 @@ export const sqliteSchema = {
   consent,
   preference,
   dataRequest,
+  privacyFieldMask,
+  serviceIdentity,
+  privacyExport,
+  privacyHold,
+  privacyRetentionRule,
+  privacyErasureEvent,
   incident,
   notice,
   noticePreference,

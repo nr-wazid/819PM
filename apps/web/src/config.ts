@@ -16,6 +16,7 @@ export interface AppConfig {
   readonly smtpFrom: string;
   readonly storageQuotaBytes: number;
   readonly backupManifestPath: string;
+  readonly erasureLedgerPath: string;
   readonly backupMaxAgeMs: number;
   readonly backupRootDir: string;
   readonly restoreRootDir: string;
@@ -132,6 +133,10 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     env.BACKUP_MANIFEST_PATH && env.BACKUP_MANIFEST_PATH.trim().length > 0
       ? env.BACKUP_MANIFEST_PATH.trim()
       : "data/backup-manifest.json";
+  const erasureLedgerPath =
+    env.ERASURE_LEDGER_PATH && env.ERASURE_LEDGER_PATH.trim().length > 0
+      ? env.ERASURE_LEDGER_PATH.trim()
+      : "data/erasure-ledger.jsonl";
   let backupMaxAgeMs = 24 * 60 * 60 * 1000;
   if (env.BACKUP_MAX_AGE_MS !== undefined) {
     const result = z
@@ -283,6 +288,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     smtpFrom,
     storageQuotaBytes,
     backupManifestPath,
+    erasureLedgerPath,
     backupMaxAgeMs,
     backupRootDir,
     restoreRootDir,

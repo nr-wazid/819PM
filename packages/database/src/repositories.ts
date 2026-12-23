@@ -45,6 +45,7 @@ import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSearchOperations } from "./search-ops";
 import { createSecurityOperations } from "./security-ops";
 import { createSeoOperations } from "./seo-ops";
+import { createServiceIdentityOperations } from "./service-identity-ops";
 import { createSetupOperations } from "./setup-ops";
 import { createSiteAdminOperations } from "./site-admin-ops";
 import { createSiteDiagnosticOperations } from "./site-diagnostics-ops";
@@ -241,6 +242,11 @@ export function createUnitOfWorkContext(
       const headRows = await session.all<Record<string, unknown>>(
         sql`SELECT revision FROM policy_head WHERE singleton = ${singletonValue(dialect)} LIMIT 1`,
       );
+      const maskRows = await session.all<Record<string, unknown>>(sql`
+        SELECT resource_type, field_key, required_ability, mode, masked
+        FROM privacy_field_mask
+        ORDER BY resource_type ASC, field_key ASC
+      `);
 
       const roles: PolicyRole[] = roleRows.map((row) => ({
         id: String(row.id),
@@ -265,6 +271,13 @@ export function createUnitOfWorkContext(
         roles,
         rules,
         grants,
+        fieldMasks: maskRows.map((row) => ({
+          resourceType: String(row.resource_type),
+          fieldKey: String(row.field_key),
+          requiredAbility: String(row.required_ability),
+          mode: String(row.mode) === "redact" ? ("redact" as const) : ("omit" as const),
+          masked: Boolean(row.masked),
+        })),
       };
     },
 
@@ -1404,6 +1417,7 @@ export function createUnitOfWorkContext(
     telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
+    serviceIdentities: createServiceIdentityOperations(dialect, session),
     modules: createModuleOperations(dialect, session),
     crm: createCrmOperations(dialect, session),
     links: createLinkOperations(dialect, session),

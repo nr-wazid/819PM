@@ -437,7 +437,150 @@ export const dataRequest = pgTable("data_request", {
   due: bigint("due", { mode: "number" }).notNull(),
   state: text("state").notNull(),
   holdReason: text("hold_reason"),
+  verifiedVia: text("verified_via"),
+  verifiedAt: bigint("verified_at", { mode: "number" }),
+  requestedAt: bigint("requested_at", { mode: "number" }).notNull().default(0),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull().default(0),
+  revision: integer("revision").notNull().default(1),
 });
+
+export const privacyFieldMask = pgTable(
+  "privacy_field_mask",
+  {
+    resourceType: text("resource_type").notNull(),
+    fieldKey: text("field_key").notNull(),
+    requiredAbility: text("required_ability").notNull(),
+    mode: text("mode").$type<"omit" | "redact">().notNull().default("omit"),
+    masked: boolean("masked").notNull().default(true),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    primaryKey({ columns: [table.resourceType, table.fieldKey] }),
+    check("privacy_field_mask_mode_check", sql.raw("mode in ('omit', 'redact')")),
+    check("privacy_field_mask_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const serviceIdentity = pgTable(
+  "service_identity",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    abilities: jsonb("abilities").$type<string[]>().notNull(),
+    scopeKey: text("scope_key").notNull(),
+    state: text("state").$type<"active" | "revoked">().notNull().default("active"),
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    rotatedAt: bigint("rotated_at", { mode: "number" }),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("service_identity_name_uq").on(table.name),
+    uniqueIndex("service_identity_token_hash_uq").on(table.tokenHash),
+    index("service_identity_state_idx").on(table.state),
+    check("service_identity_state_check", sql.raw("state in ('active', 'revoked')")),
+    check("service_identity_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyExport = pgTable(
+  "privacy_export",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => dataRequest.id, { onDelete: "cascade" }),
+    subject: text("subject").notNull(),
+    scopeKey: text("scope_key").notNull(),
+    contributors: jsonb("contributors").$type<Array<{ key: string; count: number }>>().notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    digest: text("digest").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    accessCount: integer("access_count").notNull().default(0),
+    lastAccessedAt: bigint("last_accessed_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("privacy_export_token_hash_uq").on(table.tokenHash),
+    index("privacy_export_request_idx").on(table.requestId),
+    index("privacy_export_expires_idx").on(table.expiresAt),
+    check("privacy_export_access_count_check", sql.raw("access_count >= 0")),
+    check("privacy_export_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyHold = pgTable(
+  "privacy_hold",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    dataClass: text("data_class").notNull(),
+    reason: text("reason").notNull(),
+    state: text("state").$type<"active" | "released">().notNull().default("active"),
+    createdByUserId: text("created_by_user_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    releasedByUserId: text("released_by_user_id"),
+    releasedAt: bigint("released_at", { mode: "number" }),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("privacy_hold_subject_state_idx").on(table.subject, table.state),
+    check("privacy_hold_state_check", sql.raw("state in ('active', 'released')")),
+    check("privacy_hold_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyRetentionRule = pgTable(
+  "privacy_retention_rule",
+  {
+    dataClass: text("data_class").primaryKey(),
+    retentionDays: integer("retention_days").notNull(),
+    action: text("action").$type<"delete" | "anonymize">().notNull().default("delete"),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("privacy_retention_rule_days_check", sql.raw("retention_days >= 0")),
+    check("privacy_retention_rule_action_check", sql.raw("action in ('delete', 'anonymize')")),
+    check("privacy_retention_rule_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const privacyErasureEvent = pgTable(
+  "privacy_erasure_event",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id").notNull(),
+    subject: text("subject").notNull(),
+    dataClass: text("data_class").notNull(),
+    action: text("action").$type<"erased" | "anonymized" | "retained" | "replayed">().notNull(),
+    affected: integer("affected").notNull().default(0),
+    holdReason: text("hold_reason"),
+    at: bigint("at", { mode: "number" }).notNull(),
+    trace: text("trace").notNull(),
+  },
+  (table) => [
+    index("privacy_erasure_event_request_idx").on(table.requestId),
+    index("privacy_erasure_event_subject_idx").on(table.subject),
+    check(
+      "privacy_erasure_event_action_check",
+      sql.raw("action in ('erased', 'anonymized', 'retained', 'replayed')"),
+    ),
+    check("privacy_erasure_event_affected_check", sql.raw("affected >= 0")),
+  ],
+);
 
 export const incident = pgTable(
   "incident",
@@ -2857,6 +3000,12 @@ export const postgresSchema = {
   consent,
   preference,
   dataRequest,
+  privacyFieldMask,
+  serviceIdentity,
+  privacyExport,
+  privacyHold,
+  privacyRetentionRule,
+  privacyErasureEvent,
   incident,
   notice,
   noticePreference,

@@ -1,0 +1,5 @@
+PASS M50-B sqlite: passwordless email magic link works once through Mailpit, reused and expired links fail
+PASS M50-B sqlite: password recovery through mail works, reused token fails, old password/session invalid, responses uniform
+PASS M50-B postgres: passwordless email magic link works once through Mailpit, reused and expired links fail
+PASS M50-B postgres: password recovery through mail works, reused token fails, old password/session invalid, responses uniform
+M50.B checks passed

@@ -87,6 +87,18 @@ export function createScopeRecordOperations(session: ScopeRecordSession) {
       `);
       return rows.map(mapScopeRecord);
     },
+    async deleteOwnedBy(ownerUserId: string): Promise<number> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM scope_record WHERE owner_user_id = ${ownerUserId}
+      `);
+      const count = Number(rows[0]?.count ?? 0);
+      if (count > 0) {
+        await session.run(sql`
+          DELETE FROM scope_record WHERE owner_user_id = ${ownerUserId}
+        `);
+      }
+      return count;
+    },
     async userExists(userId: string): Promise<boolean> {
       const rows = await session.all<Record<string, unknown>>(sql`
         SELECT id FROM "user" WHERE id = ${userId} LIMIT 1

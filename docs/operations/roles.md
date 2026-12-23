@@ -25,7 +25,7 @@ A grant revoked now takes effect on the next authorization check and blocks new 
 
 - Real business/branch/portal domain records arrive with M13/M16/M17/M19; M51.B currently verifies resource scopes against the authorization-owned `scope_record` surface, which future domain modules use the same evaluator against.
 - A role administration page is available at `/admin/roles` (linked from `/account` and `/`): signed-in owners can view roles/rules with their scopes, preview rights at a scope key, create/update delegated roles, grant access, revoke access, and see owner-protection handover guidance. The page clears previewed rights after a revoke and surfaces `LAST_OWNER` and system-role errors safely. Browser automation of this page (Playwright) remains pending.
-- M51.C (field masks, scoped service identities) remains open.
+- M51.C field masks and scoped service identities are documented below.
 
 
 ## Scoped access and delegated roles (M51.B)
@@ -51,3 +51,13 @@ Resource scope resolution (server-side, default deny):
 - `GET /api/v1/portal/records` and `GET /api/v1/portal/records/{id}` require `portal.self`; only the actor's own records are listed and changing the ID to a sibling record returns `404 NOT_FOUND` without disclosure.
 
 Queued exports continue to recheck `data.export` at execution time; a revoked grant blocks future requests and pending delivery.
+
+
+## Field masks and scoped service identities (M51.C)
+
+- **Field masks:** `GET /api/v1/field-masks` and `PUT /api/v1/field-masks/{resourceType}/{fieldKey}` (session + `roles.manage` at installation) store `privacy_field_mask` rows (`requiredAbility`, `mode: omit|redact`, `masked`, revision). `requiredAbility` must be a delegable or owner bootstrap ability (for example `crm.private.read`, added to the delegable catalog). Saving/replacing/unmasking bumps `policy_head.revision`, writes audit `field_mask.updated` and emits outbox `policy.changed` (`fieldMask, revision`). Policy snapshots include `fieldMasks`; actors who do not hold `requiredAbility` get matching contact fields/channels masked.
+- **Contact masking:** `GET /api/v1/contacts` and `GET /api/v1/contacts/{id}` apply active `contact` masks to the response (for example `channel.email` omits the email channel; `fields.<name>` omits or redacts that field). Staff search projections store contact rows (`contact:<id>`) but resolve masks at query time, so masked values never appear in snippets, matched terms, suggestions or alternatives. Exports and events always omit masked values.
+- **Scoped service identities:** `POST /api/v1/service-identities` (session + `roles.manage`) body `{name, abilities, scopeKey, expiresAt?}` returns `201 {identity, token}` where the `svc_...` token is shown once and only its SHA-256 hash/prefix are stored. `GET /api/v1/service-identities` lists safe summaries; `POST /api/v1/service-identities/{id}/rotate` invalidates the prior token and returns a new one; `POST /api/v1/service-identities/{id}/revoke` revokes immediately (`403 SERVICE_IDENTITY_NOT_ACTIVE` on later use). Audits `service_identity.created/rotated/revoked` contain ids/prefix/abilities/scope only and never tokens/hashes.
+- Service callers authenticate with `X-Service-Key: svc_...` or `Authorization: Bearer svc_...`. `GET /api/v1/service/whoami` returns the identity summary and policy revision; `GET /api/v1/service/check?ability=&scopeKey=` evaluates the identity's explicit abilities and scope (installation identities cover all scopes, otherwise exact `scopeKey` match). `GET /api/v1/service/contacts` requires `contacts.read` and applies field masks using the identity's abilities; `GET /api/v1/service/scope-records` requires `records.read` and returns only records whose `businessKey`/`locationKey` matches the identity scope. Rotation/revocation takes effect on the next request.
+
+**Verification:** `bun run verify:m52b` runs local SQLite + PostgreSQL 19 checks for M51.C and M52.B; see `specs/testing/evidence/M51C.md` and `M52B.md`.

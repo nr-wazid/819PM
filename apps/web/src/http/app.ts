@@ -168,6 +168,30 @@ import {
   diagnosticsExportResponseSchema,
   exportRequestSchema,
   exportResponseSchema,
+  fieldMaskListResponseSchema,
+  fieldMaskSchema,
+  fieldMaskResponseSchema,
+  fieldMaskUpsertRequestSchema,
+  privacyExportDocumentSchema,
+  privacyHoldCreateRequestSchema,
+  privacyHoldListResponseSchema,
+  privacyHoldReleaseRequestSchema,
+  privacyHoldResponseSchema,
+  privacyRequestCreateRequestSchema,
+  privacyRequestListResponseSchema,
+  privacyRequestSchema,
+  privacyRequestProcessResponseSchema,
+  privacyRequestResponseSchema,
+  privacyRetentionRuleListResponseSchema,
+  privacyRetentionRuleResponseSchema,
+  privacyRetentionRuleUpsertRequestSchema,
+  privacyRetentionRunResponseSchema,
+  serviceCheckResponseSchema,
+  serviceIdentityCreateRequestSchema,
+  serviceIdentityListResponseSchema,
+  serviceIdentityResponseSchema,
+  serviceIdentitySummarySchema,
+  serviceIdentityWhoamiResponseSchema,
   extensionCandidateSchema,
   extensionListResponseSchema,
   extensionPreviewRequestSchema,
@@ -433,6 +457,7 @@ import {
   normalizeLocalPath,
   normalizeShortLinkSlug,
   normalizeSitePath,
+  applyContactFieldMasks,
   parseCalendarDate,
   parseCmsFilter,
   parseHoursTime,
@@ -503,13 +528,26 @@ import {
   type UnitOfWorkContext,
   type UploadRecord,
   type VariantRecord,
+  applySubjectErasure,
+  type FieldMaskRecord,
+  type PrivacyHoldRecord,
+  type CrmChannelRecord,
+  type CrmContactRecord,
+  type PrivacyRequestRecord,
+  type PrivacyRetentionRuleRecord,
+  type ServiceIdentityRecord,
 } from "@sbp/database";
 import {
+  actorHasAbility,
+  DELEGABLE_ABILITIES,
   evaluatePolicy,
   evaluateResourceAccess,
   NOTICE_KIND_ABILITIES,
+  OWNER_BOOTSTRAP_ABILITIES,
   OWNER_BOOTSTRAP_SCOPE_KEY,
   type PolicyResourceContext,
+  type PolicySnapshot,
+  resolveActiveFieldMasks,
 } from "@sbp/permissions";
 import { Hono } from "hono";
 import { BackupFailure, performBackup, performCutover, performRestore } from "../backup";
@@ -581,7 +619,14 @@ import {
 import { resolvePublishedLanguageLinks } from "../localization-links";
 import { recordReleaseAssetUsages } from "../media-usage";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
-import { resolvePrivacySubject } from "../privacy-subject";
+import { appendPrivacyLedger } from "../privacy-ledger";
+import {
+  compileScopedExport,
+  createExportToken,
+  hashExportToken,
+  resolveExportScope,
+} from "../privacy-export";
+import { readPrivacySubject, resolvePrivacySubject } from "../privacy-subject";
 import type { AppRuntime } from "../runtime";
 import { decodeSearchCursor, runAuthorizedSearch, searchDayKey, searchTermKey } from "../search";
 import {
@@ -1982,6 +2027,147 @@ function validateCrmScoreRuleConfig(
     return null;
   }
   return "Unknown scoring metric.";
+}
+
+
+function generateServiceToken(): { token: string; tokenHash: string; keyPrefix: string } {
+  const token = `svc_${randomBytes(32).toString("base64url")}`;
+  return {
+    token,
+    tokenHash: createHash("sha256").update(token).digest("hex"),
+    keyPrefix: token.slice(0, 12),
+  };
+}
+
+function serviceIdentitySummary(record: ServiceIdentityRecord) {
+  return serviceIdentitySummarySchema.parse({
+    id: record.id,
+    name: record.name,
+    keyPrefix: record.keyPrefix,
+    abilities: [...record.abilities],
+    scopeKey: record.scopeKey,
+    state: record.state,
+    expiresAt: record.expiresAt,
+    createdAt: record.createdAt,
+    rotatedAt: record.rotatedAt,
+    revokedAt: record.revokedAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+type ServiceAuthResult =
+  | { readonly status: "ok"; readonly identity: ServiceIdentityRecord }
+  | { readonly status: "missing" }
+  | { readonly status: "invalid" }
+  | { readonly status: "inactive"; readonly identity: ServiceIdentityRecord };
+
+async function authenticateServiceIdentity(
+  runtime: AppRuntime,
+  headers: Headers,
+): Promise<ServiceAuthResult> {
+  const authorization = headers.get("authorization");
+  const apiKey = headers.get("x-service-key");
+  let token: string | null = null;
+  if (authorization && authorization.toLowerCase().startsWith("bearer ")) {
+    token = authorization.slice(7).trim();
+  } else if (apiKey) {
+    token = apiKey.trim();
+  }
+  if (!token || !token.startsWith("svc_") || token.length < 20 || token.length > 300) {
+    return { status: "missing" };
+  }
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const identity = await runtime.database.transaction((tx) =>
+    tx.serviceIdentities.getByTokenHash(tokenHash),
+  );
+  if (!identity) return { status: "invalid" };
+  if (
+    identity.state !== "active" ||
+    (identity.expiresAt !== null && identity.expiresAt <= runtime.clock.nowMs())
+  ) {
+    return { status: "inactive", identity };
+  }
+  return { status: "ok", identity };
+}
+
+function fieldMaskBody(record: FieldMaskRecord) {
+  return fieldMaskSchema.parse({
+    resourceType: record.resourceType,
+    fieldKey: record.fieldKey,
+    requiredAbility: record.requiredAbility,
+    mode: record.mode,
+    masked: record.masked,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function privacyRequestBody(record: PrivacyRequestRecord) {
+  return privacyRequestSchema.parse({
+    id: record.id,
+    subject: record.subject,
+    kind: record.kind,
+    state: record.state,
+    due: record.due,
+    holdReason: record.holdReason,
+    verifiedVia: record.verifiedVia,
+    verifiedAt: record.verifiedAt,
+    requestedAt: record.requestedAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
+}
+
+function privacyHoldBody(record: PrivacyHoldRecord) {
+  return privacyHoldResponseSchema.parse({
+    hold: {
+      id: record.id,
+      subject: record.subject,
+      dataClass: record.dataClass,
+      reason: record.reason,
+      state: record.state,
+      createdByUserId: record.createdByUserId,
+      createdAt: record.createdAt,
+      releasedByUserId: record.releasedByUserId,
+      releasedAt: record.releasedAt,
+      updatedAt: record.updatedAt,
+      revision: record.revision,
+    },
+  }).hold;
+}
+
+function retentionRuleBody(record: PrivacyRetentionRuleRecord) {
+  return privacyRetentionRuleResponseSchema.parse({
+    rule: {
+      dataClass: record.dataClass,
+      retentionDays: record.retentionDays,
+      action: record.action,
+      enabled: record.enabled,
+      updatedAt: record.updatedAt,
+      revision: record.revision,
+    },
+  }).rule;
+}
+
+function contactMaskRules(snapshot: PolicySnapshot, actor: { userId?: string | null }) {
+  return resolveActiveFieldMasks(snapshot, actor)
+    .filter((mask) => mask.resourceType === "contact")
+    .map((mask) => ({ fieldKey: mask.fieldKey, mode: mask.mode }));
+}
+
+function maskedContactRecord(
+  snapshot: PolicySnapshot,
+  actor: { userId?: string | null; serviceAbilities?: readonly string[] | null },
+  contact: CrmContactRecord,
+  channels: readonly CrmChannelRecord[],
+) {
+  const rules = resolveActiveFieldMasks(snapshot, actor)
+    .filter((mask) => mask.resourceType === "contact")
+    .map((mask) => ({ fieldKey: mask.fieldKey, mode: mask.mode }));
+  const masked = applyContactFieldMasks(contact, channels, rules);
+  return { contact: masked.contact, channels: masked.channels };
 }
 
 export function createApiApp(deps?: Partial<ApiDependencies>) {
@@ -4841,6 +5027,20 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return result;
       });
       if (resolved.setCookie) c.header("set-cookie", resolved.setCookie, { append: true });
+      if (outcome.status === "ok" && parsed.data.choice === "denied") {
+        appendPrivacyLedger(runtime.config, [
+          {
+            kind: "consent_withdrawn",
+            at,
+            subject: resolved.subject,
+            purpose,
+            channel: parsed.data.channel,
+            policyVersion: outcome.policyVersion,
+            decisionId: outcome.decisionId,
+            trace: traceId,
+          },
+        ]);
+      }
       if (outcome.status === "unknown_purpose") {
         const { traceId: errorTrace, body } = errorBody(
           "UNKNOWN_PURPOSE",
@@ -28104,7 +28304,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const contacts = rawContacts.filter((contact) => access.canAccessContact(contact));
         const items = [];
         for (const contact of contacts) {
-          items.push({ contact, channels: await tx.crm.listChannels(contact.id) });
+          const channels = await tx.crm.listChannels(contact.id);
+          items.push(
+            maskedContactRecord(snapshot, { userId: session.user.id }, contact, channels),
+          );
         }
         return items;
       });
@@ -28155,6 +28358,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!contact) return { kind: "missing" as const };
         if (!access.canAccessContact(contact)) return { kind: "forbidden" as const };
         const channels = await tx.crm.listChannels(contact.id);
+        const masked = maskedContactRecord(
+          snapshot,
+          { userId: session.user.id },
+          contact,
+          channels,
+        );
         const leads = await tx.crm.listLeadsForContact(contact.id);
         const activities = await tx.crm.listActivitiesForContact(contact.id);
         const allNotes = await tx.crm.listNotesForContact(contact.id);
@@ -28164,8 +28373,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return {
           kind: "ok" as const,
           response: crmContactDetailResponseSchema.parse({
-            contact,
-            channels,
+            contact: masked.contact,
+            channels: masked.channels,
             leads,
             activities,
             notes,
@@ -32101,6 +32310,1983 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const { traceId, body } = errorBody(
         "BACKUP_FAILED",
         "The cutover could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+
+  app.get("/field-masks", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const masks = await tx.privacy.listFieldMasks();
+        return { masks: masks.map(fieldMaskBody) };
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage field masks.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(fieldMaskListResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/field-masks/:resourceType/:fieldKey", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = fieldMaskUpsertRequestSchema.safeParse(payload);
+    const resourceType = c.req.param("resourceType");
+    const fieldKey = c.req.param("fieldKey");
+    if (
+      !parsed.success ||
+      !/^[a-z][a-z0-9_]{0,39}$/.test(resourceType) ||
+      !/^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/.test(fieldKey)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check the mask mode, ability, resource type and field key.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = (await tx.privacy.listFieldMasks()).find(
+          (mask) => mask.resourceType === resourceType && mask.fieldKey === fieldKey,
+        );
+        const requiredAbility = parsed.data.requiredAbility ?? existing?.requiredAbility ?? "";
+        const mode = parsed.data.mode ?? existing?.mode ?? "omit";
+        if (parsed.data.masked) {
+          if (
+            requiredAbility.length === 0 ||
+            (!(DELEGABLE_ABILITIES as readonly string[]).includes(requiredAbility) &&
+              !(OWNER_BOOTSTRAP_ABILITIES as readonly string[]).includes(requiredAbility))
+          ) {
+            return { kind: "invalid_ability" as const };
+          }
+        }
+        if (!parsed.data.masked && !existing) return { kind: "not_found" as const };
+        const saved = await tx.privacy.upsertFieldMask({
+          resourceType,
+          fieldKey,
+          requiredAbility,
+          mode,
+          masked: parsed.data.masked,
+          at,
+        });
+        if (!saved.mask) return { kind: "not_found" as const };
+        if (saved.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "field_mask.updated",
+            targetKey: `field_mask:${resourceType}.${fieldKey}`,
+            outcome: "success",
+            change: {
+              resourceType,
+              fieldKey,
+              requiredAbility: saved.mask.requiredAbility,
+              mode: saved.mask.mode,
+              masked: saved.mask.masked,
+              policyRevision: saved.policyRevision,
+            },
+            trace: traceId,
+            at,
+          });
+          await tx.outbox.append({
+            aggregateType: "policy",
+            aggregateId: `field_mask:${resourceType}.${fieldKey}`,
+            streamSequence: saved.policyRevision,
+            eventType: "policy.changed",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: {
+              fieldMask: `${resourceType}.${fieldKey}`,
+              revision: saved.policyRevision,
+            },
+            availableAt: at,
+          });
+        }
+        return { kind: "ok" as const, mask: saved.mask, policyRevision: saved.policyRevision };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage field masks.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "invalid_ability") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "requiredAbility must be a delegable policy ability.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "not_found") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FIELD_MASK_NOT_FOUND",
+          "That field mask does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        fieldMaskResponseSchema.parse({ mask: fieldMaskBody(result.mask) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/service-identities", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const identities = await tx.serviceIdentities.list();
+        return identities.map(serviceIdentitySummary);
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage service identities.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(serviceIdentityListResponseSchema.parse({ identities: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/service-identities", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = serviceIdentityCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check the identity name, abilities, scope and expiry.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const abilities = [...new Set(parsed.data.abilities)];
+      const expiresAt = parsed.data.expiresAt ?? null;
+      if (
+        abilities.length !== parsed.data.abilities.length ||
+        abilities.some((ability) => !(DELEGABLE_ABILITIES as readonly string[]).includes(ability)) ||
+        (expiresAt !== null && expiresAt <= at)
+      ) {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "Abilities must be unique delegable abilities and expiry must be in the future.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.serviceIdentities.getByName(parsed.data.name.trim());
+        if (existing) return { kind: "conflict" as const };
+        const generated = generateServiceToken();
+        const identity = await tx.serviceIdentities.create({
+          name: parsed.data.name.trim(),
+          tokenHash: generated.tokenHash,
+          keyPrefix: generated.keyPrefix,
+          abilities,
+          scopeKey: parsed.data.scopeKey.trim(),
+          expiresAt,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "service_identity.created",
+          targetKey: `service_identity:${identity.id}`,
+          outcome: "success",
+          change: {
+            identityId: identity.id,
+            name: identity.name,
+            keyPrefix: identity.keyPrefix,
+            abilities: [...identity.abilities],
+            scopeKey: identity.scopeKey,
+            expiresAt: identity.expiresAt,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "service_identity",
+          aggregateId: identity.id,
+          streamSequence: 1,
+          eventType: "service_identity.created",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            identityId: identity.id,
+            name: identity.name,
+            scopeKey: identity.scopeKey,
+            abilities: [...identity.abilities],
+          },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, identity, token: generated.token };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage service identities.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SERVICE_IDENTITY_NAME_CONFLICT",
+          "A service identity with that name already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        serviceIdentityResponseSchema.parse({
+          identity: serviceIdentitySummary(result.identity),
+          token: result.token,
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/service-identities/:id/rotate", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.serviceIdentities.get(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        if (existing.state !== "active") return { kind: "inactive" as const };
+        const generated = generateServiceToken();
+        const identity = await tx.serviceIdentities.rotate({
+          id: existing.id,
+          tokenHash: generated.tokenHash,
+          keyPrefix: generated.keyPrefix,
+          at,
+        });
+        if (!identity) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "service_identity.rotated",
+          targetKey: `service_identity:${identity.id}`,
+          outcome: "success",
+          change: {
+            identityId: identity.id,
+            name: identity.name,
+            keyPrefix: identity.keyPrefix,
+            rotatedAt: identity.rotatedAt,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, identity, token: generated.token };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage service identities.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_FOUND",
+          "That service identity does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "inactive") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_ACTIVE",
+          "That service identity is revoked.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        serviceIdentityResponseSchema.parse({
+          identity: serviceIdentitySummary(result.identity),
+          token: result.token,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/service-identities/:id/revoke", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "roles.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const identity = await tx.serviceIdentities.revoke({ id: c.req.param("id"), at });
+        if (!identity) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "service_identity.revoked",
+          targetKey: `service_identity:${identity.id}`,
+          outcome: "success",
+          change: {
+            identityId: identity.id,
+            name: identity.name,
+            scopeKey: identity.scopeKey,
+            revokedAt: identity.revokedAt,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, identity };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage service identities.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_FOUND",
+          "That service identity does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        serviceIdentityResponseSchema.parse({
+          identity: serviceIdentitySummary(result.identity),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/service/whoami", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await authenticateServiceIdentity(runtime, c.req.raw.headers);
+      if (auth.status === "missing" || auth.status === "invalid") {
+        const { traceId, body } = errorBody(
+          "UNAUTHENTICATED",
+          "Provide an active service identity token.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (auth.status === "inactive") {
+        const { traceId, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_ACTIVE",
+          "That service identity is revoked or expired.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const policyRevision = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return snapshot.revision;
+      });
+      return c.json(
+        serviceIdentityWhoamiResponseSchema.parse({
+          identity: serviceIdentitySummary(auth.identity),
+          policyRevision,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/service/check", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const ability = (c.req.query("ability") ?? "").trim();
+    const scopeKey = (c.req.query("scopeKey") ?? "").trim();
+    if (ability.length === 0 || scopeKey.length === 0) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "ability and scopeKey are required.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await authenticateServiceIdentity(runtime, c.req.raw.headers);
+      if (auth.status === "missing" || auth.status === "invalid") {
+        const { traceId, body } = errorBody(
+          "UNAUTHENTICATED",
+          "Provide an active service identity token.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (auth.status === "inactive") {
+        const { traceId, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_ACTIVE",
+          "That service identity is revoked or expired.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const policyRevision = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        return snapshot.revision;
+      });
+      const hasAbility = auth.identity.abilities.includes(ability);
+      const scopeMatches =
+        auth.identity.scopeKey === "installation" || auth.identity.scopeKey === scopeKey;
+      const allowed = hasAbility && scopeMatches;
+      const reason = !hasAbility
+        ? "ability_not_granted"
+        : !scopeMatches
+          ? "scope_mismatch"
+          : "allowed";
+      return c.json(
+        serviceCheckResponseSchema.parse({ allowed, reason, policyRevision }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/service/contacts", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await authenticateServiceIdentity(runtime, c.req.raw.headers);
+      if (auth.status === "missing" || auth.status === "invalid") {
+        const { traceId, body } = errorBody(
+          "UNAUTHENTICATED",
+          "Provide an active service identity token.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (auth.status === "inactive") {
+        const { traceId, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_ACTIVE",
+          "That service identity is revoked or expired.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (!auth.identity.abilities.includes("contacts.read")) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The service identity lacks contacts.read.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const items = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const contacts = (await tx.crm.listContacts()).filter(
+          (contact) => contact.state !== "merged",
+        );
+        const result = [];
+        for (const contact of contacts) {
+          const channels = await tx.crm.listChannels(contact.id);
+          result.push(
+            maskedContactRecord(
+              snapshot,
+              { serviceAbilities: auth.identity.abilities },
+              contact,
+              channels,
+            ),
+          );
+        }
+        return result;
+      });
+      return c.json(crmContactListResponseSchema.parse({ contacts: items }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/service/scope-records", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const auth = await authenticateServiceIdentity(runtime, c.req.raw.headers);
+      if (auth.status === "missing" || auth.status === "invalid") {
+        const { traceId, body } = errorBody(
+          "UNAUTHENTICATED",
+          "Provide an active service identity token.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (auth.status === "inactive") {
+        const { traceId, body } = errorBody(
+          "SERVICE_IDENTITY_NOT_ACTIVE",
+          "That service identity is revoked or expired.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (!auth.identity.abilities.includes("records.read")) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The service identity lacks records.read.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const records = await tx.scopeRecords.list();
+        const items = records.filter((record) => {
+          if (auth.identity.scopeKey === "installation") return true;
+          return (
+            record.businessKey === auth.identity.scopeKey ||
+            record.locationKey === auth.identity.scopeKey
+          );
+        });
+        return {
+          items: items.map(scopeRecordBody),
+          total: items.length,
+          policyRevision: snapshot.revision,
+        };
+      });
+      return c.json(scopeRecordListResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/privacy/requests", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = privacyRequestCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check the request kind, scope and expiry.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const resolved = await readPrivacySubject(runtime, c.req.raw.headers);
+      if (!resolved) {
+        const { traceId, body } = errorBody(
+          "IDENTITY_REQUIRED",
+          "Verify your identity with a signed-in session or preference link first.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const actorUserId = resolved.subject.startsWith("user:") ? resolved.subject.slice(5) : null;
+      if (parsed.data.kind === "export") {
+        const scopeKey = parsed.data.scopeKey ?? "installation";
+        const expiresInMs = parsed.data.expiresInMs ?? 15 * 60 * 1000;
+        const result = await runtime.database.transaction(async (tx) => {
+          if ((await resolveExportScope(tx, scopeKey)) !== "ok") {
+            return { kind: "scope_missing" as const };
+          }
+          const expiresAt = at + expiresInMs;
+          const request = await tx.privacy.createRequest({
+            subject: resolved.subject,
+            kind: "export",
+            due: expiresAt,
+            state: "completed",
+            verifiedVia: resolved.source,
+            verifiedAt: at,
+            at,
+          });
+          const compiled = await compileScopedExport(tx, {
+            requestId: request.id,
+            subject: resolved.subject,
+            scopeKey,
+            actorUserId,
+            at,
+          });
+          const token = createExportToken();
+          const exportRecord = await tx.privacy.createExport({
+            requestId: request.id,
+            subject: resolved.subject,
+            scopeKey,
+            contributors: compiled.contributors,
+            payload: compiled.document,
+            digest: compiled.digest,
+            tokenHash: token.tokenHash,
+            expiresAt,
+            at,
+          });
+          await tx.audit.append({
+            actorKey: resolved.subject,
+            action: "privacy.export.compiled",
+            targetKey: `privacy_request:${request.id}`,
+            outcome: "success",
+            change: {
+              requestId: request.id,
+              exportId: exportRecord.id,
+              scopeKey,
+              contributors: compiled.contributors.map((entry) => entry.key),
+              digest: compiled.digest,
+              maskedFieldCount: compiled.maskedFields.length,
+              expiresAt,
+              verifiedVia: resolved.source,
+            },
+            trace: traceId,
+            at,
+          });
+          await tx.outbox.append({
+            aggregateType: "privacy_request",
+            aggregateId: request.id,
+            streamSequence: 1,
+            eventType: "privacy.export.compiled",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: {
+              requestId: request.id,
+              exportId: exportRecord.id,
+              scopeKey,
+              expiresAt,
+              contributorCount: compiled.contributors.length,
+              digest: compiled.digest,
+            },
+            availableAt: at,
+          });
+          return { kind: "ok" as const, request, exportRecord, token };
+        });
+        if (result.kind === "scope_missing") {
+          const { traceId: errorTrace, body } = errorBody(
+            "SCOPE_NOT_FOUND",
+            "That business or location scope does not exist.",
+            false,
+          );
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, 404);
+        }
+        c.header(TRACE_HEADER, traceId);
+        return c.json(
+          privacyRequestResponseSchema.parse({
+            request: privacyRequestBody(result.request),
+            export: {
+              id: result.exportRecord.id,
+              requestId: result.request.id,
+              scopeKey,
+              contributors: result.exportRecord.contributors,
+              digest: result.exportRecord.digest,
+              expiresAt: result.exportRecord.expiresAt,
+              url: `/api/v1/privacy/exports/${result.token.token}`,
+            },
+          }),
+          201,
+        );
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const request = await tx.privacy.createRequest({
+          subject: resolved.subject,
+          kind: "erasure",
+          due: at + 30 * 24 * 60 * 60 * 1000,
+          state: "pending",
+          verifiedVia: resolved.source,
+          verifiedAt: at,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: resolved.subject,
+          action: "privacy.erasure.requested",
+          targetKey: `privacy_request:${request.id}`,
+          outcome: "success",
+          change: {
+            requestId: request.id,
+            kind: "erasure",
+            verifiedVia: resolved.source,
+            state: request.state,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "privacy_request",
+          aggregateId: request.id,
+          streamSequence: 1,
+          eventType: "privacy.erasure.requested",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { requestId: request.id, kind: "erasure" },
+          availableAt: at,
+        });
+        return request;
+      });
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        privacyRequestResponseSchema.parse({ request: privacyRequestBody(result) }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/privacy/exports/:token", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const token = c.req.param("token");
+    if (!token.startsWith("pexp_") || token.length < 20 || token.length > 300) {
+      const { traceId, body } = errorBody(
+        "EXPORT_NOT_FOUND",
+        "That private export link does not exist.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 404);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const now = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const tokenHash = hashExportToken(token);
+      const result = await runtime.database.transaction(async (tx) => {
+        const exportRecord = await tx.privacy.getExportByTokenHash(tokenHash);
+        if (!exportRecord || exportRecord.revokedAt !== null) {
+          return { kind: "missing" as const };
+        }
+        if (exportRecord.expiresAt <= now) return { kind: "expired" as const };
+        const updated = await tx.privacy.recordExportAccess({ id: exportRecord.id, at: now });
+        await tx.audit.append({
+          actorKey: "privacy:export_link",
+          action: "privacy.export.accessed",
+          targetKey: `privacy_export:${exportRecord.id}`,
+          outcome: "success",
+          change: {
+            exportId: exportRecord.id,
+            requestId: exportRecord.requestId,
+            accessCount: updated?.accessCount ?? exportRecord.accessCount + 1,
+          },
+          trace: traceId,
+          at: now,
+        });
+        return { kind: "ok" as const, payload: exportRecord.payload, exportRecord };
+      });
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "EXPORT_NOT_FOUND",
+          "That private export link does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "expired") {
+        const { traceId: errorTrace, body } = errorBody(
+          "EXPORT_LINK_EXPIRED",
+          "That private export link has expired. Compile a new export.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 410);
+      }
+      c.header(TRACE_HEADER, traceId);
+      c.header(
+        "content-disposition",
+        `attachment; filename="privacy-export-${result.exportRecord.requestId}.json"`,
+      );
+      return c.json(privacyExportDocumentSchema.parse(result.payload), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/privacy/requests", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const kind = c.req.query("kind")?.trim();
+      const subject = c.req.query("subject")?.trim();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const requests = await tx.privacy.listRequests({
+          ...(kind ? { kind } : {}),
+          ...(subject ? { subject } : {}),
+        });
+        return requests.map(privacyRequestBody);
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy requests.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(privacyRequestListResponseSchema.parse({ requests: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/privacy/requests/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const request = await tx.privacy.getRequest(c.req.param("id"));
+        if (!request) return { kind: "missing" as const };
+        const events = await tx.privacy.listErasureEvents({ requestId: request.id });
+        return {
+          kind: "ok" as const,
+          response: {
+            request: privacyRequestBody(request),
+            results: events.map((event) => ({
+              dataClass: event.dataClass,
+              action: event.action,
+              affected: event.affected,
+              holdReason: event.holdReason,
+            })),
+            partial: events.some((event) => event.action === "retained"),
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy requests.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "PRIVACY_REQUEST_NOT_FOUND",
+          "That privacy request does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(privacyRequestProcessResponseSchema.parse(result.response), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/privacy/requests/:id/process", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const request = await tx.privacy.getRequest(c.req.param("id"));
+        if (!request) return { kind: "missing" as const };
+        if (request.kind !== "erasure" || request.state !== "pending") {
+          return { kind: "conflict" as const };
+        }
+        const outcome = await applySubjectErasure(tx, {
+          subject: request.subject,
+          at,
+          trace: traceId,
+          requestId: request.id,
+        });
+        const holdReason =
+          outcome.results.find((entry) => entry.action === "retained")?.holdReason ?? null;
+        const updated = await tx.privacy.updateRequest({
+          id: request.id,
+          state: outcome.partial ? "partially_completed" : "completed",
+          holdReason,
+          at,
+        });
+        if (!updated) throw new Error("Privacy request disappeared during processing");
+        const affected = outcome.results.reduce((sum, entry) => sum + entry.affected, 0);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "privacy.erasure.processed",
+          targetKey: `privacy_request:${request.id}`,
+          outcome: "success",
+          change: {
+            requestId: request.id,
+            partial: outcome.partial,
+            resultCount: outcome.results.length,
+            affectedTotal: affected,
+            retainedClasses: outcome.results
+              .filter((entry) => entry.action === "retained")
+              .map((entry) => entry.dataClass),
+            state: updated.state,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "privacy_request",
+          aggregateId: request.id,
+          streamSequence: 2,
+          eventType: "privacy.erasure.processed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            requestId: request.id,
+            partial: outcome.partial,
+            resultCount: outcome.results.length,
+            affectedTotal: affected,
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          request: updated,
+          subject: request.subject,
+          results: outcome.results,
+          partial: outcome.partial,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy requests.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PRIVACY_REQUEST_NOT_FOUND",
+          "That privacy request does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PRIVACY_REQUEST_NOT_PROCESSABLE",
+          "That privacy request is not a pending erasure request.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      appendPrivacyLedger(runtime.config, [
+        {
+          kind: "erasure",
+          at,
+          requestId: result.request.id,
+          subject: result.subject,
+          trace: traceId,
+          actions: result.results.map((entry) => ({
+            dataClass: entry.dataClass,
+            action:
+              entry.action === "retained"
+                ? ("retained" as const)
+                : entry.action === "anonymized"
+                  ? ("anonymized" as const)
+                  : ("erased" as const),
+          })),
+        },
+      ]);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        privacyRequestProcessResponseSchema.parse({
+          request: privacyRequestBody(result.request),
+          results: result.results,
+          partial: result.partial,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/privacy/holds", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const subject = c.req.query("subject")?.trim();
+      const stateRaw = c.req.query("state")?.trim();
+      if (stateRaw !== undefined && stateRaw !== "active" && stateRaw !== "released") {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "state must be active or released.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const holds = await tx.privacy.listHolds({
+          ...(subject ? { subject } : {}),
+          ...(stateRaw ? { state: stateRaw } : {}),
+        });
+        return holds.map(privacyHoldBody);
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy holds.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(privacyHoldListResponseSchema.parse({ holds: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/privacy/holds", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = privacyHoldCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check the subject, data class and hold reason.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const hold = await tx.privacy.createHold({
+          subject: parsed.data.subject,
+          dataClass: parsed.data.dataClass,
+          reason: parsed.data.reason,
+          createdByUserId: session.user.id,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "privacy.hold.created",
+          targetKey: `privacy_hold:${hold.id}`,
+          outcome: "success",
+          change: {
+            holdId: hold.id,
+            dataClass: hold.dataClass,
+            subject: hold.subject,
+            state: hold.state,
+          },
+          trace: traceId,
+          at,
+        });
+        return hold;
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy holds.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(privacyHoldResponseSchema.parse({ hold: privacyHoldBody(result) }), 201);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/privacy/holds/:id/release", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown = {};
+    try {
+      const text = await c.req.text();
+      payload = text.trim().length === 0 ? {} : JSON.parse(text);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = privacyHoldReleaseRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Check the release reason.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.privacy.getHold(c.req.param("id"));
+        if (!existing) return { kind: "missing" as const };
+        const hold = await tx.privacy.releaseHold({
+          id: existing.id,
+          releasedByUserId: session.user.id,
+          ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
+          at,
+        });
+        if (!hold) return { kind: "missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "privacy.hold.released",
+          targetKey: `privacy_hold:${hold.id}`,
+          outcome: "success",
+          change: {
+            holdId: hold.id,
+            dataClass: hold.dataClass,
+            state: hold.state,
+            releasedAt: hold.releasedAt,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, hold };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy holds.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "PRIVACY_HOLD_NOT_FOUND",
+          "That privacy hold does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        privacyHoldResponseSchema.parse({ hold: privacyHoldBody(result.hold) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/privacy/retention/rules", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const rules = await tx.privacy.listRetentionRules();
+        return rules.map(retentionRuleBody);
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy retention rules.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(privacyRetentionRuleListResponseSchema.parse({ rules: result }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/privacy/retention/rules/:dataClass", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const dataClass = c.req.param("dataClass");
+    if (dataClass !== "export_artifact" && dataClass !== "data_request") {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Retention supports export_artifact and data_request classes.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = privacyRetentionRuleUpsertRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check retentionDays, action and enabled.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = randomUUID();
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const rule = await tx.privacy.upsertRetentionRule({
+          dataClass,
+          retentionDays: parsed.data.retentionDays,
+          action: parsed.data.action,
+          enabled: parsed.data.enabled ?? true,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "privacy.retention_rule.updated",
+          targetKey: `privacy_retention_rule:${rule.dataClass}`,
+          outcome: "success",
+          change: {
+            dataClass: rule.dataClass,
+            retentionDays: rule.retentionDays,
+            action: rule.action,
+            enabled: rule.enabled,
+            revision: rule.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return rule;
+      });
+      if (!result) {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy retention rules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        privacyRetentionRuleResponseSchema.parse({ rule: retentionRuleBody(result) }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/privacy/retention/run", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "installation.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        const rules = (await tx.privacy.listRetentionRules())
+          .filter((rule) => rule.enabled)
+          .sort((left, right) => {
+            const order = ["export_artifact", "data_request"];
+            return order.indexOf(left.dataClass) - order.indexOf(right.dataClass);
+          });
+        const activeHolds = await tx.privacy.listHolds({ state: "active" });
+        const heldFor = (subject: string, dataClass: string) =>
+          activeHolds.some(
+            (hold) =>
+              hold.subject === subject &&
+              (hold.dataClass === dataClass || hold.dataClass === "all"),
+          );
+        const runResults: Array<{
+          dataClass: string;
+          action: "delete" | "anonymize";
+          affected: number;
+          skippedHeld: number;
+        }> = [];
+        for (const rule of rules) {
+          const cutoff = at - rule.retentionDays * dayMs;
+          let affected = 0;
+          let skippedHeld = 0;
+          if (rule.dataClass === "export_artifact") {
+            const exports = await tx.privacy.listExportsBefore(cutoff);
+            for (const exportRecord of exports) {
+              if (heldFor(exportRecord.subject, rule.dataClass)) {
+                skippedHeld += 1;
+                continue;
+              }
+              if (await tx.privacy.deleteExport(exportRecord.id)) affected += 1;
+            }
+          } else if (rule.dataClass === "data_request") {
+            const requests = await tx.privacy.listCompletedRequestsBefore(cutoff);
+            for (const request of requests) {
+              if (heldFor(request.subject, rule.dataClass)) {
+                skippedHeld += 1;
+                continue;
+              }
+              if (await tx.privacy.deleteRequest(request.id)) affected += 1;
+            }
+          }
+          runResults.push({
+            dataClass: rule.dataClass,
+            action: rule.action,
+            affected,
+            skippedHeld,
+          });
+        }
+        const totalAffected = runResults.reduce((sum, entry) => sum + entry.affected, 0);
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "privacy.retention.applied",
+          targetKey: "privacy_retention:run",
+          outcome: "success",
+          change: {
+            ruleCount: runResults.length,
+            totalAffected,
+            rules: runResults.map((entry) => ({
+              dataClass: entry.dataClass,
+              action: entry.action,
+              affected: entry.affected,
+              skippedHeld: entry.skippedHeld,
+            })),
+          },
+          trace: traceId,
+          at,
+        });
+        const retentionSequence = await tx.outbox.nextStreamSequence(
+          "privacy_retention",
+          "run",
+        );
+        await tx.outbox.append({
+          aggregateType: "privacy_retention",
+          aggregateId: "run",
+          streamSequence: retentionSequence,
+          eventType: "privacy.retention.applied",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { totalAffected, ruleCount: runResults.length },
+          availableAt: at,
+        });
+        return { at, totalAffected, rules: runResults };
+      });
+      if (!result) {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to privacy retention rules.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(privacyRetentionRunResponseSchema.parse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
         false,
       );
       c.header(TRACE_HEADER, traceId);

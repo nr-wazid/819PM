@@ -20,11 +20,13 @@ import {
   type DatabaseHandle,
   openPostgresDatabase,
   type RestoreRecord,
+  replayPrivacyLedger,
   restoreSqliteBackup,
   schemaLevelFor,
   type UnitOfWorkContext,
 } from "@sbp/database";
 import type { AppConfig } from "./config";
+import { readPrivacyLedger } from "./privacy-ledger";
 
 export class BackupFailure extends Error {
   readonly code: string;
@@ -772,6 +774,23 @@ export async function restoreBackupArtifacts(input: {
     if (!gate?.isolated || gate.restoreId !== restoreId) {
       throw new BackupFailure("restore_gate_missing", "Restored database is not isolated.");
     }
+    let erasureEntries: ReturnType<typeof readPrivacyLedger> = [];
+    try {
+      erasureEntries = readPrivacyLedger(config);
+    } catch (error) {
+      throw new BackupFailure(
+        "restore_erasure_ledger_invalid",
+        error instanceof Error ? error.message : "The erasure ledger is invalid.",
+      );
+    }
+    const erasureReplay = await targetHandle.transaction((tx) =>
+      replayPrivacyLedger(tx, {
+        entries: erasureEntries,
+        restoreId,
+        at,
+        trace: traceId,
+      }),
+    );
     const report: Record<string, unknown> = {
       stage: "verified",
       backupId: backup.id,
@@ -796,6 +815,11 @@ export async function restoreBackupArtifacts(input: {
       objectsVerified: manifest.objects.length,
       counts: manifest.counts,
       configVersions: manifest.configVersions,
+      erasureReplay: {
+        entries: erasureReplay.entries,
+        applied: erasureReplay.applied,
+        results: erasureReplay.results,
+      },
       cutoverChecklist: [
         {
           key: "deletionsReconciled",

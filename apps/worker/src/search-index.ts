@@ -2,6 +2,7 @@ import { siteManifestSchema } from "@sbp/contracts";
 import {
   buildPublicSearchProjection,
   buildStaffSearchProjection,
+  contactSearchProjection,
   SEARCH_STAFF_DESTINATIONS,
 } from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle, SearchAudience } from "@sbp/database";
@@ -93,6 +94,17 @@ async function readStaffRows(tx: TransactionContext): Promise<SearchIndexRowInpu
         subject: projection.subject,
         locale: projection.locale,
         projection: { ...projection },
+      });
+    }
+  }
+  for (const contact of await tx.crm.listContacts()) {
+    if (contact.state === "merged") continue;
+    const channels = await tx.crm.listChannels(contact.id);
+    for (const locale of locales) {
+      rows.push({
+        subject: `contact:${contact.id}`,
+        locale: locale.tag,
+        projection: contactSearchProjection({ contact, channels, locale: locale.tag }),
       });
     }
   }
@@ -249,6 +261,12 @@ export async function processSearchUpdateJob(input: {
       const locales = await tx.localization.listLocales();
       if (destination && locales.some((entry) => entry.tag === locale)) {
         projection = { ...buildStaffSearchProjection(destination, locale) };
+      } else if (subject.startsWith("contact:") && locales.some((entry) => entry.tag === locale)) {
+        const contact = await tx.crm.getContact(subject.slice("contact:".length));
+        if (contact && contact.state !== "merged") {
+          const channels = await tx.crm.listChannels(contact.id);
+          projection = contactSearchProjection({ contact, channels, locale });
+        }
       }
     }
     let action: "upsert" | "remove";

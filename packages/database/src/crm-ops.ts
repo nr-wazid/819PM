@@ -364,6 +364,14 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
       `);
       return rows.map(mapChannel);
     },
+    async removeChannel(id: string): Promise<boolean> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM crm_channel WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) return false;
+      await session.run(sql`DELETE FROM crm_channel WHERE id = ${id}`);
+      return true;
+    },
     async findChannelMatches(
       kind: "email" | "phone" | "subject",
       normalized: string,
