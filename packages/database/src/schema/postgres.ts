@@ -3228,6 +3228,95 @@ export const orderHistory = pgTable(
   ],
 );
 
+export const payment = pgTable(
+  "payment",
+  {
+    id: text("id").primaryKey(),
+    sourceKey: text("source_key").notNull(),
+    purpose: text("purpose").notNull(),
+    pricingVersion: text("pricing_version").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    currency: text("currency").notNull(),
+    state: text("state")
+      .$type<
+        | "pending"
+        | "requires_action"
+        | "settled"
+        | "partially_refunded"
+        | "refunded"
+        | "failed"
+        | "unknown"
+        | "disputed"
+        | "late"
+      >()
+      .notNull()
+      .default("pending"),
+    checkoutTokenHash: text("checkout_token_hash").notNull(),
+    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    reconciliationReason: text("reconciliation_reason"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    version: integer("version").notNull().default(1),
+  },
+  (table) => [
+    check("payment_amount_check", sql.raw("amount_minor > 0")),
+    check(
+      "payment_state_check",
+      sql.raw(
+        "state in ('pending', 'requires_action', 'settled', 'partially_refunded', 'refunded', 'failed', 'unknown', 'disputed', 'late')",
+      ),
+    ),
+    check("payment_version_check", sql.raw("version > 0")),
+    uniqueIndex("payment_source_key_uq").on(table.sourceKey),
+    uniqueIndex("payment_checkout_token_uq").on(table.checkoutTokenHash),
+  ],
+);
+export const paymentAttemptRef = pgTable(
+  "payment_attempt_ref",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    connectionId: text("connection_id").notNull(),
+    key: text("key").notNull(),
+    providerRef: text("provider_ref"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("payment_attempt_ref_key_uq").on(table.key),
+    uniqueIndex("payment_attempt_ref_provider_uq").on(table.connectionId, table.providerRef),
+  ],
+);
+export const paymentMovement = pgTable(
+  "payment_movement",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    externalKey: text("external_key").notNull(),
+    kind: text("kind").$type<"charge" | "refund">().notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    postedAt: bigint("posted_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [uniqueIndex("payment_movement_external_key_uq").on(table.externalKey)],
+);
+export const paymentRefund = pgTable(
+  "payment_refund",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    requestKey: text("request_key").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    state: text("state")
+      .$type<"pending" | "succeeded" | "failed" | "cancelled">()
+      .notNull()
+      .default("pending"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [uniqueIndex("payment_refund_request_uq").on(table.paymentId, table.requestKey)],
+);
+
 export const postgresSchema = {
   installation,
   schemaJournal,
@@ -3326,6 +3415,10 @@ export const postgresSchema = {
   serviceOrderMilestone,
   orderProgressFact,
   orderHistory,
+  payment,
+  paymentAttemptRef,
+  paymentMovement,
+  paymentRefund,
   setup,
   setupCheck,
   preset,

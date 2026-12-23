@@ -1193,9 +1193,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 72, "schema level 72 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 73, "schema level 73 not recorded");
     pass(
-      `M18.A-4 ${dialect}: waitlist accept created exactly one confirmed booking with converted allocations and replay was idempotent; decline released hold/slot; booking cancellation offered the freed slot to waitlist; schema 72 verified`,
+      `M18.A-4 ${dialect}: waitlist accept created exactly one confirmed booking with converted allocations and replay was idempotent; decline released hold/slot; booking cancellation offered the freed slot to waitlist; schema 73 verified`,
     );
   } finally {
     await server.stop();

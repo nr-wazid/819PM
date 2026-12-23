@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export * from "./documents";
 export * from "./orders";
+export * from "./payments";
 export * from "./quotes";
 
 export const API_MAJOR = 1 as const;
@@ -375,6 +376,15 @@ export const apiErrorCodeSchema = z.enum([
   "ORDER_MILESTONE_INCOMPLETE",
   "ORDER_DOCUMENTS_INCOMPLETE",
   "ORDER_CHECKLIST_INVALID",
+  "PAYMENT_NOT_FOUND",
+  "PAYMENT_PAYABLE_NOT_FOUND",
+  "PAYMENT_PAYABLE_INVALID",
+  "PAYMENT_AMOUNT_MISMATCH",
+  "PAYMENT_CURRENCY_MISMATCH",
+  "PAYMENT_PRICING_MISMATCH",
+  "PAYMENT_ACCOUNT_UNAVAILABLE",
+  "REFUND_EXCEEDS_AVAILABLE",
+  "REFUND_REQUEST_CONFLICT",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;

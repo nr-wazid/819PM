@@ -3260,6 +3260,95 @@ export const orderHistory = sqliteTable(
   ],
 );
 
+export const payment = sqliteTable(
+  "payment",
+  {
+    id: text("id").primaryKey(),
+    sourceKey: text("source_key").notNull(),
+    purpose: text("purpose").notNull(),
+    pricingVersion: text("pricing_version").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull(),
+    state: text("state")
+      .$type<
+        | "pending"
+        | "requires_action"
+        | "settled"
+        | "partially_refunded"
+        | "refunded"
+        | "failed"
+        | "unknown"
+        | "disputed"
+        | "late"
+      >()
+      .notNull()
+      .default("pending"),
+    checkoutTokenHash: text("checkout_token_hash").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    reconciliationReason: text("reconciliation_reason"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    version: integer("version").notNull().default(1),
+  },
+  (table) => [
+    check("payment_amount_check", sql.raw("amount_minor > 0")),
+    check(
+      "payment_state_check",
+      sql.raw(
+        "state in ('pending', 'requires_action', 'settled', 'partially_refunded', 'refunded', 'failed', 'unknown', 'disputed', 'late')",
+      ),
+    ),
+    check("payment_version_check", sql.raw("version > 0")),
+    uniqueIndex("payment_source_key_uq").on(table.sourceKey),
+    uniqueIndex("payment_checkout_token_uq").on(table.checkoutTokenHash),
+  ],
+);
+export const paymentAttemptRef = sqliteTable(
+  "payment_attempt_ref",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    connectionId: text("connection_id").notNull(),
+    key: text("key").notNull(),
+    providerRef: text("provider_ref"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("payment_attempt_ref_key_uq").on(table.key),
+    uniqueIndex("payment_attempt_ref_provider_uq").on(table.connectionId, table.providerRef),
+  ],
+);
+export const paymentMovement = sqliteTable(
+  "payment_movement",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    externalKey: text("external_key").notNull(),
+    kind: text("kind").$type<"charge" | "refund">().notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    postedAt: integer("posted_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [uniqueIndex("payment_movement_external_key_uq").on(table.externalKey)],
+);
+export const paymentRefund = sqliteTable(
+  "payment_refund",
+  {
+    id: text("id").primaryKey(),
+    paymentId: text("payment_id").notNull(),
+    requestKey: text("request_key").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    state: text("state")
+      .$type<"pending" | "succeeded" | "failed" | "cancelled">()
+      .notNull()
+      .default("pending"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [uniqueIndex("payment_refund_request_uq").on(table.paymentId, table.requestKey)],
+);
+
 export const sqliteSchema = {
   installation,
   schemaJournal,
@@ -3358,6 +3447,10 @@ export const sqliteSchema = {
   serviceOrderMilestone,
   orderProgressFact,
   orderHistory,
+  payment,
+  paymentAttemptRef,
+  paymentMovement,
+  paymentRefund,
   setup,
   setupCheck,
   preset,

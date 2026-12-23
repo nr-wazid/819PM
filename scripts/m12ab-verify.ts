@@ -1280,9 +1280,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 72, "schema 72 mismatch");
+    check(Number(schemaRow[0]?.schema_level) === 73, "schema 73 mismatch");
     pass(
-      `M12.B ${dialect}: headline/form/offer published-content validation, previews, exclusion-group concurrent resolve produced one assignment, restore_control/release_variant endings and schema 72 verified`,
+      `M12.B ${dialect}: headline/form/offer published-content validation, previews, exclusion-group concurrent resolve produced one assignment, restore_control/release_variant endings and schema 73 verified`,
     );
   } finally {
     await server.stop();

@@ -2954,6 +2954,60 @@ export interface OrderHistoryRecord {
   readonly change: Record<string, unknown>;
   readonly at: number;
 }
+export type PaymentState =
+  | "pending"
+  | "requires_action"
+  | "settled"
+  | "partially_refunded"
+  | "refunded"
+  | "failed"
+  | "unknown"
+  | "disputed"
+  | "late";
+export type PaymentMovementKind = "charge" | "refund";
+export type PaymentRefundState = "pending" | "succeeded" | "failed" | "cancelled";
+export interface PaymentRecord {
+  readonly id: string;
+  readonly sourceKey: string;
+  readonly purpose: string;
+  readonly pricingVersion: string;
+  readonly amountMinor: number;
+  readonly currency: string;
+  readonly state: PaymentState;
+  readonly checkoutTokenHash: string;
+  readonly expiresAt: number;
+  readonly reconciliationReason: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly version: number;
+}
+export interface PaymentAttemptRecord {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly connectionId: string;
+  readonly key: string;
+  readonly providerRef: string | null;
+  readonly createdAt: number;
+}
+export interface PaymentMovementRecord {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly externalKey: string;
+  readonly kind: PaymentMovementKind;
+  readonly amountMinor: number;
+  readonly postedAt: number;
+  readonly createdAt: number;
+}
+export interface PaymentRefundRecord {
+  readonly id: string;
+  readonly paymentId: string;
+  readonly requestKey: string;
+  readonly amountMinor: number;
+  readonly state: PaymentRefundState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
 export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
@@ -5482,6 +5536,71 @@ export interface UnitOfWorkContext {
       change: Record<string, unknown>;
       at: number;
     }): Promise<OrderHistoryRecord>;
+  };
+  readonly payments: {
+    listPayments(): Promise<readonly PaymentRecord[]>;
+    getPayment(id: string): Promise<PaymentRecord | null>;
+    getPaymentForUpdate(id: string): Promise<PaymentRecord | null>;
+    getPaymentBySourceKey(sourceKey: string): Promise<PaymentRecord | null>;
+    getCheckoutByTokenHash(hash: string): Promise<PaymentRecord | null>;
+    createPayment(input: {
+      id?: string;
+      sourceKey: string;
+      purpose: string;
+      pricingVersion: string;
+      amountMinor: number;
+      currency: string;
+      checkoutTokenHash: string;
+      expiresAt: number;
+      at: number;
+    }): Promise<PaymentRecord>;
+    updatePaymentState(input: {
+      id: string;
+      state: PaymentState;
+      reconciliationReason?: string | null;
+      at: number;
+    }): Promise<PaymentRecord | null>;
+    createAttemptRef(input: {
+      id?: string;
+      paymentId: string;
+      connectionId: string;
+      key: string;
+      providerRef: string | null;
+      at: number;
+    }): Promise<PaymentAttemptRecord>;
+    listAttempts(paymentId: string): Promise<readonly PaymentAttemptRecord[]>;
+    getAttemptByProviderRef(
+      connectionId: string,
+      providerRef: string,
+    ): Promise<PaymentAttemptRecord | null>;
+    createMovement(input: {
+      id?: string;
+      paymentId: string;
+      externalKey: string;
+      kind: PaymentMovementKind;
+      amountMinor: number;
+      postedAt: number;
+      at: number;
+    }): Promise<PaymentMovementRecord | null>;
+    listMovements(paymentId: string): Promise<readonly PaymentMovementRecord[]>;
+    createRefund(input: {
+      id?: string;
+      paymentId: string;
+      requestKey: string;
+      amountMinor: number;
+      at: number;
+    }): Promise<PaymentRefundRecord | null>;
+    getRefundByRequestKey(
+      paymentId: string,
+      requestKey: string,
+    ): Promise<PaymentRefundRecord | null>;
+    getRefund(id: string): Promise<PaymentRefundRecord | null>;
+    listRefunds(paymentId: string): Promise<readonly PaymentRefundRecord[]>;
+    updateRefundState(input: {
+      id: string;
+      state: PaymentRefundState;
+      at: number;
+    }): Promise<PaymentRefundRecord | null>;
   };
   readonly backup: {
     createBackup(input: {

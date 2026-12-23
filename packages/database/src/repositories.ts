@@ -47,6 +47,7 @@ import { createNavigationOperations } from "./navigation-ops";
 import { createNotificationOperations } from "./notifications-ops";
 import { createOfferOperations } from "./offer-ops";
 import { createOrderOperations } from "./order-ops";
+import { createPaymentOperations } from "./payment-ops";
 import { createPortalOperations } from "./portal-ops";
 import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
@@ -1442,6 +1443,7 @@ export function createUnitOfWorkContext(
     notifications: createNotificationOperations(dialect, session),
     interactive: createInteractiveOperations(dialect, session),
     orders: createOrderOperations(dialect, session),
+    payments: createPaymentOperations(dialect, session),
     portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),
     booking: createBookingOperations(dialect, session),

@@ -696,6 +696,7 @@ import {
 import { registerBackupRoutes } from "./routes/backups";
 import { registerDocumentRoutes } from "./routes/documents";
 import { registerOrderRoutes } from "./routes/orders";
+import { registerPaymentRoutes } from "./routes/payments";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerQuoteRoutes } from "./routes/quotes";
 import { registerTaskRoutes } from "./routes/tasks";
@@ -856,6 +857,7 @@ import {
   releaseOfferReservation,
   reserveOffer,
 } from "../offers";
+import { applyPaymentProviderEvent } from "../payments";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
 import {
   compileScopedExport,
@@ -6693,6 +6695,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           trace: traceId,
           payload: { connectionId, providerId },
           availableAt: now,
+        });
+        await applyPaymentProviderEvent(tx, {
+          connectionId,
+          payload: parsedBody,
+          at: now,
+          traceId,
         });
         return "accepted" as const;
       });
@@ -40739,6 +40747,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerDocumentRoutes(app, deps);
   registerQuoteRoutes(app, deps);
   registerOrderRoutes(app, deps);
+  registerPaymentRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(
