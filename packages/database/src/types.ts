@@ -603,6 +603,112 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export type CmsStoredFieldType = "text" | "number" | "boolean" | "select";
+
+export interface CmsSchemaFieldRecord {
+  readonly id: string;
+  readonly key: string;
+  readonly label: string;
+  readonly type: CmsStoredFieldType;
+  readonly required: boolean;
+  readonly unique: boolean;
+  readonly options?: readonly string[];
+}
+
+export interface CmsSchemaRecord {
+  readonly id: string;
+  readonly collectionKey: string;
+  readonly number: number;
+  readonly fields: readonly CmsSchemaFieldRecord[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface CmsCollectionRecord {
+  readonly key: string;
+  readonly activeSchemaId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CmsBindingRecord {
+  readonly id: string;
+  readonly collectionKey: string;
+  readonly fieldId: string;
+  readonly consumer: string;
+  readonly createdAt: number;
+}
+
+export type CmsEntryStatus = "draft" | "published" | "superseded";
+
+export interface CmsEntryRecord {
+  readonly id: string;
+  readonly collectionKey: string;
+  readonly headRevisionId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CmsEntryRevisionRecord {
+  readonly id: string;
+  readonly entryId: string;
+  readonly schemaId: string;
+  readonly locale: string;
+  readonly data: Readonly<Record<string, unknown>>;
+  readonly status: CmsEntryStatus;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export type CmsSchemaUpdateOutcome =
+  | { readonly status: "ok"; readonly schema: CmsSchemaRecord; readonly changed: boolean }
+  | { readonly status: "collection_missing" }
+  | { readonly status: "field_missing"; readonly fieldId: string }
+  | {
+      readonly status: "type_change";
+      readonly fieldId: string;
+      readonly fieldKey: string;
+      readonly previousType: CmsStoredFieldType;
+      readonly nextType: CmsStoredFieldType;
+    }
+  | {
+      readonly status: "field_bound";
+      readonly fieldId: string;
+      readonly consumers: readonly string[];
+    };
+
+export type CmsBindingCreateOutcome =
+  | { readonly status: "ok"; readonly binding: CmsBindingRecord; readonly created: boolean }
+  | { readonly status: "collection_missing" }
+  | { readonly status: "field_missing" };
+
+export type CmsEntryRevisionOutcome =
+  | {
+      readonly status: "ok";
+      readonly entry: CmsEntryRecord;
+      readonly revision: CmsEntryRevisionRecord;
+    }
+  | { readonly status: "collection_missing" }
+  | { readonly status: "schema_missing" }
+  | { readonly status: "entry_missing" }
+  | {
+      readonly status: "invalid_values";
+      readonly errors: readonly {
+        readonly fieldId: string;
+        readonly fieldKey: string;
+        readonly message: string;
+      }[];
+    }
+  | {
+      readonly status: "unique_conflict";
+      readonly fieldId: string;
+      readonly fieldKey: string;
+      readonly value: string;
+    };
+
 export type BrandRevisionState = "draft" | "published" | "superseded";
 
 export interface BrandIssueRecord {
@@ -1056,6 +1162,54 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly cms: {
+    listCollections(): Promise<readonly CmsCollectionRecord[]>;
+    getCollection(
+      key: string,
+    ): Promise<readonly [CmsCollectionRecord, CmsSchemaRecord | null] | null>;
+    createCollection(input: {
+      key: string;
+      fields: readonly (Partial<CmsSchemaFieldRecord> & {
+        key: string;
+        label?: string;
+        type: CmsStoredFieldType;
+      })[];
+      at: number;
+    }): Promise<{ collection: CmsCollectionRecord; schema: CmsSchemaRecord } | null>;
+    updateSchema(input: {
+      collectionKey: string;
+      fields: readonly (Partial<CmsSchemaFieldRecord> & {
+        key: string;
+        label?: string;
+        type: CmsStoredFieldType;
+      })[];
+      at: number;
+    }): Promise<CmsSchemaUpdateOutcome>;
+    getSchema(id: string): Promise<CmsSchemaRecord | null>;
+    listSchemas(collectionKey: string): Promise<readonly CmsSchemaRecord[]>;
+    createBinding(input: {
+      collectionKey: string;
+      fieldId: string;
+      consumer: string;
+      at: number;
+    }): Promise<CmsBindingCreateOutcome>;
+    listBindings(collectionKey: string): Promise<readonly CmsBindingRecord[]>;
+    createEntryRevision(input: {
+      collectionKey: string;
+      entryId?: string | null;
+      schemaId?: string | null;
+      locale: string;
+      values: Readonly<Record<string, unknown>>;
+      at: number;
+    }): Promise<CmsEntryRevisionOutcome>;
+    getEntry(id: string): Promise<CmsEntryRecord | null>;
+    getEntryRevision(id: string): Promise<CmsEntryRevisionRecord | null>;
+    listEntryRevisions(entryId: string): Promise<readonly CmsEntryRevisionRecord[]>;
+    listEntryRevisionsForCollection(
+      collectionKey: string,
+      locale?: string,
+    ): Promise<readonly { entry: CmsEntryRecord; revision: CmsEntryRevisionRecord }[]>;
   };
   readonly brand: {
     createRevision(input: {

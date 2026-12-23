@@ -977,6 +977,143 @@ export const assetUsage = sqliteTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const cmsCollection = sqliteTable(
+  "cms_collection",
+  {
+    key: text("key").primaryKey(),
+    activeSchemaId: text("active_schema_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [check("cms_collection_revision_check", sql.raw("revision > 0"))],
+);
+
+export const cmsSchema = sqliteTable(
+  "cms_schema",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    fields: text("fields", { mode: "json" }).$type<unknown[]>().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_schema_collection_number_uq").on(table.collectionKey, table.number),
+    check("cms_schema_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const cmsEntry = sqliteTable(
+  "cms_entry",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    headRevisionId: text("head_revision_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("cms_entry_collection_idx").on(table.collectionKey),
+    check("cms_entry_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const cmsEntryRevision = sqliteTable(
+  "cms_entry_revision",
+  {
+    id: text("id").primaryKey(),
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => cmsEntry.id, { onDelete: "cascade" }),
+    schemaId: text("schema_id")
+      .notNull()
+      .references(() => cmsSchema.id, { onDelete: "restrict" }),
+    locale: text("locale").notNull(),
+    data: text("data", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    status: text("status").$type<"draft" | "published" | "superseded">().notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("cms_entry_revision_entry_locale_idx").on(table.entryId, table.locale),
+    check(
+      "cms_entry_revision_status_check",
+      sql.raw("status in ('draft', 'published', 'superseded')"),
+    ),
+    check("cms_entry_revision_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const cmsFieldBinding = sqliteTable(
+  "cms_field_binding",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    fieldId: text("field_id").notNull(),
+    consumer: text("consumer").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_field_binding_uq").on(table.collectionKey, table.fieldId, table.consumer),
+  ],
+);
+
+export const cmsUniqueValue = sqliteTable(
+  "cms_unique_value",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    fieldId: text("field_id").notNull(),
+    scope: text("scope").notNull(),
+    value: text("value").notNull(),
+    ownerEntryId: text("owner_entry_id")
+      .notNull()
+      .references(() => cmsEntry.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_unique_value_uq").on(
+      table.collectionKey,
+      table.fieldId,
+      table.scope,
+      table.value,
+    ),
+    index("cms_unique_value_owner_idx").on(table.ownerEntryId),
+  ],
+);
+
+export const cmsRelation = sqliteTable(
+  "cms_relation",
+  {
+    id: text("id").primaryKey(),
+    sourceRevisionId: text("source_revision_id")
+      .notNull()
+      .references(() => cmsEntryRevision.id, { onDelete: "cascade" }),
+    fieldKey: text("field_key").notNull(),
+    targetKey: text("target_key").notNull(),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_relation_source_field_pos_uq").on(
+      table.sourceRevisionId,
+      table.fieldKey,
+      table.position,
+    ),
+  ],
+);
+
 export const brandRevision = sqliteTable(
   "brand_revision",
   {
@@ -1205,6 +1342,13 @@ export const sqliteSchema = {
   assetVersion,
   variant,
   assetUsage,
+  cmsCollection,
+  cmsSchema,
+  cmsEntry,
+  cmsEntryRevision,
+  cmsFieldBinding,
+  cmsUniqueValue,
+  cmsRelation,
   brandRevision,
   fontFace,
   icon,

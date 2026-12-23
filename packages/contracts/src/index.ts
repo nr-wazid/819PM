@@ -78,6 +78,13 @@ export const apiErrorCodeSchema = z.enum([
   "TOKEN_CYCLE",
   "REVISION_NOT_FOUND",
   "ASSET_NOT_READY",
+  "COLLECTION_NOT_FOUND",
+  "COLLECTION_EXISTS",
+  "SCHEMA_NOT_FOUND",
+  "ENTRY_NOT_FOUND",
+  "UNIQUE_VALUE_CONFLICT",
+  "FIELD_BOUND",
+  "FIELD_TYPE_CHANGE_REQUIRES_MIGRATION",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -1825,3 +1832,229 @@ export const brandPreviewResponseSchema = z
   })
   .strict();
 export type BrandPreviewResponse = z.infer<typeof brandPreviewResponseSchema>;
+
+export const cmsFieldTypeSchema = z.enum(["text", "number", "boolean", "select"]);
+export type CmsFieldType = z.infer<typeof cmsFieldTypeSchema>;
+
+export const cmsFieldInputSchema = z
+  .object({
+    id: z.string().min(1).max(120).optional(),
+    key: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/),
+    label: z.string().min(1).max(120).optional(),
+    type: cmsFieldTypeSchema,
+    required: z.boolean().optional(),
+    unique: z.boolean().optional(),
+    options: z.array(z.string().min(1).max(120)).min(1).max(50).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.type === "select" && (!value.options || value.options.length === 0)) {
+      context.addIssue({ code: "custom", message: "select fields require options" });
+    }
+    if (value.type !== "select" && value.options !== undefined) {
+      context.addIssue({ code: "custom", message: "options are only allowed on select fields" });
+    }
+    if (value.options && new Set(value.options).size !== value.options.length) {
+      context.addIssue({ code: "custom", message: "options must be unique" });
+    }
+  });
+export type CmsFieldInput = z.infer<typeof cmsFieldInputSchema>;
+
+export const cmsFieldSchema = z
+  .object({
+    id: z.string().min(1),
+    key: z.string().min(1),
+    label: z.string().min(1),
+    type: cmsFieldTypeSchema,
+    required: z.boolean(),
+    unique: z.boolean(),
+    options: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+export type CmsField = z.infer<typeof cmsFieldSchema>;
+
+export const cmsSchemaSchema = z
+  .object({
+    id: z.string().min(1),
+    collectionKey: z.string().min(1),
+    number: z.number().int().positive(),
+    fields: z.array(cmsFieldSchema),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CmsSchema = z.infer<typeof cmsSchemaSchema>;
+
+export const collectionCreateRequestSchema = z
+  .object({
+    key: z
+      .string()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z][a-z0-9_-]*$/),
+    preset: z.enum(["blog"]).optional(),
+    fields: z.array(cmsFieldInputSchema).min(1).max(100).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.preset !== undefined && value.fields !== undefined) {
+      context.addIssue({ code: "custom", message: "provide preset or fields, not both" });
+    }
+    if (value.preset === undefined && value.fields === undefined) {
+      context.addIssue({ code: "custom", message: "provide fields or a preset" });
+    }
+  });
+export type CollectionCreateRequest = z.infer<typeof collectionCreateRequestSchema>;
+
+export const collectionSchema = z
+  .object({
+    key: z.string().min(1),
+    activeSchema: cmsSchemaSchema.nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CmsCollection = z.infer<typeof collectionSchema>;
+
+export const collectionResponseSchema = z.object({ collection: collectionSchema }).strict();
+export type CollectionResponse = z.infer<typeof collectionResponseSchema>;
+
+export const collectionListResponseSchema = z
+  .object({ collections: z.array(collectionSchema) })
+  .strict();
+export type CollectionListResponse = z.infer<typeof collectionListResponseSchema>;
+
+export const schemaUpdateRequestSchema = z
+  .object({ fields: z.array(cmsFieldInputSchema).min(1).max(100) })
+  .strict();
+export type SchemaUpdateRequest = z.infer<typeof schemaUpdateRequestSchema>;
+
+export const schemaResponseSchema = z
+  .object({
+    schema: cmsSchemaSchema,
+    changed: z.boolean(),
+  })
+  .strict();
+export type SchemaResponse = z.infer<typeof schemaResponseSchema>;
+
+export const collectionPresetSchema = z
+  .object({
+    key: z.string().min(1),
+    fields: z.array(
+      z
+        .object({
+          key: z.string().min(1),
+          label: z.string().min(1),
+          type: cmsFieldTypeSchema,
+          required: z.boolean(),
+          unique: z.boolean(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export const collectionPresetListResponseSchema = z
+  .object({ presets: z.array(collectionPresetSchema) })
+  .strict();
+
+export const cmsBindingCreateRequestSchema = z
+  .object({
+    fieldId: z.string().min(1).max(120),
+    consumer: z.string().min(1).max(120),
+  })
+  .strict();
+export type CmsBindingCreateRequest = z.infer<typeof cmsBindingCreateRequestSchema>;
+
+export const cmsBindingSchema = z
+  .object({
+    id: z.string().min(1),
+    collectionKey: z.string().min(1),
+    fieldId: z.string().min(1),
+    consumer: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CmsBinding = z.infer<typeof cmsBindingSchema>;
+
+export const cmsBindingResponseSchema = z.object({ binding: cmsBindingSchema }).strict();
+export const cmsBindingListResponseSchema = z
+  .object({ bindings: z.array(cmsBindingSchema) })
+  .strict();
+
+export const cmsEntryCreateRequestSchema = z
+  .object({
+    schemaId: z.string().min(1).optional(),
+    locale: localeTagSchema.optional(),
+    values: z.record(z.string().min(1).max(120), z.unknown()),
+  })
+  .strict();
+export type CmsEntryCreateRequest = z.infer<typeof cmsEntryCreateRequestSchema>;
+
+export const cmsEntryCreateResponseSchema = z
+  .object({
+    entryId: z.string().min(1),
+    revisionId: z.string().min(1),
+  })
+  .strict();
+export type CmsEntryCreateResponse = z.infer<typeof cmsEntryCreateResponseSchema>;
+
+export const cmsEntryRevisionSchema = z
+  .object({
+    id: z.string().min(1),
+    entryId: z.string().min(1),
+    schemaId: z.string().min(1),
+    locale: localeTagSchema,
+    data: z.record(z.string(), z.unknown()),
+    fields: z.record(z.string(), z.unknown()),
+    status: z.enum(["draft", "published", "superseded"]),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CmsEntryRevision = z.infer<typeof cmsEntryRevisionSchema>;
+
+export const cmsEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    collectionKey: z.string().min(1),
+    headRevisionId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export const cmsEntryDetailResponseSchema = z
+  .object({
+    entry: cmsEntrySchema,
+    headRevision: cmsEntryRevisionSchema.nullable(),
+    revisions: z.array(cmsEntryRevisionSchema),
+  })
+  .strict();
+export type CmsEntryDetailResponse = z.infer<typeof cmsEntryDetailResponseSchema>;
+
+export const cmsEntrySummarySchema = z
+  .object({
+    entryId: z.string().min(1),
+    revisionId: z.string().min(1),
+    schemaId: z.string().min(1),
+    locale: localeTagSchema,
+    status: z.enum(["draft", "published", "superseded"]),
+    fields: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const cmsEntryListResponseSchema = z
+  .object({
+    entries: z.array(cmsEntrySummarySchema),
+    nextCursor: z.string().min(1).nullable(),
+  })
+  .strict();
+export type CmsEntryListResponse = z.infer<typeof cmsEntryListResponseSchema>;

@@ -979,6 +979,143 @@ export const assetUsage = pgTable(
   (table) => [uniqueIndex("asset_usage_version_consumer_uq").on(table.versionId, table.consumer)],
 );
 
+export const cmsCollection = pgTable(
+  "cms_collection",
+  {
+    key: text("key").primaryKey(),
+    activeSchemaId: text("active_schema_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [check("cms_collection_revision_check", sql.raw("revision > 0"))],
+);
+
+export const cmsSchema = pgTable(
+  "cms_schema",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    fields: jsonb("fields").$type<unknown[]>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_schema_collection_number_uq").on(table.collectionKey, table.number),
+    check("cms_schema_number_check", sql.raw("number > 0")),
+  ],
+);
+
+export const cmsEntry = pgTable(
+  "cms_entry",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    headRevisionId: text("head_revision_id"),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("cms_entry_collection_idx").on(table.collectionKey),
+    check("cms_entry_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const cmsEntryRevision = pgTable(
+  "cms_entry_revision",
+  {
+    id: text("id").primaryKey(),
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => cmsEntry.id, { onDelete: "cascade" }),
+    schemaId: text("schema_id")
+      .notNull()
+      .references(() => cmsSchema.id, { onDelete: "restrict" }),
+    locale: text("locale").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    status: text("status").$type<"draft" | "published" | "superseded">().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("cms_entry_revision_entry_locale_idx").on(table.entryId, table.locale),
+    check(
+      "cms_entry_revision_status_check",
+      sql.raw("status in ('draft', 'published', 'superseded')"),
+    ),
+    check("cms_entry_revision_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const cmsFieldBinding = pgTable(
+  "cms_field_binding",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    fieldId: text("field_id").notNull(),
+    consumer: text("consumer").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_field_binding_uq").on(table.collectionKey, table.fieldId, table.consumer),
+  ],
+);
+
+export const cmsUniqueValue = pgTable(
+  "cms_unique_value",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    fieldId: text("field_id").notNull(),
+    scope: text("scope").notNull(),
+    value: text("value").notNull(),
+    ownerEntryId: text("owner_entry_id")
+      .notNull()
+      .references(() => cmsEntry.id, { onDelete: "cascade" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_unique_value_uq").on(
+      table.collectionKey,
+      table.fieldId,
+      table.scope,
+      table.value,
+    ),
+    index("cms_unique_value_owner_idx").on(table.ownerEntryId),
+  ],
+);
+
+export const cmsRelation = pgTable(
+  "cms_relation",
+  {
+    id: text("id").primaryKey(),
+    sourceRevisionId: text("source_revision_id")
+      .notNull()
+      .references(() => cmsEntryRevision.id, { onDelete: "cascade" }),
+    fieldKey: text("field_key").notNull(),
+    targetKey: text("target_key").notNull(),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_relation_source_field_pos_uq").on(
+      table.sourceRevisionId,
+      table.fieldKey,
+      table.position,
+    ),
+  ],
+);
+
 export const brandRevision = pgTable(
   "brand_revision",
   {
@@ -1196,6 +1333,13 @@ export const postgresSchema = {
   assetVersion,
   variant,
   assetUsage,
+  cmsCollection,
+  cmsSchema,
+  cmsEntry,
+  cmsEntryRevision,
+  cmsFieldBinding,
+  cmsUniqueValue,
+  cmsRelation,
   brandRevision,
   fontFace,
   icon,

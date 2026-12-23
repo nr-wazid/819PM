@@ -211,7 +211,8 @@ export default function AccountPage() {
           <a href="/admin/roles">Manage roles and access</a> ·{" "}
           <a href="/admin/business">Business profile and hours</a> ·{" "}
           <a href="/admin/localization">Localization and translations</a> ·{" "}
-          <a href="/admin/media">Media library</a> · <a href="/admin/security">Security alerts</a>
+          <a href="/admin/media">Media library</a> · <a href="/admin/brand">Brand management</a> ·{" "}
+          <a href="/admin/cms">CMS collections</a> · <a href="/admin/security">Security alerts</a>
         </p>
       ) : null}
       {error ? (

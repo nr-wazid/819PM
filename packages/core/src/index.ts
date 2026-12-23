@@ -32,6 +32,21 @@ export {
   type WeekDayHours,
 } from "./business-hours";
 export { type Clock, fixedClock, systemClock } from "./clock";
+export {
+  CMS_COLLECTION_PRESETS,
+  CMS_FIELD_TYPES,
+  CMS_FILTER_OPS,
+  type CmsFieldDefinition,
+  type CmsFieldType,
+  type CmsFilter,
+  type CmsFilterOp,
+  type CmsValueError,
+  type CmsValueValidation,
+  matchesCmsFilter,
+  normalizeCmsUniqueValue,
+  parseCmsFilter,
+  validateCmsValues,
+} from "./cms";
 export { PlatformError } from "./errors";
 export { newId } from "./ids";
 export {

@@ -44,6 +44,9 @@ export default function HomePage() {
           <a href="/brand">Brand preview</a>
         </li>
         <li>
+          <a href="/admin/cms">CMS collections</a>
+        </li>
+        <li>
           <a href="/preferences">Privacy preferences</a>
         </li>
         <li>

@@ -1,0 +1,489 @@
+import {
+  CMS_FIELD_TYPES,
+  type CmsFieldDefinition,
+  newId,
+  normalizeCmsUniqueValue,
+  validateCmsValues,
+} from "@sbp/core";
+import { type SQL, sql } from "drizzle-orm";
+import type {
+  CmsBindingCreateOutcome,
+  CmsBindingRecord,
+  CmsCollectionRecord,
+  CmsEntryRecord,
+  CmsEntryRevisionOutcome,
+  CmsEntryRevisionRecord,
+  CmsEntryStatus,
+  CmsSchemaFieldRecord,
+  CmsSchemaRecord,
+  CmsSchemaUpdateOutcome,
+  CmsStoredFieldType,
+  DatabaseDialect,
+} from "./types";
+
+export interface CmsSession {
+  all<T extends Record<string, unknown>>(query: SQL): Promise<T[]>;
+  run(query: SQL): Promise<void>;
+}
+
+export interface CmsFieldInputRecord {
+  readonly id?: string;
+  readonly key: string;
+  readonly label?: string;
+  readonly type: CmsStoredFieldType;
+  readonly required?: boolean;
+  readonly unique?: boolean;
+  readonly options?: readonly string[];
+}
+
+function toNumber(value: unknown, field: string): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string" && value.length > 0 && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  throw new Error(`Expected numeric database value for ${field}`);
+}
+function nullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+function toJson<T>(value: unknown): T {
+  return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
+}
+function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+  const serialized = JSON.stringify(value);
+  return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
+}
+function mapCollection(row: Record<string, unknown>): CmsCollectionRecord {
+  return {
+    key: String(row.key),
+    activeSchemaId: nullableString(row.active_schema_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapSchema(row: Record<string, unknown>): CmsSchemaRecord {
+  const fields = toJson<unknown>(row.fields);
+  return {
+    id: String(row.id),
+    collectionKey: String(row.collection_key),
+    number: toNumber(row.number, "number"),
+    fields: Array.isArray(fields) ? (fields as CmsSchemaFieldRecord[]) : [],
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+function mapEntry(row: Record<string, unknown>): CmsEntryRecord {
+  return {
+    id: String(row.id),
+    collectionKey: String(row.collection_key),
+    headRevisionId: nullableString(row.head_revision_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapEntryRevision(row: Record<string, unknown>): CmsEntryRevisionRecord {
+  return {
+    id: String(row.id),
+    entryId: String(row.entry_id),
+    schemaId: String(row.schema_id),
+    locale: String(row.locale),
+    data: toJson<Record<string, unknown>>(row.data),
+    status: String(row.status) as CmsEntryStatus,
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapBinding(row: Record<string, unknown>): CmsBindingRecord {
+  return {
+    id: String(row.id),
+    collectionKey: String(row.collection_key),
+    fieldId: String(row.field_id),
+    consumer: String(row.consumer),
+    createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function normalizeFields(
+  inputs: readonly CmsFieldInputRecord[],
+  _existingById: ReadonlyMap<string, CmsSchemaFieldRecord> | null,
+): CmsSchemaFieldRecord[] {
+  return inputs.map((input) => {
+    const id = input.id ?? newId();
+    return {
+      id,
+      key: input.key,
+      label: input.label ?? input.key,
+      type: input.type,
+      required: input.required ?? false,
+      unique: input.unique ?? false,
+      ...(input.type === "select" ? { options: [...(input.options ?? [])] } : {}),
+    };
+  });
+}
+function sameSchemaFields(
+  left: readonly CmsSchemaFieldRecord[],
+  right: readonly CmsSchemaFieldRecord[],
+): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((field, index) => {
+    const other = right[index];
+    if (!other) return false;
+    return (
+      field.id === other.id &&
+      field.key === other.key &&
+      field.label === other.label &&
+      field.type === other.type &&
+      field.required === other.required &&
+      field.unique === other.unique &&
+      (field.options ?? []).join("\u0000") === (other.options ?? []).join("\u0000")
+    );
+  });
+}
+
+function toCoreField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
+  if (!(CMS_FIELD_TYPES as readonly string[]).includes(field.type)) {
+    throw new Error(`Unsupported stored field type ${String(field.type)}`);
+  }
+  return {
+    id: field.id,
+    key: field.key,
+    label: field.label,
+    type: field.type,
+    required: field.required,
+    unique: field.unique,
+    ...(field.options ? { options: field.options } : {}),
+  };
+}
+
+const COLLECTION_COLUMNS = sql`key, active_schema_id, created_at, updated_at, revision`;
+const SCHEMA_COLUMNS = sql`id, collection_key, number, fields, created_at, updated_at`;
+const ENTRY_COLUMNS = sql`id, collection_key, head_revision_id, created_at, updated_at, revision`;
+const REVISION_COLUMNS = sql`id, entry_id, schema_id, locale, data, status, created_at, updated_at, revision`;
+const BINDING_COLUMNS = sql`id, collection_key, field_id, consumer, created_at`;
+
+export function createCmsOperations(dialect: DatabaseDialect, session: CmsSession) {
+  const getCollectionRow = async (key: string): Promise<CmsCollectionRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${COLLECTION_COLUMNS} FROM cms_collection WHERE key = ${key} LIMIT 1
+    `);
+    return rows[0] ? mapCollection(rows[0]) : null;
+  };
+  const getSchema = async (id: string): Promise<CmsSchemaRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${SCHEMA_COLUMNS} FROM cms_schema WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapSchema(rows[0]) : null;
+  };
+  const getEntry = async (id: string): Promise<CmsEntryRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${ENTRY_COLUMNS} FROM cms_entry WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapEntry(rows[0]) : null;
+  };
+  const getEntryRevision = async (id: string): Promise<CmsEntryRevisionRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${REVISION_COLUMNS} FROM cms_entry_revision WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapEntryRevision(rows[0]) : null;
+  };
+  const getActiveSchema = async (
+    collection: CmsCollectionRecord,
+  ): Promise<CmsSchemaRecord | null> => {
+    if (!collection.activeSchemaId) return null;
+    return getSchema(collection.activeSchemaId);
+  };
+
+  return {
+    async listCollections(): Promise<readonly CmsCollectionRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${COLLECTION_COLUMNS} FROM cms_collection ORDER BY key ASC
+      `);
+      return rows.map(mapCollection);
+    },
+    async getCollection(
+      key: string,
+    ): Promise<readonly [CmsCollectionRecord, CmsSchemaRecord | null] | null> {
+      const collection = await getCollectionRow(key);
+      if (!collection) return null;
+      return [collection, await getActiveSchema(collection)] as const;
+    },
+    async createCollection(input: {
+      key: string;
+      fields: readonly CmsFieldInputRecord[];
+      at: number;
+    }): Promise<{ collection: CmsCollectionRecord; schema: CmsSchemaRecord } | null> {
+      const existing = await getCollectionRow(input.key);
+      if (existing) return null;
+      const fields = normalizeFields(input.fields, null);
+      const schemaId = newId();
+      await session.run(sql`
+        INSERT INTO cms_collection (key, active_schema_id, created_at, updated_at, revision)
+        VALUES (${input.key}, NULL, ${input.at}, ${input.at}, 1)
+      `);
+      await session.run(sql`
+        INSERT INTO cms_schema (id, collection_key, number, fields, created_at, updated_at)
+        VALUES (${schemaId}, ${input.key}, 1, ${jsonValue(dialect, fields)}, ${input.at}, ${input.at})
+      `);
+      await session.run(sql`
+        UPDATE cms_collection SET active_schema_id = ${schemaId} WHERE key = ${input.key}
+      `);
+      const collection = await getCollectionRow(input.key);
+      const schema = await getSchema(schemaId);
+      if (!collection || !schema) throw new Error("Collection create failed");
+      return { collection, schema };
+    },
+    async updateSchema(input: {
+      collectionKey: string;
+      fields: readonly CmsFieldInputRecord[];
+      at: number;
+    }): Promise<CmsSchemaUpdateOutcome> {
+      const collection = await getCollectionRow(input.collectionKey);
+      if (!collection) return { status: "collection_missing" };
+      const active = await getActiveSchema(collection);
+      if (!active) return { status: "collection_missing" };
+      const existingById = new Map(active.fields.map((field) => [field.id, field]));
+      for (const inputField of input.fields) {
+        if (!inputField.id) continue;
+        const existing = existingById.get(inputField.id);
+        if (!existing) return { status: "field_missing", fieldId: inputField.id };
+        if (existing.type !== inputField.type) {
+          return {
+            status: "type_change",
+            fieldId: existing.id,
+            fieldKey: existing.key,
+            previousType: existing.type,
+            nextType: inputField.type,
+          };
+        }
+      }
+      const nextFields = normalizeFields(input.fields, existingById);
+      const nextIds = new Set(nextFields.map((field) => field.id));
+      for (const existing of active.fields) {
+        if (nextIds.has(existing.id)) continue;
+        const bindings = await session.all<Record<string, unknown>>(sql`
+          SELECT ${BINDING_COLUMNS} FROM cms_field_binding
+          WHERE collection_key = ${input.collectionKey} AND field_id = ${existing.id}
+          ORDER BY consumer ASC
+        `);
+        if (bindings.length > 0) {
+          return {
+            status: "field_bound",
+            fieldId: existing.id,
+            consumers: bindings.map((row) => String(row.consumer)),
+          };
+        }
+      }
+      if (sameSchemaFields(nextFields, active.fields)) {
+        return { status: "ok", schema: active, changed: false };
+      }
+      const schemaId = newId();
+      await session.run(sql`
+        INSERT INTO cms_schema (id, collection_key, number, fields, created_at, updated_at)
+        VALUES (
+          ${schemaId}, ${input.collectionKey}, ${active.number + 1},
+          ${jsonValue(dialect, nextFields)}, ${input.at}, ${input.at}
+        )
+      `);
+      await session.run(sql`
+        UPDATE cms_collection
+        SET active_schema_id = ${schemaId}, updated_at = ${input.at}, revision = revision + 1
+        WHERE key = ${input.collectionKey}
+      `);
+      for (const existing of active.fields) {
+        if (nextIds.has(existing.id)) continue;
+        await session.run(sql`
+          DELETE FROM cms_unique_value
+          WHERE collection_key = ${input.collectionKey} AND field_id = ${existing.id}
+        `);
+      }
+      const schema = await getSchema(schemaId);
+      if (!schema) throw new Error("Schema insert failed");
+      return { status: "ok", schema, changed: true };
+    },
+    getSchema,
+    async listSchemas(collectionKey: string): Promise<readonly CmsSchemaRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SCHEMA_COLUMNS} FROM cms_schema
+        WHERE collection_key = ${collectionKey}
+        ORDER BY number ASC
+      `);
+      return rows.map(mapSchema);
+    },
+    async createBinding(input: {
+      collectionKey: string;
+      fieldId: string;
+      consumer: string;
+      at: number;
+    }): Promise<CmsBindingCreateOutcome> {
+      const collection = await getCollectionRow(input.collectionKey);
+      if (!collection) return { status: "collection_missing" };
+      const active = await getActiveSchema(collection);
+      if (!active || !active.fields.some((field) => field.id === input.fieldId)) {
+        return { status: "field_missing" };
+      }
+      const existing = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BINDING_COLUMNS} FROM cms_field_binding
+        WHERE collection_key = ${input.collectionKey} AND field_id = ${input.fieldId}
+          AND consumer = ${input.consumer}
+        LIMIT 1
+      `);
+      if (existing[0]) {
+        return { status: "ok", binding: mapBinding(existing[0]), created: false };
+      }
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO cms_field_binding (id, collection_key, field_id, consumer, created_at)
+        VALUES (${id}, ${input.collectionKey}, ${input.fieldId}, ${input.consumer}, ${input.at})
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BINDING_COLUMNS} FROM cms_field_binding WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("Binding insert failed");
+      return { status: "ok", binding: mapBinding(rows[0]), created: true };
+    },
+    async listBindings(collectionKey: string): Promise<readonly CmsBindingRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BINDING_COLUMNS} FROM cms_field_binding
+        WHERE collection_key = ${collectionKey}
+        ORDER BY field_id ASC, consumer ASC
+      `);
+      return rows.map(mapBinding);
+    },
+    async createEntryRevision(input: {
+      collectionKey: string;
+      entryId?: string | null;
+      schemaId?: string | null;
+      locale: string;
+      values: Readonly<Record<string, unknown>>;
+      at: number;
+    }): Promise<CmsEntryRevisionOutcome> {
+      const collection = await getCollectionRow(input.collectionKey);
+      if (!collection) return { status: "collection_missing" };
+      const schema = input.schemaId
+        ? await getSchema(input.schemaId)
+        : await getActiveSchema(collection);
+      if (!schema || schema.collectionKey !== input.collectionKey) {
+        return { status: "schema_missing" };
+      }
+      const validation = validateCmsValues(schema.fields.map(toCoreField), input.values);
+      if (!validation.ok) {
+        return { status: "invalid_values", errors: validation.errors };
+      }
+      let existingEntry: CmsEntryRecord | null = null;
+      if (input.entryId) {
+        existingEntry = await getEntry(input.entryId);
+        if (!existingEntry || existingEntry.collectionKey !== input.collectionKey) {
+          return { status: "entry_missing" };
+        }
+      }
+      const data = validation.data;
+      const uniqueFields = schema.fields.filter((field) => field.unique);
+      const uniqueValues: Array<{ field: CmsSchemaFieldRecord; value: string }> = [];
+      for (const field of uniqueFields) {
+        const value = data[field.id];
+        if (value === undefined) continue;
+        const normalized = normalizeCmsUniqueValue(toCoreField(field), value);
+        const occupied = await session.all<Record<string, unknown>>(sql`
+          SELECT owner_entry_id FROM cms_unique_value
+          WHERE collection_key = ${input.collectionKey} AND field_id = ${field.id}
+            AND scope = ${input.locale} AND value = ${normalized}
+          LIMIT 1
+        `);
+        if (occupied[0] && String(occupied[0].owner_entry_id) !== input.entryId) {
+          return {
+            status: "unique_conflict",
+            fieldId: field.id,
+            fieldKey: field.key,
+            value: normalized,
+          };
+        }
+        uniqueValues.push({ field, value: normalized });
+      }
+      const entryId = input.entryId ?? newId();
+      const revisionId = newId();
+      if (!existingEntry) {
+        await session.run(sql`
+          INSERT INTO cms_entry (id, collection_key, head_revision_id, created_at, updated_at, revision)
+          VALUES (${entryId}, ${input.collectionKey}, ${revisionId}, ${input.at}, ${input.at}, 1)
+        `);
+      } else {
+        await session.run(sql`
+          DELETE FROM cms_unique_value
+          WHERE collection_key = ${input.collectionKey} AND owner_entry_id = ${entryId}
+            AND scope = ${input.locale}
+        `);
+      }
+      await session.run(sql`
+        INSERT INTO cms_entry_revision (
+          id, entry_id, schema_id, locale, data, status, created_at, updated_at, revision
+        ) VALUES (
+          ${revisionId}, ${entryId}, ${schema.id}, ${input.locale},
+          ${jsonValue(dialect, data)}, 'draft', ${input.at}, ${input.at}, 1
+        )
+      `);
+      if (existingEntry) {
+        await session.run(sql`
+          UPDATE cms_entry
+          SET head_revision_id = ${revisionId}, updated_at = ${input.at}, revision = revision + 1
+          WHERE id = ${entryId}
+        `);
+      }
+      for (const entry of uniqueValues) {
+        await session.run(sql`
+          INSERT INTO cms_unique_value (
+            id, collection_key, field_id, scope, value, owner_entry_id, created_at
+          ) VALUES (
+            ${newId()}, ${input.collectionKey}, ${entry.field.id}, ${input.locale},
+            ${entry.value}, ${entryId}, ${input.at}
+          )
+        `);
+      }
+      const savedEntry = await getEntry(entryId);
+      const savedRevision = await getEntryRevision(revisionId);
+      if (!savedEntry || !savedRevision) throw new Error("Entry revision create failed");
+      return { status: "ok", entry: savedEntry, revision: savedRevision };
+    },
+    getEntry,
+    getEntryRevision,
+    async listEntryRevisions(entryId: string): Promise<readonly CmsEntryRevisionRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${REVISION_COLUMNS} FROM cms_entry_revision
+        WHERE entry_id = ${entryId}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapEntryRevision);
+    },
+    async listEntryRevisionsForCollection(
+      collectionKey: string,
+      locale?: string,
+    ): Promise<readonly { entry: CmsEntryRecord; revision: CmsEntryRevisionRecord }[]> {
+      const entryRows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ENTRY_COLUMNS} FROM cms_entry
+        WHERE collection_key = ${collectionKey}
+        ORDER BY created_at ASC, id ASC
+      `);
+      const results: Array<{ entry: CmsEntryRecord; revision: CmsEntryRevisionRecord }> = [];
+      for (const row of entryRows) {
+        const entry = mapEntry(row);
+        const revisionRows = locale
+          ? await session.all<Record<string, unknown>>(sql`
+              SELECT ${REVISION_COLUMNS} FROM cms_entry_revision
+              WHERE entry_id = ${entry.id} AND locale = ${locale}
+              ORDER BY created_at DESC, id DESC LIMIT 1
+            `)
+          : await session.all<Record<string, unknown>>(sql`
+              SELECT ${REVISION_COLUMNS} FROM cms_entry_revision
+              WHERE entry_id = ${entry.id} AND id = ${entry.headRevisionId ?? ""}
+              LIMIT 1
+            `);
+        if (revisionRows[0]) {
+          results.push({ entry, revision: mapEntryRevision(revisionRows[0]) });
+        }
+      }
+      return results;
+    },
+  };
+}

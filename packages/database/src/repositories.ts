@@ -24,6 +24,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { createBrandOperations } from "./brand-ops";
 import { createBusinessOperations } from "./business-ops";
+import { createCmsOperations } from "./cms-ops";
 import { createIntegrationOperations } from "./integrations-ops";
 import { createLocalizationOperations } from "./localization-ops";
 import { createMediaOperations } from "./media-ops";
@@ -1280,6 +1281,7 @@ export function createUnitOfWorkContext(
     localization: createLocalizationOperations(dialect, session),
     media: createMediaOperations(dialect, session),
     brand: createBrandOperations(dialect, session),
+    cms: createCmsOperations(dialect, session),
     mfa: createMfaOperations(dialect, session),
     scopeRecords: createScopeRecordOperations(session),
     security: createSecurityOperations(dialect, session),

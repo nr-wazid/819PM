@@ -34,6 +34,19 @@ import {
   businessUpdateRequestSchema,
   claimOwnerRequestSchema,
   claimOwnerResponseSchema,
+  cmsBindingCreateRequestSchema,
+  cmsBindingListResponseSchema,
+  cmsBindingResponseSchema,
+  cmsEntryCreateRequestSchema,
+  cmsEntryCreateResponseSchema,
+  cmsEntryDetailResponseSchema,
+  cmsEntryListResponseSchema,
+  cmsSchemaSchema,
+  collectionCreateRequestSchema,
+  collectionListResponseSchema,
+  collectionPresetListResponseSchema,
+  collectionResponseSchema,
+  collectionSchema,
   connectionCreateRequestSchema,
   connectionDisconnectResponseSchema,
   connectionListResponseSchema,
@@ -105,6 +118,8 @@ import {
   scheduleListResponseSchema,
   scheduleResponseSchema,
   scheduleSchema,
+  schemaResponseSchema,
+  schemaUpdateRequestSchema,
   scopeRecordCreateRequestSchema,
   scopeRecordListResponseSchema,
   scopeRecordSchema,
@@ -128,15 +143,19 @@ import {
   variantSchema,
 } from "@sbp/contracts";
 import {
+  CMS_COLLECTION_PRESETS,
+  type CmsFieldDefinition,
   createObjectStorage,
   detectImageContentType,
   inspectImageBytes,
   isValidTimeZone,
   localCalendarNow,
   MEDIA_THUMBNAIL_RECIPE,
+  matchesCmsFilter,
   nextScheduleOccurrence,
   normalizeLocalPath,
   parseCalendarDate,
+  parseCmsFilter,
   parseHoursTime,
   previewBusinessHours,
   projectHoursRange,
@@ -153,6 +172,12 @@ import {
   type BrandIssueRecord,
   type BrandRevisionRecord,
   type BusinessRecord,
+  type CmsBindingRecord,
+  type CmsCollectionRecord,
+  type CmsEntryRecord,
+  type CmsEntryRevisionRecord,
+  type CmsSchemaFieldRecord,
+  type CmsSchemaRecord,
   type ConnectionRecord,
   type DepartmentRecord,
   type LocaleConfigRecord,
@@ -417,6 +442,121 @@ function brandRevisionBody(record: BrandRevisionRecord) {
     publishedAt: record.publishedAt,
     revision: record.revision,
   });
+}
+
+function cmsSchemaBody(record: CmsSchemaRecord) {
+  return cmsSchemaSchema.parse({
+    id: record.id,
+    collectionKey: record.collectionKey,
+    number: record.number,
+    fields: record.fields.map((field) => ({
+      id: field.id,
+      key: field.key,
+      label: field.label,
+      type: field.type,
+      required: field.required,
+      unique: field.unique,
+      ...(field.options ? { options: [...field.options] } : {}),
+    })),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+}
+
+function cmsCollectionBody(collection: CmsCollectionRecord, activeSchema: CmsSchemaRecord | null) {
+  return collectionSchema.parse({
+    key: collection.key,
+    activeSchema: activeSchema ? cmsSchemaBody(activeSchema) : null,
+    createdAt: collection.createdAt,
+    updatedAt: collection.updatedAt,
+    revision: collection.revision,
+  });
+}
+
+function cmsBindingBody(record: CmsBindingRecord) {
+  return {
+    id: record.id,
+    collectionKey: record.collectionKey,
+    fieldId: record.fieldId,
+    consumer: record.consumer,
+    createdAt: record.createdAt,
+  };
+}
+
+function cmsEntryBody(record: CmsEntryRecord) {
+  return {
+    id: record.id,
+    collectionKey: record.collectionKey,
+    headRevisionId: record.headRevisionId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+
+function cmsRevisionFields(
+  data: Readonly<Record<string, unknown>>,
+  fieldsById: ReadonlyMap<string, CmsSchemaFieldRecord>,
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [fieldId, value] of Object.entries(data)) {
+    const field = fieldsById.get(fieldId);
+    fields[field?.key ?? fieldId] = value;
+  }
+  return fields;
+}
+
+function cmsRevisionBody(
+  record: CmsEntryRevisionRecord,
+  fieldsById: ReadonlyMap<string, CmsSchemaFieldRecord>,
+) {
+  return {
+    id: record.id,
+    entryId: record.entryId,
+    schemaId: record.schemaId,
+    locale: record.locale,
+    data: { ...record.data },
+    fields: cmsRevisionFields(record.data, fieldsById),
+    status: record.status,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  };
+}
+
+function cmsFieldInputProblem(
+  fields: readonly { readonly key: string; readonly id?: string }[],
+): string | null {
+  const keys = new Set<string>();
+  const ids = new Set<string>();
+  for (const field of fields) {
+    if (keys.has(field.key)) return `Duplicate field key ${field.key}.`;
+    keys.add(field.key);
+    if (field.id) {
+      if (ids.has(field.id)) return `Duplicate field id ${field.id}.`;
+      ids.add(field.id);
+    }
+  }
+  return null;
+}
+
+function isUniqueDatabaseError(error: unknown): boolean {
+  const candidate = error as { code?: unknown; message?: unknown } | null;
+  if (candidate?.code === "23505") return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /unique constraint failed|duplicate key/i.test(message);
+}
+
+function toCoreCmsField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
+  return {
+    id: field.id,
+    key: field.key,
+    label: field.label,
+    type: field.type,
+    required: field.required,
+    unique: field.unique,
+    ...(field.options ? { options: field.options } : {}),
+  };
 }
 
 function mediaStorage(config: {
@@ -9399,6 +9539,1374 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         brandPreviewResponseSchema.parse({
           revision: brandRevisionBody(result.revision),
           logo: result.logo,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collection-presets", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        return { kind: "ok" as const };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const presets = Object.values(CMS_COLLECTION_PRESETS).map((preset) => ({
+        key: preset.key,
+        fields: preset.fields.map((field) => ({
+          key: field.key,
+          label: field.label,
+          type: field.type,
+          required: field.required,
+          unique: field.unique,
+        })),
+      }));
+      return c.json(collectionPresetListResponseSchema.parse({ presets }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = collectionCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check collection key and field definitions or preset.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const fields =
+      parsed.data.preset !== undefined
+        ? CMS_COLLECTION_PRESETS[parsed.data.preset].fields.map((field) => ({
+            key: field.key,
+            label: field.label,
+            type: field.type,
+            required: field.required,
+            unique: field.unique,
+          }))
+        : (parsed.data.fields ?? []);
+    const problem = cmsFieldInputProblem(fields);
+    if (problem) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", problem, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = parsed.data.key;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const created = await tx.cms.createCollection({ key, fields, at });
+        if (!created) return { kind: "exists" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.collection.created",
+          targetKey: `cms_collection:${key}`,
+          outcome: "success",
+          change: {
+            collectionKey: key,
+            schemaId: created.schema.id,
+            fieldCount: created.schema.fields.length,
+            version: created.schema.number,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, created };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "exists") {
+        const { traceId: errorTrace, body } = errorBody(
+          "COLLECTION_EXISTS",
+          "A collection with that key already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        collectionResponseSchema.parse({
+          collection: cmsCollectionBody(result.created.collection, result.created.schema),
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const records = await tx.cms.listCollections();
+        const collections = [];
+        for (const record of records) {
+          const loaded = await tx.cms.getCollection(record.key);
+          if (loaded) collections.push(cmsCollectionBody(loaded[0], loaded[1]));
+        }
+        return { kind: "ok" as const, collections };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(collectionListResponseSchema.parse({ collections: result.collections }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded) return { kind: "missing" as const };
+        return {
+          kind: "ok" as const,
+          collection: cmsCollectionBody(loaded[0], loaded[1]),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(collectionResponseSchema.parse({ collection: result.collection }), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.put("/collections/:key/schema", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = schemaUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check field definitions for the new schema version.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const problem = cmsFieldInputProblem(parsed.data.fields);
+    if (problem) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", problem, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.cms.updateSchema({
+          collectionKey: key,
+          fields: parsed.data.fields,
+          at,
+        });
+        if (outcome.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        if (outcome.status === "field_missing") {
+          return { kind: "field_missing" as const, fieldId: outcome.fieldId };
+        }
+        if (outcome.status === "type_change") {
+          return { kind: "type_change" as const, outcome };
+        }
+        if (outcome.status === "field_bound") {
+          return { kind: "field_bound" as const, outcome };
+        }
+        if (outcome.changed) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "cms.schema.updated",
+            targetKey: `cms_collection:${key}`,
+            outcome: "success",
+            change: {
+              collectionKey: key,
+              schemaId: outcome.schema.id,
+              number: outcome.schema.number,
+              fieldCount: outcome.schema.fields.length,
+              changed: outcome.changed,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, schema: outcome.schema, changed: outcome.changed };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "field_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEMA_NOT_FOUND",
+          `Field ${result.fieldId} does not exist in the active schema.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "type_change") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FIELD_TYPE_CHANGE_REQUIRES_MIGRATION",
+          `Changing ${result.outcome.fieldKey} from ${result.outcome.previousType} to ${result.outcome.nextType} requires a dry-run migration.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "field_bound") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FIELD_BOUND",
+          `Field ${result.outcome.fieldId} is bound to consumers: ${result.outcome.consumers.join(", ")}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        schemaResponseSchema.parse({
+          schema: cmsSchemaBody(result.schema),
+          changed: result.changed,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/bindings", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = cmsBindingCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide fieldId and consumer for the binding.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const outcome = await tx.cms.createBinding({
+          collectionKey: key,
+          fieldId: parsed.data.fieldId,
+          consumer: parsed.data.consumer,
+          at,
+        });
+        if (outcome.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        if (outcome.status === "field_missing") {
+          return { kind: "field_missing" as const };
+        }
+        if (outcome.created) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "cms.binding.created",
+            targetKey: `cms_collection:${key}`,
+            outcome: "success",
+            change: {
+              collectionKey: key,
+              fieldId: outcome.binding.fieldId,
+              consumer: outcome.binding.consumer,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, binding: outcome.binding, created: outcome.created };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "field_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEMA_NOT_FOUND",
+          "That field does not exist in the active schema.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsBindingResponseSchema.parse({ binding: cmsBindingBody(result.binding) }),
+        result.created ? 201 : 200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key/bindings", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded) return { kind: "collection_missing" as const };
+        const bindings = await tx.cms.listBindings(key);
+        return { kind: "ok" as const, bindings };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        cmsBindingListResponseSchema.parse({
+          bindings: result.bindings.map(cmsBindingBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/entries", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = cmsEntryCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check schemaId, locale and entry values.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const entryIdParam = null;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
+        if (!defaultLocale) return { kind: "locale_missing" as const };
+        const localeTag = parsed.data.locale ?? defaultLocale.tag;
+        const localeConfig = locales.find((locale) => locale.tag === localeTag);
+        if (!localeConfig) return { kind: "locale_missing" as const };
+        if (!localeConfig.enabled) return { kind: "locale_disabled" as const };
+        const outcome = await tx.cms.createEntryRevision({
+          collectionKey: key,
+          ...(entryIdParam ? { entryId: entryIdParam } : {}),
+          schemaId: parsed.data.schemaId ?? null,
+          locale: localeTag,
+          values: parsed.data.values,
+          at,
+        });
+        if (outcome.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        if (outcome.status === "schema_missing") {
+          return { kind: "schema_missing" as const };
+        }
+        if (outcome.status === "entry_missing") {
+          return { kind: "entry_missing" as const };
+        }
+        if (outcome.status === "invalid_values") {
+          return { kind: "invalid_values" as const, errors: outcome.errors };
+        }
+        if (outcome.status === "unique_conflict") {
+          return { kind: "unique_conflict" as const, outcome };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.revised",
+          targetKey: `cms_entry:${outcome.entry.id}`,
+          outcome: "success",
+          change: {
+            entryId: outcome.entry.id,
+            revisionId: outcome.revision.id,
+            collectionKey: key,
+            schemaId: outcome.revision.schemaId,
+            locale: localeTag,
+            valueCount: Object.keys(outcome.revision.data).length,
+            status: outcome.revision.status,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("cms_entry", outcome.entry.id);
+        await tx.outbox.append({
+          aggregateType: "cms_entry",
+          aggregateId: outcome.entry.id,
+          streamSequence,
+          eventType: "cms.revised",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            entryId: outcome.entry.id,
+            revisionId: outcome.revision.id,
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          entryId: outcome.entry.id,
+          revisionId: outcome.revision.id,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "schema_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEMA_NOT_FOUND",
+          "That schema does not exist for this collection.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "entry_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ENTRY_NOT_FOUND",
+          "That entry does not exist in this collection.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid_values") {
+        const message = result.errors
+          .map((error) => `${error.fieldKey}: ${error.message}`)
+          .join("; ");
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          `Validation failed: ${message}`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "unique_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UNIQUE_VALUE_CONFLICT",
+          `Unique value for field ${result.outcome.fieldKey} is already claimed.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsEntryCreateResponseSchema.parse({
+          entryId: result.entryId,
+          revisionId: result.revisionId,
+        }),
+        201,
+      );
+    } catch (error) {
+      if (isUniqueDatabaseError(error)) {
+        const { traceId, body } = errorBody(
+          "UNIQUE_VALUE_CONFLICT",
+          "A unique field value was claimed concurrently.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/entries/:entryId/revisions", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = cmsEntryCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check schemaId, locale and entry values.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const entryIdParam = c.req.param("entryId");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
+        if (!defaultLocale) return { kind: "locale_missing" as const };
+        const localeTag = parsed.data.locale ?? defaultLocale.tag;
+        const localeConfig = locales.find((locale) => locale.tag === localeTag);
+        if (!localeConfig) return { kind: "locale_missing" as const };
+        if (!localeConfig.enabled) return { kind: "locale_disabled" as const };
+        const outcome = await tx.cms.createEntryRevision({
+          collectionKey: key,
+          ...(entryIdParam ? { entryId: entryIdParam } : {}),
+          schemaId: parsed.data.schemaId ?? null,
+          locale: localeTag,
+          values: parsed.data.values,
+          at,
+        });
+        if (outcome.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        if (outcome.status === "schema_missing") {
+          return { kind: "schema_missing" as const };
+        }
+        if (outcome.status === "entry_missing") {
+          return { kind: "entry_missing" as const };
+        }
+        if (outcome.status === "invalid_values") {
+          return { kind: "invalid_values" as const, errors: outcome.errors };
+        }
+        if (outcome.status === "unique_conflict") {
+          return { kind: "unique_conflict" as const, outcome };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.revised",
+          targetKey: `cms_entry:${outcome.entry.id}`,
+          outcome: "success",
+          change: {
+            entryId: outcome.entry.id,
+            revisionId: outcome.revision.id,
+            collectionKey: key,
+            schemaId: outcome.revision.schemaId,
+            locale: localeTag,
+            valueCount: Object.keys(outcome.revision.data).length,
+            status: outcome.revision.status,
+          },
+          trace: traceId,
+          at,
+        });
+        const streamSequence = await tx.outbox.nextStreamSequence("cms_entry", outcome.entry.id);
+        await tx.outbox.append({
+          aggregateType: "cms_entry",
+          aggregateId: outcome.entry.id,
+          streamSequence,
+          eventType: "cms.revised",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            entryId: outcome.entry.id,
+            revisionId: outcome.revision.id,
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          entryId: outcome.entry.id,
+          revisionId: outcome.revision.id,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "schema_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEMA_NOT_FOUND",
+          "That schema does not exist for this collection.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "entry_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ENTRY_NOT_FOUND",
+          "That entry does not exist in this collection.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_NOT_FOUND",
+          "That locale does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody(
+          "LOCALE_DISABLED",
+          "That locale is disabled.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid_values") {
+        const message = result.errors
+          .map((error) => `${error.fieldKey}: ${error.message}`)
+          .join("; ");
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          `Validation failed: ${message}`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      if (result.kind === "unique_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "UNIQUE_VALUE_CONFLICT",
+          `Unique value for field ${result.outcome.fieldKey} is already claimed.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsEntryCreateResponseSchema.parse({
+          entryId: result.entryId,
+          revisionId: result.revisionId,
+        }),
+        201,
+      );
+    } catch (error) {
+      if (isUniqueDatabaseError(error)) {
+        const { traceId, body } = errorBody(
+          "UNIQUE_VALUE_CONFLICT",
+          "A unique field value was claimed concurrently.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key/entries", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const limitParam = c.req.query("limit");
+    let limit = 20;
+    if (limitParam !== undefined) {
+      if (!/^[1-9]\d{0,2}$/.test(limitParam) || Number(limitParam) > 100) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "limit must be between 1 and 100.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      limit = Number(limitParam);
+    }
+    const filterParam = c.req.query("filter");
+    const parsedFilter = filterParam !== undefined ? parseCmsFilter(filterParam) : null;
+    if (parsedFilter !== null && !parsedFilter.ok) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", parsedFilter.message, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const cursorParam = c.req.query("cursor");
+    let cursor: { createdAt: number; entryId: string } | null = null;
+    if (cursorParam !== undefined) {
+      try {
+        const decoded = Buffer.from(cursorParam, "base64url").toString("utf8");
+        const separator = decoded.lastIndexOf(":");
+        const createdAt = Number(decoded.slice(0, separator));
+        const entryId = decoded.slice(separator + 1);
+        if (
+          separator <= 0 ||
+          !Number.isSafeInteger(createdAt) ||
+          createdAt < 0 ||
+          entryId.length === 0
+        ) {
+          throw new Error("invalid cursor");
+        }
+        cursor = { createdAt, entryId };
+      } catch {
+        const { traceId, body } = errorBody("INVALID_REQUEST", "cursor is invalid.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded) return { kind: "collection_missing" as const };
+        const activeSchema = loaded[1];
+        if (!activeSchema) return { kind: "collection_missing" as const };
+        const fieldsById = new Map(activeSchema.fields.map((field) => [field.id, field]));
+        let filterField: CmsSchemaFieldRecord | null = null;
+        if (parsedFilter !== null && parsedFilter.ok) {
+          filterField =
+            activeSchema.fields.find(
+              (field) =>
+                field.key === parsedFilter.filter.field || field.id === parsedFilter.filter.field,
+            ) ?? null;
+          if (!filterField)
+            return { kind: "bad_filter" as const, message: "Unknown filter field." };
+          const checked = matchesCmsFilter(
+            toCoreCmsField(filterField),
+            undefined,
+            parsedFilter.filter,
+          );
+          if (!checked.ok) return { kind: "bad_filter" as const, message: checked.message };
+        }
+        const rows = await tx.cms.listEntryRevisionsForCollection(key, localeParam);
+        const matched = [];
+        for (const row of rows) {
+          if (filterField && parsedFilter !== null && parsedFilter.ok) {
+            const evaluated = matchesCmsFilter(
+              toCoreCmsField(filterField),
+              row.revision.data[filterField.id],
+              parsedFilter.filter,
+            );
+            if (!evaluated.ok) {
+              return { kind: "bad_filter" as const, message: evaluated.message };
+            }
+            if (!evaluated.matched) continue;
+          }
+          matched.push(row);
+        }
+        const afterCursor = cursor
+          ? matched.filter(
+              (row) =>
+                row.entry.createdAt > cursor.createdAt ||
+                (row.entry.createdAt === cursor.createdAt && row.entry.id > cursor.entryId),
+            )
+          : matched;
+        const page = afterCursor.slice(0, limit);
+        const hasMore = afterCursor.length > limit;
+        const last = page[page.length - 1];
+        const nextCursor =
+          hasMore && last
+            ? Buffer.from(`${last.entry.createdAt}:${last.entry.id}`, "utf8").toString("base64url")
+            : null;
+        const entries = page.map((row) => ({
+          entryId: row.entry.id,
+          revisionId: row.revision.id,
+          schemaId: row.revision.schemaId,
+          locale: row.revision.locale,
+          status: row.revision.status,
+          fields: cmsRevisionFields(row.revision.data, fieldsById),
+          createdAt: row.revision.createdAt,
+        }));
+        return { kind: "ok" as const, entries, nextCursor };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "bad_filter") {
+        const { traceId, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      return c.json(
+        cmsEntryListResponseSchema.parse({
+          entries: result.entries,
+          nextCursor: result.nextCursor,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key/entries/:entryId", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const entryId = c.req.param("entryId");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded || !loaded[1]) return { kind: "collection_missing" as const };
+        const activeSchema = loaded[1];
+        const entry = await tx.cms.getEntry(entryId);
+        if (!entry || entry.collectionKey !== key) return { kind: "missing" as const };
+        const revisions = await tx.cms.listEntryRevisions(entryId);
+        const fieldsById = new Map(activeSchema.fields.map((field) => [field.id, field]));
+        const headRecord =
+          revisions.find((revision) => revision.id === entry.headRevisionId) ??
+          revisions[revisions.length - 1] ??
+          null;
+        return {
+          kind: "ok" as const,
+          entry,
+          headRevision: headRecord ? cmsRevisionBody(headRecord, fieldsById) : null,
+          revisions: revisions.map((revision) => cmsRevisionBody(revision, fieldsById)),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "ENTRY_NOT_FOUND",
+          "That entry does not exist in this collection.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        cmsEntryDetailResponseSchema.parse({
+          entry: cmsEntryBody(result.entry),
+          headRevision: result.headRevision,
+          revisions: result.revisions,
         }),
         200,
       );

@@ -1,0 +1,15 @@
+PASS K03-1 SQLite real K02->K03 upgrade applied 0001_foundation and updated installation schema level
+PASS K03-1 SQLite fresh database applied 0000_initial+0001_foundation, rerun verified both checksums
+PASS K03-1 SQLite policy boundary default-denies and owner bootstrap port writes role/rules/grants atomically
+PASS K03-2 SQLite restart before dispatch preserved due job; local worker produced one health probe and one matching audit trace
+PASS K03-2 SQLite idempotent enqueue and restart after commit left exactly one probe/audit/attempt
+PASS K03-3 SQLite local and separate worker modes produced matching persisted state on one database
+PASS K03-4 SQLite expired lease reclaimed once with fence 2; stale fence 1 finalize returned lease_lost
+PASS K03-5 SQLite failed jobs retried at durable due times, then stopped failed with audit trail
+PASS K03-6 PostgreSQL real K02->K03 upgrade applied 0001_foundation and updated installation schema level
+PASS K03-6 PostgreSQL policy boundary default-denies and owner bootstrap port persisted role/rules/grants idempotently
+PASS K03-7 PostgreSQL restart before dispatch and after commit produced one health probe with matching audit trace
+PASS K03-7 PostgreSQL local and separate worker modes produced matching persisted state on one database
+PASS K03-8 PostgreSQL expired lease reclaimed once with fence 2; stale fence 1 finalize returned lease_lost
+PASS K03-9 PostgreSQL verification database dropped
+K03 checks passed
