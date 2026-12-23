@@ -1,0 +1,7 @@
+PASS M62-2/3 sqlite: warm public URL closed 503 with retry/no-store, admin/policy available, reopening restored release1 without publishing draft B
+PASS M62-1 sqlite: active maintenance survived server restart and owner turned it off restoring release1 generation1
+PASS M62.A sqlite: policy audit/outbox traces and message redaction verified; site_live/release and draft untouched
+PASS M62-2/3 postgres: warm public URL closed 503 with retry/no-store, admin/policy available, reopening restored release1 without publishing draft B
+PASS M62-1 postgres: active maintenance survived server restart and owner turned it off restoring release1 generation1
+PASS M62.A postgres: policy audit/outbox traces and message redaction verified; site_live/release and draft untouched
+M62.A checks passed

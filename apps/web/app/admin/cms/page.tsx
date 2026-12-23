@@ -27,6 +27,45 @@ interface CmsCollection {
   revision: number;
 }
 
+interface CmsMigration {
+  id: string;
+  fromSchemaId: string;
+  state: "planned" | "promoted" | "failed";
+  promotedSchemaId: string | null;
+  report: {
+    canPromote: boolean;
+    toSchemaNumber: number;
+    summary: {
+      fieldsTypeChanged: number;
+      latestRevisions: number;
+      convertedRevisions: number;
+      failedRevisions: number;
+    };
+    failures: Array<{
+      entryId: string;
+      revisionId: string;
+      locale: string;
+      fieldKey: string;
+      message: string;
+    }>;
+  };
+}
+
+interface ImportReport {
+  format: "csv" | "json";
+  dryRun: boolean;
+  totalRows: number;
+  acceptedRows: number;
+  rejectedRows: number;
+  rows: Array<{
+    row: number;
+    action: "created" | "accepted" | "rejected";
+    entryId: string | null;
+    locale: string | null;
+    issues: Array<{ fieldKey: string; message: string }>;
+  }>;
+}
+
 interface CmsBinding {
   id: string;
   collectionKey: string;
@@ -95,6 +134,12 @@ export default function CmsAdminPage() {
       '[\n  {"key":"title","label":"Title","type":"text","required":true,"unique":false},\n  {"key":"slug","label":"Slug","type":"text","required":true,"unique":true},\n  {"key":"price","label":"Price","type":"number","required":true,"unique":false}\n]',
   });
   const [newBinding, setNewBinding] = useState({ fieldId: "", consumer: "" });
+  const [migrations, setMigrations] = useState<CmsMigration[]>([]);
+  const [importFormat, setImportFormat] = useState<"csv" | "json">("json");
+  const [importData, setImportData] = useState("");
+  const [importLocale, setImportLocale] = useState("");
+  const [importDryRun, setImportDryRun] = useState(true);
+  const [importReport, setImportReport] = useState<ImportReport | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -174,6 +219,23 @@ export default function CmsAdminPage() {
     setBindings(data.bindings);
   }, []);
 
+  const loadMigrations = useCallback(async (key: string) => {
+    if (!key) {
+      setMigrations([]);
+      return;
+    }
+    const response = await fetch(
+      `/api/v1/collections/${encodeURIComponent(key)}/schema/migrations`,
+      { credentials: "same-origin" },
+    );
+    if (!response.ok) {
+      setMigrations([]);
+      return;
+    }
+    const data = (await response.json()) as { migrations: CmsMigration[] };
+    setMigrations(data.migrations);
+  }, []);
+
   useEffect(() => {
     async function load() {
       try {
@@ -202,9 +264,10 @@ export default function CmsAdminPage() {
     const collection = collections.find((item) => item.key === selectedKey) ?? null;
     resetEntryFields(collection);
     void loadBindings(selectedKey);
+    void loadMigrations(selectedKey);
     setOpenedEntry(null);
     setCursor(null);
-  }, [selectedKey, collections, resetEntryFields, loadBindings]);
+  }, [selectedKey, collections, resetEntryFields, loadBindings, loadMigrations]);
 
   useEffect(() => {
     if (!selectedKey) {
@@ -404,6 +467,118 @@ export default function CmsAdminPage() {
     setOpenedEntry((await response.json()) as CmsEntryDetail);
   }
 
+  async function dryRunMigration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !selectedKey) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    let fields: unknown;
+    try {
+      fields = JSON.parse(schemaJson);
+      if (!Array.isArray(fields)) throw new Error("not array");
+    } catch {
+      setError("Migration fields must be valid JSON array text (edit the schema JSON above).");
+      setBusy(false);
+      return;
+    }
+    try {
+      const response = await fetch(
+        `/api/v1/collections/${encodeURIComponent(selectedKey)}/schema/migrations/dry-run`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ fields }),
+        },
+      );
+      if (!response.ok) {
+        setError(await responseError(response, "Migration dry run failed."));
+        return;
+      }
+      const data = (await response.json()) as { migration: CmsMigration };
+      setMessage(
+        data.migration.report.canPromote
+          ? `Migration dry run passed for v${data.migration.report.toSchemaNumber} (${data.migration.report.summary.convertedRevisions} revision(s) convertible).`
+          : `Migration dry run found ${data.migration.report.failures.length} failure(s); the old schema remains active and readable.`,
+      );
+      await loadMigrations(selectedKey);
+    } catch {
+      setError("Migration dry run failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function promoteMigration(migrationId: string) {
+    if (busy || !selectedKey) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/collections/${encodeURIComponent(selectedKey)}/schema/migrations/${encodeURIComponent(migrationId)}/promote`,
+        { method: "POST", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError(await responseError(response, "Migration could not be promoted."));
+        await loadMigrations(selectedKey);
+        return;
+      }
+      const data = (await response.json()) as { schema: CmsSchema };
+      setMessage(`Migration promoted to schema v${data.schema.number}.`);
+      await loadCollections(selectedKey);
+      await loadEntries(selectedKey, filter, locale, null);
+      await loadMigrations(selectedKey);
+    } catch {
+      setError("Migration could not be promoted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runImport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !selectedKey) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/collections/${encodeURIComponent(selectedKey)}/entries/import`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            format: importFormat,
+            data: importData,
+            ...(importLocale.trim().length > 0 ? { locale: importLocale.trim() } : {}),
+            dryRun: importDryRun,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setError(await responseError(response, "Import failed."));
+        return;
+      }
+      const data = (await response.json()) as { report: ImportReport };
+      setImportReport(data.report);
+      setMessage(
+        data.report.dryRun
+          ? `Import preview accepted ${data.report.acceptedRows}/${data.report.totalRows} rows.`
+          : `Imported ${data.report.acceptedRows}/${data.report.totalRows} rows; ${data.report.rejectedRows} rejected individually.`,
+      );
+      if (!data.report.dryRun) {
+        await loadEntries(selectedKey, filter, locale, null);
+      }
+    } catch {
+      setError("Import failed. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function applyFilter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedKey) return;
@@ -416,7 +591,9 @@ export default function CmsAdminPage() {
     return (
       <>
         <h1>CMS collections</h1>
-        <p role="status">Loading CMS collections…</p>
+        <p role="status">
+          Loading CMS collections, entries, CSV/JSON transfers and schema migrations…
+        </p>
       </>
     );
   }
@@ -713,6 +890,133 @@ export default function CmsAdminPage() {
               </ul>
             </div>
           ) : null}
+          <section aria-labelledby="transfer-heading">
+            <h2 id="transfer-heading">Import, export and schema migrations</h2>
+            <p>
+              Export JSON or CSV for the active schema, preview/import rows with per-row rejections,
+              and dry-run type changes before promoting a migration. Failed migration dry runs keep
+              the old schema active and its entries readable.
+            </p>
+            <p>
+              Export:{" "}
+              <a
+                href={`/api/v1/collections/${encodeURIComponent(selected.key)}/entries/export?format=json${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`}
+              >
+                JSON
+              </a>{" "}
+              ·{" "}
+              <a
+                href={`/api/v1/collections/${encodeURIComponent(selected.key)}/entries/export?format=csv${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`}
+              >
+                CSV
+              </a>
+            </p>
+            <form onSubmit={dryRunMigration} aria-busy={busy}>
+              <p>
+                Dry-run a proposed schema (edit the schema JSON above; existing field IDs preserve
+                rename/type-change identity) before promotion.
+              </p>
+              <button type="submit" disabled={busy}>
+                Dry-run schema migration
+              </button>
+            </form>
+            {migrations.length === 0 ? <p>No schema migrations yet.</p> : null}
+            <ul>
+              {migrations.map((migration) => (
+                <li key={migration.id}>
+                  <strong>{migration.id}</strong> · {migration.state} · target schema v
+                  {migration.report.toSchemaNumber} · converted{" "}
+                  {migration.report.summary.convertedRevisions} / failed{" "}
+                  {migration.report.summary.failedRevisions}
+                  {migration.report.failures.length > 0 ? (
+                    <ul>
+                      {migration.report.failures.map((failure) => (
+                        <li key={`${failure.revisionId}-${failure.fieldKey}`}>
+                          {failure.locale} · {failure.fieldKey}: {failure.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {migration.state === "planned" ? (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void promoteMigration(migration.id)}
+                      >
+                        Promote migration
+                      </button>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <form onSubmit={runImport} aria-busy={busy}>
+              <h3>Import entries</h3>
+              <label>
+                Format
+                <select
+                  value={importFormat}
+                  onChange={(event) =>
+                    setImportFormat(event.target.value === "csv" ? "csv" : "json")
+                  }
+                >
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
+                </select>
+              </label>{" "}
+              <label>
+                Default locale (optional)
+                <input
+                  value={importLocale}
+                  onChange={(event) => setImportLocale(event.target.value)}
+                  placeholder="en"
+                />
+              </label>{" "}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={importDryRun}
+                  onChange={(event) => setImportDryRun(event.target.checked)}
+                />
+                Dry-run preview (no entries written)
+              </label>
+              <label>
+                Import data
+                <textarea
+                  value={importData}
+                  onChange={(event) => setImportData(event.target.value)}
+                  rows={6}
+                />
+              </label>
+              <button type="submit" disabled={busy || importData.trim().length === 0}>
+                Run import
+              </button>
+            </form>
+            {importReport ? (
+              <div>
+                <h3>
+                  Import report ({importReport.format},{" "}
+                  {importReport.dryRun ? "dry-run" : "committed"})
+                </h3>
+                <p>
+                  Accepted {importReport.acceptedRows}/{importReport.totalRows} · rejected{" "}
+                  {importReport.rejectedRows}
+                </p>
+                <ul>
+                  {importReport.rows.map((row) => (
+                    <li key={row.row}>
+                      Row {row.row}: {row.action}
+                      {row.locale ? ` (${row.locale})` : ""}
+                      {row.entryId ? ` · entry ${row.entryId}` : ""}
+                      {row.issues.map((issue) => ` · ${issue.fieldKey}: ${issue.message}`).join("")}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
         </section>
       ) : null}
     </>

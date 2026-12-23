@@ -1464,6 +1464,26 @@ export interface CmsEntryRevisionRecord {
   readonly revision: number;
 }
 
+export type CmsSchemaMigrationState = "planned" | "promoted" | "failed";
+
+export interface CmsSchemaMigrationRecord {
+  readonly id: string;
+  readonly collectionKey: string;
+  readonly fromSchemaId: string;
+  readonly proposedFields: readonly CmsSchemaFieldRecord[];
+  readonly report: Readonly<Record<string, unknown>>;
+  readonly state: CmsSchemaMigrationState;
+  readonly promotedSchemaId: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CmsSchemaMigrationApplyOutcome {
+  readonly status: "ok" | "collection_missing" | "schema_conflict";
+  readonly schema?: CmsSchemaRecord;
+}
+
 export type CmsSchemaUpdateOutcome =
   | { readonly status: "ok"; readonly schema: CmsSchemaRecord; readonly changed: boolean }
   | { readonly status: "collection_missing" }
@@ -2507,6 +2527,45 @@ export interface UnitOfWorkContext {
     }): Promise<CmsSchemaUpdateOutcome>;
     getSchema(id: string): Promise<CmsSchemaRecord | null>;
     listSchemas(collectionKey: string): Promise<readonly CmsSchemaRecord[]>;
+    listLatestEntryRevisions(
+      collectionKey: string,
+    ): Promise<
+      readonly { readonly entry: CmsEntryRecord; readonly revision: CmsEntryRevisionRecord }[]
+    >;
+    createSchemaMigration(input: {
+      collectionKey: string;
+      fromSchemaId: string;
+      proposedFields: readonly CmsSchemaFieldRecord[];
+      report: Record<string, unknown>;
+      state: CmsSchemaMigrationState;
+      at: number;
+    }): Promise<CmsSchemaMigrationRecord>;
+    getSchemaMigration(id: string): Promise<CmsSchemaMigrationRecord | null>;
+    listSchemaMigrations(collectionKey: string): Promise<readonly CmsSchemaMigrationRecord[]>;
+    updateSchemaMigration(input: {
+      id: string;
+      state: CmsSchemaMigrationState;
+      promotedSchemaId?: string | null;
+      report?: Record<string, unknown>;
+      at: number;
+    }): Promise<CmsSchemaMigrationRecord | null>;
+    applySchemaMigration(input: {
+      collectionKey: string;
+      fromSchemaId: string;
+      fields: readonly CmsSchemaFieldRecord[];
+      revisionUpdates: readonly {
+        readonly revisionId: string;
+        readonly entryId: string;
+        readonly data: Record<string, unknown>;
+      }[];
+      uniqueClaims: readonly {
+        readonly fieldId: string;
+        readonly scope: string;
+        readonly value: string;
+        readonly ownerEntryId: string;
+      }[];
+      at: number;
+    }): Promise<CmsSchemaMigrationApplyOutcome>;
     createBinding(input: {
       collectionKey: string;
       fieldId: string;

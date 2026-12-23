@@ -53,6 +53,15 @@ export {
   validateCmsValues,
 } from "./cms";
 export {
+  type CmsConvertResult,
+  type CsvTableResult,
+  cmsCsvCellValue,
+  convertCmsMigrationValue,
+  parseCsvCmsValue,
+  parseCsvTable,
+  stringifyCsvTable,
+} from "./cms-transfer";
+export {
   CRM_CHANNEL_KINDS,
   type CrmChannelKind,
   normalizeCrmChannelValue,

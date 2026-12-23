@@ -309,6 +309,13 @@
       "when": 1798011925999,
       "tag": "0043_media_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798015646033,
+      "tag": "0044_cms_migrations",
+      "breakpoints": true
     }
   ]
 }

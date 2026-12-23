@@ -18,6 +18,9 @@ import type {
   CmsPublicationRecord,
   CmsPublicationRemovalRecord,
   CmsSchemaFieldRecord,
+  CmsSchemaMigrationApplyOutcome,
+  CmsSchemaMigrationRecord,
+  CmsSchemaMigrationState,
   CmsSchemaRecord,
   CmsSchemaUpdateOutcome,
   CmsStoredFieldType,
@@ -75,6 +78,25 @@ function mapSchema(row: Record<string, unknown>): CmsSchemaRecord {
     fields: Array.isArray(fields) ? (fields as CmsSchemaFieldRecord[]) : [],
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
+  };
+}
+function mapSchemaMigration(row: Record<string, unknown>): CmsSchemaMigrationRecord {
+  const fields = toJson<unknown>(row.proposed_fields);
+  const report = toJson<unknown>(row.report);
+  return {
+    id: String(row.id),
+    collectionKey: String(row.collection_key),
+    fromSchemaId: String(row.from_schema_id),
+    proposedFields: Array.isArray(fields) ? (fields as CmsSchemaFieldRecord[]) : [],
+    report:
+      report !== null && typeof report === "object" && !Array.isArray(report)
+        ? (report as Record<string, unknown>)
+        : {},
+    state: String(row.state) as CmsSchemaMigrationState,
+    promotedSchemaId: nullableString(row.promoted_schema_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
   };
 }
 function mapEntry(row: Record<string, unknown>): CmsEntryRecord {
@@ -200,6 +222,7 @@ const SCHEMA_COLUMNS = sql`id, collection_key, number, fields, created_at, updat
 const ENTRY_COLUMNS = sql`id, collection_key, head_revision_id, created_at, updated_at, revision`;
 const REVISION_COLUMNS = sql`id, entry_id, schema_id, locale, data, status, created_at, updated_at, revision`;
 const BINDING_COLUMNS = sql`id, collection_key, field_id, consumer, created_at`;
+const MIGRATION_COLUMNS = sql`id, collection_key, from_schema_id, proposed_fields, report, state, promoted_schema_id, created_at, updated_at, revision`;
 const PUBLICATION_COLUMNS = sql`id, collection_key, entry_id, revision_id, locale, template_page_key, page_key, slug, path, state, expires_at, published_at, created_at, updated_at, revision`;
 const PUBLICATION_BINDING_COLUMNS = sql`id, publication_id, node_id, prop, field_id, source_key, created_at`;
 
@@ -227,6 +250,12 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
       SELECT ${REVISION_COLUMNS} FROM cms_entry_revision WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapEntryRevision(rows[0]) : null;
+  };
+  const getSchemaMigrationRow = async (id: string): Promise<CmsSchemaMigrationRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${MIGRATION_COLUMNS} FROM cms_schema_migration WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapSchemaMigration(rows[0]) : null;
   };
   const getPublicationRow = async (id: string): Promise<CmsPublicationRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
@@ -389,6 +418,168 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
         ORDER BY number ASC
       `);
       return rows.map(mapSchema);
+    },
+    async listLatestEntryRevisions(
+      collectionKey: string,
+    ): Promise<
+      readonly { readonly entry: CmsEntryRecord; readonly revision: CmsEntryRevisionRecord }[]
+    > {
+      const entryRows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${ENTRY_COLUMNS} FROM cms_entry
+        WHERE collection_key = ${collectionKey}
+        ORDER BY created_at ASC, id ASC
+      `);
+      const results: Array<{ entry: CmsEntryRecord; revision: CmsEntryRevisionRecord }> = [];
+      for (const entryRow of entryRows) {
+        const entry = mapEntry(entryRow);
+        const revisionRows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${REVISION_COLUMNS} FROM cms_entry_revision
+          WHERE entry_id = ${entry.id}
+          ORDER BY locale ASC, created_at ASC, id ASC
+        `);
+        const latestByLocale = new Map<string, CmsEntryRevisionRecord>();
+        for (const row of revisionRows) {
+          const revision = mapEntryRevision(row);
+          latestByLocale.set(revision.locale, revision);
+        }
+        for (const revision of [...latestByLocale.values()].sort((left, right) =>
+          left.locale.localeCompare(right.locale),
+        )) {
+          results.push({ entry, revision });
+        }
+      }
+      return results;
+    },
+    async createSchemaMigration(input: {
+      collectionKey: string;
+      fromSchemaId: string;
+      proposedFields: readonly CmsSchemaFieldRecord[];
+      report: Record<string, unknown>;
+      state: CmsSchemaMigrationState;
+      at: number;
+    }): Promise<CmsSchemaMigrationRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO cms_schema_migration (
+          id, collection_key, from_schema_id, proposed_fields, report, state,
+          promoted_schema_id, created_at, updated_at, revision
+        ) VALUES (
+          ${id}, ${input.collectionKey}, ${input.fromSchemaId},
+          ${jsonValue(dialect, input.proposedFields)}, ${jsonValue(dialect, input.report)},
+          ${input.state}, NULL, ${input.at}, ${input.at}, 1
+        )
+      `);
+      const created = await getSchemaMigrationRow(id);
+      if (!created) throw new Error("CMS schema migration insert failed");
+      return created;
+    },
+    getSchemaMigration: getSchemaMigrationRow,
+    async listSchemaMigrations(
+      collectionKey: string,
+    ): Promise<readonly CmsSchemaMigrationRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${MIGRATION_COLUMNS} FROM cms_schema_migration
+        WHERE collection_key = ${collectionKey}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapSchemaMigration);
+    },
+    async updateSchemaMigration(input: {
+      id: string;
+      state: CmsSchemaMigrationState;
+      promotedSchemaId?: string | null;
+      report?: Record<string, unknown>;
+      at: number;
+    }): Promise<CmsSchemaMigrationRecord | null> {
+      const existing = await getSchemaMigrationRow(input.id);
+      if (!existing) return null;
+      const promotedSchemaId = Object.hasOwn(input, "promotedSchemaId")
+        ? (input.promotedSchemaId ?? null)
+        : existing.promotedSchemaId;
+      const report = input.report ?? existing.report;
+      await session.run(sql`
+        UPDATE cms_schema_migration
+        SET state = ${input.state}, promoted_schema_id = ${promotedSchemaId},
+            report = ${jsonValue(dialect, report)}, updated_at = ${input.at},
+            revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getSchemaMigrationRow(input.id);
+    },
+    async applySchemaMigration(input: {
+      collectionKey: string;
+      fromSchemaId: string;
+      fields: readonly CmsSchemaFieldRecord[];
+      revisionUpdates: readonly {
+        readonly revisionId: string;
+        readonly entryId: string;
+        readonly data: Record<string, unknown>;
+      }[];
+      uniqueClaims: readonly {
+        readonly fieldId: string;
+        readonly scope: string;
+        readonly value: string;
+        readonly ownerEntryId: string;
+      }[];
+      at: number;
+    }): Promise<CmsSchemaMigrationApplyOutcome> {
+      const collection = await getCollectionRow(input.collectionKey);
+      if (!collection || !collection.activeSchemaId) {
+        return { status: "collection_missing" };
+      }
+      if (collection.activeSchemaId !== input.fromSchemaId) {
+        return { status: "schema_conflict" };
+      }
+      const active = await getSchema(input.fromSchemaId);
+      if (!active || active.collectionKey !== input.collectionKey) {
+        return { status: "schema_conflict" };
+      }
+      const schemaId = newId();
+      await session.run(sql`
+        INSERT INTO cms_schema (id, collection_key, number, fields, created_at, updated_at)
+        VALUES (
+          ${schemaId}, ${input.collectionKey}, ${active.number + 1},
+          ${jsonValue(dialect, input.fields)}, ${input.at}, ${input.at}
+        )
+      `);
+      await session.run(sql`
+        UPDATE cms_collection
+        SET active_schema_id = ${schemaId}, updated_at = ${input.at}, revision = revision + 1
+        WHERE key = ${input.collectionKey}
+      `);
+      const updatedEntries = new Set<string>();
+      for (const update of input.revisionUpdates) {
+        await session.run(sql`
+          UPDATE cms_entry_revision
+          SET schema_id = ${schemaId}, data = ${jsonValue(dialect, update.data)},
+              updated_at = ${input.at}, revision = revision + 1
+          WHERE id = ${update.revisionId} AND entry_id = ${update.entryId}
+        `);
+        if (!updatedEntries.has(update.entryId)) {
+          updatedEntries.add(update.entryId);
+          await session.run(sql`
+            UPDATE cms_entry
+            SET updated_at = ${input.at}, revision = revision + 1
+            WHERE id = ${update.entryId} AND collection_key = ${input.collectionKey}
+          `);
+        }
+      }
+      await session.run(sql`
+        DELETE FROM cms_unique_value WHERE collection_key = ${input.collectionKey}
+      `);
+      for (const claim of input.uniqueClaims) {
+        await session.run(sql`
+          INSERT INTO cms_unique_value (
+            id, collection_key, field_id, scope, value, owner_entry_id, created_at
+          ) VALUES (
+            ${newId()}, ${input.collectionKey}, ${claim.fieldId}, ${claim.scope},
+            ${claim.value}, ${claim.ownerEntryId}, ${input.at}
+          )
+        `);
+      }
+      const schema = await getSchema(schemaId);
+      if (!schema) throw new Error("CMS migrated schema insert failed");
+      return { status: "ok", schema };
     },
     async createBinding(input: {
       collectionKey: string;

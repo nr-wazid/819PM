@@ -2340,6 +2340,36 @@ export const cmsEntryRevision = pgTable(
   ],
 );
 
+export const cmsSchemaMigration = pgTable(
+  "cms_schema_migration",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    fromSchemaId: text("from_schema_id")
+      .notNull()
+      .references(() => cmsSchema.id, { onDelete: "restrict" }),
+    proposedFields: jsonb("proposed_fields").$type<unknown[]>().notNull(),
+    report: jsonb("report").$type<Record<string, unknown>>().notNull(),
+    state: text("state").$type<"planned" | "promoted" | "failed">().notNull(),
+    promotedSchemaId: text("promoted_schema_id").references(() => cmsSchema.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    index("cms_schema_migration_collection_idx").on(table.collectionKey, table.createdAt),
+    check(
+      "cms_schema_migration_state_check",
+      sql.raw("state in ('planned', 'promoted', 'failed')"),
+    ),
+    check("cms_schema_migration_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const cmsPublication = pgTable(
   "cms_publication",
   {
@@ -2709,6 +2739,7 @@ export const postgresSchema = {
   cmsRelation,
   cmsPublication,
   cmsPublicationBinding,
+  cmsSchemaMigration,
   design,
   designRevision,
   designBinding,

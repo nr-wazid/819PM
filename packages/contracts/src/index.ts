@@ -104,6 +104,9 @@ export const apiErrorCodeSchema = z.enum([
   "COLLECTION_NOT_FOUND",
   "CMS_TEMPLATE_NOT_FOUND",
   "CMS_PUBLICATION_NOT_FOUND",
+  "CMS_MIGRATION_NOT_FOUND",
+  "CMS_MIGRATION_CONFLICT",
+  "CMS_MIGRATION_FAILED",
   "CRM_CONTACT_NOT_FOUND",
   "CRM_CHANNEL_CONFLICT",
   "CRM_MERGE_CONFLICT",
@@ -2418,6 +2421,147 @@ export const cmsEntryListResponseSchema = z
   })
   .strict();
 export type CmsEntryListResponse = z.infer<typeof cmsEntryListResponseSchema>;
+
+export const cmsSchemaMigrationFailureSchema = z
+  .object({
+    entryId: z.string().min(1),
+    revisionId: z.string().min(1),
+    locale: localeTagSchema,
+    fieldKey: z.string().min(1),
+    message: z.string().min(1),
+  })
+  .strict();
+export type CmsSchemaMigrationFailure = z.infer<typeof cmsSchemaMigrationFailureSchema>;
+
+export const cmsSchemaMigrationChangeSchema = z
+  .object({
+    fieldId: z.string().min(1),
+    fieldKey: z.string().min(1),
+    fromType: cmsFieldTypeSchema,
+    toType: cmsFieldTypeSchema,
+    convertedValues: z.number().int().nonnegative(),
+    failedValues: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const cmsSchemaMigrationReportSchema = z
+  .object({
+    collectionKey: z.string().min(1),
+    fromSchemaId: z.string().min(1),
+    fromSchemaNumber: z.number().int().positive(),
+    toSchemaNumber: z.number().int().positive(),
+    canPromote: z.boolean(),
+    summary: z
+      .object({
+        fieldsAdded: z.number().int().nonnegative(),
+        fieldsRemoved: z.number().int().nonnegative(),
+        fieldsRenamed: z.number().int().nonnegative(),
+        fieldsTypeChanged: z.number().int().nonnegative(),
+        latestRevisions: z.number().int().nonnegative(),
+        convertedRevisions: z.number().int().nonnegative(),
+        failedRevisions: z.number().int().nonnegative(),
+      })
+      .strict(),
+    changes: z.array(cmsSchemaMigrationChangeSchema),
+    failures: z.array(cmsSchemaMigrationFailureSchema),
+  })
+  .strict();
+export type CmsSchemaMigrationReport = z.infer<typeof cmsSchemaMigrationReportSchema>;
+
+export const cmsSchemaMigrationSchema = z
+  .object({
+    id: z.string().min(1),
+    collectionKey: z.string().min(1),
+    fromSchemaId: z.string().min(1),
+    proposedFields: z.array(cmsFieldSchema),
+    report: cmsSchemaMigrationReportSchema,
+    state: z.enum(["planned", "promoted", "failed"]),
+    promotedSchemaId: z.string().min(1).nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CmsSchemaMigration = z.infer<typeof cmsSchemaMigrationSchema>;
+
+export const cmsSchemaMigrationResponseSchema = z
+  .object({ migration: cmsSchemaMigrationSchema })
+  .strict();
+export const cmsSchemaMigrationListResponseSchema = z
+  .object({ migrations: z.array(cmsSchemaMigrationSchema) })
+  .strict();
+export const cmsSchemaMigrationPromoteResponseSchema = z
+  .object({ migration: cmsSchemaMigrationSchema, schema: cmsSchemaSchema })
+  .strict();
+
+export const cmsTransferFormatSchema = z.enum(["csv", "json"]);
+export type CmsTransferFormat = z.infer<typeof cmsTransferFormatSchema>;
+
+export const cmsImportRequestSchema = z
+  .object({
+    format: cmsTransferFormatSchema,
+    data: z.string().min(1).max(1_000_000),
+    locale: localeTagSchema.optional(),
+    dryRun: z.boolean().optional(),
+  })
+  .strict();
+export type CmsImportRequest = z.infer<typeof cmsImportRequestSchema>;
+
+export const cmsImportIssueSchema = z
+  .object({
+    fieldKey: z.string().min(1).max(120),
+    message: z.string().min(1).max(500),
+  })
+  .strict();
+
+export const cmsImportRowReportSchema = z
+  .object({
+    row: z.number().int().positive(),
+    action: z.enum(["created", "accepted", "rejected"]),
+    entryId: z.string().min(1).nullable(),
+    revisionId: z.string().min(1).nullable(),
+    locale: localeTagSchema.nullable(),
+    issues: z.array(cmsImportIssueSchema),
+  })
+  .strict();
+
+export const cmsImportReportSchema = z
+  .object({
+    collectionKey: z.string().min(1),
+    format: cmsTransferFormatSchema,
+    dryRun: z.boolean(),
+    schemaId: z.string().min(1),
+    schemaNumber: z.number().int().positive(),
+    defaultLocale: localeTagSchema,
+    totalRows: z.number().int().nonnegative(),
+    acceptedRows: z.number().int().nonnegative(),
+    rejectedRows: z.number().int().nonnegative(),
+    rows: z.array(cmsImportRowReportSchema),
+  })
+  .strict();
+export type CmsImportReport = z.infer<typeof cmsImportReportSchema>;
+
+export const cmsImportResponseSchema = z.object({ report: cmsImportReportSchema }).strict();
+export const cmsExportEntrySchema = z
+  .object({
+    locale: localeTagSchema,
+    status: z.enum(["draft", "published", "superseded"]),
+    fields: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export const cmsExportDocumentSchema = z
+  .object({
+    format: z.literal("json"),
+    collectionKey: z.string().min(1),
+    schemaId: z.string().min(1),
+    schemaNumber: z.number().int().positive(),
+    locale: localeTagSchema.nullable(),
+    exportedAt: z.number().int().nonnegative(),
+    fields: z.array(cmsFieldSchema),
+    entries: z.array(cmsExportEntrySchema),
+  })
+  .strict();
+export type CmsExportDocument = z.infer<typeof cmsExportDocumentSchema>;
 
 export const studioTreeSchema = z
   .object({

@@ -91,8 +91,15 @@ import {
   cmsEntryPublishResponseSchema,
   cmsEntryUnpublishRequestSchema,
   cmsEntryUnpublishResponseSchema,
+  cmsExportDocumentSchema,
+  cmsImportRequestSchema,
+  cmsImportResponseSchema,
   cmsPublicationListResponseSchema,
   cmsPublicationSchema,
+  cmsSchemaMigrationListResponseSchema,
+  cmsSchemaMigrationPromoteResponseSchema,
+  cmsSchemaMigrationResponseSchema,
+  cmsSchemaMigrationSchema,
   cmsSchemaSchema,
   collectionCreateRequestSchema,
   collectionListResponseSchema,
@@ -445,6 +452,7 @@ import {
   type CmsEntryRevisionRecord,
   type CmsPublicationRecord,
   type CmsSchemaFieldRecord,
+  type CmsSchemaMigrationRecord,
   type CmsSchemaRecord,
   type ConnectionRecord,
   type DepartmentRecord,
@@ -507,6 +515,11 @@ import {
   publishCmsSiteManifest,
   removeCmsPageFromManifest,
 } from "../cms-publication";
+import {
+  buildCmsExport,
+  planCmsSchemaMigration,
+  runCmsImport,
+} from "../cms-transfer";
 import {
   evaluateCrmSegment,
   mergeCrmContacts,
@@ -1056,6 +1069,29 @@ function cmsRevisionBody(
     updatedAt: record.updatedAt,
     revision: record.revision,
   };
+}
+
+function cmsSchemaMigrationBody(record: CmsSchemaMigrationRecord) {
+  return cmsSchemaMigrationSchema.parse({
+    id: record.id,
+    collectionKey: record.collectionKey,
+    fromSchemaId: record.fromSchemaId,
+    proposedFields: record.proposedFields.map((field) => ({
+      id: field.id,
+      key: field.key,
+      label: field.label,
+      type: field.type,
+      required: field.required,
+      unique: field.unique,
+      ...(field.options ? { options: [...field.options] } : {}),
+    })),
+    report: record.report,
+    state: record.state,
+    promotedSchemaId: record.promotedSchemaId,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
 }
 
 function cmsFieldInputProblem(
@@ -14119,6 +14155,439 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/collections/:key/schema/migrations", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded) return { kind: "collection_missing" as const };
+        return { kind: "ok" as const, migrations: await tx.cms.listSchemaMigrations(key) };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody("FORBIDDEN", "You do not have access to manage CMS content.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId, body } = errorBody("COLLECTION_NOT_FOUND", "That collection does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        cmsSchemaMigrationListResponseSchema.parse({
+          migrations: result.migrations.map(cmsSchemaMigrationBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key/schema/migrations/:migrationId", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded) return { kind: "collection_missing" as const };
+        const migration = await tx.cms.getSchemaMigration(c.req.param("migrationId"));
+        if (!migration || migration.collectionKey !== key) return { kind: "missing" as const };
+        return { kind: "ok" as const, migration };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody("FORBIDDEN", "You do not have access to manage CMS content.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId, body } = errorBody("COLLECTION_NOT_FOUND", "That collection does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody("CMS_MIGRATION_NOT_FOUND", "That CMS schema migration does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        cmsSchemaMigrationResponseSchema.parse({
+          migration: cmsSchemaMigrationBody(result.migration),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/schema/migrations/dry-run", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Request body must be valid JSON.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = schemaUpdateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check proposed field definitions for the migration dry run.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const problem = cmsFieldInputProblem(parsed.data.fields);
+    if (problem) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", problem, false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const plan = await planCmsSchemaMigration(tx, key, parsed.data.fields);
+        if (plan.status === "collection_missing") return { kind: "collection_missing" as const };
+        if (plan.status === "field_missing") {
+          return { kind: "field_missing" as const, fieldId: plan.fieldId };
+        }
+        if (plan.status === "field_bound") {
+          return {
+            kind: "field_bound" as const,
+            fieldId: plan.fieldId,
+            consumers: plan.consumers,
+          };
+        }
+        const state = plan.report.canPromote ? "planned" : "failed";
+        const migration = await tx.cms.createSchemaMigration({
+          collectionKey: key,
+          fromSchemaId: plan.schema.id,
+          proposedFields: plan.proposedFields,
+          report: plan.report as unknown as Record<string, unknown>,
+          state,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.migration.planned",
+          targetKey: `cms_collection:${key}`,
+          outcome: plan.report.canPromote ? "success" : "failure",
+          change: {
+            migrationId: migration.id,
+            collectionKey: key,
+            fromSchemaId: plan.schema.id,
+            toSchemaNumber: plan.report.toSchemaNumber,
+            changedFieldCount: plan.report.summary.fieldsTypeChanged,
+            failureCount: plan.report.failures.length,
+            canPromote: plan.report.canPromote,
+            state: migration.state,
+            revision: migration.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        return { kind: "ok" as const, migration };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody("FORBIDDEN", "You do not have access to manage CMS content.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody("COLLECTION_NOT_FOUND", "That collection does not exist.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "field_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "SCHEMA_NOT_FOUND",
+          `Field ${result.fieldId} does not exist in the active schema.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "field_bound") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FIELD_BOUND",
+          `Field ${result.fieldId} is bound to consumers: ${result.consumers.join(", ")}.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsSchemaMigrationResponseSchema.parse({
+          migration: cmsSchemaMigrationBody(result.migration),
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/schema/migrations/:migrationId/promote", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(key);
+        if (!loaded) return { kind: "collection_missing" as const };
+        const migration = await tx.cms.getSchemaMigration(c.req.param("migrationId"));
+        if (!migration || migration.collectionKey !== key) {
+          return { kind: "migration_missing" as const };
+        }
+        if (migration.state === "promoted") {
+          return { kind: "conflict" as const, message: "That migration was already promoted." };
+        }
+        if (migration.state === "failed") {
+          return {
+            kind: "failed" as const,
+            migration,
+            message: "That migration is marked failed; create a new dry run after fixing the data.",
+          };
+        }
+        if (loaded[0].activeSchemaId !== migration.fromSchemaId) {
+          return {
+            kind: "conflict" as const,
+            message: "The active schema changed since this migration was planned.",
+          };
+        }
+        const plan = await planCmsSchemaMigration(
+          tx,
+          key,
+          migration.proposedFields.map((field) => ({
+            id: field.id,
+            key: field.key,
+            label: field.label,
+            type: field.type,
+            required: field.required,
+            unique: field.unique,
+            ...(field.options ? { options: field.options } : {}),
+          })),
+        );
+        if (plan.status === "collection_missing") return { kind: "collection_missing" as const };
+        if (plan.status === "field_missing" || plan.status === "field_bound") {
+          return {
+            kind: "conflict" as const,
+            message: "The proposed schema no longer matches the active schema.",
+          };
+        }
+        if (!plan.report.canPromote) {
+          const updated = await tx.cms.updateSchemaMigration({
+            id: migration.id,
+            state: "failed",
+            report: plan.report as unknown as Record<string, unknown>,
+            at,
+          });
+          if (!updated) return { kind: "migration_missing" as const };
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "cms.migration.failed",
+            targetKey: `cms_collection:${key}`,
+            outcome: "failure",
+            change: {
+              migrationId: updated.id,
+              collectionKey: key,
+              fromSchemaId: updated.fromSchemaId,
+              failureCount: plan.report.failures.length,
+              state: updated.state,
+              revision: updated.revision,
+            },
+            trace: traceId,
+            at,
+          });
+          return {
+            kind: "failed" as const,
+            migration: updated,
+            message: "Migration conversion failed; the active schema and entries were left unchanged.",
+          };
+        }
+        const applied = await tx.cms.applySchemaMigration({
+          collectionKey: key,
+          fromSchemaId: migration.fromSchemaId,
+          fields: plan.proposedFields,
+          revisionUpdates: plan.revisionUpdates,
+          uniqueClaims: plan.uniqueClaims,
+          at,
+        });
+        if (applied.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        if (applied.status !== "ok" || !applied.schema) {
+          return {
+            kind: "conflict" as const,
+            message: "The active schema changed while promoting this migration.",
+          };
+        }
+        const updated = await tx.cms.updateSchemaMigration({
+          id: migration.id,
+          state: "promoted",
+          promotedSchemaId: applied.schema.id,
+          report: plan.report as unknown as Record<string, unknown>,
+          at,
+        });
+        if (!updated) return { kind: "migration_missing" as const };
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.migration.promoted",
+          targetKey: `cms_collection:${key}`,
+          outcome: "success",
+          change: {
+            migrationId: updated.id,
+            collectionKey: key,
+            fromSchemaId: migration.fromSchemaId,
+            schemaId: applied.schema.id,
+            schemaNumber: applied.schema.number,
+            convertedRevisions: plan.report.summary.convertedRevisions,
+            revision: updated.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        const sequence = await tx.outbox.nextStreamSequence("cms_collection", key);
+        await tx.outbox.append({
+          aggregateType: "cms_collection",
+          aggregateId: key,
+          streamSequence: sequence,
+          eventType: "cms.migrated",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: { collectionKey: key, migrationId: updated.id, schemaId: applied.schema.id },
+          availableAt: at,
+        });
+        return { kind: "ok" as const, migration: updated, schema: applied.schema };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody("FORBIDDEN", "You do not have access to manage CMS content.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody("COLLECTION_NOT_FOUND", "That collection does not exist.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "migration_missing") {
+        const { traceId: errorTrace, body } = errorBody("CMS_MIGRATION_NOT_FOUND", "That CMS schema migration does not exist.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody("CMS_MIGRATION_CONFLICT", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "failed") {
+        const { traceId: errorTrace, body } = errorBody("CMS_MIGRATION_FAILED", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsSchemaMigrationPromoteResponseSchema.parse({
+          migration: cmsSchemaMigrationBody(result.migration),
+          schema: cmsSchemaBody(result.schema),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.post("/collections/:key/bindings", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -15499,6 +15968,235 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         "The request could not be completed.",
         false,
       );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key/entries/export", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const format = c.req.query("format") ?? "json";
+    if (format !== "csv" && format !== "json") {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "format must be csv or json.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const exported = await buildCmsExport(tx, {
+          collectionKey: key,
+          locale: localeParam ?? null,
+          at,
+        });
+        if (exported.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.exported",
+          targetKey: `cms_collection:${key}`,
+          outcome: "success",
+          change: {
+            collectionKey: key,
+            format,
+            schemaId: exported.schema.id,
+            entryCount: exported.document.entries.length,
+            locale: localeParam ?? null,
+          },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          document: exported.document,
+          csv: exported.csv,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody("FORBIDDEN", "You do not have access to manage CMS content.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody("COLLECTION_NOT_FOUND", "That collection does not exist.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      if (format === "csv") {
+        c.header("Content-Type", "text/csv; charset=utf-8");
+        c.header("Content-Disposition", `attachment; filename="cms-${key}.csv"`);
+        c.header("Cache-Control", "no-store");
+        return c.body(result.csv, 200);
+      }
+      return c.json(cmsExportDocumentSchema.parse(result.document), 200);
+    } catch {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/entries/import", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Request body must be valid JSON.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = cmsImportRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check import format, data, optional locale and dryRun.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const key = c.req.param("key");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const dryRun = parsed.data.dryRun ?? false;
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const locales = await tx.localization.listLocales();
+        if (parsed.data.locale !== undefined) {
+          const requested = locales.find((locale) => locale.tag === parsed.data.locale);
+          if (!requested) return { kind: "locale_missing" as const };
+          if (!requested.enabled) return { kind: "locale_disabled" as const };
+        }
+        const defaultLocale =
+          parsed.data.locale ??
+          (locales.find((locale) => locale.enabled && locale.isDefault) ??
+            locales.find((locale) => locale.enabled))?.tag;
+        if (!defaultLocale) return { kind: "locale_missing" as const };
+        const configuredLocales = new Set(
+          locales.filter((locale) => locale.enabled).map((locale) => locale.tag),
+        );
+        const imported = await runCmsImport(tx, {
+          collectionKey: key,
+          format: parsed.data.format,
+          data: parsed.data.data,
+          defaultLocale,
+          configuredLocales,
+          dryRun,
+          actorUserId: session.user.id,
+          traceId,
+          at,
+        });
+        if (imported.status === "collection_missing") {
+          return { kind: "collection_missing" as const };
+        }
+        if (imported.status === "invalid_data") {
+          return { kind: "invalid_data" as const, message: imported.message };
+        }
+        if (!dryRun) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "cms.imported",
+            targetKey: `cms_collection:${key}`,
+            outcome: "success",
+            change: {
+              collectionKey: key,
+              format: parsed.data.format,
+              dryRun: false,
+              schemaId: imported.report.schemaId,
+              totalRows: imported.report.totalRows,
+              acceptedRows: imported.report.acceptedRows,
+              rejectedRows: imported.report.rejectedRows,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        return { kind: "ok" as const, report: imported.report };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody("FORBIDDEN", "You do not have access to manage CMS content.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId: errorTrace, body } = errorBody("COLLECTION_NOT_FOUND", "That collection does not exist.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_missing") {
+        const { traceId: errorTrace, body } = errorBody("LOCALE_NOT_FOUND", "That locale does not exist.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "locale_disabled") {
+        const { traceId: errorTrace, body } = errorBody("LOCALE_DISABLED", "That locale is disabled.", false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid_data") {
+        const { traceId: errorTrace, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(cmsImportResponseSchema.parse({ report: result.report }), 200);
+    } catch {
+      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 500);
     }
