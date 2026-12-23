@@ -191,6 +191,8 @@ export type {
   OutboundSubscriptionRecord,
   OutboxInput,
   OutboxRecord,
+  PortalAccessGrantRecord,
+  PortalLinkRecord,
   PresetApplicationRecord,
   PresetRecord,
   PrivacyChoice,

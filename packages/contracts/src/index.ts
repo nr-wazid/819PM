@@ -258,6 +258,17 @@ export const apiErrorCodeSchema = z.enum([
   "QUEUE_INVITATION_NOT_FOUND",
   "QUEUE_INVITATION_CONFLICT",
   "QUEUE_INVITATION_EXPIRED",
+  "PORTAL_LINK_REQUIRED",
+  "PORTAL_LINK_REVOKED",
+  "PORTAL_REVERIFICATION_REQUIRED",
+  "PORTAL_INVITE_NOT_FOUND",
+  "PORTAL_GRANT_INVALID",
+  "PORTAL_GRANT_EXPIRED",
+  "PORTAL_GRANT_USED",
+  "PORTAL_GRANT_REVOKED",
+  "PORTAL_EMAIL_MISMATCH",
+  "PORTAL_LINK_NOT_FOUND",
+  "PORTAL_APPOINTMENT_NOT_FOUND",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -7875,6 +7886,96 @@ export const bookingStatusRequestSchema = z
   .object({
     status: z.enum(["completed", "no_show"]),
     reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const portalLinkSchema = z
+  .object({
+    id: z.string().min(1),
+    userId: z.string().min(1),
+    contactId: z.string().min(1),
+    verifiedAt: z.number().int().nonnegative(),
+    revokedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const portalInviteCreateRequestSchema = z
+  .object({
+    contactId: z.string().min(1).max(120),
+    expiresInMinutes: z.number().int().min(1).max(1440).optional(),
+  })
+  .strict();
+export const portalInviteCreateResponseSchema = z
+  .object({
+    grantId: z.string().min(1),
+    contactId: z.string().min(1),
+    actionToken: z.string().min(16).max(256),
+    expiresAt: z.number().int().positive(),
+  })
+  .strict();
+export const portalInviteRevokeResponseSchema = z
+  .object({
+    grantId: z.string().min(1),
+    revokedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const portalLinkClaimRequestSchema = z
+  .object({ actionToken: z.string().min(16).max(256) })
+  .strict();
+export const portalLinkClaimResponseSchema = z
+  .object({ link: portalLinkSchema, grantId: z.string().min(1) })
+  .strict();
+export const portalLinkRevokeResponseSchema = z.object({ link: portalLinkSchema }).strict();
+export const portalAvailabilitySlotSchema = z
+  .object({
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    occupiedFrom: z.number().int().nonnegative(),
+    occupiedTo: z.number().int().nonnegative(),
+  })
+  .strict();
+export const portalAppointmentSchema = z
+  .object({
+    id: z.string().min(1),
+    serviceId: z.string().min(1),
+    serviceTitle: z.string().min(1),
+    locationId: z.string().min(1),
+    locationName: z.string().min(1),
+    zone: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    occupiedFrom: z.number().int().nonnegative(),
+    occupiedTo: z.number().int().nonnegative(),
+    status: bookingStatusSchema,
+    policy: bookingTermsSchema,
+    allocations: z.array(bookingAllocationViewSchema),
+    upcoming: z.boolean(),
+    canMove: z.boolean(),
+    canCancel: z.boolean(),
+    cancellationConsequences: z.string().min(1),
+    history: z.array(bookingHistorySchema),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const portalAppointmentListResponseSchema = z
+  .object({
+    items: z.array(portalAppointmentSchema),
+    next: z.string().min(1).nullable(),
+  })
+  .strict();
+export const portalAppointmentResponseSchema = z
+  .object({ appointment: portalAppointmentSchema })
+  .strict();
+export const portalMoveAvailabilityResponseSchema = z
+  .object({
+    appointmentId: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    zone: z.string().min(1),
+    stepMin: z.number().int().min(5).max(120),
+    totalDurationMin: z.number().int().positive(),
+    slots: z.array(portalAvailabilitySlotSchema),
   })
   .strict();
 

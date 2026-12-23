@@ -364,6 +364,26 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
       `);
       return rows.map(mapChannel);
     },
+    async verifyChannel(input: {
+      contactId: string;
+      kind: "email" | "phone" | "subject";
+      normalized: string;
+      at: number;
+    }): Promise<CrmChannelRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${CHANNEL_COLUMNS} FROM crm_channel
+        WHERE contact_id = ${input.contactId} AND kind = ${input.kind}
+          AND normalized = ${input.normalized}
+        LIMIT 1
+      `);
+      if (!rows[0]) return null;
+      const existing = mapChannel(rows[0]);
+      if (existing.verifiedAt !== null) return existing;
+      await session.run(sql`
+        UPDATE crm_channel SET verified_at = ${input.at} WHERE id = ${existing.id}
+      `);
+      return { ...existing, verifiedAt: input.at };
+    },
     async removeChannel(id: string): Promise<boolean> {
       const rows = await session.all<Record<string, unknown>>(sql`
         SELECT id FROM crm_channel WHERE id = ${id} LIMIT 1

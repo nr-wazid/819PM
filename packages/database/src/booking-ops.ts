@@ -369,6 +369,13 @@ export function createBookingOperations(dialect: DatabaseDialect, session: Booki
 
     getBooking,
 
+    async getBookingForUpdate(id: string): Promise<BookingRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BOOKING_COLUMNS} FROM booking WHERE id = ${id} LIMIT 1${lockClause}
+      `);
+      return rows[0] ? mapBooking(rows[0]) : null;
+    },
+
     async getBookingByHold(holdId: string): Promise<BookingRecord | null> {
       const rows = await session.all<Record<string, unknown>>(sql`
         SELECT ${BOOKING_COLUMNS} FROM booking WHERE hold_id = ${holdId} LIMIT 1
@@ -378,13 +385,22 @@ export function createBookingOperations(dialect: DatabaseDialect, session: Booki
 
     async listBookings(input?: {
       locationId?: string;
+      contactIds?: readonly string[];
       status?: BookingStatus;
       from?: number;
       to?: number;
       limit?: number;
     }): Promise<readonly BookingRecord[]> {
+      if (input?.contactIds && input.contactIds.length === 0) return [];
       const conditions: SQL[] = [];
       if (input?.locationId) conditions.push(sql`location_id = ${input.locationId}`);
+      if (input?.contactIds) {
+        const placeholders = sql.join(
+          input.contactIds.map((contactId) => sql`${contactId}`),
+          sql`, `,
+        );
+        conditions.push(sql`contact_id IN (${placeholders})`);
+      }
       if (input?.status) conditions.push(sql`status = ${input.status}`);
       if (input?.from !== undefined) conditions.push(sql`start_at >= ${input.from}`);
       if (input?.to !== undefined) conditions.push(sql`start_at < ${input.to}`);

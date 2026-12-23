@@ -40,6 +40,7 @@ import { createMfaOperations } from "./mfa-ops";
 import { createModuleOperations } from "./module-ops";
 import { createNavigationOperations } from "./navigation-ops";
 import { createNotificationOperations } from "./notifications-ops";
+import { createPortalOperations } from "./portal-ops";
 import { createPresetOperations } from "./preset-ops";
 import { createPrivacyOperations } from "./privacy-ops";
 import { createQueueOperations } from "./queue-ops";
@@ -1430,6 +1431,7 @@ export function createUnitOfWorkContext(
     schedules: createScheduleOperations(dialect, session),
     telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
+    portal: createPortalOperations(dialect, session),
     queue: createQueueOperations(dialect, session),
     booking: createBookingOperations(dialect, session),
     forms: createFormOperations(dialect, session),

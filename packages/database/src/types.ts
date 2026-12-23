@@ -893,6 +893,30 @@ export interface QueueInvitationRecord {
   readonly revision: number;
 }
 
+export interface PortalLinkRecord {
+  readonly id: string;
+  readonly userId: string;
+  readonly contactId: string;
+  readonly verifiedAt: number;
+  readonly revokedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface PortalAccessGrantRecord {
+  readonly id: string;
+  readonly subject: string;
+  readonly resourceKey: string;
+  readonly actions: readonly string[];
+  readonly tokenHash: string;
+  readonly expiresAt: number;
+  readonly usedAt: number | null;
+  readonly revokedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export type TaskState = "open" | "in_progress" | "done" | "cancelled";
 
 export type TaskRecurrenceFrequency = "daily" | "weekly" | "monthly";
@@ -3897,6 +3921,48 @@ export interface UnitOfWorkContext {
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
   };
+  readonly portal: {
+    createLink(input: {
+      id?: string;
+      userId: string;
+      contactId: string;
+      verifiedAt: number;
+      at: number;
+    }): Promise<PortalLinkRecord>;
+    getLink(id: string): Promise<PortalLinkRecord | null>;
+    getLinkForPair(userId: string, contactId: string): Promise<PortalLinkRecord | null>;
+    updateLink(input: {
+      id: string;
+      verifiedAt?: number;
+      revokedAt?: number | null;
+      at: number;
+    }): Promise<PortalLinkRecord | null>;
+    listLinksForUser(userId: string): Promise<readonly PortalLinkRecord[]>;
+    revokeLinksForContact(
+      contactId: string,
+      keepUserId: string | null,
+      at: number,
+    ): Promise<number>;
+    createGrant(input: {
+      id?: string;
+      subject: string;
+      resourceKey: string;
+      actions: readonly string[];
+      tokenHash: string;
+      expiresAt: number;
+      at: number;
+    }): Promise<PortalAccessGrantRecord>;
+    getGrant(id: string): Promise<PortalAccessGrantRecord | null>;
+    getGrantByTokenHash(tokenHash: string): Promise<PortalAccessGrantRecord | null>;
+    getGrantByTokenHashForUpdate(tokenHash: string): Promise<PortalAccessGrantRecord | null>;
+    updateGrant(input: {
+      id: string;
+      usedAt?: number | null;
+      revokedAt?: number | null;
+      at: number;
+    }): Promise<PortalAccessGrantRecord | null>;
+    revokeActiveGrantsForContact(contactId: string, at: number): Promise<number>;
+  };
   readonly queue: {
     lockQueue(locationId: string, at: number): Promise<QueueStateRecord>;
     getQueueState(locationId: string): Promise<QueueStateRecord>;
@@ -4042,9 +4108,11 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<BookingRecord>;
     getBooking(id: string): Promise<BookingRecord | null>;
+    getBookingForUpdate(id: string): Promise<BookingRecord | null>;
     getBookingByHold(holdId: string): Promise<BookingRecord | null>;
     listBookings(input?: {
       locationId?: string;
+      contactIds?: readonly string[];
       status?: BookingStatus;
       from?: number;
       to?: number;
@@ -4280,6 +4348,12 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<CrmChannelRecord>;
     listChannels(contactId: string): Promise<readonly CrmChannelRecord[]>;
+    verifyChannel(input: {
+      contactId: string;
+      kind: "email" | "phone" | "subject";
+      normalized: string;
+      at: number;
+    }): Promise<CrmChannelRecord | null>;
     removeChannel(id: string): Promise<boolean>;
     findChannelMatches(
       kind: "email" | "phone" | "subject",

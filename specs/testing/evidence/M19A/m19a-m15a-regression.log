@@ -1,0 +1,13 @@
+PASS M15.A-1 sqlite: resource authorization, opt-in public staff, qualifications, requirements, roster conflicts/versioning and stable blocks verified
+PASS M15.A-2 sqlite: qualified employee and matching room overlap exactly two hours; breaks and business hours applied; 2h30m allocation fails
+PASS M15.A-3 sqlite: staff at another location or unqualified staff cannot satisfy branch B offering requirement
+PASS M15.A-4 sqlite: holiday exception removes availability without deleting the existing appointment block
+PASS M15.B-1 sqlite: capacity-4 room, chair and shared equipment allocated; full room blocks allocation despite free staff; over-capacity requirement rejected
+PASS M15.B-2 sqlite: resource/roster audit counts-only, public staff opt-in isolation and schema level 60 verified
+PASS M15.A-1 postgres: resource authorization, opt-in public staff, qualifications, requirements, roster conflicts/versioning and stable blocks verified
+PASS M15.A-2 postgres: qualified employee and matching room overlap exactly two hours; breaks and business hours applied; 2h30m allocation fails
+PASS M15.A-3 postgres: staff at another location or unqualified staff cannot satisfy branch B offering requirement
+PASS M15.A-4 postgres: holiday exception removes availability without deleting the existing appointment block
+PASS M15.B-1 postgres: capacity-4 room, chair and shared equipment allocated; full room blocks allocation despite free staff; over-capacity requirement rejected
+PASS M15.B-2 postgres: resource/roster audit counts-only, public staff opt-in isolation and schema level 60 verified
+M15.A/M15.B checks passed

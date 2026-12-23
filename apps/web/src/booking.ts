@@ -508,6 +508,218 @@ export async function confirmBookingHold(
   };
 }
 
+export async function cancelBooking(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly bookingId: string;
+    readonly reason?: string;
+    readonly at: number;
+    readonly traceId: string;
+    readonly actorKey: string;
+  },
+): Promise<{ readonly booking: BookingRecord; readonly changed: boolean }> {
+  const booking = await tx.booking.getBookingForUpdate(input.bookingId);
+  if (!booking) {
+    throw new BookingError("BOOKING_NOT_FOUND", "That booking does not exist.", 404);
+  }
+  if (booking.status === "cancelled") {
+    return { booking, changed: false };
+  }
+  if (booking.status !== "confirmed") {
+    throw new BookingError(
+      "BOOKING_STATE_CONFLICT",
+      "Only confirmed bookings can be cancelled.",
+      409,
+    );
+  }
+  await tx.resources.lockLocationResources(booking.locationId);
+  await tx.booking.releaseAllocationsForBooking(booking.id, input.at);
+  const updated = await tx.booking.updateBooking({
+    id: booking.id,
+    status: "cancelled",
+    cancelledAt: input.at,
+    at: input.at,
+  });
+  if (!updated) {
+    throw new BookingError("BOOKING_NOT_FOUND", "That booking does not exist.", 404);
+  }
+  await tx.booking.appendHistory({
+    bookingId: booking.id,
+    action: "cancelled",
+    actorKey: input.actorKey,
+    detail: {
+      previousStatus: booking.status,
+      newStatus: "cancelled",
+      ...(input.reason ? { reason: input.reason } : {}),
+    },
+    at: input.at,
+  });
+  await tx.audit.append({
+    actorKey: input.actorKey,
+    action: "booking.cancelled",
+    targetKey: `booking:${booking.id}`,
+    outcome: "success",
+    change: {
+      bookingId: booking.id,
+      previousStatus: booking.status,
+      status: updated.status,
+      revision: updated.revision,
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+  await tx.outbox.append({
+    aggregateType: "booking",
+    aggregateId: booking.id,
+    streamSequence,
+    eventType: "booking.cancelled",
+    eventVersion: 1,
+    occurredAt: input.at,
+    trace: input.traceId,
+    payload: { bookingId: booking.id, version: updated.revision },
+    availableAt: input.at,
+  });
+  return { booking: updated, changed: true };
+}
+
+export async function moveBooking(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly bookingId: string;
+    readonly start: number;
+    readonly reason?: string;
+    readonly at: number;
+    readonly traceId: string;
+    readonly actorKey: string;
+  },
+): Promise<BookingRecord> {
+  const booking = await tx.booking.getBookingForUpdate(input.bookingId);
+  if (!booking) {
+    throw new BookingError("BOOKING_NOT_FOUND", "That booking does not exist.", 404);
+  }
+  if (booking.status !== "confirmed") {
+    throw new BookingError("BOOKING_STATE_CONFLICT", "Only confirmed bookings can be moved.", 409);
+  }
+  const service = await tx.catalog.getService(booking.serviceId);
+  if (!service) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Service no longer exists.", 409);
+  }
+  const window = bookingWindowForService(service, input.start);
+  if (window.start < input.at) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "The new slot is in the past.", 409);
+  }
+  const planned = await planBookingResources({
+    tx,
+    locationId: booking.locationId,
+    serviceId: booking.serviceId,
+    occupiedFrom: window.occupiedFrom,
+    occupiedTo: window.occupiedTo,
+    now: input.at,
+    lock: true,
+    excludeBookingId: booking.id,
+  });
+  const location = await tx.business.getLocation(booking.locationId);
+  const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
+  if (!location || !offering) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Booking offering is unavailable.", 409);
+  }
+  const oldPolicy = booking.policy as Record<string, unknown>;
+  const newTerms = await buildBookingTerms({
+    service,
+    offering,
+    location,
+    window,
+    expiresAt: Number(oldPolicy.expiresAt ?? input.at),
+    termsVersion: Number(oldPolicy.termsVersion ?? 1),
+  });
+  await tx.booking.releaseAllocationsForBooking(booking.id, input.at);
+  for (const allocation of planned) {
+    await tx.booking.createAllocation({
+      resourceId: allocation.resource.id,
+      holdId: booking.holdId,
+      bookingId: booking.id,
+      kind: allocation.kind,
+      units: allocation.units,
+      fromUtc: window.occupiedFrom,
+      toUtc: window.occupiedTo,
+      status: "converted",
+      at: input.at,
+    });
+  }
+  const updated = await tx.booking.updateBooking({
+    id: booking.id,
+    startAt: window.start,
+    endAt: window.end,
+    occupiedFrom: window.occupiedFrom,
+    occupiedTo: window.occupiedTo,
+    policy: newTerms,
+    at: input.at,
+  });
+  const updatedHold = await tx.booking.updateHold({
+    id: booking.holdId,
+    startAt: window.start,
+    endAt: window.end,
+    occupiedFrom: window.occupiedFrom,
+    occupiedTo: window.occupiedTo,
+    terms: newTerms,
+    at: input.at,
+  });
+  if (!updated || !updatedHold) {
+    throw new BookingError("BOOKING_NOT_FOUND", "Booking update failed.", 404);
+  }
+  await tx.booking.appendHistory({
+    bookingId: booking.id,
+    action: "moved",
+    actorKey: input.actorKey,
+    detail: {
+      from: {
+        start: booking.startAt,
+        end: booking.endAt,
+        occupiedFrom: booking.occupiedFrom,
+        occupiedTo: booking.occupiedTo,
+      },
+      to: {
+        start: window.start,
+        end: window.end,
+        occupiedFrom: window.occupiedFrom,
+        occupiedTo: window.occupiedTo,
+      },
+      ...(input.reason ? { reason: input.reason } : {}),
+    },
+    at: input.at,
+  });
+  await tx.audit.append({
+    actorKey: input.actorKey,
+    action: "booking.moved",
+    targetKey: `booking:${booking.id}`,
+    outcome: "success",
+    change: {
+      bookingId: booking.id,
+      previousStart: booking.startAt,
+      newStart: window.start,
+      previousEnd: booking.endAt,
+      newEnd: window.end,
+      revision: updated.revision,
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+  await tx.outbox.append({
+    aggregateType: "booking",
+    aggregateId: booking.id,
+    streamSequence,
+    eventType: "booking.moved",
+    eventVersion: 1,
+    occurredAt: input.at,
+    trace: input.traceId,
+    payload: { bookingId: booking.id, version: updated.revision },
+    availableAt: input.at,
+  });
+  return updated;
+}
+
 export function bookingAllocationView(
   allocation: BookingAllocationRecord,
   resources: ReadonlyMap<string, ResourceRecord>,

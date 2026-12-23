@@ -14,7 +14,7 @@ export default function HomePage() {
           <a href="/account">Account and devices</a>
         </li>
         <li>
-          <a href="/admin/roles">Roles and access</a>
+          <a href="/admin/roles">Roles and access</a> · <a href="/admin/portal">Portal links</a>
         </li>
         <li>
           <a href="/admin/modules">Modules</a>
@@ -79,6 +79,7 @@ export default function HomePage() {
         <li>
           <a href="/admin/crm">CRM contacts</a> · <a href="/admin/tasks">Tasks</a> ·{" "}
           <a href="/admin/bookings">Bookings</a> · <a href="/admin/queue">Queue</a> ·{" "}
+          <a href="/admin/portal">Portal links</a> · <a href="/portal">Customer portal</a> ·{" "}
           <a href="/admin/forms">Forms</a> · <a href="/admin/resources">Resources and roster</a>
         </li>
         <li>
