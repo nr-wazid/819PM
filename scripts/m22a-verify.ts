@@ -15,7 +15,6 @@ import {
   locationResponseSchema,
   offerConsumeResponseSchema,
   offerDetailResponseSchema,
-  offerListResponseSchema,
   offerQuoteResponseSchema,
   offerReleaseResponseSchema,
   offerReservationResponseSchema,
@@ -454,7 +453,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       409,
       "OFFER_CODE_CONFLICT",
     );
-    const save300 = offerResponseSchema.parse(
+    const _save300 = offerResponseSchema.parse(
       (
         await createOffer({
           code: "SAVE300",
@@ -471,10 +470,10 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         })
       ).json,
     ).offer;
-    const tenPercent = offerResponseSchema.parse(
+    const _tenPercent = offerResponseSchema.parse(
       (await createOffer({ code: "TEN", kind: "percent", amount: 1000 })).json,
     ).offer;
-    const futureOffer = offerResponseSchema.parse(
+    const _futureOffer = offerResponseSchema.parse(
       (
         await createOffer({
           code: "FUTURE",
@@ -485,7 +484,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         })
       ).json,
     ).offer;
-    const pastOffer = offerResponseSchema.parse(
+    const _pastOffer = offerResponseSchema.parse(
       (
         await createOffer({
           code: "PAST",

@@ -3,7 +3,6 @@ import {
   localCalendarNow,
   parseCalendarDate,
   planResourceAllocation,
-  type ShiftRule,
   sha256HexBytes,
   zonedDateTimeToUtc,
 } from "@sbp/core";

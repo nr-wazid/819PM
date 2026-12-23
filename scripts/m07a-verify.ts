@@ -230,7 +230,7 @@ function expectError(
   const parsed = apiErrorResponseSchema.safeParse(result.json);
   check(parsed.success && parsed.data.code === code, `expected error ${code}, got ${result.text}`);
 }
-function pageTree(title: string) {
+function _pageTree(title: string) {
   return {
     schemaVersion: 1,
     root: {

@@ -11,7 +11,6 @@ import {
   normalizeOfferRuleInput,
   type OfferBasketLine,
   offerState,
-  selectBestOffer,
 } from "@sbp/core";
 import type { OfferRecord, OfferRedemptionRecord, UnitOfWorkContext } from "@sbp/database";
 

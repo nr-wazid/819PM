@@ -12,7 +12,6 @@ import {
   noticeListResponseSchema,
   roleUpsertResponseSchema,
   taskAssignmentResponseSchema,
-  taskDetailResponseSchema,
   taskListResponseSchema,
   taskResponseSchema,
   taskStateResponseSchema,

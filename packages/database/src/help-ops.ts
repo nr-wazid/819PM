@@ -25,7 +25,7 @@ function nullableString(value: unknown): string | null {
 function toJson<T>(value: unknown): T {
   return typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
 }
-function jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
+function _jsonValue(dialect: DatabaseDialect, value: unknown): SQL | string {
   const serialized = JSON.stringify(value);
   return dialect === "postgres" ? sql`${serialized}::jsonb` : serialized;
 }
@@ -60,7 +60,7 @@ function mapGuide(row: Record<string, unknown>): HelpGuideRecord {
   };
 }
 
-export function createHelpOperations(dialect: DatabaseDialect, session: HelpSession) {
+export function createHelpOperations(_dialect: DatabaseDialect, session: HelpSession) {
   return {
     async listArticles(): Promise<readonly HelpArticleRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`

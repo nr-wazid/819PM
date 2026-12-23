@@ -72,7 +72,7 @@ function cookieHeader(response: Response): string {
     .filter((value) => value.length > 0)
     .join("; ");
 }
-function parseJson(value: unknown): unknown {
+function _parseJson(value: unknown): unknown {
   if (
     typeof value === "string" &&
     (value.startsWith("{") || value.startsWith("[") || value.startsWith('"'))
@@ -153,7 +153,7 @@ async function startServer(env: Record<string, string>, port: number): Promise<S
     },
   };
 }
-async function runWorker(env: Record<string, string>): Promise<void> {
+async function _runWorker(env: Record<string, string>): Promise<void> {
   const args = [WORKER_ENTRY, "--once", `--worker-id=verify-worker-${process.pid}`];
   if (env.DB_DIALECT === "postgres") {
     args.push("--dialect=postgres", `--database-url=${env.DATABASE_URL ?? ""}`);
@@ -227,7 +227,7 @@ function expectError(
   const parsed = apiErrorResponseSchema.safeParse(result.json);
   check(parsed.success && parsed.data.code === code, `expected error ${code}, got ${result.text}`);
 }
-function pageTree(title: string) {
+function _pageTree(title: string) {
   return {
     schemaVersion: 1,
     root: {

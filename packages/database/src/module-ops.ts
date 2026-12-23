@@ -10,7 +10,6 @@ import type {
   ModuleActivationRecord,
   ModuleChangedRecord,
   ModuleFailureRecord,
-  ModuleManifestRecord,
   ModuleRecord,
   ModuleRequirement,
   ModuleState,

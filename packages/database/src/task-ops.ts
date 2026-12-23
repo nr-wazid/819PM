@@ -159,7 +159,7 @@ export function createTaskOperations(dialect: DatabaseDialect, session: TaskSess
     `);
     return rows[0] ? mapTask(rows[0]) : null;
   };
-  const latestChange = async (taskId: string): Promise<TaskChangeRecord | null> => {
+  const _latestChange = async (taskId: string): Promise<TaskChangeRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
       SELECT ${CHANGE_COLUMNS} FROM task_change
       WHERE task_id = ${taskId}

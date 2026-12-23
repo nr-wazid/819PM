@@ -529,7 +529,7 @@ export default function BackupsAdminPage() {
         <h2 id="backups-heading">Backups</h2>
         {backups.length === 0 ? <p>No backups captured yet.</p> : null}
         {backups.map((backup) => {
-          const detail = details[backup.id];
+          const _detail = details[backup.id];
           return (
             <article key={backup.id} aria-label={`Backup ${backup.id}`}>
               <h3>

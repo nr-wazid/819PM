@@ -10,7 +10,6 @@ import {
   claimOwnerResponseSchema,
   crmContactDetailResponseSchema,
   preferencesListResponseSchema,
-  privacyExportDocumentSchema,
   privacyHoldListResponseSchema,
   privacyHoldResponseSchema,
   privacyRequestProcessResponseSchema,
@@ -445,7 +444,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       body: { subject, dataClass: "scope_record", reason: "Tax retention hold" },
     });
     check(keepHold.status === 201, `scope record hold failed: ${keepHold.text}`);
-    const keepHoldId = privacyHoldResponseSchema.parse(keepHold.json).hold.id;
+    const _keepHoldId = privacyHoldResponseSchema.parse(keepHold.json).hold.id;
     pass(`M52.C-1 ${dialect}: hold created, listed, released, and active retention hold persisted`);
 
     // Erasure request + processing with held class retained.

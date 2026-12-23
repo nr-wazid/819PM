@@ -26,7 +26,7 @@ function toNumber(value: unknown, field: string): number {
   }
   throw new Error(`Expected numeric database value for ${field}`);
 }
-function nullableNumber(value: unknown, field: string): number | null {
+function _nullableNumber(value: unknown, field: string): number | null {
   return value === null || value === undefined ? null : toNumber(value, field);
 }
 function nullableString(value: unknown): string | null {

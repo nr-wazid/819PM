@@ -11,7 +11,8 @@
       "!!infrastructure",
       "!!.github",
       "!!**/*.md"
-    ]
+    ],
+    "maxSize": 2097152
   },
   "formatter": {
     "enabled": true,
@@ -22,7 +23,35 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "complexity": {
+        "useOptionalChain": "off"
+      },
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error"
+      },
+      "performance": {
+        "noImgElement": "off"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
+      }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/web/src/http/app.ts"],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noImplicitAnyLet": "off"
+          }
+        }
+      }
+    }
+  ]
 }

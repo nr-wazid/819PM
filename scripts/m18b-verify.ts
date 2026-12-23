@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { Database } from "bun:sqlite";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +28,7 @@ import { Pool } from "pg";
 
 const WORK_DIR = "/tmp/opencode";
 const SERVER_ENTRY = fileURLToPath(new URL("../apps/web/src/server.ts", import.meta.url));
-const WORKER_CLI = fileURLToPath(new URL("../apps/worker/src/cli.ts", import.meta.url));
+const _WORKER_CLI = fileURLToPath(new URL("../apps/worker/src/cli.ts", import.meta.url));
 const PG_ADMIN_URL =
   process.env.M18B_PG_ADMIN_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 const PASSWORD = "correct horse battery staple";

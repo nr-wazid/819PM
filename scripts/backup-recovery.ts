@@ -6,9 +6,7 @@ import {
   BackupFailure,
   performBackup,
   performCutover,
-  performOffsiteCopy,
   performRestore,
-  verifyOffsiteCopy,
 } from "../apps/web/src/backup";
 import { loadConfig } from "../apps/web/src/config";
 

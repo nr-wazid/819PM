@@ -197,7 +197,7 @@ async function req(
   }
   return { status: response.status, json, response, text };
 }
-function expectError(
+function _expectError(
   result: { status: number; json: unknown; response: Response; text: string },
   status: number,
   code: string,

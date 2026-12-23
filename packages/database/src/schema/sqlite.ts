@@ -878,7 +878,7 @@ export const loginThrottle = sqliteTable(
     lockedUntil: integer("locked_until"),
     updatedAt: integer("updated_at").notNull(),
   },
-  (table) => [check("login_throttle_failures_check", sql.raw("failures >= 0"))],
+  (_table) => [check("login_throttle_failures_check", sql.raw("failures >= 0"))],
 );
 
 export const securityAlert = sqliteTable(

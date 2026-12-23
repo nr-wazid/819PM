@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -48,7 +48,7 @@ function pass(label: string): void {
 function parseJson<T = Record<string, unknown>>(value: unknown): T {
   return (typeof value === "string" ? JSON.parse(value) : value) as T;
 }
-function sha256(bytes: Uint8Array): string {
+function _sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 interface Inspector {

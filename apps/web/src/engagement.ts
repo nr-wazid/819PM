@@ -8,14 +8,11 @@ import type {
   EngagementTrigger,
 } from "@sbp/contracts";
 import {
-  canCountEngagementDisplay,
   engagementWindowKey,
   evaluateEngagementAudience,
   evaluateEngagementCaps,
   normalizeEngagementCaps,
-  parseEngagementWindow,
   parseStoredEngagementSchedule,
-  rankEngagementCandidates,
   shortLinkStatus,
   validateEngagementTrigger,
 } from "@sbp/core";

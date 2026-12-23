@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
+import { createServer as createHttpServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -415,7 +415,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const jobSpan = e2eSpans.find((span) => span.kind === "job");
     const providerSpan = e2eSpans.find((span) => span.kind === "provider");
     check(
-      requestSpan?.name === "POST /api/v1/connections/" + connectionId + "/outbound-deliveries" &&
+      requestSpan?.name === `POST /api/v1/connections/${connectionId}/outbound-deliveries` &&
         parseJson(requestSpan.attributes).statusCode === 202 &&
         parseJson(requestSpan.attributes).method === "POST",
       "request span mismatch",

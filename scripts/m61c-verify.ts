@@ -74,7 +74,7 @@ function cookieHeader(response: Response): string {
     .filter((value) => value.length > 0)
     .join("; ");
 }
-function parseJson(value: unknown): unknown {
+function _parseJson(value: unknown): unknown {
   if (
     typeof value === "string" &&
     (value.startsWith("{") || value.startsWith("[") || value.startsWith('"'))

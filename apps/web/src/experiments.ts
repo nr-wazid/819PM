@@ -17,11 +17,7 @@ import {
   selectExperimentVariant,
   validateExperimentWeights,
 } from "@sbp/core";
-import type {
-  ExperimentAssignmentRecord,
-  ExperimentRecord,
-  UnitOfWorkContext,
-} from "@sbp/database";
+import type { ExperimentRecord, UnitOfWorkContext } from "@sbp/database";
 
 export class ExperimentError extends Error {
   readonly code: string;

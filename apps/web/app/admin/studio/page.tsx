@@ -79,7 +79,7 @@ function findNode(tree: StudioTree, nodeId: string): StudioNode | null {
   return null;
 }
 
-function collectNodes(tree: StudioTree): StudioNode[] {
+function _collectNodes(tree: StudioTree): StudioNode[] {
   const result: StudioNode[] = [];
   const visit = (node: StudioNode, depth: number) => {
     result.push(node);

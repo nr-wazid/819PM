@@ -21,13 +21,7 @@ import {
   templateListResponseSchema,
   uploadResponseSchema,
 } from "@sbp/contracts";
-import {
-  createMediaThumbnail,
-  createObjectStorage,
-  MEDIA_THUMBNAIL_RECIPE,
-  type ObjectStorage,
-  sha256HexBytes,
-} from "@sbp/core";
+import { createObjectStorage, type ObjectStorage } from "@sbp/core";
 import { bootstrapInstallation, openPostgresDatabase } from "@sbp/database";
 import { openSqliteDatabase } from "@sbp/database/sqlite";
 import { Pool } from "pg";
@@ -45,7 +39,7 @@ const STORAGE_ENV = {
   S3_SECRET_KEY: process.env.S3_SECRET_KEY ?? "rustfsadmin",
   S3_BUCKET: process.env.S3_BUCKET ?? "service-platform",
 };
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const _MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -92,7 +86,7 @@ function cookieHeader(response: Response): string {
     .filter((value) => value.length > 0)
     .join("; ");
 }
-function parseJson(value: unknown): unknown {
+function _parseJson(value: unknown): unknown {
   if (
     typeof value === "string" &&
     (value.startsWith("{") || value.startsWith("[") || value.startsWith('"'))
@@ -902,8 +896,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       appliedAudit.length === 3 &&
         rejectedAudit.length === 1 &&
         rejectedAudit[0]?.trace === missingTrace &&
-        (parseJsonColumn(rejectedAudit[0]?.change) as Record<string, unknown>)
-          .missingKeys instanceof Array &&
+        Array.isArray(
+          (parseJsonColumn(rejectedAudit[0]?.change) as Record<string, unknown>).missingKeys,
+        ) &&
         !auditText.includes("Fresh coffee") &&
         !auditText.includes("Espresso") &&
         !auditText.includes("Flat white") &&

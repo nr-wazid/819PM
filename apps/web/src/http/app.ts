@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { ClaimError, sendPlatformMail, updateAuthUserEmail } from "@sbp/auth";
+import { ClaimError, } from "@sbp/auth";
 import type { BusinessContact } from "@sbp/contracts";
 import {
   acknowledgeSecurityAlertRequestSchema,
@@ -11,8 +11,8 @@ import {
   apiCredentialResponseSchema,
   apiCredentialSummaryResponseSchema,
   apiErrorCodeSchema,
-  apiErrorResponseSchema,
   apiVersionResponseSchema,
+  assessmentResultListResponseSchema,
   assetBatchCreateRequestSchema,
   assetBatchItemSchema,
   assetBatchListResponseSchema,
@@ -40,190 +40,49 @@ import {
   backupListResponseSchema,
   backupOffsitePolicyResponseSchema,
   backupOffsitePolicyUpdateRequestSchema,
-  brandFontFaceCreateRequestSchema,
-  brandFontFaceDeleteResponseSchema,
-  brandFontFaceListResponseSchema,
-  brandFontFaceResponseSchema,
-  brandFontFaceSchema,
-  brandFontFaceUpdateRequestSchema,
-  brandIconDeleteResponseSchema,
-  brandIconListResponseSchema,
-  brandIconResponseSchema,
-  brandIconSchema,
-  brandIconUpsertRequestSchema,
-  brandIssueSchema,
-  brandPreviewResponseSchema,
-  brandRevisionCreateRequestSchema,
-  brandRevisionCreateResponseSchema,
-  brandRevisionListResponseSchema,
-  brandRevisionResponseSchema,
-  brandRevisionSchema,
-  bundleExportRequestSchema,
-  bundleExportResponseSchema,
-  bundleImportRequestSchema,
-  bundleImportResponseSchema,
-  formCreateRequestSchema,
-  formCreateResponseSchema,
-  formDetailResponseSchema,
-  formListResponseSchema,
-  formPublishResponseSchema,
-  formResponseSchema,
-  formSubmissionActionResponseSchema,
-  formSubmissionDetailResponseSchema,
-  formSubmissionListResponseSchema,
-  formSubmissionReceiptSchema,
-  formSubmissionRequestSchema,
-  formVersionCreateRequestSchema,
-  formVersionResponseSchema,
-  publicFormResponseSchema,
-  offeringRequirementSchema,
-  offeringRequirementsReplaceRequestSchema,
-  offeringRequirementsResponseSchema,
-  publicStaffResponseSchema,
-  resourceAllocationRequestSchema,
-  resourceAllocationResponseSchema,
-  resourceCreateRequestSchema,
-  resourceDetailResponseSchema,
-  resourceListResponseSchema,
-  resourceQualificationCreateRequestSchema,
-  resourceQualificationDeleteResponseSchema,
-  resourceQualificationResponseSchema,
-  resourceResponseSchema,
-  resourceRosterRequestSchema,
-  resourceRosterResponseSchema,
-  resourceScheduleResponseSchema,
-  resourceUpdateRequestSchema,
-  taskAssignmentRequestSchema,
-  taskAssignmentResponseSchema,
-  taskCreateRequestSchema,
-  taskDetailResponseSchema,
-  taskListResponseSchema,
-  taskResponseSchema,
-  taskStateRequestSchema,
-  taskStateResponseSchema,
-  businessProfileResponseSchema,
-  businessSchema,
-  businessUpdateRequestSchema,
-  type CrmIntakeRequest,
-  type CrmSegmentRules,
-  catalogAvailabilityRequestSchema,
   bookingCancelRequestSchema,
   bookingConfirmRequestSchema,
   bookingConfirmResponseSchema,
   bookingDetailResponseSchema,
+  bookingEmbedCreateRequestSchema,
+  bookingEmbedCreateResponseSchema,
+  bookingEmbedListResponseSchema,
+  bookingEmbedRevokeResponseSchema,
   bookingHoldCreateRequestSchema,
   bookingHoldCreateResponseSchema,
   bookingListResponseSchema,
   bookingMoveRequestSchema,
   bookingResponseSchema,
   bookingStatusRequestSchema,
-  recurringBookingPreviewRequestSchema,
-  recurringBookingPreviewResponseSchema,
-  recurringBookingCommitRequestSchema,
-  recurringBookingCommitResponseSchema,
-  bookingEmbedCreateRequestSchema,
-  bookingEmbedCreateResponseSchema,
-  engagementContextSchema,
-  engagementCreativeCreateRequestSchema,
-  engagementCreativeDetailResponseSchema,
-  engagementCreativeResponseSchema,
-  engagementCreativeScheduleRequestSchema,
-  engagementCreativeScheduleResponseSchema,
-  engagementCreativeStateRequestSchema,
-  engagementCreativeUpdateRequestSchema,
-  engagementCandidatesResponseSchema,
-  engagementDismissRequestSchema,
-  engagementDismissResponseSchema,
-  engagementDisplayRequestSchema,
-  engagementDisplayResponseSchema,
-  engagementPlacementCreateRequestSchema,
-  engagementPlacementListResponseSchema,
-  engagementPlacementResponseSchema,
-  engagementPlacementStateRequestSchema,
-  engagementPlacementUpdateRequestSchema,
-  engagementPreviewRequestSchema,
-  engagementPreviewResponseSchema,
-  offerConsumeRequestSchema,
-  offerConsumeResponseSchema,
-  offerCreateRequestSchema,
-  offerDetailResponseSchema,
-  offerListResponseSchema,
-  offerQuoteRequestSchema,
-  offerQuoteResponseSchema,
-  offerReleaseRequestSchema,
-  offerReleaseResponseSchema,
-  offerReservationResponseSchema,
-  offerReserveRequestSchema,
-  offerResponseSchema,
-  publicOfferListResponseSchema,
-  funnelFactRequestSchema,
-  funnelFactResponseSchema,
-  funnelListResponseSchema,
-  funnelReportResponseSchema,
-  funnelVersionCreateRequestSchema,
-  funnelVersionResponseSchema,
-  experimentConversionRequestSchema,
-  experimentConversionResponseSchema,
-  experimentCreateRequestSchema,
-  experimentEndRequestSchema,
-  experimentExposeResponseSchema,
-  experimentListResponseSchema,
-  experimentPreviewRequestSchema,
-  experimentPreviewResponseSchema,
-  experimentReportResponseSchema,
-  experimentResolveResponseSchema,
-  experimentResponseSchema,
-  experimentStartRequestSchema,
-  bookingEmbedListResponseSchema,
-  bookingEmbedRevokeResponseSchema,
-  queueCallNextRequestSchema,
-  queueCallNextResponseSchema,
-  queueInvitationAcceptRequestSchema,
-  queueInvitationAcceptResponseSchema,
-  queueInvitationDeclineRequestSchema,
-  queueInvitationResponseSchema,
-  queuePublicDisplayResponseSchema,
-  queueSnapshotResponseSchema,
-  queueTicketCreateRequestSchema,
-  queueTicketCreateResponseSchema,
-  queueTicketStateRequestSchema,
-  queueTicketStateResponseSchema,
-  queueVacancyRequestSchema,
-  queueVacancyResponseSchema,
-  queueWaitEntryCreateRequestSchema,
-  queueWaitEntryCreateResponseSchema,
-  queueCheckinLinkCreateRequestSchema,
-  queueCheckinLinkCreateResponseSchema,
-  queueSelfCheckinRequestSchema,
-  queueRecallRequestSchema,
-  queueBranchDisplayResponseSchema,
-  portalAppointmentListResponseSchema,
-  portalAppointmentResponseSchema,
-  portalInviteCreateRequestSchema,
-  portalInviteCreateResponseSchema,
-  portalInviteRevokeResponseSchema,
-  portalLinkClaimRequestSchema,
-  portalLinkClaimResponseSchema,
-  portalLinkRevokeResponseSchema,
-  portalMoveAvailabilityResponseSchema,
-  portalProfileCorrectionRequestSchema,
-  portalProfileCorrectionRequestResponseSchema,
-  portalProfileCorrectionVerifyRequestSchema,
-  portalProfileCorrectionVerifyResponseSchema,
-  portalProfileResponseSchema,
-  instrumentCreateRequestSchema,
-  instrumentVersionCreateRequestSchema,
-  instrumentResponseSchema,
-  instrumentListResponseSchema,
-  interactiveEvaluateRequestSchema,
-  interactiveEvaluationResponseSchema,
-  assessmentResultListResponseSchema,
-  instrumentReportResponseSchema,
+  brandFontFaceCreateRequestSchema,
+  brandFontFaceDeleteResponseSchema,
+  brandFontFaceListResponseSchema,
+  brandFontFaceResponseSchema,
+  brandFontFaceUpdateRequestSchema,
+  brandIconDeleteResponseSchema,
+  brandIconListResponseSchema,
+  brandIconResponseSchema,
+  brandIconSchema,
+  brandIconUpsertRequestSchema,
+  brandPreviewResponseSchema,
+  brandRevisionCreateRequestSchema,
+  brandRevisionCreateResponseSchema,
+  brandRevisionListResponseSchema,
+  brandRevisionResponseSchema,
+  bundleExportRequestSchema,
+  bundleExportResponseSchema,
+  bundleImportRequestSchema,
+  bundleImportResponseSchema,
+  businessProfileResponseSchema,
+  businessSchema,
+  businessUpdateRequestSchema,
+  type CrmIntakeRequest,
   calendarSyncConnectRequestSchema,
   calendarSyncDeleteResponseSchema,
   calendarSyncListResponseSchema,
   calendarSyncResponseSchema,
   calendarSyncResultSchema,
+  catalogAvailabilityRequestSchema,
   catalogAvailabilityResponseSchema,
   catalogCategoryCreateRequestSchema,
   catalogCategoryListResponseSchema,
@@ -329,45 +188,73 @@ import {
   developerClientListResponseSchema,
   developerClientResponseSchema,
   developerClientSummaryResponseSchema,
-  developerOperationsResponseSchema,
   developerTraceResponseSchema,
   diagnosticsExportResponseSchema,
+  engagementCandidatesResponseSchema,
+  engagementContextSchema,
+  engagementCreativeCreateRequestSchema,
+  engagementCreativeDetailResponseSchema,
+  engagementCreativeResponseSchema,
+  engagementCreativeScheduleRequestSchema,
+  engagementCreativeScheduleResponseSchema,
+  engagementCreativeStateRequestSchema,
+  engagementCreativeUpdateRequestSchema,
+  engagementDismissRequestSchema,
+  engagementDismissResponseSchema,
+  engagementDisplayRequestSchema,
+  engagementDisplayResponseSchema,
+  engagementPlacementCreateRequestSchema,
+  engagementPlacementListResponseSchema,
+  engagementPlacementResponseSchema,
+  engagementPlacementStateRequestSchema,
+  engagementPlacementUpdateRequestSchema,
+  engagementPreviewRequestSchema,
+  engagementPreviewResponseSchema,
+  experimentConversionRequestSchema,
+  experimentConversionResponseSchema,
+  experimentCreateRequestSchema,
+  experimentEndRequestSchema,
+  experimentExposeResponseSchema,
+  experimentListResponseSchema,
+  experimentPreviewRequestSchema,
+  experimentPreviewResponseSchema,
+  experimentReportResponseSchema,
+  experimentResolveResponseSchema,
+  experimentResponseSchema,
+  experimentStartRequestSchema,
   exportRequestSchema,
   exportResponseSchema,
-  fieldMaskListResponseSchema,
-  fieldMaskSchema,
-  fieldMaskResponseSchema,
-  fieldMaskUpsertRequestSchema,
-  privacyExportDocumentSchema,
-  privacyHoldCreateRequestSchema,
-  privacyHoldListResponseSchema,
-  privacyHoldReleaseRequestSchema,
-  privacyHoldResponseSchema,
-  privacyRequestCreateRequestSchema,
-  privacyRequestListResponseSchema,
-  privacyRequestSchema,
-  privacyRequestProcessResponseSchema,
-  privacyRequestResponseSchema,
-  privacyRetentionRuleListResponseSchema,
-  privacyRetentionRuleResponseSchema,
-  privacyRetentionRuleUpsertRequestSchema,
-  privacyRetentionRunResponseSchema,
-  serviceCheckResponseSchema,
-  serviceIdentityCreateRequestSchema,
-  serviceIdentityListResponseSchema,
-  serviceIdentityResponseSchema,
-  serviceIdentitySummarySchema,
-  serviceIdentityWhoamiResponseSchema,
   extensionCandidateSchema,
-  extensionListResponseSchema,
   extensionPreviewRequestSchema,
   extensionResponseSchema,
+  fieldMaskListResponseSchema,
+  fieldMaskResponseSchema,
+  fieldMaskSchema,
+  fieldMaskUpsertRequestSchema,
   folderCreateRequestSchema,
   folderDeleteResponseSchema,
   folderListResponseSchema,
   folderResponseSchema,
   folderSchema,
   folderUpdateRequestSchema,
+  formCreateRequestSchema,
+  formCreateResponseSchema,
+  formDetailResponseSchema,
+  formListResponseSchema,
+  formPublishResponseSchema,
+  formSubmissionActionResponseSchema,
+  formSubmissionDetailResponseSchema,
+  formSubmissionListResponseSchema,
+  formSubmissionReceiptSchema,
+  formSubmissionRequestSchema,
+  formVersionCreateRequestSchema,
+  formVersionResponseSchema,
+  funnelFactRequestSchema,
+  funnelFactResponseSchema,
+  funnelListResponseSchema,
+  funnelReportResponseSchema,
+  funnelVersionCreateRequestSchema,
+  funnelVersionResponseSchema,
   grantChangeRequestSchema,
   grantChangeResponseSchema,
   type HealthCheck,
@@ -380,8 +267,15 @@ import {
   hoursUpdateResponseSchema,
   inboundResponseSchema,
   installationResponseSchema,
+  instrumentCreateRequestSchema,
+  instrumentListResponseSchema,
+  instrumentReportResponseSchema,
+  instrumentResponseSchema,
+  instrumentVersionCreateRequestSchema,
   integrationDeliveryRequestSchema,
   integrationDeliveryResponseSchema,
+  interactiveEvaluateRequestSchema,
+  interactiveEvaluationResponseSchema,
   jobCancelRequestSchema,
   jobCancelResponseSchema,
   jobListResponseSchema,
@@ -416,6 +310,20 @@ import {
   moduleTransitionRequestSchema,
   moduleTransitionResponseSchema,
   noticeListResponseSchema,
+  offerConsumeRequestSchema,
+  offerConsumeResponseSchema,
+  offerCreateRequestSchema,
+  offerDetailResponseSchema,
+  offeringRequirementsReplaceRequestSchema,
+  offeringRequirementsResponseSchema,
+  offerListResponseSchema,
+  offerQuoteRequestSchema,
+  offerQuoteResponseSchema,
+  offerReleaseRequestSchema,
+  offerReleaseResponseSchema,
+  offerReservationResponseSchema,
+  offerReserveRequestSchema,
+  offerResponseSchema,
   outboundDeliveryDispositionSchema,
   outboundDeliveryEnqueueResponseSchema,
   outboundDeliveryRequestSchema,
@@ -432,16 +340,71 @@ import {
   presetApplyResponseSchema,
   presetKeySchema,
   presetListResponseSchema,
+  privacyExportDocumentSchema,
+  privacyHoldCreateRequestSchema,
+  privacyHoldListResponseSchema,
+  privacyHoldReleaseRequestSchema,
+  privacyHoldResponseSchema,
+  privacyRequestCreateRequestSchema,
+  privacyRequestListResponseSchema,
+  privacyRequestProcessResponseSchema,
+  privacyRequestResponseSchema,
+  privacyRequestSchema,
+  privacyRetentionRuleListResponseSchema,
+  privacyRetentionRuleResponseSchema,
+  privacyRetentionRuleUpsertRequestSchema,
+  privacyRetentionRunResponseSchema,
   providerProbeRequestSchema,
   providerProbeResponseSchema,
   publicAssetListResponseSchema,
   publicBusinessResponseSchema,
+  publicFormResponseSchema,
   publicHoursPreviewResponseSchema,
   publicLocaleListResponseSchema,
   publicLocationHoursResponseSchema,
+  publicOfferListResponseSchema,
   publicSiteErrorResponseSchema,
   publicSiteLegalPageResponseSchema,
   publicSiteScriptsResponseSchema,
+  publicStaffResponseSchema,
+  queueBranchDisplayResponseSchema,
+  queueCallNextRequestSchema,
+  queueCallNextResponseSchema,
+  queueCheckinLinkCreateRequestSchema,
+  queueCheckinLinkCreateResponseSchema,
+  queueInvitationAcceptRequestSchema,
+  queueInvitationAcceptResponseSchema,
+  queueInvitationDeclineRequestSchema,
+  queueInvitationResponseSchema,
+  queuePublicDisplayResponseSchema,
+  queueRecallRequestSchema,
+  queueSelfCheckinRequestSchema,
+  queueSnapshotResponseSchema,
+  queueTicketCreateRequestSchema,
+  queueTicketCreateResponseSchema,
+  queueTicketStateRequestSchema,
+  queueTicketStateResponseSchema,
+  queueVacancyRequestSchema,
+  queueVacancyResponseSchema,
+  queueWaitEntryCreateRequestSchema,
+  queueWaitEntryCreateResponseSchema,
+  recurringBookingCommitRequestSchema,
+  recurringBookingCommitResponseSchema,
+  recurringBookingPreviewRequestSchema,
+  recurringBookingPreviewResponseSchema,
+  resourceAllocationRequestSchema,
+  resourceAllocationResponseSchema,
+  resourceCreateRequestSchema,
+  resourceDetailResponseSchema,
+  resourceListResponseSchema,
+  resourceQualificationCreateRequestSchema,
+  resourceQualificationDeleteResponseSchema,
+  resourceQualificationResponseSchema,
+  resourceResponseSchema,
+  resourceRosterRequestSchema,
+  resourceRosterResponseSchema,
+  resourceScheduleResponseSchema,
+  resourceUpdateRequestSchema,
   restoreCreateRequestSchema,
   restoreCutoverRequestSchema,
   restoreListResponseSchema,
@@ -476,16 +439,22 @@ import {
   seoDiagnosticsResponseSchema,
   seoLinksResponseSchema,
   seoMetaOverviewResponseSchema,
+  seoMetaUpdateRequestSchema,
+  seoMetaUpdateResponseSchema,
   seoPreviewProviderListResponseSchema,
   seoPreviewProviderResponseSchema,
   seoPreviewProviderUpdateRequestSchema,
   seoPreviewsResponseSchema,
-  seoMetaUpdateRequestSchema,
-  seoMetaUpdateResponseSchema,
   seoPublicPageSchema,
   seoScanEnqueueRequestSchema,
   seoScanEnqueueResponseSchema,
   seoSubjectSchema,
+  serviceCheckResponseSchema,
+  serviceIdentityCreateRequestSchema,
+  serviceIdentityListResponseSchema,
+  serviceIdentityResponseSchema,
+  serviceIdentitySummarySchema,
+  serviceIdentityWhoamiResponseSchema,
   sessionWarningListResponseSchema,
   sessionWarningSchema,
   setupCheckRequestSchema,
@@ -520,8 +489,6 @@ import {
   siteErrorListResponseSchema,
   siteErrorResponseSchema,
   siteErrorUpdateRequestSchema,
-  siteManualCheckResponseSchema,
-  siteManualCheckUpdateRequestSchema,
   siteLegalPageCreateRequestSchema,
   siteLegalPageKindSchema,
   siteLegalPageListResponseSchema,
@@ -532,6 +499,8 @@ import {
   siteMaintenanceUpdateRequestSchema,
   siteMaintenanceUpdateResponseSchema,
   siteManifestSchema,
+  siteManualCheckResponseSchema,
+  siteManualCheckUpdateRequestSchema,
   sitePageKeySchema,
   sitePageListResponseSchema,
   sitePageResponseSchema,
@@ -589,6 +558,7 @@ import {
   adaptMenuTree,
   adaptStudioTree,
   addCalendarDays,
+  applyContactFieldMasks,
   bookingWithinBusinessHours,
   buildSeoLocalSearchPreview,
   buildSeoLocalSocialPreview,
@@ -598,8 +568,6 @@ import {
   CMS_COLLECTION_PRESETS,
   type CmsFieldDefinition,
   deriveCmsFields,
-  validateCmsFormula,
-  createObjectStorage,
   detectImageContentType,
   formatLocalizedDateTime,
   formatLocalizedMoney,
@@ -622,18 +590,14 @@ import {
   moduleProvidedActions,
   newId,
   nextScheduleOccurrence,
-  nextTaskOccurrence,
   normalizeApprovedOrigin,
   normalizeCrmChannelValue,
-  normalizeOfferCode,
-  normalizeOfferRuleInput,
-  validateExperimentVariantKeys,
-  validateFunnelDefinition,
   normalizeDomainHostname,
   normalizeLocalPath,
+  normalizeOfferCode,
+  normalizeOfferRuleInput,
   normalizeShortLinkSlug,
   normalizeSitePath,
-  applyContactFieldMasks,
   parseCalendarDate,
   parseCmsFilter,
   parseEngagementWindow,
@@ -641,19 +605,22 @@ import {
   planResourceAllocation,
   previewBusinessHours,
   projectHoursRange,
+  renderAccessibleMenuHtml,
   resolveContact,
   resolveLocalizedFields,
-  renderAccessibleMenuHtml,
   resolveSiteLayoutChain,
   runSiteDiagnostics,
-  SEO_MAX_EXTERNAL_CHECKS,
-  SITE_MANUAL_CHECKS,
-  SEO_PREVIEW_PROVIDERS,
   type ScheduleRule,
+  SEO_MAX_EXTERNAL_CHECKS,
+  SEO_PREVIEW_PROVIDERS,
+  SITE_MANUAL_CHECKS,
   sha256HexBytes,
   shortLinkStatus,
   substituteSiteRouteParams,
   validateBusinessHours,
+  validateCmsFormula,
+  validateExperimentVariantKeys,
+  validateFunnelDefinition,
   validateMenuTree,
   validateShortLinkTarget,
   validateShortLinkUtm,
@@ -666,8 +633,7 @@ import {
   type AssetBatchRecord,
   type AssetRecord,
   type AssetVersionRecord,
-  type BrandIssueRecord,
-  type BrandRevisionRecord,
+  applySubjectErasure,
   type BookingEmbedRecord,
   type BusinessRecord,
   type CmsBindingRecord,
@@ -675,32 +641,36 @@ import {
   type CmsEntryRecord,
   type CmsEntryRevisionRecord,
   type CmsPublicationRecord,
-  type CmsSchemaFieldInputRecord,
   type CmsSchemaFieldRecord,
-  type CmsSchemaSubfieldRecord,
   type CmsSchemaMigrationRecord,
   type CmsSchemaRecord,
+  type CmsSchemaSubfieldRecord,
   type ConnectionRecord,
+  type CrmChannelRecord,
+  type CrmContactRecord,
   type DepartmentRecord,
   type DesignIssueRecord,
   type DesignRecord,
-  type EngagementCreativeRecord,
-  type EngagementPlacementState,
-  type OfferRecord,
   type DesignRevisionRecord,
   type DeveloperClientRecord,
+  type EngagementPlacementState,
+  type FieldMaskRecord,
   type FolderRecord,
-  type FontFaceRecord,
   type IconRecord,
   type LocaleConfigRecord,
   type LocationRecord,
   type MenuRecord,
   type MenuRevisionRecord,
   type MenuTargetEntityRecord,
+  type OfferRecord,
   type OutboundSubscriptionRecord,
+  type PrivacyHoldRecord,
+  type PrivacyRequestRecord,
+  type PrivacyRetentionRuleRecord,
   type ScheduleRecord,
   type ScopeRecord,
   type SecurityAlertRecord,
+  type ServiceIdentityRecord,
   type SessionWarningRecord,
   type SitePageRecord,
   type SiteReleaseRecord,
@@ -712,14 +682,6 @@ import {
   type UnitOfWorkContext,
   type UploadRecord,
   type VariantRecord,
-  applySubjectErasure,
-  type FieldMaskRecord,
-  type PrivacyHoldRecord,
-  type CrmChannelRecord,
-  type CrmContactRecord,
-  type PrivacyRequestRecord,
-  type PrivacyRetentionRuleRecord,
-  type ServiceIdentityRecord,
 } from "@sbp/database";
 import {
   actorHasAbility,
@@ -735,6 +697,22 @@ import {
 } from "@sbp/permissions";
 import { type Context, Hono } from "hono";
 import {
+  API_BASE_PATH,
+  type ApiDependencies,
+  errorBody,
+  requestTraceId,
+  sendError,
+  sendKnownError,
+  sendQueueError,
+  storageForRuntimeConfig,
+  TRACE_HEADER,
+} from "./core";
+import { registerPortalRoutes } from "./routes/portal";
+import { registerTaskRoutes } from "./routes/tasks";
+
+export { API_BASE_PATH, TRACE_HEADER } from "./core";
+
+import {
   BackupFailure,
   performBackup,
   performCutover,
@@ -742,21 +720,6 @@ import {
   performRestore,
   verifyOffsiteCopy,
 } from "../backup";
-import {
-  blockView,
-  loadResourceSchedule,
-  localDateInZone,
-  normalizeRosterRules,
-  qualificationView,
-  requirementView,
-  resourceView,
-  scheduleForResource,
-  validateDateRange,
-} from "../resources";
-import {
-  commitRecurringBooking,
-  previewRecurringBooking,
-} from "../booking-series";
 import {
   BookingError,
   bookingHistoryView,
@@ -774,82 +737,20 @@ import {
   slotToUtc,
 } from "../booking";
 import {
-  ExperimentError,
-  buildExperimentPreview,
-  buildExperimentReport,
-  convertExperimentAssignment,
-  endExperiment,
-  experimentToContract,
-  exposeExperimentAssignment,
-  resolveExperiment,
-  startExperiment,
-} from "../experiments";
+  commitRecurringBooking,
+  previewRecurringBooking,
+} from "../booking-series";
 import {
-  FunnelError,
-  buildFunnelReport,
-  funnelVersionToContract,
-  ingestFunnelFact,
-} from "../funnels";
+  BRAND_FONT_CONTENT_TYPES,
+  BRAND_ICON_CONTENT_TYPES,
+  brandFontFaceBody,
+  brandIssueBody,
+  brandPreviewExtras,
+  brandRevisionBody,
+  buildBrandPublicSnapshot,
+} from "../brand-public";
+import { applyBundleImport, BundleError, exportBundle } from "../bundles";
 import { enqueueBusinessAlert } from "../business-alerts";
-import {
-  OfferError,
-  buildOfferQuote,
-  consumeOfferReservation,
-  offerToContract,
-  redemptionToContract,
-  releaseOfferReservation,
-  reserveOffer,
-} from "../offers";
-import {
-  buildEngagementDecision,
-  buildEngagementPreview,
-  recordEngagementDisplay,
-  recordEngagementDismissal,
-} from "../engagement-service";
-import {
-  EngagementError,
-  engagementConsentGranted,
-  engagementCreativeToContract,
-  engagementPlacementToContract,
-} from "../engagement";
-import {
-  assessmentResultToContract,
-  buildInstrumentReport,
-  evaluationToContract,
-  evaluateInstrumentRecord,
-  findActiveInstrument,
-  instrumentToContract,
-  validateInstrumentRules,
-} from "../interactive";
-import {
-  PortalError,
-  claimPortalLink,
-  listPortalAppointments,
-  portalAppointmentView,
-  portalLinkView,
-  portalMoveAvailability,
-  portalProfileCorrectionView,
-  portalProfileView,
-  requestPortalProfileCorrection,
-  requireOwnedBooking,
-  requirePortalAbility,
-  requirePortalLinks,
-  verifyPortalProfileCorrection,
-} from "../portal";
-import {
-  QueueError,
-  acceptQueueInvitation,
-  callNextTicket,
-  checkInTicket,
-  createWaitEntry,
-  declineQueueInvitation,
-  loadQueueSnapshot,
-  offerWaitlistVacancy,
-  recallTicket,
-  ticketView,
-  updateTicketState,
-  waitEntryView,
-} from "../queue";
 import {
   CalendarSyncError,
   calendarBlockPrefix,
@@ -858,27 +759,6 @@ import {
   decryptCalendarConnectionSecret,
   fetchCalendarBusyOccurrences,
 } from "../calendar-sync";
-import {
-  executeFormActions,
-  formRequestHash,
-  formSubmissionToContract,
-  FormSubmissionError,
-  formToContract,
-  formVersionToContract,
-  submitForm,
-  validateFormPayload,
-} from "../forms";
-import {
-  actorCanAccessTaskTarget,
-  assigneeCanReceiveTask,
-  canUseTasks,
-  emitTaskAssignedEvent,
-  scheduleTaskEscalation,
-  scheduleTaskReminder,
-  taskChangeView,
-  taskView,
-} from "../tasks";
-import { applyBundleImport, BundleError, exportBundle } from "../bundles";
 import {
   buildAdminServiceDetail,
   buildCatalogAvailability,
@@ -929,16 +809,54 @@ import {
   validateExtensionModuleManifest,
 } from "../developer";
 import {
-  BRAND_FONT_CONTENT_TYPES,
-  BRAND_ICON_CONTENT_TYPES,
-  brandFontFaceBody,
-  brandIssueBody,
-  brandPreviewExtras,
-  brandRevisionBody,
-  buildBrandPublicSnapshot,
-} from "../brand-public";
+  EngagementError,
+  engagementConsentGranted,
+  engagementCreativeToContract,
+  engagementPlacementToContract,
+} from "../engagement";
+import {
+  buildEngagementDecision,
+  buildEngagementPreview,
+  recordEngagementDismissal,
+  recordEngagementDisplay,
+} from "../engagement-service";
+import {
+  buildExperimentPreview,
+  buildExperimentReport,
+  convertExperimentAssignment,
+  ExperimentError,
+  endExperiment,
+  experimentToContract,
+  exposeExperimentAssignment,
+  resolveExperiment,
+  startExperiment,
+} from "../experiments";
+import {
+  FormSubmissionError,
+  formRequestHash,
+  formSubmissionToContract,
+  formToContract,
+  formVersionToContract,
+  submitForm,
+  validateFormPayload,
+} from "../forms";
+import {
+  buildFunnelReport,
+  FunnelError,
+  funnelVersionToContract,
+  ingestFunnelFact,
+} from "../funnels";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
+import {
+  assessmentResultToContract,
+  buildInstrumentReport,
+  evaluateInstrumentRecord,
+  evaluationToContract,
+  findActiveInstrument,
+  instrumentToContract,
+  validateInstrumentRules,
+} from "../interactive";
 import {
   renderShortLinkQr,
   renderShortLinkQrPng,
@@ -947,15 +865,48 @@ import {
 } from "../links";
 import { resolvePublishedLanguageLinks } from "../localization-links";
 import { recordReleaseAssetUsages } from "../media-usage";
+import {
+  buildOfferQuote,
+  consumeOfferReservation,
+  OfferError,
+  offerToContract,
+  redemptionToContract,
+  releaseOfferReservation,
+  reserveOffer,
+} from "../offers";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
-import { appendPrivacyLedger } from "../privacy-ledger";
 import {
   compileScopedExport,
   createExportToken,
   hashExportToken,
   resolveExportScope,
 } from "../privacy-export";
+import { appendPrivacyLedger } from "../privacy-ledger";
 import { readPrivacySubject, resolvePrivacySubject } from "../privacy-subject";
+import {
+  acceptQueueInvitation,
+  callNextTicket,
+  checkInTicket,
+  createWaitEntry,
+  declineQueueInvitation,
+  loadQueueSnapshot,
+  offerWaitlistVacancy,
+  QueueError,
+  recallTicket,
+  ticketView,
+  updateTicketState,
+  waitEntryView,
+} from "../queue";
+import {
+  loadResourceSchedule,
+  localDateInZone,
+  normalizeRosterRules,
+  qualificationView,
+  requirementView,
+  resourceView,
+  scheduleForResource,
+  validateDateRange,
+} from "../resources";
 import type { AppRuntime } from "../runtime";
 import { decodeSearchCursor, runAuthorizedSearch, searchDayKey, searchTermKey } from "../search";
 import {
@@ -994,57 +945,6 @@ import {
   validateTemplatePayload,
   versionToContract,
 } from "../templates";
-
-export const API_BASE_PATH = "/api/v1";
-export const TRACE_HEADER = "x-trace-id";
-
-export interface ApiDependencies {
-  readonly getRuntime: () => Promise<AppRuntime>;
-}
-
-function errorBody(code: string, message: string, retryable: boolean) {
-  const parsed = apiErrorCodeSchema.safeParse(code);
-  const safeCode = parsed.success ? parsed.data : "INTERNAL_ERROR";
-  const traceId = randomUUID();
-  const body = apiErrorResponseSchema.parse({
-    code: safeCode,
-    message,
-    traceId,
-    retryable,
-  });
-  return { traceId, body };
-}
-
-function sendError(
-  c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502,
-  code: string,
-  message: string,
-) {
-  const { traceId, body } = errorBody(code, message, false);
-  c.header(TRACE_HEADER, traceId);
-  return c.json(body, status);
-}
-
-function sendQueueError(c: Context, traceId: string, error: QueueError) {
-  const { body } = errorBody(error.code, error.message, false);
-  c.header(TRACE_HEADER, traceId);
-  return c.json(body, error.httpStatus);
-}
-
-function sendKnownError(
-  c: Context,
-  traceId: string,
-  error: {
-    readonly code: string;
-    readonly message: string;
-    readonly httpStatus: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502;
-  },
-) {
-  const { body } = errorBody(error.code, error.message, false);
-  c.header(TRACE_HEADER, traceId);
-  return c.json(body, error.httpStatus);
-}
 
 function backupFailureBody(error: BackupFailure): {
   status: number;
@@ -1739,22 +1639,6 @@ function siteScheduleBody(record: SiteScheduleRecord) {
   });
 }
 
-function mediaStorage(config: {
-  storageEndpoint: string;
-  storageRegion: string;
-  storageAccessKeyId: string;
-  storageSecretAccessKey: string;
-  storageBucket: string;
-}) {
-  return createObjectStorage({
-    endpoint: config.storageEndpoint,
-    region: config.storageRegion,
-    accessKeyId: config.storageAccessKeyId,
-    secretAccessKey: config.storageSecretAccessKey,
-    bucket: config.storageBucket,
-  });
-}
-
 function assetBody(record: AssetRecord) {
   return assetSchema.parse({
     id: record.id,
@@ -2356,12 +2240,6 @@ function requestHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function requestTraceId(c: unknown): string {
-  const get = (c as { get?: (key: string) => unknown }).get;
-  const value = typeof get === "function" ? get.call(c, "requestTraceId") : undefined;
-  return typeof value === "string" && value.length > 0 ? value : randomUUID();
-}
-
 const DIAGNOSTIC_ATTRIBUTE_ALLOWLIST: Record<string, ReadonlySet<string>> = {
   request: new Set(["method", "statusCode"]),
   job: new Set(["jobId", "attempt", "mode"]),
@@ -2654,7 +2532,7 @@ function retentionRuleBody(record: PrivacyRetentionRuleRecord) {
   }).rule;
 }
 
-function contactMaskRules(snapshot: PolicySnapshot, actor: { userId?: string | null }) {
+function _contactMaskRules(snapshot: PolicySnapshot, actor: { userId?: string | null }) {
   return resolveActiveFieldMasks(snapshot, actor)
     .filter((mask) => mask.resourceType === "contact")
     .map((mask) => ({ fieldKey: mask.fieldKey, mode: mask.mode }));
@@ -11780,7 +11658,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         if (!meta) return reject(declaredKind === "image" ? "invalid_image" : "invalid_media");
         const digest = sha256HexBytes(rawBytes);
-        const storage = mediaStorage(runtime.config);
+        const storage = storageForRuntimeConfig(runtime.config);
         await storage.putObject({
           key: upload.quarantineKey,
           bytes: rawBytes,
@@ -12728,7 +12606,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blob.blobKey);
       if (sha256HexBytes(bytes) !== result.blob.digest) {
         throw new Error("Asset content digest mismatch");
@@ -12763,7 +12641,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 500);
     }
-    const variantKey = "";
+    const _variantKey = "";
     try {
       const runtime = await deps.getRuntime();
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
@@ -12811,7 +12689,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.variant.blobKey);
       if (sha256HexBytes(bytes) !== result.variant.digest) {
         throw new Error("Variant digest mismatch");
@@ -12933,7 +12811,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blobKey);
       if (sha256HexBytes(bytes) !== result.digest) {
         throw new Error("Public variant digest mismatch");
@@ -12999,7 +12877,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blobKey);
       if (sha256HexBytes(bytes) !== result.digest) {
         throw new Error("Public asset content digest mismatch");
@@ -13728,7 +13606,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blob.blobKey);
       if (sha256HexBytes(bytes) !== result.blob.digest) {
         throw new Error("Brand font content digest mismatch");
@@ -14061,7 +13939,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blob.blobKey);
       if (sha256HexBytes(bytes) !== result.blob.digest) {
         throw new Error("Brand icon content digest mismatch");
@@ -14334,7 +14212,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blobKey);
       if (sha256HexBytes(bytes) !== result.digest) {
         throw new Error("Public brand font digest mismatch");
@@ -14398,7 +14276,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blobKey);
       if (sha256HexBytes(bytes) !== result.digest) {
         throw new Error("Public brand icon digest mismatch");
@@ -35276,7 +35154,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             slot.startMinute,
             availability.availability.zone,
           );
-          const occupiedEnd = slotToUtc(
+          const _occupiedEnd = slotToUtc(
             parsed.data.date,
             slot.endMinute,
             availability.availability.zone,
@@ -36906,751 +36784,6 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (error instanceof QueueError) return sendQueueError(c, traceId, error);
         throw error;
       }
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/links/invites", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
-    }
-    const parsed = portalInviteCreateRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      return sendError(c, 400, "INVALID_REQUEST", "Check contactId and expiresInMinutes.");
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (
-          !evaluatePolicy(snapshot, {
-            userId: session.user.id,
-            ability: "crm.manage",
-            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-          }).allowed
-        ) {
-          return { kind: "forbidden" as const };
-        }
-        const contact = await tx.crm.getContact(parsed.data.contactId);
-        if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) {
-          return { kind: "missing" as const };
-        }
-        const channels = await tx.crm.listChannels(contact.id);
-        if (!channels.some((channel) => channel.kind === "email")) {
-          return { kind: "no_email" as const };
-        }
-        const expiresInMinutes = parsed.data.expiresInMinutes ?? 60;
-        const expiresAt = at + expiresInMinutes * 60_000;
-        const actionToken = randomBytes(32).toString("base64url");
-        const tokenHash = sha256HexBytes(Buffer.from(actionToken, "utf8"));
-        const grantId = randomUUID();
-        await tx.portal.createGrant({
-          id: grantId,
-          subject: `contact:${contact.id}`,
-          resourceKey: `contact:${contact.id}`,
-          actions: ["portal.link"],
-          tokenHash,
-          expiresAt,
-          at,
-        });
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "portal.invite_created",
-          targetKey: `portal_access_grant:${grantId}`,
-          outcome: "success",
-          change: {
-            grantId,
-            contactId: contact.id,
-            expiresAt,
-            actionCount: 1,
-          },
-          trace: traceId,
-          at,
-        });
-        return {
-          kind: "ok" as const,
-          response: {
-            grantId,
-            contactId: contact.id,
-            actionToken,
-            expiresAt,
-          },
-        };
-      });
-      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to invite portal customers.");
-      if (result.kind === "missing") return sendError(c, 404, "CRM_CONTACT_NOT_FOUND", "That contact does not exist.");
-      if (result.kind === "no_email") return sendError(c, 400, "INVALID_REQUEST", "Contact needs an email channel before a portal invite can be created.");
-      return c.json(portalInviteCreateResponseSchema.parse(result.response), 201);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/links/invites/:grantId/revoke", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (
-          !evaluatePolicy(snapshot, {
-            userId: session.user.id,
-            ability: "crm.manage",
-            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-          }).allowed
-        ) {
-          return { kind: "forbidden" as const };
-        }
-        const grant = await tx.portal.getGrant(c.req.param("grantId"));
-        if (!grant) return { kind: "missing" as const };
-        if (grant.usedAt !== null) return { kind: "used" as const };
-        if (grant.revokedAt !== null) {
-          return { kind: "ok" as const, revokedAt: grant.revokedAt };
-        }
-        const updated = await tx.portal.updateGrant({
-          id: grant.id,
-          revokedAt: at,
-          at,
-        });
-        if (!updated) return { kind: "missing" as const };
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "portal.grant_revoked",
-          targetKey: `portal_access_grant:${grant.id}`,
-          outcome: "success",
-          change: {
-            grantId: grant.id,
-            subject: grant.subject,
-            resourceKey: grant.resourceKey,
-            revokedAt: at,
-          },
-          trace: traceId,
-          at,
-        });
-        return { kind: "ok" as const, revokedAt: updated.revokedAt ?? at };
-      });
-      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to revoke portal invites.");
-      if (result.kind === "missing") return sendError(c, 404, "PORTAL_INVITE_NOT_FOUND", "That portal invite does not exist.");
-      if (result.kind === "used") return sendError(c, 409, "PORTAL_GRANT_USED", "That portal invite was already used.");
-      return c.json(
-        portalInviteRevokeResponseSchema.parse({
-          grantId: c.req.param("grantId"),
-          revokedAt: result.revokedAt,
-        }),
-        200,
-      );
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/links/claim", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
-    }
-    const parsed = portalLinkClaimRequestSchema.safeParse(payload);
-    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide actionToken.");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          await requirePortalAbility(tx, session.user.id);
-          const claimed = await claimPortalLink(tx, {
-            actionToken: parsed.data.actionToken,
-            userId: session.user.id,
-            userEmail: session.user.email,
-            at,
-          });
-          await tx.audit.append({
-            actorKey: `user:${session.user.id}`,
-            action: "portal.linked",
-            targetKey: `portal_link:${claimed.link.id}`,
-            outcome: "success",
-            change: {
-              linkId: claimed.link.id,
-              grantId: claimed.grantId,
-              contactId: claimed.link.contactId,
-              userId: claimed.link.userId,
-              revokedPreviousLinks: claimed.revokedLinks,
-            },
-            trace: traceId,
-            at,
-          });
-          const streamSequence = await tx.outbox.nextStreamSequence("portal_link", claimed.link.id);
-          await tx.outbox.append({
-            aggregateType: "portal_link",
-            aggregateId: claimed.link.id,
-            streamSequence,
-            eventType: "portal.linked",
-            eventVersion: 1,
-            occurredAt: at,
-            trace: traceId,
-            payload: { linkId: claimed.link.id },
-            availableAt: at,
-          });
-          return {
-            link: portalLinkView(claimed.link),
-            grantId: claimed.grantId,
-          };
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalLinkClaimResponseSchema.parse(result), 201);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/links/:linkId/revoke", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (
-          !evaluatePolicy(snapshot, {
-            userId: session.user.id,
-            ability: "crm.manage",
-            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-          }).allowed
-        ) {
-          return { kind: "forbidden" as const };
-        }
-        const link = await tx.portal.getLink(c.req.param("linkId"));
-        if (!link) return { kind: "missing" as const };
-        if (link.revokedAt !== null) {
-          return { kind: "ok" as const, link: portalLinkView(link) };
-        }
-        const updated = await tx.portal.updateLink({
-          id: link.id,
-          revokedAt: at,
-          at,
-        });
-        if (!updated) return { kind: "missing" as const };
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "portal.link_revoked",
-          targetKey: `portal_link:${link.id}`,
-          outcome: "success",
-          change: {
-            linkId: link.id,
-            userId: link.userId,
-            contactId: link.contactId,
-            revokedAt: at,
-          },
-          trace: traceId,
-          at,
-        });
-        return { kind: "ok" as const, link: portalLinkView(updated) };
-      });
-      if (result.kind === "forbidden") return sendError(c, 403, "FORBIDDEN", "You do not have access to revoke portal links.");
-      if (result.kind === "missing") return sendError(c, 404, "PORTAL_LINK_NOT_FOUND", "That portal link does not exist.");
-      return c.json(portalLinkRevokeResponseSchema.parse({ link: result.link }), 200);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.get("/portal/profile", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          const link = links[0];
-          if (!link) {
-            throw new PortalError("PORTAL_LINK_REQUIRED", "Link a verified contact first.", 403);
-          }
-          return {
-            profile: await portalProfileView(tx, {
-              link,
-              userEmail: session.user.email,
-              at,
-            }),
-          };
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalProfileResponseSchema.parse(result), 200);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/profile/corrections", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
-    }
-    const parsed = portalProfileCorrectionRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      return sendError(c, 400, "INVALID_REQUEST", "Check display, email and phone profile corrections.");
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      let requested;
-      try {
-        requested = await runtime.database.transaction(async (tx) => {
-          await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          return requestPortalProfileCorrection(tx, {
-            links,
-            userId: session.user.id,
-            userEmail: session.user.email,
-            request: parsed.data,
-            at,
-            traceId,
-            actorKey: `user:${session.user.id}`,
-          });
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      const verificationUrl = `${runtime.config.appUrl}/portal?correction=${encodeURIComponent(
-        requested.correction.id,
-      )}&token=${encodeURIComponent(requested.token)}`;
-      try {
-        await sendPlatformMail(
-          {
-            host: runtime.config.smtpHost,
-            port: runtime.config.smtpPort,
-            from: runtime.config.smtpFrom,
-          },
-          {
-            to: requested.destinationEmail,
-            subject: "Verify your profile change",
-            text: `Verify your profile change: ${verificationUrl}\nThis single-use link expires at ${new Date(requested.correction.expiresAt).toISOString()}.`,
-          },
-        );
-      } catch {
-        await runtime.database.transaction(async (tx) => {
-          await tx.portal.updateProfileCorrection({
-            id: requested.correction.id,
-            state: "cancelled",
-            at: runtime.clock.nowMs(),
-          });
-          await tx.audit.append({
-            actorKey: `user:${session.user.id}`,
-            action: "portal.profile_correction_mail_failed",
-            targetKey: `portal_profile_correction:${requested.correction.id}`,
-            outcome: "failure",
-            change: {
-              correctionId: requested.correction.id,
-              linkId: requested.correction.linkId,
-              contactId: requested.correction.contactId,
-              fields: Object.keys(requested.correction.changes).sort(),
-            },
-            trace: traceId,
-            at: runtime.clock.nowMs(),
-          });
-        });
-        return sendError(c, 502, "PORTAL_MAIL_FAILED", "Verification email could not be sent. Try again.");
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        portalProfileCorrectionRequestResponseSchema.parse({
-          correction: portalProfileCorrectionView(requested.correction),
-          sentTo: requested.sentTo,
-        }),
-        201,
-      );
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/profile/corrections/:id/verify", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
-    }
-    const parsed = portalProfileCorrectionVerifyRequestSchema.safeParse(payload);
-    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Provide token.");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          return verifyPortalProfileCorrection(tx, {
-            correctionId: c.req.param("id"),
-            token: parsed.data.token,
-            userId: session.user.id,
-            userEmail: session.user.email,
-            links,
-            at,
-            traceId,
-            actorKey: `user:${session.user.id}`,
-          });
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      if (result.kind === "expired") {
-        c.header(TRACE_HEADER, traceId);
-        return c.json(
-          errorBody(
-            "PORTAL_PROFILE_CORRECTION_EXPIRED",
-            "That profile correction link expired. Request a fresh change.",
-            false,
-          ).body,
-          409,
-        );
-      }
-      if (result.authEmail !== null) {
-        try {
-          await updateAuthUserEmail(runtime.auth, session.user.id, result.authEmail);
-        } catch {
-          return sendError(c, 500, "INTERNAL_ERROR", "Profile correction could not update sign-in email.");
-        }
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        portalProfileCorrectionVerifyResponseSchema.parse({
-          correction: portalProfileCorrectionView(result.correction),
-          profile: result.profile,
-        }),
-        200,
-      );
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.get("/portal/appointments", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      const cursor = c.req.query("cursor");
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          return listPortalAppointments(tx, {
-            links,
-            now: at,
-            ...(cursor ? { cursor } : {}),
-          });
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalAppointmentListResponseSchema.parse(result), 200);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.get("/portal/appointments/:id", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          const snapshot = await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          const booking = await requireOwnedBooking(tx, {
-            bookingId: c.req.param("id"),
-            userId: session.user.id,
-            links,
-            snapshot,
-          });
-          return { appointment: await portalAppointmentView(tx, booking, at) };
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalAppointmentResponseSchema.parse(result), 200);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.get("/portal/appointments/:id/moves", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    const date = c.req.query("date");
-    if (!date || !parseCalendarDate(date)) {
-      return sendError(c, 400, "INVALID_REQUEST", "date must be YYYY-MM-DD.");
-    }
-    const stepRaw = c.req.query("stepMin");
-    const stepMin = stepRaw === undefined ? 30 : Number(stepRaw);
-    if (!Number.isSafeInteger(stepMin) || stepMin < 5 || stepMin > 120) {
-      return sendError(c, 400, "INVALID_REQUEST", "stepMin must be between 5 and 120.");
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          const snapshot = await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          const booking = await requireOwnedBooking(tx, {
-            bookingId: c.req.param("id"),
-            userId: session.user.id,
-            links,
-            snapshot,
-          });
-          return portalMoveAvailability(tx, {
-            booking,
-            date,
-            stepMin,
-            now: at,
-          });
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalMoveAvailabilityResponseSchema.parse(result), 200);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/appointments/:id/move", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
-    }
-    const parsed = bookingMoveRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      return sendError(c, 400, "INVALID_REQUEST", "Provide a valid new start and optional reason.");
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          const snapshot = await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          const existing = await requireOwnedBooking(tx, {
-            bookingId: c.req.param("id"),
-            userId: session.user.id,
-            links,
-            snapshot,
-          });
-          const updated = await moveBooking(tx, {
-            bookingId: existing.id,
-            start: parsed.data.start,
-            ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
-            at,
-            traceId,
-            actorKey: `user:${session.user.id}`,
-          });
-          return { appointment: await portalAppointmentView(tx, updated, at) };
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalAppointmentResponseSchema.parse(result), 200);
-    } catch {
-      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    }
-  });
-
-  app.post("/portal/appointments/:id/cancel", async (c) => {
-    if (!deps?.getRuntime) return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
-    c.header("Cache-Control", "private, no-store");
-    let payload: unknown = {};
-    try {
-      const raw = await c.req.text();
-      payload = raw.trim().length > 0 ? JSON.parse(raw) : {};
-    } catch {
-      return sendError(c, 400, "INVALID_REQUEST", "Request body must be valid JSON.");
-    }
-    const parsed = bookingCancelRequestSchema.safeParse(payload);
-    if (!parsed.success) return sendError(c, 400, "INVALID_REQUEST", "Check cancellation reason.");
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) return sendError(c, 401, "UNAUTHENTICATED", "Sign in to continue.");
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      let result;
-      try {
-        result = await runtime.database.transaction(async (tx) => {
-          const snapshot = await requirePortalAbility(tx, session.user.id);
-          const links = await requirePortalLinks(tx, {
-            userId: session.user.id,
-            userEmail: session.user.email,
-          });
-          const existing = await requireOwnedBooking(tx, {
-            bookingId: c.req.param("id"),
-            userId: session.user.id,
-            links,
-            snapshot,
-          });
-          if (existing.status === "confirmed") {
-            await tx.queue.lockQueue(existing.locationId, at);
-          }
-          const cancelled = await cancelBooking(tx, {
-            bookingId: existing.id,
-            ...(parsed.data.reason ? { reason: parsed.data.reason } : {}),
-            at,
-            traceId,
-            actorKey: `user:${session.user.id}`,
-          });
-          if (cancelled.changed) {
-            const updated = cancelled.booking;
-            const waiting = await tx.queue.listWaitEntries({
-              locationId: updated.locationId,
-              serviceId: updated.serviceId,
-              state: "waiting",
-            });
-            if (waiting.length > 0) {
-              try {
-                await offerWaitlistVacancy(tx, {
-                  locationId: updated.locationId,
-                  serviceId: updated.serviceId,
-                  start: updated.startAt,
-                  end: updated.endAt,
-                  at,
-                  traceId,
-                  actorKey: `user:${session.user.id}`,
-                  holdTtlMs: runtime.config.bookingHoldTtlMs,
-                });
-              } catch (error) {
-                if (!(error instanceof QueueError)) throw error;
-              }
-            }
-          }
-          return {
-            appointment: await portalAppointmentView(tx, cancelled.booking, at),
-          };
-        });
-      } catch (error) {
-        if (error instanceof PortalError || error instanceof BookingError) {
-          return sendKnownError(c, traceId, error);
-        }
-        throw error;
-      }
-      return c.json(portalAppointmentResponseSchema.parse(result), 200);
     } catch {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }
@@ -39977,670 +39110,6 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
-  app.post("/tasks", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      const { traceId, body } = errorBody("INVALID_REQUEST", "Request body must be valid JSON.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const parsed = taskCreateRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Check the task title, assignee, target, due date, priority and source key.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    if (
-      parsed.data.recurrence &&
-      (parsed.data.dueAt === undefined ||
-        parsed.data.dueAt === null ||
-        (parsed.data.recurrence.until !== undefined &&
-          parsed.data.recurrence.until !== null &&
-          parsed.data.recurrence.until < parsed.data.dueAt))
-    ) {
-      return sendError(
-        c,
-        400,
-        "INVALID_REQUEST",
-        "Recurring tasks require a due date and an until date not before it.",
-      );
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (!canUseTasks(snapshot, session.user.id)) return { kind: "forbidden" as const };
-        const contact = await tx.crm.getContact(parsed.data.target);
-        if (!contact || contact.state === "merged") return { kind: "target_missing" as const };
-        if (!actorCanAccessTaskTarget(snapshot, session.user.id, contact)) {
-          return { kind: "forbidden" as const };
-        }
-        if (!(await tx.scopeRecords.userExists(parsed.data.assigneeUserId))) {
-          return { kind: "invalid_user" as const };
-        }
-        if (!assigneeCanReceiveTask(snapshot, parsed.data.assigneeUserId, contact)) {
-          return { kind: "assignee_forbidden" as const };
-        }
-        const outcome = await tx.tasks.createTask({
-          title: parsed.data.title,
-          assigneeUserId: parsed.data.assigneeUserId,
-          target: parsed.data.target,
-          dueAt: parsed.data.dueAt ?? null,
-          priority: parsed.data.priority ?? 3,
-          sourceKey: parsed.data.sourceKey,
-          actorUserId: session.user.id,
-          reason: parsed.data.reason ?? "created",
-          ...(parsed.data.recurrence
-            ? {
-                recurrenceFrequency: parsed.data.recurrence.frequency,
-                recurrenceInterval: parsed.data.recurrence.interval ?? 1,
-                recurrenceUntil: parsed.data.recurrence.until ?? null,
-              }
-            : {}),
-          escalationMinutes: parsed.data.escalationMinutes ?? null,
-          at,
-        });
-        if (!outcome.created) return { kind: "replayed" as const, task: outcome.task };
-        await scheduleTaskReminder(tx, outcome.task, traceId, at);
-        await scheduleTaskEscalation(tx, outcome.task, traceId, at);
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "task.created",
-          targetKey: `task:${outcome.task.id}`,
-          outcome: "success",
-          change: {
-            taskId: outcome.task.id,
-            assigneeUserId: outcome.task.assigneeUserId,
-            target: outcome.task.target,
-            dueAt: outcome.task.dueAt,
-            priority: outcome.task.priority,
-            state: outcome.task.state,
-            reminderGeneration: outcome.task.reminderGeneration,
-            recurrenceFrequency: outcome.task.recurrenceFrequency,
-            recurrenceInterval: outcome.task.recurrenceInterval,
-            recurrenceUntil: outcome.task.recurrenceUntil,
-            escalationMinutes: outcome.task.escalationMinutes,
-            parentTaskId: outcome.task.parentTaskId,
-            revision: outcome.task.revision,
-          },
-          trace: traceId,
-          at,
-        });
-        await emitTaskAssignedEvent(tx, outcome.task, traceId, at);
-        return { kind: "created" as const, task: outcome.task };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to create tasks for that target.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "target_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_TARGET_NOT_FOUND",
-          "That task target does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "invalid_user") {
-        const { traceId: errorTrace, body } = errorBody(
-          "INVALID_REQUEST",
-          "assigneeUserId must reference an existing user.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 400);
-      }
-      if (result.kind === "assignee_forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_ASSIGNEE_FORBIDDEN",
-          "The assignee cannot access the task target.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        taskResponseSchema.parse({ task: taskView(result.task, at) }),
-        result.kind === "created" ? 201 : 200,
-      );
-    } catch {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.get("/tasks", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    const assigneeParam = c.req.query("assignee");
-    const stateParam = c.req.query("state");
-    const overdueParam = c.req.query("overdue");
-    const targetParam = c.req.query("target");
-    if (
-      (stateParam !== undefined &&
-        stateParam !== "open" &&
-        stateParam !== "in_progress" &&
-        stateParam !== "done" &&
-        stateParam !== "cancelled") ||
-      (overdueParam !== undefined && overdueParam !== "true" && overdueParam !== "false")
-    ) {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Check the state and overdue filters.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (!canUseTasks(snapshot, session.user.id)) return { kind: "forbidden" as const };
-        const allTasks = await tx.tasks.listTasks();
-        const contactCache = new Map<string, CrmContactRecord | null>();
-        type Visible = { task: (typeof allTasks)[number] };
-        const visible: Visible[] = [];
-        for (const task of allTasks) {
-          if (!contactCache.has(task.target)) {
-            contactCache.set(task.target, await tx.crm.getContact(task.target));
-          }
-          const contact = contactCache.get(task.target) ?? null;
-          if (!contact || !actorCanAccessTaskTarget(snapshot, session.user.id, contact)) continue;
-          if (assigneeParam === "me" && task.assigneeUserId !== session.user.id) continue;
-          if (
-            assigneeParam !== undefined &&
-            assigneeParam !== "all" &&
-            assigneeParam !== "me" &&
-            task.assigneeUserId !== assigneeParam
-          ) {
-            continue;
-          }
-          if (stateParam !== undefined && task.state !== stateParam) continue;
-          if (targetParam !== undefined && task.target !== targetParam) continue;
-          const view = taskView(task, at);
-          if (overdueParam === "true" && !view.overdue) continue;
-          if (overdueParam === "false" && view.overdue) continue;
-          visible.push({ task });
-        }
-        return {
-          kind: "ok" as const,
-          response: {
-            tasks: visible.map((entry) => taskView(entry.task, at)),
-            now: at,
-          },
-        };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to tasks.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      return c.json(taskListResponseSchema.parse(result.response), 200);
-    } catch {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.get("/tasks/:id", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (!canUseTasks(snapshot, session.user.id)) return { kind: "forbidden" as const };
-        const task = await tx.tasks.getTask(c.req.param("id"));
-        if (!task) return { kind: "missing" as const };
-        const contact = await tx.crm.getContact(task.target);
-        if (!contact || !actorCanAccessTaskTarget(snapshot, session.user.id, contact)) {
-          return { kind: "missing" as const };
-        }
-        const changes = await tx.tasks.listChanges(task.id);
-        return {
-          kind: "ok" as const,
-          response: {
-            task: taskView(task, at),
-            changes: changes.map(taskChangeView),
-          },
-        };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to tasks.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_NOT_FOUND",
-          "That task does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      return c.json(taskDetailResponseSchema.parse(result.response), 200);
-    } catch {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.put("/tasks/:id/assignment", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      const { traceId, body } = errorBody("INVALID_REQUEST", "Request body must be valid JSON.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const parsed = taskAssignmentRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Check the assignee userId, optional dueAt and reason.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (!canUseTasks(snapshot, session.user.id)) return { kind: "forbidden" as const };
-        const task = await tx.tasks.getTask(c.req.param("id"));
-        if (!task) return { kind: "missing" as const };
-        const contact = await tx.crm.getContact(task.target);
-        if (!contact) return { kind: "target_missing" as const };
-        if (!actorCanAccessTaskTarget(snapshot, session.user.id, contact)) {
-          return { kind: "forbidden" as const };
-        }
-        if (task.state === "done" || task.state === "cancelled") {
-          return { kind: "state_conflict" as const };
-        }
-        if (!(await tx.scopeRecords.userExists(parsed.data.userId))) {
-          return { kind: "invalid_user" as const };
-        }
-        if (!assigneeCanReceiveTask(snapshot, parsed.data.userId, contact)) {
-          return { kind: "assignee_forbidden" as const };
-        }
-        const outcome = await tx.tasks.updateAssignment({
-          id: task.id,
-          assigneeUserId: parsed.data.userId,
-          setDue: parsed.data.dueAt !== undefined,
-          dueAt: parsed.data.dueAt ?? null,
-          setEscalation: parsed.data.escalationMinutes !== undefined,
-          escalationMinutes: parsed.data.escalationMinutes ?? null,
-          reason: parsed.data.reason && parsed.data.reason.length > 0 ? parsed.data.reason : "assignment_updated",
-          actorUserId: session.user.id,
-          at,
-        });
-        if (!outcome) return { kind: "missing" as const };
-        await scheduleTaskReminder(tx, outcome.task, traceId, at);
-        await scheduleTaskEscalation(tx, outcome.task, traceId, at);
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "task.assigned",
-          targetKey: `task:${outcome.task.id}`,
-          outcome: "success",
-          change: {
-            taskId: outcome.task.id,
-            previousAssigneeUserId: outcome.previousAssigneeUserId,
-            assigneeUserId: outcome.task.assigneeUserId,
-            previousDueAt: outcome.previousDueAt,
-            dueAt: outcome.task.dueAt,
-            escalationMinutes: outcome.task.escalationMinutes,
-            reminderGeneration: outcome.task.reminderGeneration,
-            revision: outcome.task.revision,
-          },
-          trace: traceId,
-          at,
-        });
-        await emitTaskAssignedEvent(tx, outcome.task, traceId, at);
-        return { kind: "ok" as const, task: outcome.task };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to reassign that task.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_NOT_FOUND",
-          "That task does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "target_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_TARGET_NOT_FOUND",
-          "That task target does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "invalid_user") {
-        const { traceId: errorTrace, body } = errorBody(
-          "INVALID_REQUEST",
-          "userId must reference an existing user.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 400);
-      }
-      if (result.kind === "assignee_forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_ASSIGNEE_FORBIDDEN",
-          "The assignee cannot access the task target.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "state_conflict") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_STATE_CONFLICT",
-          "Reopen the task before reassigning it.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 409);
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        taskAssignmentResponseSchema.parse({
-          version: result.task.revision,
-          task: taskView(result.task, at),
-        }),
-        200,
-      );
-    } catch {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.post("/tasks/:id/state", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      const { traceId, body } = errorBody("INVALID_REQUEST", "Request body must be valid JSON.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const parsed = taskStateRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "state must be open, in_progress, done or cancelled.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const traceId = requestTraceId(c);
-      const at = runtime.clock.nowMs();
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        if (!canUseTasks(snapshot, session.user.id)) return { kind: "forbidden" as const };
-        const existing = await tx.tasks.getTask(c.req.param("id"));
-        if (!existing) return { kind: "missing" as const };
-        const contact = await tx.crm.getContact(existing.target);
-        if (!contact) return { kind: "target_missing" as const };
-        if (!actorCanAccessTaskTarget(snapshot, session.user.id, contact)) {
-          return { kind: "forbidden" as const };
-        }
-        const outcome = await tx.tasks.updateState({
-          id: existing.id,
-          state: parsed.data.state,
-          reason: parsed.data.reason && parsed.data.reason.length > 0 ? parsed.data.reason : "state_changed",
-          actorUserId: session.user.id,
-          at,
-        });
-        if (outcome.status === "not_found") return { kind: "missing" as const };
-        if (outcome.status === "invalid_transition") {
-          return { kind: "state_conflict" as const, from: outcome.from, to: outcome.to };
-        }
-        if (!outcome.changed) return { kind: "ok" as const, task: outcome.task };
-        let activityCreated = false;
-        if (outcome.task.state === "done") {
-          const activity = await tx.crm.createActivityIfAbsent({
-            contactId: contact.id,
-            sourceKey: `task.completed:${outcome.task.id}`,
-            kind: "task.completed",
-            at,
-            summary: {
-              taskId: outcome.task.id,
-              assigneeUserId: outcome.task.assigneeUserId,
-              priority: outcome.task.priority,
-            },
-            createdAt: at,
-          });
-          activityCreated = activity.created;
-          if (activity.created) await recalculateLeadScoresForContact(tx, contact.id, at);
-        }
-        if (
-          outcome.task.state === "open" &&
-          (outcome.previousState === "done" || outcome.previousState === "cancelled")
-        ) {
-          await scheduleTaskReminder(tx, outcome.task, traceId, at);
-          await scheduleTaskEscalation(tx, outcome.task, traceId, at);
-        }
-        let recurringTaskId: string | null = null;
-        if (outcome.task.state === "done" && outcome.task.recurrenceFrequency !== null) {
-          const baseDue = outcome.task.dueAt ?? at;
-          const nextDue = nextTaskOccurrence(
-            baseDue,
-            outcome.task.recurrenceFrequency,
-            outcome.task.recurrenceInterval,
-          );
-          if (outcome.task.recurrenceUntil === null || nextDue <= outcome.task.recurrenceUntil) {
-            const next = await tx.tasks.createTask({
-              title: outcome.task.title,
-              assigneeUserId: outcome.task.assigneeUserId,
-              target: outcome.task.target,
-              dueAt: nextDue,
-              priority: outcome.task.priority,
-              sourceKey: `task-recurrence:${outcome.task.id}:${nextDue}`,
-              actorUserId: session.user.id,
-              reason: `recurrence of ${outcome.task.id}`,
-              recurrenceFrequency: outcome.task.recurrenceFrequency,
-              recurrenceInterval: outcome.task.recurrenceInterval,
-              recurrenceUntil: outcome.task.recurrenceUntil,
-              escalationMinutes: outcome.task.escalationMinutes,
-              parentTaskId: outcome.task.id,
-              at,
-            });
-            if (next.created) {
-              recurringTaskId = next.task.id;
-              await scheduleTaskReminder(tx, next.task, traceId, at);
-              await scheduleTaskEscalation(tx, next.task, traceId, at);
-              await tx.audit.append({
-                actorKey: `user:${session.user.id}`,
-                action: "task.recurrence_created",
-                targetKey: `task:${next.task.id}`,
-                outcome: "success",
-                change: {
-                  taskId: next.task.id,
-                  parentTaskId: outcome.task.id,
-                  dueAt: nextDue,
-                  recurrenceFrequency: next.task.recurrenceFrequency,
-                  recurrenceInterval: next.task.recurrenceInterval,
-                  reminderGeneration: next.task.reminderGeneration,
-                  revision: next.task.revision,
-                },
-                trace: traceId,
-                at,
-              });
-              await emitTaskAssignedEvent(tx, next.task, traceId, at);
-            }
-          }
-        }
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "task.state_changed",
-          targetKey: `task:${outcome.task.id}`,
-          outcome: "success",
-          change: {
-            taskId: outcome.task.id,
-            fromState: outcome.previousState,
-            toState: outcome.task.state,
-            reminderGeneration: outcome.task.reminderGeneration,
-            revision: outcome.task.revision,
-            activityCreated,
-            recurringTaskId,
-          },
-          trace: traceId,
-          at,
-        });
-        return { kind: "ok" as const, task: outcome.task };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to update that task.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_NOT_FOUND",
-          "That task does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "target_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_TARGET_NOT_FOUND",
-          "That task target does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "state_conflict") {
-        const { traceId: errorTrace, body } = errorBody(
-          "TASK_STATE_CONFLICT",
-          `A task cannot move from ${result.from} to ${result.to}.`,
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 409);
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        taskStateResponseSchema.parse({
-          version: result.task.revision,
-          task: taskView(result.task, at),
-        }),
-        200,
-      );
-    } catch {
-      const { traceId, body } = errorBody("INTERNAL_ERROR", "The request could not be completed.", false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
   app.post("/bundles/export", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -40683,7 +39152,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       const traceId = requestTraceId(c);
       const at = runtime.clock.nowMs();
-      const storage = mediaStorage(runtime.config);
+      const storage = storageForRuntimeConfig(runtime.config);
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const templateDecision = evaluatePolicy(snapshot, {
@@ -40811,7 +39280,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
     const traceId = requestTraceId(c);
     const at = runtime.clock.nowMs();
-    const storage = mediaStorage(runtime.config);
+    const storage = storageForRuntimeConfig(runtime.config);
     const uploadedKeys: string[] = [];
     try {
       const result = await runtime.database.transaction(async (tx) => {
@@ -43141,6 +41610,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
     }
   });
+
+  registerTaskRoutes(app, deps);
+  registerPortalRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

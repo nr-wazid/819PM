@@ -32,7 +32,7 @@ function check(condition: unknown, message: string): asserts condition {
 function pass(label: string): void {
   process.stdout.write(`PASS ${label}\n`);
 }
-function parseJson<T = Record<string, unknown>>(value: unknown): T {
+function _parseJson<T = Record<string, unknown>>(value: unknown): T {
   return (typeof value === "string" ? JSON.parse(value) : value) as T;
 }
 interface Inspector {

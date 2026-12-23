@@ -391,7 +391,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
   let connectionIdLocal = "";
   let settledEventIdLocal = "";
   let sourceSqlitePath: string | null = null;
-  let sourcePgName: string | null = null;
+  let _sourcePgName: string | null = null;
   let sourceDbTarget = "";
   if (dialect === "sqlite") {
     const path = join(workDir, "source.sqlite");
@@ -406,7 +406,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     sourceHandleForWorker = openSqliteDatabase(path);
   } else {
     const name = `svc_m58a_src_${process.pid}`;
-    sourcePgName = name;
+    _sourcePgName = name;
     await adminPool.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
     await adminPool.query(`CREATE DATABASE "${name}"`);
     createdDatabases.push(name);

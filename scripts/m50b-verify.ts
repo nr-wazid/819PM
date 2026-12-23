@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { apiErrorResponseSchema, claimOwnerResponseSchema } from "@sbp/contracts";
+import { claimOwnerResponseSchema } from "@sbp/contracts";
 import { bootstrapInstallation, openPostgresDatabase } from "@sbp/database";
 import { openSqliteDatabase } from "@sbp/database/sqlite";
 import { Pool } from "pg";

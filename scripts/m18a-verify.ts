@@ -1113,7 +1113,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
 
     // Booking cancellation consumes the freed slot for waitlist matching in the same transaction.
     const cancelSlotStart = Date.UTC(2027, 2, 4, 10, 0, 0);
-    const cancelSlotEnd = cancelSlotStart + 60 * 60_000;
+    const _cancelSlotEnd = cancelSlotStart + 60 * 60_000;
     const cancelHoldResponse = await req(base, "/api/v1/public/booking/holds", {
       method: "POST",
       headers: { "idempotency-key": `m18a-cancel-match-${dialect}` },

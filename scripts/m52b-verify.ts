@@ -11,7 +11,6 @@ import {
   crmContactListResponseSchema,
   fieldMaskListResponseSchema,
   fieldMaskResponseSchema,
-  preferencesListResponseSchema,
   preferenceUpdateResponseSchema,
   privacyExportDocumentSchema,
   privacyRequestResponseSchema,

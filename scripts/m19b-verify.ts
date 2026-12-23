@@ -539,7 +539,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "booking-a",
       customerA.cookie,
     );
-    const bookingB = await createBookingAndLink(
+    const _bookingB = await createBookingAndLink(
       Date.UTC(2027, 2, 5, 13, 0, 0),
       emailB,
       "Customer B",

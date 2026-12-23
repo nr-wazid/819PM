@@ -116,7 +116,7 @@ export default function BrandAdminPage() {
   const [latest, setLatest] = useState<BrandRevision | null>(null);
   const [published, setPublished] = useState<BrandRevision | null>(null);
   const [preview, setPreview] = useState<BrandPreview | null>(null);
-  const [selectedId, setSelectedId] = useState("");
+  const [_selectedId, setSelectedId] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);

@@ -334,7 +334,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       price: "42.5",
       featured: "true",
     });
-    const personB = await createEntry("articles", {
+    const _personB = await createEntry("articles", {
       title: "Beta\nline",
       slug: "beta",
       price: "7",
@@ -416,7 +416,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       404,
       "COLLECTION_NOT_FOUND",
     );
-    const copyCollection = await createCollection("articles_copy", exportBody.fields);
+    const _copyCollection = await createCollection("articles_copy", exportBody.fields);
     const countsBeforeDryRun = await inspector.query<{
       entries: number | string;
       revisions: number | string;
@@ -515,7 +515,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     );
 
     // CSV round-trip plus mixed valid/invalid row report and rejection atomicity.
-    const csvCollection = await createCollection(
+    const _csvCollection = await createCollection(
       "articles_csv",
       exportBody.fields.map((field) =>
         field.key === "price"

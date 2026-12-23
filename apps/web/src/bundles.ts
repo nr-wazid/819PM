@@ -1364,7 +1364,7 @@ export async function applyBundleImport(
       throw new BundleError("BUNDLE_INVALID", `Entry ${entry.oldEntryId} could not be created.`);
     }
   }
-  const remapCtx: RemapContext = {
+  const _remapCtx: RemapContext = {
     assetVersionIds: assetVersionIdMap,
     fieldIds: fieldIdMaps,
   };
@@ -1765,24 +1765,26 @@ export async function applyBundleImport(
           kind: "subject" | "collection" | "external";
           destination: string | null;
         }>;
-        const unresolved = array(revision.unresolved ?? [], "menu.unresolved").map((raw, index) => {
-          const entry = record(raw, `menu.unresolved[${index}]`);
-          const code = text(entry.code, "menu.unresolved.code");
-          const targetKind = text(entry.targetKind, "menu.unresolved.targetKind");
-          if (
-            (code !== "missing_target" && code !== "missing_translation") ||
-            (targetKind !== "subject" && targetKind !== "collection" && targetKind !== "external")
-          ) {
-            invalid("Menu unresolved entry is invalid.");
-          }
-          return {
-            nodeId: text(entry.nodeId, "menu.unresolved.nodeId"),
-            code,
-            targetKind,
-            targetKey: text(entry.targetKey, "menu.unresolved.targetKey"),
-            message: text(entry.message, "menu.unresolved.message"),
-          };
-        }) as Array<{
+        const _unresolved = array(revision.unresolved ?? [], "menu.unresolved").map(
+          (raw, index) => {
+            const entry = record(raw, `menu.unresolved[${index}]`);
+            const code = text(entry.code, "menu.unresolved.code");
+            const targetKind = text(entry.targetKind, "menu.unresolved.targetKind");
+            if (
+              (code !== "missing_target" && code !== "missing_translation") ||
+              (targetKind !== "subject" && targetKind !== "collection" && targetKind !== "external")
+            ) {
+              invalid("Menu unresolved entry is invalid.");
+            }
+            return {
+              nodeId: text(entry.nodeId, "menu.unresolved.nodeId"),
+              code,
+              targetKind,
+              targetKey: text(entry.targetKey, "menu.unresolved.targetKey"),
+              message: text(entry.message, "menu.unresolved.message"),
+            };
+          },
+        ) as Array<{
           nodeId: string;
           code: "missing_target" | "missing_translation";
           targetKind: "subject" | "collection" | "external";

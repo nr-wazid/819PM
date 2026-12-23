@@ -68,7 +68,7 @@ function hashMfaCode(code: string): string {
   return createHash("sha256").update(code).digest("hex");
 }
 
-function hookUserId(record: unknown): string | null {
+function _hookUserId(record: unknown): string | null {
   if (record && typeof record === "object" && "userId" in record) {
     const userId = (record as { userId?: unknown }).userId;
     if (typeof userId === "string" && userId.length > 0) return userId;

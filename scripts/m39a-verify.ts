@@ -280,7 +280,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       },
     });
     check(claim.status === 201, `claim failed: ${claim.text}`);
-    const ownerId = claimOwnerResponseSchema.parse(claim.json).userId;
+    const _ownerId = claimOwnerResponseSchema.parse(claim.json).userId;
     const ownerSignIn = await req(base, "/api/auth/sign-in/email", {
       method: "POST",
       body: { email: `owner-m39a-${dialect}@example.test`, password: PASSWORD },
@@ -502,7 +502,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "my overdue list mismatch",
     );
     const ownerTeam = taskListResponseSchema.parse(
-      (await req(base, "/api/v1/tasks?assignee=all&target=" + contact.id, { cookie: ownerCookie }))
+      (await req(base, `/api/v1/tasks?assignee=all&target=${contact.id}`, { cookie: ownerCookie }))
         .json,
     );
     check(
