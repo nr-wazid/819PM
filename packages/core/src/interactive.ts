@@ -35,6 +35,7 @@ export type InteractiveExpression =
       readonly left: InteractiveExpression;
       readonly right: InteractiveExpression;
     }
+  | { readonly op: "sum" | "mean"; readonly inputs: readonly string[] }
   | { readonly op: "neg"; readonly value: InteractiveExpression }
   | {
       readonly op: "clamp";
@@ -46,6 +47,7 @@ export interface InteractiveReasonDefinition {
   readonly key: string;
   readonly label: string;
   readonly expression: InteractiveExpression;
+  readonly skipWhenUnanswered?: boolean;
 }
 export interface InteractiveRulesDefinition {
   readonly precision: number;
@@ -66,12 +68,23 @@ export interface InteractiveBandDefinition {
   readonly nextStep?: string;
   readonly routeToHuman?: boolean;
 }
+export interface InteractiveSurveyMetricDefinition {
+  readonly key: string;
+  readonly label?: string;
+  readonly scaleMin: number;
+  readonly scaleMax: number;
+}
 export interface InteractiveOutputsDefinition {
   readonly bands: readonly InteractiveBandDefinition[];
   readonly assumptions?: readonly string[];
   readonly nextStep?: string;
   readonly indicative?: boolean;
   readonly saveOnSubmission?: boolean;
+  readonly currency?: string;
+  readonly survey?: {
+    readonly satisfaction?: InteractiveSurveyMetricDefinition;
+    readonly recommendation?: InteractiveSurveyMetricDefinition;
+  };
   readonly m16SummaryFields?: readonly string[];
 }
 
@@ -80,6 +93,10 @@ export interface InteractiveEvaluationResult {
   readonly score: number | null;
   readonly scoreFormatted: string | null;
   readonly scoreUnit: InteractiveUnit;
+  readonly currency: string | null;
+  readonly precision: number;
+  readonly rounding: InteractiveRoundingMode;
+  readonly scoreDisplay: string | null;
   readonly reasons: readonly {
     readonly key: string;
     readonly label: string;
@@ -218,6 +235,7 @@ function roundValue(value: Frac, precision: number, mode: InteractiveRoundingMod
 
 interface EvalContext {
   readonly inputs: ReadonlyMap<string, { readonly frac: Frac; readonly unit: InteractiveUnit }>;
+  readonly missingInputs: ReadonlySet<string>;
   readonly inputDefs: ReadonlyMap<string, InteractiveInputDefinition>;
 }
 type EvalOutcome =
@@ -236,6 +254,10 @@ function collectInputKeys(expression: InteractiveExpression, target: Set<string>
       return;
     case "clamp":
       collectInputKeys(expression.value, target);
+      return;
+    case "sum":
+    case "mean":
+      for (const key of expression.inputs) target.add(key);
       return;
     case "add":
     case "sub":
@@ -263,10 +285,38 @@ function evalExpression(expression: InteractiveExpression, ctx: EvalContext): Ev
     case "input": {
       const def = ctx.inputDefs.get(expression.key);
       const value = ctx.inputs.get(expression.key);
-      if (!def || !value) {
-        return failIssue(def?.fieldKey, `Input ${expression.key} is missing.`);
+      if (def && value) return { ok: true, frac: value.frac, unit: value.unit };
+      if (def && def.required === false && ctx.missingInputs.has(expression.key)) {
+        return { ok: true, frac: makeFrac(0n, 1n), unit: def.unit };
       }
-      return { ok: true, frac: value.frac, unit: value.unit };
+      return failIssue(def?.fieldKey, `Input ${expression.key} is missing.`);
+    }
+    case "sum":
+    case "mean": {
+      let total: Frac | null = null;
+      let count = 0;
+      let unit: InteractiveUnit | undefined;
+      for (const key of expression.inputs) {
+        const def = ctx.inputDefs.get(key);
+        if (!def) return failIssue(undefined, `Input ${key} is missing.`);
+        if (ctx.missingInputs.has(key)) continue;
+        const value = ctx.inputs.get(key);
+        if (!value) return failIssue(def.fieldKey, `Input ${key} is missing.`);
+        if (unit === undefined) unit = value.unit;
+        if (unit !== value.unit) {
+          return failIssue(
+            def.fieldKey,
+            `Unit mismatch: cannot aggregate ${unit} with ${value.unit}.`,
+          );
+        }
+        total = total === null ? value.frac : addFrac(total, value.frac);
+        count += 1;
+      }
+      if (total === null || unit === undefined || count === 0) {
+        return failIssue(undefined, "At least one answered input is required.");
+      }
+      if (expression.op === "sum") return { ok: true, frac: total, unit };
+      return { ok: true, frac: divFrac(total, makeFrac(BigInt(count), 1n)), unit };
     }
     case "const": {
       const parsed = parseDecimal(expression.value);
@@ -366,6 +416,25 @@ function inferExpressionUnit(
       return expression.unit ?? "scalar";
     case "neg":
       return inferExpressionUnit(expression.value, inputUnits, `${path}.value`, issues);
+    case "sum":
+    case "mean": {
+      let unit: InteractiveUnit | undefined;
+      for (const key of expression.inputs) {
+        const inputUnit = inputUnits.get(key);
+        if (!inputUnit) {
+          issues.push({ path: `${path}.inputs`, message: `Unknown input ${key}.` });
+          continue;
+        }
+        if (unit === undefined) unit = inputUnit;
+        else if (unit !== inputUnit) {
+          issues.push({
+            path: `${path}.inputs`,
+            message: `Unit mismatch: cannot aggregate ${unit} with ${inputUnit}.`,
+          });
+        }
+      }
+      return unit ?? "scalar";
+    }
     case "clamp": {
       if (expression.min > expression.max) {
         issues.push({ path: `${path}.min`, message: "Clamp minimum exceeds maximum." });
@@ -508,6 +577,41 @@ export function validateInteractiveInstrument(input: {
       issues,
     );
   });
+  if (input.outputs.currency !== undefined && input.rules.scoreUnit !== "currency_minor") {
+    issues.push({
+      path: "outputs.currency",
+      message: "Currency is only valid when scoreUnit is currency_minor.",
+    });
+  }
+  if (input.rules.scoreUnit === "currency_minor" && input.outputs.currency === undefined) {
+    issues.push({
+      path: "outputs.currency",
+      message: "Currency is required when scoreUnit is currency_minor.",
+    });
+  }
+  if (input.outputs.survey) {
+    const metrics: Array<
+      ["satisfaction" | "recommendation", InteractiveSurveyMetricDefinition | undefined]
+    > = [
+      ["satisfaction", input.outputs.survey.satisfaction],
+      ["recommendation", input.outputs.survey.recommendation],
+    ];
+    for (const [metricName, metric] of metrics) {
+      if (!metric) continue;
+      const path = `outputs.survey.${metricName}`;
+      if (!reasonKeys.has(metric.key)) {
+        issues.push({
+          path: `${path}.key`,
+          message: `${metricName} survey metric references missing reason ${metric.key}.`,
+        });
+      }
+      if (!Number.isInteger(metric.scaleMin) || !Number.isInteger(metric.scaleMax)) {
+        issues.push({ path, message: "Survey scale bounds must be integers." });
+      } else if (metric.scaleMin >= metric.scaleMax) {
+        issues.push({ path, message: "Survey scaleMax must be greater than scaleMin." });
+      }
+    }
+  }
   const bandKeys = new Set<string>();
   if (input.outputs.bands.length === 0) {
     issues.push({ path: "outputs.bands", message: "At least one result band is required." });
@@ -536,7 +640,16 @@ export function validateInteractiveInstrument(input: {
     }
   });
   const summaryFields = input.outputs.m16SummaryFields ?? ["band", "score"];
-  const allowedSummary = new Set(["band", "score", "indicative", "routeToHuman", "nextStep"]);
+  const allowedSummary = new Set([
+    "band",
+    "score",
+    "indicative",
+    "routeToHuman",
+    "nextStep",
+    "currency",
+    "precision",
+    "rounding",
+  ]);
   for (const field of summaryFields) {
     if (field.startsWith("reason.")) {
       if (!reasonKeys.has(field.slice("reason.".length))) {
@@ -582,6 +695,7 @@ export function evaluateInteractiveInstrument(input: {
   const fieldsByKey = new Map(input.formFields.map((field) => [field.key, field]));
   const inputDefs = new Map(input.rules.inputs.map((definition) => [definition.key, definition]));
   const values = new Map<string, { frac: Frac; unit: InteractiveUnit }>();
+  const missingInputs = new Set<string>();
   const errors: InteractiveEvaluationIssue[] = [];
   for (const definition of input.rules.inputs) {
     const field = fieldsByKey.get(definition.fieldKey);
@@ -597,7 +711,7 @@ export function evaluateInteractiveInstrument(input: {
       raw === undefined || raw === null || (typeof raw === "string" && raw.trim().length === 0);
     if (missing) {
       if (definition.required === false) {
-        values.set(definition.key, { frac: makeFrac(0n, 1n), unit: definition.unit });
+        missingInputs.add(definition.key);
       } else {
         errors.push({ fieldKey: definition.fieldKey, message: "answer is required." });
       }
@@ -663,7 +777,7 @@ export function evaluateInteractiveInstrument(input: {
         .slice(0, 500),
     };
   }
-  const context: EvalContext = { inputs: values, inputDefs };
+  const context: EvalContext = { inputs: values, missingInputs, inputDefs };
   const scoreOutcome = evalExpression(input.rules.score, context);
   if (!scoreOutcome.ok) {
     return {
@@ -679,6 +793,11 @@ export function evaluateInteractiveInstrument(input: {
   const roundedScore = roundValue(scoreOutcome.frac, input.rules.precision, input.rules.rounding);
   const reasons: InteractiveEvaluationResult["reasons"][number][] = [];
   for (const reason of input.rules.reasons ?? []) {
+    if (reason.skipWhenUnanswered) {
+      const referenced = new Set<string>();
+      collectInputKeys(reason.expression, referenced);
+      if ([...referenced].some((key) => missingInputs.has(key))) continue;
+    }
     const outcome = evalExpression(reason.expression, context);
     if (!outcome.ok) {
       const message = `${outcome.error.fieldKey ? `${outcome.error.fieldKey}: ` : ""}${outcome.error.message}`;
@@ -725,6 +844,13 @@ export function evaluateInteractiveInstrument(input: {
     const message = `No result band matched score ${roundedScore.formatted}.`;
     return { ok: false, errors: [{ message }], message };
   }
+  const currency = input.outputs.currency ?? null;
+  let scoreDisplay: string | null = roundedScore.formatted;
+  if (currency !== null && input.rules.scoreUnit === "currency_minor") {
+    const major = makeFrac(roundedScore.frac.n, roundedScore.frac.d * 100n);
+    const majorScaled = roundScaled(major, 2, input.rules.rounding);
+    scoreDisplay = `${currency} ${formatScaled(majorScaled, 2)}`;
+  }
   return {
     ok: true,
     result: {
@@ -736,6 +862,10 @@ export function evaluateInteractiveInstrument(input: {
       score: roundedScore.number,
       scoreFormatted: roundedScore.formatted,
       scoreUnit: input.rules.scoreUnit,
+      currency,
+      precision: input.rules.precision,
+      rounding: input.rules.rounding,
+      scoreDisplay,
       reasons,
       assumptions: input.outputs.assumptions ?? [],
       nextStep:
@@ -766,6 +896,9 @@ export function approvedAssessmentSummary(input: {
     else if (field === "indicative") summary.indicative = input.result.indicative;
     else if (field === "routeToHuman") summary.routeToHuman = input.result.routeToHuman;
     else if (field === "nextStep") summary.nextStep = input.result.nextStep;
+    else if (field === "currency") summary.currency = input.result.currency;
+    else if (field === "precision") summary.precision = input.result.precision;
+    else if (field === "rounding") summary.rounding = input.result.rounding;
     else if (field.startsWith("reason.")) {
       const key = field.slice("reason.".length);
       const reason = input.result.reasons.find((entry) => entry.key === key);

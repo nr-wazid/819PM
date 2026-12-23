@@ -898,7 +898,7 @@ export interface InstrumentRecord {
   readonly key: string;
   readonly version: number;
   readonly name: string;
-  readonly kind: "screening" | "calculator" | "quiz";
+  readonly kind: "screening" | "calculator" | "quiz" | "survey" | "eligibility";
   readonly formVersionId: string;
   readonly rules: Record<string, unknown>;
   readonly outputs: Record<string, unknown>;
@@ -921,6 +921,9 @@ export interface AssessmentResultRecord {
   readonly nextStep: string;
   readonly indicative: boolean;
   readonly routeToHuman: boolean;
+  readonly currency: string | null;
+  readonly rounding: string | null;
+  readonly precision: number | null;
   readonly createdAt: number;
 }
 
@@ -3975,7 +3978,7 @@ export interface UnitOfWorkContext {
       key: string;
       version: number;
       name: string;
-      kind: "screening" | "calculator" | "quiz";
+      kind: "screening" | "calculator" | "quiz" | "survey" | "eligibility";
       formVersionId: string;
       rules: Record<string, unknown>;
       outputs: Record<string, unknown>;
@@ -4001,6 +4004,9 @@ export interface UnitOfWorkContext {
       nextStep: string;
       indicative: boolean;
       routeToHuman: boolean;
+      currency: string | null;
+      rounding: string | null;
+      precision: number | null;
       at: number;
     }): Promise<AssessmentResultRecord>;
     getAssessmentResult(id: string): Promise<AssessmentResultRecord | null>;

@@ -1,0 +1,11 @@
+PASS M06.C sqlite: local search/social previews truncated per provider limits, flagged missing social image, and exposed all four connected search/social providers without writes
+PASS M06.C sqlite: ready public PNG produced summary_large_image card with reachable public URL/alt/dimensions and validated search rich-result previews; invalid reference stayed local and diagnostic
+PASS M06.C sqlite: revoking Google/Facebook excluded only their provider previews with provider_revoked while local search/social previews, diagnostics, meta and link endpoints stayed identical; reconnecting Google restored its preview at revision 2
+PASS M06.C sqlite: provider state rows, redacted audit/outbox revisions and sequence numbers, read-only preview calls and schema 63 verified
+PASS M06.C sqlite: provider revocation/reconnection, ready social image preview and local diagnostics persisted after restart
+PASS M06.C postgres: local search/social previews truncated per provider limits, flagged missing social image, and exposed all four connected search/social providers without writes
+PASS M06.C postgres: ready public PNG produced summary_large_image card with reachable public URL/alt/dimensions and validated search rich-result previews; invalid reference stayed local and diagnostic
+PASS M06.C postgres: revoking Google/Facebook excluded only their provider previews with provider_revoked while local search/social previews, diagnostics, meta and link endpoints stayed identical; reconnecting Google restored its preview at revision 2
+PASS M06.C postgres: provider state rows, redacted audit/outbox revisions and sequence numbers, read-only preview calls and schema 63 verified
+PASS M06.C postgres: provider revocation/reconnection, ready social image preview and local diagnostics persisted after restart
+M06.C checks passed

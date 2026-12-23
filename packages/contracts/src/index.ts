@@ -7232,7 +7232,13 @@ export const formPublishResponseSchema = z
   .object({ form: formSchema, version: formVersionSchema })
   .strict();
 
-export const interactiveInstrumentKindSchema = z.enum(["screening", "calculator", "quiz"]);
+export const interactiveInstrumentKindSchema = z.enum([
+  "screening",
+  "calculator",
+  "quiz",
+  "survey",
+  "eligibility",
+]);
 export type InteractiveInstrumentKind = z.infer<typeof interactiveInstrumentKindSchema>;
 export const interactiveUnitSchema = z.enum([
   "scalar",
@@ -7249,6 +7255,7 @@ export type InteractiveExpression =
   | { op: "input"; key: string }
   | { op: "const"; value: number; unit?: InteractiveUnit }
   | { op: "add" | "sub" | "mul" | "div"; left: InteractiveExpression; right: InteractiveExpression }
+  | { op: "sum" | "mean"; inputs: string[] }
   | { op: "neg"; value: InteractiveExpression }
   | { op: "clamp"; value: InteractiveExpression; min: number; max: number };
 export const interactiveExpressionSchema: z.ZodType<InteractiveExpression> = z.lazy(() =>
@@ -7266,6 +7273,12 @@ export const interactiveExpressionSchema: z.ZodType<InteractiveExpression> = z.l
         op: z.enum(["add", "sub", "mul", "div"]),
         left: interactiveExpressionSchema,
         right: interactiveExpressionSchema,
+      })
+      .strict(),
+    z
+      .object({
+        op: z.enum(["sum", "mean"]),
+        inputs: z.array(z.string().min(1).max(80)).min(1).max(50),
       })
       .strict(),
     z.object({ op: z.literal("neg"), value: interactiveExpressionSchema }).strict(),
@@ -7312,6 +7325,7 @@ export const interactiveReasonDefinitionSchema = z
       .regex(/^[a-z0-9][a-z0-9_.-]*$/),
     label: z.string().trim().min(1).max(160),
     expression: interactiveExpressionSchema,
+    skipWhenUnanswered: z.boolean().optional(),
   })
   .strict();
 export const interactiveRulesSchema = z
@@ -7350,6 +7364,44 @@ export const interactiveOutputsSchema = z
     nextStep: z.string().trim().min(1).max(300).optional(),
     indicative: z.boolean().optional(),
     saveOnSubmission: z.boolean().optional(),
+    currency: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
+    survey: z
+      .object({
+        satisfaction: z
+          .object({
+            key: z
+              .string()
+              .trim()
+              .min(1)
+              .max(60)
+              .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+            label: z.string().trim().min(1).max(160).optional(),
+            scaleMin: z.number().int().min(0).max(100),
+            scaleMax: z.number().int().min(1).max(100),
+          })
+          .strict()
+          .optional(),
+        recommendation: z
+          .object({
+            key: z
+              .string()
+              .trim()
+              .min(1)
+              .max(60)
+              .regex(/^[a-z0-9][a-z0-9_.-]*$/),
+            label: z.string().trim().min(1).max(160).optional(),
+            scaleMin: z.number().int().min(0).max(100),
+            scaleMax: z.number().int().min(1).max(100),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
     m16SummaryFields: z
       .array(
         z
@@ -7357,7 +7409,9 @@ export const interactiveOutputsSchema = z
           .trim()
           .min(1)
           .max(80)
-          .regex(/^(band|score|indicative|routeToHuman|nextStep|reason\.[a-z0-9][a-z0-9_.-]*)$/),
+          .regex(
+            /^(band|score|indicative|routeToHuman|nextStep|currency|precision|rounding|reason\.[a-z0-9][a-z0-9_.-]*)$/,
+          ),
       )
       .max(20)
       .optional(),
@@ -7438,6 +7492,10 @@ export const interactiveEvaluationResponseSchema = z
     score: z.number().nullable(),
     scoreFormatted: z.string().nullable(),
     scoreUnit: interactiveUnitSchema,
+    currency: z.string().length(3).nullable(),
+    precision: z.number().int().min(0).max(6),
+    rounding: interactiveRoundingSchema,
+    scoreDisplay: z.string().min(1).nullable(),
     scale: z.number().int().positive().nullable(),
     reasons: z.array(assessmentReasonSchema),
     assumptions: z.array(z.string()),
@@ -7459,6 +7517,10 @@ export const assessmentResultSchema = z
     bandSummary: z.string().min(1),
     score: z.number().nullable(),
     scoreFormatted: z.string().nullable(),
+    currency: z.string().length(3).nullable(),
+    precision: z.number().int().min(0).max(6).nullable(),
+    rounding: interactiveRoundingSchema.nullable(),
+    scoreDisplay: z.string().min(1).nullable(),
     reasons: z.array(assessmentReasonSchema),
     assumptions: z.array(z.string()),
     nextStep: z.string().min(1),
@@ -7471,6 +7533,55 @@ export type AssessmentResult = z.infer<typeof assessmentResultSchema>;
 export const assessmentResultResponseSchema = z.object({ result: assessmentResultSchema }).strict();
 export const assessmentResultListResponseSchema = z
   .object({ results: z.array(assessmentResultSchema) })
+  .strict();
+export const interactiveReportItemSchema = z
+  .object({
+    key: z.string().min(1),
+    label: z.string().min(1),
+    validCount: z.number().int().nonnegative(),
+    sum: z.number().nullable(),
+    average: z.number().nullable(),
+    min: z.number().nullable(),
+    max: z.number().nullable(),
+    unit: interactiveUnitSchema,
+  })
+  .strict();
+export const instrumentReportResponseSchema = z
+  .object({
+    instrumentId: z.string().min(1),
+    instrumentKey: z.string().min(1),
+    instrumentVersion: z.number().int().positive(),
+    kind: interactiveInstrumentKindSchema,
+    responseCount: z.number().int().nonnegative(),
+    items: z.array(interactiveReportItemSchema),
+    satisfaction: z
+      .object({
+        key: z.string().min(1),
+        label: z.string().min(1),
+        validCount: z.number().int().nonnegative(),
+        average: z.number().nullable(),
+        percentage: z.number().nullable(),
+        scaleMin: z.number().int(),
+        scaleMax: z.number().int(),
+      })
+      .strict()
+      .nullable(),
+    recommendation: z
+      .object({
+        key: z.string().min(1),
+        label: z.string().min(1),
+        validCount: z.number().int().nonnegative(),
+        average: z.number().nullable(),
+        nps: z.number().nullable(),
+        promoters: z.number().int().nonnegative(),
+        passives: z.number().int().nonnegative(),
+        detractors: z.number().int().nonnegative(),
+        scaleMin: z.number().int(),
+        scaleMax: z.number().int(),
+      })
+      .strict()
+      .nullable(),
+  })
   .strict();
 export const publicFormInstrumentSchema = z
   .object({

@@ -1,0 +1,7 @@
+PASS M18.B-1 sqlite: hashed single-use check-in grants enforced expiry/revocation/cancellation/invalid guards; valid self check-in created one ticket; reuse failed; new link returned existing ticket without duplicating
+PASS M18.B-2 sqlite: stale recall rejected; called recall updated call time, skipped recall returned to waiting, audits redacted, outbox emitted and call-next reused the same ticket/number
+PASS M18.B-3 sqlite: branch display returned active ticket numbers/states for two locations with no-store/no personal data and rejected missing/duplicate/invalid requests; schema 63 preserved
+PASS M18.B-1 postgres: hashed single-use check-in grants enforced expiry/revocation/cancellation/invalid guards; valid self check-in created one ticket; reuse failed; new link returned existing ticket without duplicating
+PASS M18.B-2 postgres: stale recall rejected; called recall updated call time, skipped recall returned to waiting, audits redacted, outbox emitted and call-next reused the same ticket/number
+PASS M18.B-3 postgres: branch display returned active ticket numbers/states for two locations with no-store/no personal data and rejected missing/duplicate/invalid requests; schema 63 preserved
+M18.B checks passed

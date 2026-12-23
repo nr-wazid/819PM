@@ -435,6 +435,13 @@
       "when": 1798040401000,
       "tag": "0061_portal_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798042201000,
+      "tag": "0062_interactive_survey",
+      "breakpoints": true
     }
   ]
 }

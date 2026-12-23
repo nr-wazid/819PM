@@ -38,7 +38,7 @@ function boolValue(dialect: DatabaseDialect, value: boolean): SQL | number {
 }
 
 const INSTRUMENT_COLUMNS = sql`id, key, version, name, kind, form_version_id, rules, outputs, scale, created_at, updated_at, revision`;
-const RESULT_COLUMNS = sql`id, instrument_id, submission_id, band, band_label, band_summary, score, score_formatted, reasons, assumptions, next_step, indicative, route_to_human, created_at`;
+const RESULT_COLUMNS = sql`id, instrument_id, submission_id, band, band_label, band_summary, score, score_formatted, reasons, assumptions, next_step, indicative, route_to_human, currency, rounding, precision, created_at`;
 
 function mapInstrument(row: Record<string, unknown>): InstrumentRecord {
   return {
@@ -71,6 +71,9 @@ function mapResult(row: Record<string, unknown>): AssessmentResultRecord {
     nextStep: String(row.next_step),
     indicative: toBoolean(row.indicative, "indicative"),
     routeToHuman: toBoolean(row.route_to_human, "route_to_human"),
+    currency: nullableString(row.currency),
+    rounding: nullableString(row.rounding),
+    precision: nullableNumber(row.precision, "precision"),
     createdAt: toNumber(row.created_at, "created_at"),
   };
 }
@@ -94,7 +97,7 @@ export function createInteractiveOperations(dialect: DatabaseDialect, session: I
       key: string;
       version: number;
       name: string;
-      kind: "screening" | "calculator" | "quiz";
+      kind: "screening" | "calculator" | "quiz" | "survey" | "eligibility";
       formVersionId: string;
       rules: Record<string, unknown>;
       outputs: Record<string, unknown>;
@@ -174,6 +177,9 @@ export function createInteractiveOperations(dialect: DatabaseDialect, session: I
       nextStep: string;
       indicative: boolean;
       routeToHuman: boolean;
+      currency: string | null;
+      rounding: string | null;
+      precision: number | null;
       at: number;
     }): Promise<AssessmentResultRecord> {
       const id = input.id ?? newId();
@@ -181,13 +187,14 @@ export function createInteractiveOperations(dialect: DatabaseDialect, session: I
         INSERT INTO assessment_result (
           id, instrument_id, submission_id, band, band_label, band_summary, score,
           score_formatted, reasons, assumptions, next_step, indicative, route_to_human,
-          created_at
+          currency, rounding, precision, created_at
         ) VALUES (
           ${id}, ${input.instrumentId}, ${input.submissionId}, ${input.band},
           ${input.bandLabel}, ${input.bandSummary}, ${input.score}, ${input.scoreFormatted},
           ${jsonValue(dialect, input.reasons)}, ${jsonValue(dialect, input.assumptions)},
           ${input.nextStep}, ${boolValue(dialect, input.indicative)},
-          ${boolValue(dialect, input.routeToHuman)}, ${input.at}
+          ${boolValue(dialect, input.routeToHuman)}, ${input.currency}, ${input.rounding},
+          ${input.precision}, ${input.at}
         )
       `);
       const created = await getResult(id);

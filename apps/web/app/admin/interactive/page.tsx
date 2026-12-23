@@ -23,6 +23,10 @@ interface Evaluation {
   band: { key: string; label: string; summary: string };
   scoreFormatted: string | null;
   scoreUnit: string;
+  currency: string | null;
+  precision: number;
+  rounding: string;
+  scoreDisplay: string | null;
   reasons: Array<{ key: string; label: string; formatted: string; unit: string }>;
   assumptions: string[];
   nextStep: string;
@@ -64,6 +68,39 @@ export default function InteractiveAdminPage() {
   const [previewVersion, setPreviewVersion] = useState("1");
   const [previewAnswers, setPreviewAnswers] = useState("{}");
   const [preview, setPreview] = useState<Evaluation | null>(null);
+  const [reportRef, setReportRef] = useState("");
+  const [reportVersion, setReportVersion] = useState("");
+  const [report, setReport] = useState<{
+    instrumentKey: string;
+    instrumentVersion: number;
+    kind: string;
+    responseCount: number;
+    items: Array<{
+      key: string;
+      label: string;
+      validCount: number;
+      average: number | null;
+      sum: number | null;
+      min: number | null;
+      max: number | null;
+      unit: string;
+    }>;
+    satisfaction: {
+      label: string;
+      validCount: number;
+      average: number | null;
+      percentage: number | null;
+    } | null;
+    recommendation: {
+      label: string;
+      validCount: number;
+      average: number | null;
+      nps: number | null;
+      promoters: number;
+      passives: number;
+      detractors: number;
+    } | null;
+  } | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -244,6 +281,37 @@ export default function InteractiveAdminPage() {
     }
   }
 
+  async function loadReport() {
+    if (busy) return;
+    const ref = reportRef.trim() || instrumentRef.trim() || keyField.trim();
+    if (!ref) {
+      setError("Enter an instrument key or ID for the report.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setReport(null);
+    try {
+      const versionQuery = reportVersion.trim()
+        ? `?version=${encodeURIComponent(reportVersion.trim())}`
+        : "";
+      const response = await fetch(
+        `/api/v1/instruments/${encodeURIComponent(ref)}/report${versionQuery}`,
+        { credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Instrument report could not be loaded."));
+        return;
+      }
+      setReport(await response.json());
+    } catch {
+      setError("Instrument report could not be loaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!checked) {
     return (
       <>
@@ -338,8 +406,10 @@ export default function InteractiveAdminPage() {
         onChange={(event) => setKindField(event.target.value)}
       >
         <option value="screening">Screening (indicative)</option>
-        <option value="calculator">Calculator (estimate)</option>
+        <option value="calculator">Calculator (price estimate)</option>
         <option value="quiz">Quiz</option>
+        <option value="eligibility">Eligibility branches</option>
+        <option value="survey">Survey (satisfaction / recommendation)</option>
       </select>
       <label htmlFor="interactive-scale">Scale (optional)</label>
       <input
@@ -418,7 +488,9 @@ export default function InteractiveAdminPage() {
             <strong>{preview.band.label}</strong>: {preview.band.summary}
           </p>
           <p>
-            Score {preview.scoreFormatted ?? "n/a"} {preview.scoreUnit}
+            {preview.scoreDisplay ?? preview.scoreFormatted ?? "n/a"}{" "}
+            {preview.currency ? "" : preview.scoreUnit} · precision {preview.precision} · rounding{" "}
+            {preview.rounding}
             {preview.indicative ? " · indicative result" : ""}
             {preview.routeToHuman ? " · route uncertainty to a human" : ""}
           </p>
@@ -436,6 +508,58 @@ export default function InteractiveAdminPage() {
           <button type="button" onClick={() => setPreview(null)}>
             Restart preview
           </button>
+        </section>
+      ) : null}
+      <h2>Survey and outcome report</h2>
+      <label htmlFor="report-ref">Instrument key or ID</label>
+      <input
+        id="report-ref"
+        value={reportRef}
+        onChange={(event) => setReportRef(event.target.value)}
+        placeholder={instrumentRef || "instrument key"}
+      />
+      <label htmlFor="report-version">Version (optional)</label>
+      <input
+        id="report-version"
+        type="number"
+        min={1}
+        value={reportVersion}
+        onChange={(event) => setReportVersion(event.target.value)}
+      />
+      <button type="button" disabled={busy} onClick={() => void loadReport()}>
+        Load report
+      </button>
+      {report ? (
+        <section>
+          <p>
+            {report.instrumentKey} v{report.instrumentVersion} ({report.kind}) · valid responses:{" "}
+            {report.responseCount}
+          </p>
+          <ul>
+            {report.items.map((item) => (
+              <li key={item.key}>
+                {item.label}: valid {item.validCount}, average {item.average ?? "n/a"} {item.unit},
+                range {item.min ?? "n/a"}–{item.max ?? "n/a"}
+              </li>
+            ))}
+          </ul>
+          {report.satisfaction ? (
+            <p>
+              Satisfaction ({report.satisfaction.label}): valid {report.satisfaction.validCount},
+              average {report.satisfaction.average ?? "n/a"}, score{" "}
+              {report.satisfaction.percentage ?? "n/a"}%
+            </p>
+          ) : null}
+          {report.recommendation ? (
+            <p>
+              Recommendation ({report.recommendation.label}): valid{" "}
+              {report.recommendation.validCount}, average {report.recommendation.average ?? "n/a"},
+              NPS {report.recommendation.nps ?? "n/a"} (promoters {report.recommendation.promoters},
+              passives {report.recommendation.passives}, detractors{" "}
+              {report.recommendation.detractors})
+            </p>
+          ) : null}
+          <p>Unanswered items are excluded from each denominator.</p>
         </section>
       ) : null}
       <h2>Instruments</h2>

@@ -48,6 +48,10 @@ interface EvaluationResult {
   score: number | null;
   scoreFormatted: string | null;
   scoreUnit: string;
+  currency: string | null;
+  precision: number;
+  rounding: string;
+  scoreDisplay: string | null;
   scale: number | null;
   reasons: Array<{ key: string; label: string; value: number; formatted: string; unit: string }>;
   assumptions: string[];
@@ -283,8 +287,10 @@ export default function PublicFormPage() {
       </p>
       {result.scoreFormatted !== null ? (
         <p>
-          Score: {result.scoreFormatted} {result.scoreUnit}
-          {result.scale !== null ? ` (scale 1–${result.scale})` : ""}.{" "}
+          {result.scoreDisplay ?? result.scoreFormatted}{" "}
+          {result.currency ? `(${result.currency})` : result.scoreUnit} · precision{" "}
+          {result.precision} · rounding {result.rounding}
+          {result.scale !== null ? ` · scale 1–${result.scale}` : ""}.{" "}
           {result.indicative
             ? "This is an indicative estimate, not a diagnosis or guarantee."
             : "This instrument reports an informative result."}
