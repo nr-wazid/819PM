@@ -77,7 +77,7 @@ export default function HomePage() {
           <a href="/admin/catalog">Service catalog</a>
         </li>
         <li>
-          <a href="/admin/crm">CRM contacts</a>
+          <a href="/admin/crm">CRM contacts</a> · <a href="/admin/tasks">Tasks</a>
         </li>
         <li>
           <a href="/admin/links">Tracking links</a>

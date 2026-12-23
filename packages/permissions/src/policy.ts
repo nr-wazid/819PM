@@ -37,6 +37,7 @@ export const OWNER_BOOTSTRAP_ABILITIES = [
   "catalog.manage",
   "developer.inspect",
   "crm.manage",
+  "tasks.assign",
   "links.manage",
   "backup.operate",
 ] as const;
@@ -94,6 +95,7 @@ export const DELEGABLE_ABILITIES = [
   "portal.self",
   "developer.inspect",
   "crm.manage",
+  "tasks.assign",
   "links.manage",
   "backup.operate",
   "crm.private.read",
@@ -362,6 +364,35 @@ export function evaluatePolicy(
   return { allowed: false, reason: "no_rule", policyRevision: snapshot.revision };
 }
 
+export function canAccessOwnedResource(
+  snapshot: PolicySnapshot,
+  userId: string,
+  ability: string,
+  ownerUserId: string | null,
+  assignedUserId: string | null,
+): boolean {
+  if (
+    evaluatePolicy(snapshot, {
+      userId,
+      ability,
+      scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+    }).allowed
+  ) {
+    return true;
+  }
+  return evaluateResourceAccess(snapshot, {
+    userId,
+    ability,
+    resource: {
+      resourceType: "owned_resource",
+      resourceId: "resource",
+      businessKey: "",
+      ...(ownerUserId ? { ownerUserId } : {}),
+      ...(assignedUserId ? { assignedUserId } : {}),
+    },
+  }).allowed;
+}
+
 export interface OwnerBootstrapInput {
   readonly userId: string;
   readonly at: number;
@@ -437,6 +468,7 @@ export interface PolicyPort {
 export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.freeze({
   "health.incident": "health.inspect",
   "job.exhausted": "jobs.operate",
+  "task.reminder": "tasks.assign",
 });
 
 export const NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;

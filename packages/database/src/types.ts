@@ -529,6 +529,90 @@ export interface DeliveryInput {
   readonly at: number;
 }
 export type NoticeSeverity = "info" | "warning" | "critical";
+export type TaskState = "open" | "in_progress" | "done" | "cancelled";
+
+export interface TaskRecord {
+  readonly id: string;
+  readonly title: string;
+  readonly assigneeUserId: string;
+  readonly target: string;
+  readonly dueAt: number | null;
+  readonly priority: number;
+  readonly state: TaskState;
+  readonly sourceKey: string;
+  readonly reminderGeneration: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface TaskChangeRecord {
+  readonly id: string;
+  readonly taskId: string;
+  readonly seq: number;
+  readonly actorUserId: string;
+  readonly kind: string;
+  readonly reason: string;
+  readonly change: Record<string, unknown>;
+  readonly createdAt: number;
+}
+
+export interface TaskCreateInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly assigneeUserId: string;
+  readonly target: string;
+  readonly dueAt: number | null;
+  readonly priority: number;
+  readonly sourceKey: string;
+  readonly actorUserId: string;
+  readonly reason: string;
+  readonly at: number;
+}
+
+export type TaskCreateOutcome = {
+  readonly status: "ok";
+  readonly task: TaskRecord;
+  readonly change: TaskChangeRecord | null;
+  readonly created: boolean;
+};
+
+export interface TaskAssignmentInput {
+  readonly id: string;
+  readonly assigneeUserId: string;
+  readonly setDue: boolean;
+  readonly dueAt: number | null;
+  readonly reason: string;
+  readonly actorUserId: string;
+  readonly at: number;
+}
+
+export interface TaskAssignmentOutcome {
+  readonly task: TaskRecord;
+  readonly change: TaskChangeRecord;
+  readonly previousAssigneeUserId: string;
+  readonly previousDueAt: number | null;
+}
+
+export interface TaskStateInput {
+  readonly id: string;
+  readonly state: TaskState;
+  readonly reason: string;
+  readonly actorUserId: string;
+  readonly at: number;
+}
+
+export type TaskStateOutcome =
+  | {
+      readonly status: "ok";
+      readonly task: TaskRecord;
+      readonly change: TaskChangeRecord | null;
+      readonly previousState: TaskState;
+      readonly changed: boolean;
+    }
+  | { readonly status: "not_found" }
+  | { readonly status: "invalid_transition"; readonly from: TaskState; readonly to: TaskState };
+
 export interface NoticeRecord {
   readonly id: string;
   readonly recipientUserId: string;
@@ -550,6 +634,19 @@ export interface NoticeFanOutInput {
 export interface NoticeFanOutResult {
   readonly created: readonly NoticeRecord[];
   readonly recipientCount: number;
+}
+export interface NoticeRecipientInput {
+  readonly recipientUserId: string;
+  readonly sourceKey: string;
+  readonly kind: string;
+  readonly target: string;
+  readonly severity: NoticeSeverity;
+  readonly at: number;
+  readonly trace: string;
+}
+export interface NoticeRecipientResult {
+  readonly created: boolean;
+  readonly notice: NoticeRecord | null;
 }
 export interface NoticeListFilter {
   readonly state?: "all" | "unread";
@@ -3258,6 +3355,7 @@ export interface UnitOfWorkContext {
   };
   readonly notifications: {
     fanOut(input: NoticeFanOutInput): Promise<NoticeFanOutResult>;
+    createForRecipient(input: NoticeRecipientInput): Promise<NoticeRecipientResult>;
     listForRecipient(
       recipientUserId: string,
       filter?: NoticeListFilter,
@@ -3420,6 +3518,15 @@ export interface UnitOfWorkContext {
     }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly tasks: {
+    createTask(input: TaskCreateInput): Promise<TaskCreateOutcome>;
+    getTask(id: string): Promise<TaskRecord | null>;
+    getTaskBySourceKey(sourceKey: string): Promise<TaskRecord | null>;
+    listTasks(): Promise<readonly TaskRecord[]>;
+    updateAssignment(input: TaskAssignmentInput): Promise<TaskAssignmentOutcome | null>;
+    updateState(input: TaskStateInput): Promise<TaskStateOutcome>;
+    listChanges(taskId: string): Promise<readonly TaskChangeRecord[]>;
   };
   readonly crm: {
     createContact(input: {

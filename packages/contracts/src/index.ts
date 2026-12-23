@@ -217,6 +217,11 @@ export const apiErrorCodeSchema = z.enum([
   "BUNDLE_MISSING_DEPENDENCY",
   "BUNDLE_EXPORT_FAILED",
   "BUNDLE_STORAGE_FAILED",
+  "TASK_NOT_FOUND",
+  "TASK_TARGET_NOT_FOUND",
+  "TASK_STATE_CONFLICT",
+  "TASK_ASSIGNEE_FORBIDDEN",
+  "TASK_SOURCE_CONFLICT",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -6751,6 +6756,97 @@ export const privacyRetentionRunResponseSchema = z
 export type PrivacyRetentionRunResponse = z.infer<typeof privacyRetentionRunResponseSchema>;
 
 // M45.B portable website/component bundles
+export const taskStateSchema = z.enum(["open", "in_progress", "done", "cancelled"]);
+export type TaskState = z.infer<typeof taskStateSchema>;
+
+export const taskRecordSchema = z
+  .object({
+    id: z.string().min(1),
+    title: z.string().min(1).max(200),
+    assigneeUserId: z.string().min(1),
+    target: z.string().min(1).max(120),
+    dueAt: z.number().int().nonnegative().nullable(),
+    priority: z.number().int().min(1).max(5),
+    state: taskStateSchema,
+    sourceKey: z.string().min(1).max(200),
+    reminderGeneration: z.number().int().positive(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type TaskRecord = z.infer<typeof taskRecordSchema>;
+
+export const taskViewSchema = taskRecordSchema.extend({ overdue: z.boolean() }).strict();
+export type TaskView = z.infer<typeof taskViewSchema>;
+
+export const taskChangeSchema = z
+  .object({
+    id: z.string().min(1),
+    taskId: z.string().min(1),
+    seq: z.number().int().positive(),
+    actorUserId: z.string().min(1),
+    kind: z.string().min(1).max(80),
+    reason: z.string().max(500),
+    change: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type TaskChange = z.infer<typeof taskChangeSchema>;
+
+export const taskCreateRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    assigneeUserId: z.string().min(1).max(120),
+    target: z.string().min(1).max(120),
+    dueAt: z.number().int().nonnegative().nullable().optional(),
+    priority: z.number().int().min(1).max(5).optional(),
+    sourceKey: z.string().trim().min(1).max(200),
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+export type TaskCreateRequest = z.infer<typeof taskCreateRequestSchema>;
+
+export const taskResponseSchema = z.object({ task: taskViewSchema }).strict();
+export type TaskResponse = z.infer<typeof taskResponseSchema>;
+
+export const taskDetailResponseSchema = z
+  .object({ task: taskViewSchema, changes: z.array(taskChangeSchema) })
+  .strict();
+export type TaskDetailResponse = z.infer<typeof taskDetailResponseSchema>;
+
+export const taskListResponseSchema = z
+  .object({ tasks: z.array(taskViewSchema), now: z.number().int().nonnegative() })
+  .strict();
+export type TaskListResponse = z.infer<typeof taskListResponseSchema>;
+
+export const taskAssignmentRequestSchema = z
+  .object({
+    userId: z.string().min(1).max(120),
+    dueAt: z.number().int().nonnegative().nullable().optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type TaskAssignmentRequest = z.infer<typeof taskAssignmentRequestSchema>;
+
+export const taskAssignmentResponseSchema = z
+  .object({ version: z.number().int().positive(), task: taskViewSchema })
+  .strict();
+export type TaskAssignmentResponse = z.infer<typeof taskAssignmentResponseSchema>;
+
+export const taskStateRequestSchema = z
+  .object({
+    state: taskStateSchema,
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+export type TaskStateRequest = z.infer<typeof taskStateRequestSchema>;
+
+export const taskStateResponseSchema = z
+  .object({ version: z.number().int().positive(), task: taskViewSchema })
+  .strict();
+export type TaskStateResponse = z.infer<typeof taskStateResponseSchema>;
+
 export const bundleKindSchema = z.enum(["website", "components"]);
 export type BundleKind = z.infer<typeof bundleKindSchema>;
 

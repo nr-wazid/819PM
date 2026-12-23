@@ -1,0 +1,21 @@
+PASS M01.B sqlite: scheduled whole-site publish prepared ready release, kept old live page, then activated generation 2 at due time
+PASS M01.B sqlite: scheduled single-page publish updated home only at generation 3
+PASS M01.B sqlite: scheduled single-page unpublish removed menu route at generation 4 while home stayed served
+PASS M01.B sqlite: scheduled single-page expiration removed last page at generation 5
+PASS M01.B sqlite: scheduled whole-site expiration removed all pages and routes at generation 7
+PASS M01.B sqlite: scheduled whole-site unpublish removed the site at generation 9
+PASS M01.B sqlite: missed job rechecked its base, marked schedule missed at expected gen 10 vs current 11 without overwriting newer live release
+PASS M01.B sqlite: cancelled schedule kept release failed and job cancelled, did not apply at due time
+PASS M01.B sqlite: list, DB states, audit/outbox counts, sequential site stream and redaction verified
+PASS M01.B sqlite: applied/missed/cancelled schedules and live generation 11 persisted after restart
+PASS M01.B postgres: scheduled whole-site publish prepared ready release, kept old live page, then activated generation 2 at due time
+PASS M01.B postgres: scheduled single-page publish updated home only at generation 3
+PASS M01.B postgres: scheduled single-page unpublish removed menu route at generation 4 while home stayed served
+PASS M01.B postgres: scheduled single-page expiration removed last page at generation 5
+PASS M01.B postgres: scheduled whole-site expiration removed all pages and routes at generation 7
+PASS M01.B postgres: scheduled whole-site unpublish removed the site at generation 9
+PASS M01.B postgres: missed job rechecked its base, marked schedule missed at expected gen 10 vs current 11 without overwriting newer live release
+PASS M01.B postgres: cancelled schedule kept release failed and job cancelled, did not apply at due time
+PASS M01.B postgres: list, DB states, audit/outbox counts, sequential site stream and redaction verified
+PASS M01.B postgres: applied/missed/cancelled schedules and live generation 11 persisted after restart
+M01.B checks passed

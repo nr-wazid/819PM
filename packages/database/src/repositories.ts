@@ -51,6 +51,7 @@ import { createSiteAdminOperations } from "./site-admin-ops";
 import { createSiteDiagnosticOperations } from "./site-diagnostics-ops";
 import { createSiteOperations } from "./site-ops";
 import { createStudioOperations } from "./studio-ops";
+import { createTaskOperations } from "./task-ops";
 import { createTelemetryOperations } from "./telemetry-ops";
 import { createTemplateOperations } from "./template-ops";
 import type {
@@ -1425,6 +1426,7 @@ export function createUnitOfWorkContext(
     schedules: createScheduleOperations(dialect, session),
     telemetry: createTelemetryOperations(dialect, session),
     notifications: createNotificationOperations(dialect, session),
+    tasks: createTaskOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     serviceIdentities: createServiceIdentityOperations(dialect, session),
     modules: createModuleOperations(dialect, session),

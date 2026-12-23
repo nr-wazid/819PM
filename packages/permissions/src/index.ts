@@ -1,6 +1,7 @@
 export {
   type AuthorizationRequest,
   actorHasAbility,
+  canAccessOwnedResource,
   DELEGABLE_ABILITIES,
   type DelegableAbility,
   evaluatePolicy,

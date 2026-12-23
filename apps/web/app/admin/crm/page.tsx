@@ -237,6 +237,8 @@ export default function CrmAdminPage() {
         setEmail(session.user.email ?? "");
         await loadContacts("");
         await loadOverview();
+        const queryContact = new URLSearchParams(window.location.search).get("contact");
+        if (queryContact) await openContact(queryContact);
       } catch {
         if (!cancelled) setError("CRM could not be loaded. Check the connection and reload.");
       } finally {
@@ -247,7 +249,7 @@ export default function CrmAdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadContacts, loadOverview]);
+  }, [loadContacts, loadOverview, openContact]);
 
   async function searchContacts(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

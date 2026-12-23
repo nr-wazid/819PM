@@ -1,6 +1,6 @@
 import { type Clock, type ObjectStorage, systemClock } from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle, JobRecord } from "@sbp/database";
-import { evaluatePolicy } from "@sbp/permissions";
+import { canAccessOwnedResource, evaluatePolicy } from "@sbp/permissions";
 import type { Logger } from "pino";
 import { checkInstallationHealth, type HealthCheckResult } from "./health";
 import { processIntegrationWebhookJob } from "./integration-webhook";
@@ -678,6 +678,145 @@ async function finalizeNoticeEvent(input: {
   });
 }
 
+async function finalizeTaskReminder(input: {
+  database: DatabaseHandle;
+  claimed: ClaimedJob;
+  workerId: string;
+  mode: WorkerMode;
+  now: number;
+  maxAttempts: number;
+  logger: Logger;
+}): Promise<"completed" | "retried" | "failed" | "lease_lost"> {
+  return input.database.transaction(async (tx) => {
+    const locked = await tx.jobs.lockLeased({
+      jobId: input.claimed.job.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!locked) {
+      input.logger.warn(
+        {
+          event: "job.lease_lost",
+          trace: input.claimed.job.trace,
+          jobId: input.claimed.job.id,
+          fence: input.claimed.job.fence,
+          workerId: input.workerId,
+          mode: input.mode,
+        },
+        "stale lease cannot finalize task reminder",
+      );
+      return "lease_lost" as const;
+    }
+    const timedOut = await abortTimedOutAttempt({
+      tx,
+      locked,
+      claimed: input.claimed,
+      workerId: input.workerId,
+      mode: input.mode,
+      now: input.now,
+      maxAttempts: input.maxAttempts,
+      logger: input.logger,
+    });
+    if (timedOut) return timedOut;
+
+    const taskId = typeof locked.payload.taskId === "string" ? locked.payload.taskId : "";
+    const generation =
+      typeof locked.payload.generation === "number" &&
+      Number.isSafeInteger(locked.payload.generation)
+        ? locked.payload.generation
+        : 0;
+    let outcome: "sent" | "duplicate" | "stale" | "ineligible" | "not_due" = "stale";
+    let noticeId: string | null = null;
+    if (taskId.length > 0 && generation > 0) {
+      const task = await tx.tasks.getTask(taskId);
+      if (!task || task.reminderGeneration !== generation) {
+        outcome = "stale";
+      } else if (task.state !== "open" && task.state !== "in_progress") {
+        outcome = "stale";
+      } else if (task.dueAt === null || task.dueAt > input.now) {
+        outcome = "not_due";
+      } else {
+        const contact = await tx.crm.getContact(task.target);
+        const snapshot = await tx.policy.getSnapshot();
+        const assigneeExists = await tx.scopeRecords.userExists(task.assigneeUserId);
+        const assigneeHasAbility = evaluatePolicy(snapshot, {
+          userId: task.assigneeUserId,
+          ability: "tasks.assign",
+          scopeKey: "installation",
+        }).allowed;
+        const canAccessTarget =
+          contact !== null &&
+          contact.state !== "merged" &&
+          canAccessOwnedResource(
+            snapshot,
+            task.assigneeUserId,
+            "crm.manage",
+            contact.ownerUserId,
+            contact.ownerUserId,
+          );
+        if (!assigneeExists || !assigneeHasAbility || !canAccessTarget) {
+          outcome = "ineligible";
+        } else {
+          const result = await tx.notifications.createForRecipient({
+            recipientUserId: task.assigneeUserId,
+            sourceKey: `task.reminder:${task.id}:g${task.reminderGeneration}`,
+            kind: "task.reminder",
+            target: `/admin/tasks?task=${task.id}`,
+            severity: task.dueAt < input.now ? "warning" : "info",
+            at: input.now,
+            trace: locked.trace,
+          });
+          outcome = result.created ? "sent" : "duplicate";
+          noticeId = result.notice?.id ?? null;
+          if (result.created) {
+            await tx.audit.append({
+              actorKey: `worker:${input.workerId}`,
+              action: "task.reminder_sent",
+              targetKey: `task:${task.id}`,
+              outcome: "success",
+              change: {
+                taskId: task.id,
+                assigneeUserId: task.assigneeUserId,
+                generation: task.reminderGeneration,
+                noticeId,
+              },
+              trace: locked.trace,
+              at: input.now,
+            });
+          }
+        }
+      }
+    }
+    const completed = await tx.jobs.complete({
+      jobId: locked.id,
+      fence: input.claimed.job.fence,
+      now: input.now,
+    });
+    if (!completed) throw new Error("Task reminder job lease changed during completion");
+    await tx.attempts.finish({
+      jobId: locked.id,
+      number: input.claimed.attemptNumber,
+      now: input.now,
+      result: "ok",
+    });
+    input.logger.info(
+      {
+        event: "task.reminder",
+        trace: locked.trace,
+        jobId: locked.id,
+        taskId,
+        generation,
+        outcome,
+        noticeId,
+        workerId: input.workerId,
+        mode: input.mode,
+      },
+      "task reminder processed",
+    );
+    return "completed" as const;
+  });
+}
+
 async function finalizeDeliveryJob(input: {
   database: DatabaseHandle;
   claimed: ClaimedJob;
@@ -1167,6 +1306,25 @@ export async function runDueJobsOnce(
           logger: options.logger,
         });
       }
+      results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
+      await recordJobSpan(claimed, status);
+      if (status === "completed") completed += 1;
+      else if (status === "retried") retried += 1;
+      else if (status === "failed") failed += 1;
+      else leaseLost += 1;
+      continue;
+    }
+
+    if (claimed.job.kind === "task.remind") {
+      const status = await finalizeTaskReminder({
+        database,
+        claimed,
+        workerId: options.workerId,
+        mode: options.mode,
+        now: clock.nowMs(),
+        maxAttempts,
+        logger: options.logger,
+      });
       results.push({ jobId: claimed.job.id, trace: claimed.job.trace, status });
       await recordJobSpan(claimed, status);
       if (status === "completed") completed += 1;

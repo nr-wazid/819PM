@@ -1,0 +1,10 @@
+$ bun scripts/m39a-verify.ts
+PASS M39.A-1 sqlite: task authorization, target validation, outside-branch assignment rejection and admin link verified
+PASS M39.A-2 sqlite: overdue completion clears overdue, records one timeline activity, history survives replay and invalid transitions fail closed
+PASS M39.A-3 sqlite: reassignment superseded reminder, new assignee received notice and outbox task.assigned versioned
+PASS M39.A-4 sqlite: reopen incremented generation, reminder delivered once with no title leak, merged-target history preserved and schema level 52 recorded
+PASS M39.A-1 postgres: task authorization, target validation, outside-branch assignment rejection and admin link verified
+PASS M39.A-2 postgres: overdue completion clears overdue, records one timeline activity, history survives replay and invalid transitions fail closed
+PASS M39.A-3 postgres: reassignment superseded reminder, new assignee received notice and outbox task.assigned versioned
+PASS M39.A-4 postgres: reopen incremented generation, reminder delivered once with no title leak, merged-target history preserved and schema level 52 recorded
+M39.A checks passed

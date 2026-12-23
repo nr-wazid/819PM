@@ -310,6 +310,7 @@ export {
   type StudioValidationResult,
   validateStudioTree,
 } from "./studio";
+export * from "./tasks";
 export {
   collectTemplateAssetVersionIds,
   collectTemplateComponentTypes,

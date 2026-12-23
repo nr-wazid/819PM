@@ -15,7 +15,7 @@ import type {
   CrmStageRecord,
   UnitOfWorkContext,
 } from "@sbp/database";
-import { evaluatePolicy, evaluateResourceAccess, type PolicySnapshot } from "@sbp/permissions";
+import { canAccessOwnedResource, evaluatePolicy, type PolicySnapshot } from "@sbp/permissions";
 
 export interface NormalizedCrmChannel {
   readonly kind: CrmChannelKind;
@@ -858,20 +858,8 @@ export function resolveCrmAccess(snapshot: PolicySnapshot, userId: string): CrmA
     grants.some((grant) =>
       snapshot.rules.some((rule) => rule.roleId === grant.roleId && rule.ability === "crm.manage"),
     );
-  const canResource = (ownerUserId: string | null, assignedUserId: string | null): boolean => {
-    if (full) return true;
-    return evaluateResourceAccess(snapshot, {
-      userId,
-      ability: "crm.manage",
-      resource: {
-        resourceType: "crm_contact",
-        resourceId: "crm",
-        businessKey: "",
-        ...(ownerUserId ? { ownerUserId } : {}),
-        ...(assignedUserId ? { assignedUserId } : {}),
-      },
-    }).allowed;
-  };
+  const canResource = (ownerUserId: string | null, assignedUserId: string | null): boolean =>
+    full || canAccessOwnedResource(snapshot, userId, "crm.manage", ownerUserId, assignedUserId);
   return {
     full,
     hasAny,

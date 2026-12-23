@@ -46,6 +46,10 @@
 - The merge writes a `crm_merge` row with a reversible mapping (moved ids, previous contact state/display/fields/revisions, subjects and consent adjustment count), audits `crm.contact_merged` with ids/counts only and emits outbox `contact.merged` v1 `{sourceId, canonicalId, mergeId}` on the canonical `crm_contact` stream.
 - `POST /api/v1/contacts/merges/{mergeId}/reverse` restores the previous canonical display/fields and source display/fields/state, moves mapped channels/activities/leads/notes back, marks the merge reversed, audits `crm.contact_merge_reversed` and emits `contact.merge_reversed`. Reversal is refused with `409 CRM_MERGE_CONFLICT` if either contact changed since the merge or the merge was already reversed (`404 CRM_MERGE_NOT_FOUND` if missing). Consent changes stay restrictive after reversal—withdrawn consent is never revived by undoing a merge.
 
+## Follow-up task completion (M39 integration)
+
+- Completing an M39 task targets a CRM contact and writes one `crm_activity` with `kind:"task.completed"` and `sourceKey:"task.completed:<taskId>"` inside the task transaction. Replays do not duplicate the activity; lead scores recalculate when the activity is new, and merging the target contact moves the activity to the canonical timeline while the completed task history stays preserved.
+
 ## UI and limits
 
 - `/admin/crm` (linked from `/` and `/account`) provides contact search, enquiry recording with source key, contact timeline/channels/leads, team/private notes, merge/reverse controls, pipeline list, stage create/edit/delete, lead stage/assignment controls, scoring-rule management, dynamic segment create/delete/member preview and open duplicate review dismissal with explicit empty/error/status states.

@@ -12,6 +12,8 @@ import type {
   NoticeFanOutInput,
   NoticeFanOutResult,
   NoticeListFilter,
+  NoticeRecipientInput,
+  NoticeRecipientResult,
   NoticeRecord,
 } from "./types";
 
@@ -47,18 +49,67 @@ export function createNotificationOperations(
   dialect: DatabaseDialect,
   session: NotificationSession,
 ) {
+  const validateNotice = (input: {
+    sourceKey: string;
+    kind: string;
+    target: string;
+    severity: string;
+    at: number;
+  }): void => {
+    if (
+      input.sourceKey.trim().length === 0 ||
+      input.kind.trim().length === 0 ||
+      input.target.trim().length === 0
+    ) {
+      throw new Error("Notice requires sourceKey, kind and target");
+    }
+    if (!NOTICE_SEVERITIES.includes(input.severity as NoticeSeverity)) {
+      throw new Error("Invalid notice severity");
+    }
+    if (!Number.isSafeInteger(input.at) || input.at < 0)
+      throw new Error("at must be a safe integer");
+    const requiredAbility = NOTICE_KIND_ABILITIES[input.kind];
+    if (!requiredAbility) throw new Error(`Unknown notice kind: ${input.kind}`);
+  };
+  const insertForRecipient = async (input: {
+    recipientUserId: string;
+    sourceKey: string;
+    kind: string;
+    target: string;
+    severity: NoticeSeverity;
+    at: number;
+    trace: string;
+  }): Promise<NoticeRecord | null> => {
+    const noticeId = newId();
+    const inserted = await session.all<Record<string, unknown>>(sql`
+      INSERT INTO notice (id, recipient_user_id, source_key, kind, target, severity, read_at, created_at)
+      VALUES (${noticeId}, ${input.recipientUserId}, ${input.sourceKey}, ${input.kind}, ${input.target}, ${input.severity}, NULL, ${input.at})
+      ON CONFLICT (recipient_user_id, source_key) DO NOTHING
+      RETURNING id
+    `);
+    if (inserted.length !== 1) return null;
+    const record: NoticeRecord = {
+      id: noticeId,
+      recipientUserId: input.recipientUserId,
+      sourceKey: input.sourceKey,
+      kind: input.kind,
+      target: input.target,
+      severity: input.severity,
+      readAt: null,
+      createdAt: input.at,
+    };
+    await session.run(sql`
+      INSERT INTO outbox (id, aggregate_type, aggregate_id, stream_sequence, event_type, event_version, occurred_at, trace, payload, available_at)
+      VALUES (
+        ${newId()}, 'notice', ${noticeId}, 1, 'notice.created', 1, ${input.at}, ${input.trace},
+        ${jsonValue(dialect, { noticeId })}, ${input.at}
+      )
+    `);
+    return record;
+  };
   return {
     async fanOut(input: NoticeFanOutInput): Promise<NoticeFanOutResult> {
-      if (
-        input.sourceKey.trim().length === 0 ||
-        input.kind.trim().length === 0 ||
-        input.target.trim().length === 0
-      ) {
-        throw new Error("Notice requires sourceKey, kind and target");
-      }
-      if (!NOTICE_SEVERITIES.includes(input.severity)) throw new Error("Invalid notice severity");
-      if (!Number.isSafeInteger(input.at) || input.at < 0)
-        throw new Error("at must be a safe integer");
+      validateNotice(input);
       const requiredAbility = NOTICE_KIND_ABILITIES[input.kind];
       if (!requiredAbility) throw new Error(`Unknown notice kind: ${input.kind}`);
 
@@ -72,34 +123,19 @@ export function createNotificationOperations(
       const recipients = recipientRows.map((row) => String(row.user_id));
       const created: NoticeRecord[] = [];
       for (const recipientUserId of recipients) {
-        const noticeId = newId();
-        const inserted = await session.all<Record<string, unknown>>(sql`
-          INSERT INTO notice (id, recipient_user_id, source_key, kind, target, severity, read_at, created_at)
-          VALUES (${noticeId}, ${recipientUserId}, ${input.sourceKey}, ${input.kind}, ${input.target}, ${input.severity}, NULL, ${input.at})
-          ON CONFLICT (recipient_user_id, source_key) DO NOTHING
-          RETURNING id
-        `);
-        if (inserted.length !== 1) continue;
-        const record: NoticeRecord = {
-          id: noticeId,
-          recipientUserId,
-          sourceKey: input.sourceKey,
-          kind: input.kind,
-          target: input.target,
-          severity: input.severity,
-          readAt: null,
-          createdAt: input.at,
-        };
-        created.push(record);
-        await session.run(sql`
-          INSERT INTO outbox (id, aggregate_type, aggregate_id, stream_sequence, event_type, event_version, occurred_at, trace, payload, available_at)
-          VALUES (
-            ${newId()}, 'notice', ${noticeId}, 1, 'notice.created', 1, ${input.at}, ${input.trace},
-            ${jsonValue(dialect, { noticeId })}, ${input.at}
-          )
-        `);
+        const record = await insertForRecipient({ ...input, recipientUserId });
+        if (record) created.push(record);
       }
       return { created, recipientCount: recipients.length };
+    },
+
+    async createForRecipient(input: NoticeRecipientInput): Promise<NoticeRecipientResult> {
+      validateNotice(input);
+      if (input.recipientUserId.trim().length === 0) {
+        throw new Error("Notice recipient is required");
+      }
+      const notice = await insertForRecipient(input);
+      return { created: notice !== null, notice };
     },
 
     async listForRecipient(
