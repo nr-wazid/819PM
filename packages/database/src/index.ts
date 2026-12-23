@@ -136,6 +136,8 @@ export type {
   SeoScanRecord,
   SeoScanResult,
   SessionWarningRecord,
+  SetupCheckRecord,
+  SetupRecord,
   SiteActivateOutcome,
   SiteCreateReleaseOutcome,
   SiteDependencyRecord,

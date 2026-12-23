@@ -1,0 +1,13 @@
+PASS M53-B sqlite: five failed sign-ins locked the account, recorded failures and opened one alerted session warning
+PASS M53-B sqlite: active lock rejects correct password with 429 while other accounts stay usable
+PASS M53-B sqlite: session warning is user-private, persisted and acknowledgeable only by owner
+PASS M53-B sqlite: security center requires security.review, filters alerts, stores reason and audits acknowledgement
+PASS M53-B sqlite: repeated failures update/reopen one alert, bump revision, emit one more alert event and add a warning
+PASS M53-B sqlite: successful sign-in clears throttle after lock expiry and records login
+PASS M53-B postgres: five failed sign-ins locked the account, recorded failures and opened one alerted session warning
+PASS M53-B postgres: active lock rejects correct password with 429 while other accounts stay usable
+PASS M53-B postgres: session warning is user-private, persisted and acknowledgeable only by owner
+PASS M53-B postgres: security center requires security.review, filters alerts, stores reason and audits acknowledgement
+PASS M53-B postgres: repeated failures update/reopen one alert, bump revision, emit one more alert event and add a warning
+PASS M53-B postgres: successful sign-in clears throttle after lock expiry and records login
+M53.B checks passed

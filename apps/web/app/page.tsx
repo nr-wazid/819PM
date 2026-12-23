@@ -65,6 +65,9 @@ export default function HomePage() {
           <a href="/admin/presets">Industry presets</a>
         </li>
         <li>
+          <a href="/admin/setup">Setup and readiness</a>
+        </li>
+        <li>
           <a href="/search">Search</a>
         </li>
         <li>

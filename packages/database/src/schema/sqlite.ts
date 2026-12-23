@@ -1349,6 +1349,37 @@ export const presetApplication = sqliteTable(
   ],
 );
 
+export const setup = sqliteTable(
+  "setup",
+  {
+    singleton: integer("singleton", { mode: "boolean" }).primaryKey().notNull().default(true),
+    presetKey: text("preset_key"),
+    presetNumber: integer("preset_number"),
+    step: text("step").notNull().default("identity"),
+    completed: text("completed", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    version: integer("version").notNull().default(1),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [
+    check("setup_singleton_check", sql.raw("singleton = 1")),
+    check("setup_version_check", sql.raw("version > 0")),
+    check("setup_preset_number_check", sql.raw("preset_number IS NULL OR preset_number > 0")),
+  ],
+);
+
+export const setupCheck = sqliteTable(
+  "setup_check",
+  {
+    key: text("key").primaryKey(),
+    observed: integer("observed").notNull(),
+    status: text("status").$type<"passed" | "blocked" | "warning">().notNull(),
+    reason: text("reason"),
+    target: text("target").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [check("setup_check_status_check", sql.raw("status in ('passed', 'blocked', 'warning')"))],
+);
+
 export const menu = sqliteTable(
   "menu",
   {
@@ -1858,6 +1889,8 @@ export const sqliteSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  setup,
+  setupCheck,
   preset,
   presetApplication,
   template,

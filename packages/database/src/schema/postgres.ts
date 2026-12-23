@@ -1351,6 +1351,37 @@ export const presetApplication = pgTable(
   ],
 );
 
+export const setup = pgTable(
+  "setup",
+  {
+    singleton: boolean("singleton").primaryKey().notNull().default(true),
+    presetKey: text("preset_key"),
+    presetNumber: integer("preset_number"),
+    step: text("step").notNull().default("identity"),
+    completed: jsonb("completed").$type<Record<string, unknown>>().notNull(),
+    version: integer("version").notNull().default(1),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [
+    check("setup_singleton_check", sql.raw("singleton = true")),
+    check("setup_version_check", sql.raw("version > 0")),
+    check("setup_preset_number_check", sql.raw("preset_number IS NULL OR preset_number > 0")),
+  ],
+);
+
+export const setupCheck = pgTable(
+  "setup_check",
+  {
+    key: text("key").primaryKey(),
+    observed: bigint("observed", { mode: "number" }).notNull(),
+    status: text("status").$type<"passed" | "blocked" | "warning">().notNull(),
+    reason: text("reason"),
+    target: text("target").notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [check("setup_check_status_check", sql.raw("status in ('passed', 'blocked', 'warning')"))],
+);
+
 export const menu = pgTable(
   "menu",
   {
@@ -1849,6 +1880,8 @@ export const postgresSchema = {
   siteRelease,
   siteRoute,
   siteDependency,
+  setup,
+  setupCheck,
   preset,
   presetApplication,
   template,

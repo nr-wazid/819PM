@@ -107,6 +107,8 @@ export const apiErrorCodeSchema = z.enum([
   "PRESET_MISSING_MODULE",
   "PRESET_RUN_CONFLICT",
   "PRESET_APPLY_FAILED",
+  "DOMAIN_UNVERIFIED",
+  "SETUP_STEP_REQUIRED",
   "DEPARTMENT_NOT_FOUND",
   "DEPARTMENT_NAME_CONFLICT",
   "STALE_ATTEMPT",
@@ -3198,3 +3200,129 @@ export const presetApplyResponseSchema = z
   })
   .strict();
 export type PresetApplyResponse = z.infer<typeof presetApplyResponseSchema>;
+
+export const setupStepKeySchema = z.enum([
+  "identity",
+  "preset",
+  "profile",
+  "brand",
+  "pages",
+  "services",
+  "connections",
+  "preview",
+  "release",
+]);
+export type SetupStepKey = z.infer<typeof setupStepKeySchema>;
+
+export const setupStepSchema = z
+  .object({
+    key: setupStepKeySchema,
+    label: z.string().min(1).max(160),
+    required: z.boolean(),
+    status: z.enum(["complete", "pending", "skipped"]),
+    why: z.string().min(1).max(500),
+    fix: z.string().min(1).max(500),
+    href: z.string().min(1).max(300).nullable(),
+  })
+  .strict();
+export type SetupStep = z.infer<typeof setupStepSchema>;
+
+export const setupIssueSchema = z
+  .object({
+    step: setupStepKeySchema,
+    severity: z.enum(["blocking", "warning"]),
+    why: z.string().min(1).max(500),
+    fix: z.string().min(1).max(500),
+    href: z.string().min(1).max(300).nullable(),
+  })
+  .strict();
+
+export const setupDomainSchema = z
+  .object({
+    hostname: z.string().min(4).max(253),
+    verifiedAt: z.number().int().positive(),
+  })
+  .strict();
+
+export const setupOverviewResponseSchema = z
+  .object({
+    setup: z
+      .object({
+        presetKey: z.string().min(1).nullable(),
+        presetNumber: z.number().int().positive().nullable(),
+        step: z.string().min(1),
+        version: z.number().int().positive(),
+        completed: z.boolean(),
+        completedAt: z.number().int().positive().nullable(),
+      })
+      .strict(),
+    steps: z.array(setupStepSchema),
+    next: setupStepSchema.nullable(),
+    blocking: z.array(setupIssueSchema),
+    warnings: z.array(setupIssueSchema),
+    domains: z.array(setupDomainSchema),
+    siteAddress: z.string().min(1).max(500),
+    live: z
+      .object({
+        active: z.boolean(),
+        releaseId: z.string().min(1).nullable(),
+        generation: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export type SetupOverviewResponse = z.infer<typeof setupOverviewResponseSchema>;
+
+export const setupCheckRequestSchema = z
+  .object({
+    target: z
+      .string()
+      .min(1)
+      .max(120)
+      .regex(/^[a-z0-9][a-z0-9._:-]*$/),
+  })
+  .strict();
+
+export const setupCheckResponseSchema = z
+  .object({
+    blocking: z.array(setupIssueSchema),
+    warnings: z.array(setupIssueSchema),
+    next: setupStepSchema.nullable(),
+  })
+  .strict();
+export type SetupCheckResponse = z.infer<typeof setupCheckResponseSchema>;
+
+export const setupSkipRequestSchema = z.object({ step: setupStepKeySchema }).strict();
+
+export const setupDomainChallengeRequestSchema = z
+  .object({ hostname: z.string().min(4).max(253) })
+  .strict();
+
+export const setupDomainChallengeSchema = z
+  .object({
+    hostname: z.string().min(4).max(253),
+    recordName: z.string().min(1).max(300),
+    recordValue: z.string().min(1).max(200),
+  })
+  .strict();
+
+export const setupDomainVerifyRequestSchema = z
+  .object({
+    hostname: z.string().min(4).max(253),
+    recordValue: z.string().min(1).max(200),
+  })
+  .strict();
+
+export const setupDomainVerifyResponseSchema = z
+  .object({
+    domain: setupDomainSchema,
+    address: z.string().min(1).max(500),
+  })
+  .strict();
+
+export const setupDomainsResponseSchema = z
+  .object({
+    domains: z.array(setupDomainSchema),
+    siteAddress: z.string().min(1).max(500),
+  })
+  .strict();

@@ -168,6 +168,15 @@ import {
   seoSubjectSchema,
   sessionWarningListResponseSchema,
   sessionWarningSchema,
+  setupCheckRequestSchema,
+  setupCheckResponseSchema,
+  setupDomainChallengeRequestSchema,
+  setupDomainChallengeSchema,
+  setupDomainsResponseSchema,
+  setupDomainVerifyRequestSchema,
+  setupDomainVerifyResponseSchema,
+  setupOverviewResponseSchema,
+  setupSkipRequestSchema,
   setupStatusResponseSchema,
   siteActivateRequestSchema,
   siteActivateResponseSchema,
@@ -301,6 +310,16 @@ import {
   loadSeoContext,
   resolveSeoEntry,
 } from "../seo";
+import {
+  buildSetupOverview,
+  createDomainChallenge,
+  evaluateSetupCompletion,
+  normalizeSetupHostname,
+  runSetupCheck,
+  siteAddressFromDomains,
+  skipSetupStep,
+  verifyDomainChallenge,
+} from "../setup";
 import { buildSiteCandidate } from "../site-build";
 import {
   applyTemplateInstantiation,
@@ -12413,6 +12432,496 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
+  app.get("/setup/overview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "setup.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const overview = await buildSetupOverview(tx, { appUrl: runtime.config.appUrl });
+        return { kind: "ok" as const, overview };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to installation setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(setupOverviewResponseSchema.parse(result.overview), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/setup/checks", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = setupCheckRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide a setup check target such as publish or preview.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "setup.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const checked = await runSetupCheck(tx, {
+          target: parsed.data.target,
+          appUrl: runtime.config.appUrl,
+          at,
+        });
+        return { kind: "ok" as const, checked };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to installation setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(setupCheckResponseSchema.parse(result.checked), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/setup/skip", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = setupSkipRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide a setup step to skip.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "setup.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const skipped = await skipSetupStep(tx, {
+          step: parsed.data.step,
+          appUrl: runtime.config.appUrl,
+          at,
+        });
+        if (skipped.status === "required") return { kind: "required" as const };
+        return { kind: "ok" as const, overview: skipped.overview };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to installation setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "required") {
+        const { traceId, body } = errorBody(
+          "SETUP_STEP_REQUIRED",
+          "Required setup steps cannot be skipped.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      return c.json(setupOverviewResponseSchema.parse(result.overview), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/setup/domains", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "setup.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const installation = await tx.installations.getSingleton();
+        if (!installation) throw new Error("Installation is missing");
+        const domains = installation.domainMappings.map((mapping) => ({
+          hostname: mapping.hostname,
+          verifiedAt: mapping.verifiedAt,
+        }));
+        return {
+          kind: "ok" as const,
+          domains,
+          siteAddress: siteAddressFromDomains(runtime.config.appUrl, installation.domainMappings),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to installation setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        setupDomainsResponseSchema.parse({
+          domains: result.domains,
+          siteAddress: result.siteAddress,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/setup/domains/challenge", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = setupDomainChallengeRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide a valid hostname.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const hostname = normalizeSetupHostname(parsed.data.hostname);
+    if (!hostname) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "hostname must be a lowercase DNS hostname without scheme or path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "setup.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        return {
+          kind: "ok" as const,
+          challenge: createDomainChallenge(hostname, runtime.config.betterAuthSecret),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to installation setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(setupDomainChallengeSchema.parse(result.challenge), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/setup/domains/verify", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = setupDomainVerifyRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide hostname and recordValue proof.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const hostname = normalizeSetupHostname(parsed.data.hostname);
+    if (!hostname) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "hostname must be a lowercase DNS hostname without scheme or path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "setup.manage",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        if (
+          !verifyDomainChallenge(
+            hostname,
+            parsed.data.recordValue.trim(),
+            runtime.config.betterAuthSecret,
+          )
+        ) {
+          return { kind: "unverified" as const };
+        }
+        const installation = await tx.installations.getSingleton();
+        if (!installation) throw new Error("Installation is missing");
+        const mappings = installation.domainMappings.filter(
+          (mapping) => mapping.hostname !== hostname,
+        );
+        mappings.push({ hostname, verifiedAt: at });
+        const updated = await tx.installations.setDomainMappings({
+          domainMappings: mappings,
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "setup.domain.verified",
+          targetKey: `installation:${updated.id}`,
+          outcome: "success",
+          change: { hostname, verifiedAt: at },
+          trace: traceId,
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          domain: { hostname, verifiedAt: at },
+          address: `https://${hostname}`,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to installation setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "unverified") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DOMAIN_UNVERIFIED",
+          "Hostname control is not verified; the domain was not associated with the site.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        setupDomainVerifyResponseSchema.parse({
+          domain: result.domain,
+          address: result.address,
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
   app.get("/presets", async (c) => {
     if (!deps?.getRuntime) {
       const { traceId, body } = errorBody(
@@ -12611,6 +13120,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           trace: traceId,
           payload: { runId: runKey, presetKey: key },
           availableAt: at,
+        });
+        await tx.setup.setPreset({
+          presetKey: key,
+          presetNumber: parsed.data.version,
+          at,
         });
         return {
           kind: "ok" as const,
@@ -15102,6 +15616,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             trace: traceId,
             now: at,
           });
+          await evaluateSetupCompletion(tx, {
+            appUrl: runtime.config.appUrl,
+            at,
+            traceId,
+            actorKey: `user:${session.user.id}`,
+            releaseId: release.id,
+          });
         }
         return { kind: "ok" as const, release };
       });
@@ -15240,6 +15761,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             payload: { audience: "public", reason: "site.activated" },
             trace: traceId,
             now: at,
+          });
+          await evaluateSetupCompletion(tx, {
+            appUrl: runtime.config.appUrl,
+            at,
+            traceId,
+            actorKey: `user:${session.user.id}`,
+            releaseId: release.id,
           });
         }
         return { kind: "ok" as const, release, generation: outcome.generation };

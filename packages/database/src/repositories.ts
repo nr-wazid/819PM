@@ -39,6 +39,7 @@ import { createScopeRecordOperations } from "./scope-record-ops";
 import { createSearchOperations } from "./search-ops";
 import { createSecurityOperations } from "./security-ops";
 import { createSeoOperations } from "./seo-ops";
+import { createSetupOperations } from "./setup-ops";
 import { createSiteOperations } from "./site-ops";
 import { createStudioOperations } from "./studio-ops";
 import { createTelemetryOperations } from "./telemetry-ops";
@@ -638,6 +639,22 @@ export function createUnitOfWorkContext(
           )
         `);
         return record;
+      },
+
+      async setDomainMappings(input: {
+        domainMappings: readonly { readonly hostname: string; readonly verifiedAt: number }[];
+        at: number;
+      }): Promise<InstallationRecord> {
+        const updated = await session.all<Record<string, unknown>>(sql`
+          UPDATE installation
+          SET domain_mappings = ${jsonValue(dialect, [...input.domainMappings])},
+              updated_at = ${input.at}, revision = revision + 1
+          WHERE singleton = ${singletonValue(dialect)}
+          RETURNING id, domain_mappings, environment_class, database_identity, schema_level,
+                    operating_state, created_at, updated_at, revision
+        `);
+        if (!updated[0]) throw new Error("Installation is missing");
+        return mapInstallation(updated[0]);
       },
 
       async getSingleton(): Promise<InstallationRecord | null> {
@@ -1293,6 +1310,7 @@ export function createUnitOfWorkContext(
     navigation: createNavigationOperations(dialect, session),
     seo: createSeoOperations(dialect, session),
     search: createSearchOperations(dialect, session),
+    setup: createSetupOperations(dialect, session),
     presets: createPresetOperations(dialect, session),
     templates: createTemplateOperations(dialect, session),
     site: createSiteOperations(dialect, session),

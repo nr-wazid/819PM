@@ -603,6 +603,25 @@ export interface LocationHoursConfig {
   readonly version: number;
 }
 
+export interface SetupRecord {
+  readonly singleton: boolean;
+  readonly presetKey: string | null;
+  readonly presetNumber: number | null;
+  readonly step: string;
+  readonly completed: Readonly<Record<string, unknown>>;
+  readonly version: number;
+  readonly updatedAt: number;
+}
+
+export interface SetupCheckRecord {
+  readonly key: string;
+  readonly observed: number;
+  readonly status: "passed" | "blocked" | "warning";
+  readonly reason: string | null;
+  readonly target: string;
+  readonly updatedAt: number;
+}
+
 export interface PresetRecord {
   readonly key: string;
   readonly number: number;
@@ -1228,6 +1247,10 @@ export interface UnitOfWorkContext {
   readonly installations: {
     create(input: NewInstallation): Promise<InstallationRecord>;
     getSingleton(): Promise<InstallationRecord | null>;
+    setDomainMappings(input: {
+      domainMappings: readonly { readonly hostname: string; readonly verifiedAt: number }[];
+      at: number;
+    }): Promise<InstallationRecord>;
   };
   readonly audit: {
     append(input: AuditInput): Promise<AuditRecord>;
@@ -1445,6 +1468,26 @@ export interface UnitOfWorkContext {
       zone: string;
       at: number;
     }): Promise<LocationHoursConfig | null>;
+  };
+  readonly setup: {
+    getSingleton(): Promise<SetupRecord>;
+    setPreset(input: { presetKey: string; presetNumber: number; at: number }): Promise<SetupRecord>;
+    update(input: {
+      step: string;
+      completed: Record<string, unknown>;
+      version: number;
+      updatedAt: number;
+    }): Promise<SetupRecord>;
+    getCheck(key: string): Promise<SetupCheckRecord | null>;
+    listChecks(): Promise<readonly SetupCheckRecord[]>;
+    upsertCheck(input: {
+      key: string;
+      observed: number;
+      status: "passed" | "blocked" | "warning";
+      reason: string | null;
+      target: string;
+      at: number;
+    }): Promise<SetupCheckRecord>;
   };
   readonly presets: {
     listPresets(): Promise<readonly PresetRecord[]>;

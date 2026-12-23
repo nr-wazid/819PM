@@ -1,0 +1,11 @@
+PASS M02-1 sqlite: responsive section saved, card reorder/mobile override/ids persisted after reload and Puck input round-tripped
+PASS M02-2 sqlite: saving from old base returned recoverable 409 REVISION_CONFLICT with current head and preserved head/revision counts
+PASS M02-3 sqlite: missing field showed node card-missing and blocked release until valid binding was saved and released
+PASS M02.A sqlite: Studio audit/outbox traces match and redact tree content; bindings and revision status persisted
+PASS M02.A sqlite: saved design head, released revision and history with adaptive tree persisted after reload
+PASS M02-1 postgres: responsive section saved, card reorder/mobile override/ids persisted after reload and Puck input round-tripped
+PASS M02-2 postgres: saving from old base returned recoverable 409 REVISION_CONFLICT with current head and preserved head/revision counts
+PASS M02-3 postgres: missing field showed node card-missing and blocked release until valid binding was saved and released
+PASS M02.A postgres: Studio audit/outbox traces match and redact tree content; bindings and revision status persisted
+PASS M02.A postgres: saved design head, released revision and history with adaptive tree persisted after reload
+M02.A checks passed
