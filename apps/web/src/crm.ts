@@ -126,7 +126,7 @@ async function ensureLead(
 export type CrmIntakeOutcome =
   | {
       readonly ok: true;
-      readonly resolution: "verified" | "created" | "candidate" | "replayed";
+      readonly resolution: "verified" | "known" | "created" | "candidate" | "replayed";
       readonly replayed: boolean;
       readonly contact: CrmContactRecord;
       readonly channels: readonly {
@@ -159,6 +159,7 @@ export async function processCrmIntake(
     at: number;
     traceId: string;
     actorKey: string;
+    knownContactId?: string;
   },
 ): Promise<CrmIntakeOutcome> {
   const { request, at, traceId, actorKey } = input;
@@ -172,6 +173,65 @@ export async function processCrmIntake(
   const activityAt = request.activity.at !== undefined ? Math.min(request.activity.at, at) : at;
   const sourceKey = request.activity.sourceKey;
   const summary = request.activity.summary ?? {};
+
+  if (input.knownContactId) {
+    const known = await resolveCanonicalContact(tx, input.knownContactId);
+    if (!known || known.state === "merged") {
+      return { ok: false, message: "Known contact is missing." };
+    }
+    const createdActivity = await tx.crm.createActivityIfAbsent({
+      contactId: known.id,
+      sourceKey,
+      kind: activityKind,
+      at: activityAt,
+      summary,
+      createdAt: at,
+    });
+    if (!createdActivity.created) {
+      const current = await resolveCanonicalContact(tx, createdActivity.activity.contactId);
+      if (!current) return { ok: false, message: "Replayed activity contact is missing." };
+      return {
+        ok: true,
+        resolution: "replayed",
+        replayed: true,
+        contact: current,
+        channels: await tx.crm.listChannels(current.id),
+        activity: createdActivity.activity,
+        leads: await tx.crm.listLeadsForContact(current.id),
+        reviewId: null,
+        candidateCount: 0,
+      };
+    }
+    const leads = await ensureLead(tx, known, request.source ?? "intake", at);
+    const channels = await tx.crm.listChannels(known.id);
+    await tx.audit.append({
+      actorKey,
+      action: "crm.activity_recorded",
+      targetKey: `crm_contact:${known.id}`,
+      outcome: "success",
+      change: {
+        contactId: known.id,
+        activityId: createdActivity.activity.id,
+        sourceKey,
+        kind: activityKind,
+        resolution: "known",
+        replayed: false,
+      },
+      trace: traceId,
+      at,
+    });
+    return {
+      ok: true,
+      resolution: "known",
+      replayed: false,
+      contact: known,
+      channels,
+      activity: createdActivity.activity,
+      leads,
+      reviewId: null,
+      candidateCount: 0,
+    };
+  }
 
   const existingActivity = await tx.crm.getActivityBySourceKey(sourceKey);
   if (existingActivity) {

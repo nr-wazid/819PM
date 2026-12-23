@@ -407,6 +407,13 @@
       "when": 1798037001000,
       "tag": "0057_booking",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798038001000,
+      "tag": "0058_queue",
+      "breakpoints": true
     }
   ]
 }

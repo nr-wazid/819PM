@@ -1,0 +1,11 @@
+PASS M03.B-seed sqlite: rich text/media/repeater/relation/custom/computed schema persisted with policies and constraints
+PASS M03.B-1 sqlite: rich text sanitization, media readiness, repeater/relation/number constraints, computed write rejection and write ability denial
+PASS M03.B-2 sqlite: owner saw only allowed fields/total while reader saw restricted values and derived secretTotal; relation rows persisted
+PASS M03.B-3 sqlite: filters excluded denied fields, evaluated computed values and rejected unsupported repeater filters
+PASS M03.B-4 sqlite: exports masked denied fields, complex JSON import validated relations/media and events contained no denied values
+PASS M03.B-seed postgres: rich text/media/repeater/relation/custom/computed schema persisted with policies and constraints
+PASS M03.B-1 postgres: rich text sanitization, media readiness, repeater/relation/number constraints, computed write rejection and write ability denial
+PASS M03.B-2 postgres: owner saw only allowed fields/total while reader saw restricted values and derived secretTotal; relation rows persisted
+PASS M03.B-3 postgres: filters excluded denied fields, evaluated computed values and rejected unsupported repeater filters
+PASS M03.B-4 postgres: exports masked denied fields, complex JSON import validated relations/media and events contained no denied values
+M03.B checks passed

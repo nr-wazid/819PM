@@ -19,6 +19,7 @@ import type {
   ResourceRecord,
   UnitOfWorkContext,
 } from "@sbp/database";
+import { processCrmIntake } from "./crm";
 
 export class BookingError extends Error {
   readonly code: string;
@@ -272,6 +273,239 @@ export async function planBookingResources(input: {
     }
     return { kind: entry.kind, units: entry.units, resource };
   });
+}
+
+export type BookingHoldConfirmation =
+  | {
+      readonly kind: "confirmed" | "replayed";
+      readonly bookingId: string;
+      readonly status: BookingStatus;
+      readonly version: number;
+    }
+  | { readonly kind: "expired" }
+  | { readonly kind: "rejected"; readonly message: string };
+
+export async function confirmBookingHold(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly holdId: string;
+    readonly contactProof: string;
+    readonly termsVersion: number;
+    readonly at: number;
+    readonly traceId: string;
+    readonly actorKey: string;
+    readonly source?: "booking" | "waitlist";
+    readonly knownContactId?: string;
+  },
+): Promise<BookingHoldConfirmation> {
+  const hold = await tx.booking.getHoldForUpdate(input.holdId);
+  if (!hold) {
+    throw new BookingError("BOOKING_HOLD_NOT_FOUND", "That booking hold does not exist.", 404);
+  }
+  if (hold.ownerKey !== input.contactProof) {
+    throw new BookingError("BOOKING_PROOF_INVALID", "The booking contact proof is invalid.", 403);
+  }
+  const termsVersion = Number((hold.terms as Record<string, unknown>).termsVersion ?? 1);
+  if (input.termsVersion !== termsVersion) {
+    throw new BookingError(
+      "BOOKING_TERMS_MISMATCH",
+      "The booking terms changed; review the current hold terms.",
+      409,
+    );
+  }
+  if (hold.state === "converted") {
+    const existing = await tx.booking.getBookingByHold(hold.id);
+    if (!existing) {
+      throw new BookingError("BOOKING_NOT_FOUND", "Confirmed booking is missing.", 404);
+    }
+    return {
+      kind: "replayed",
+      bookingId: existing.id,
+      status: existing.status,
+      version: existing.revision,
+    };
+  }
+  if (hold.state === "expired") {
+    throw new BookingError("BOOKING_HOLD_EXPIRED", "That booking hold has expired.", 409);
+  }
+  if (hold.state === "released") {
+    throw new BookingError("BOOKING_HOLD_RELEASED", "That booking hold was released.", 409);
+  }
+  if (hold.expiresAt <= input.at) {
+    await tx.booking.releaseAllocationsForHold(hold.id, input.at);
+    await tx.booking.updateHold({ id: hold.id, state: "expired", at: input.at });
+    await tx.audit.append({
+      actorKey: input.actorKey,
+      action: "booking.hold_expired",
+      targetKey: `booking_hold:${hold.id}`,
+      outcome: "failure",
+      change: { holdId: hold.id, expiresAt: hold.expiresAt, state: "expired" },
+      trace: input.traceId,
+      at: input.at,
+    });
+    return { kind: "expired" };
+  }
+  let planned: Awaited<ReturnType<typeof planBookingResources>>;
+  try {
+    planned = await planBookingResources({
+      tx,
+      locationId: hold.locationId,
+      serviceId: hold.serviceId,
+      occupiedFrom: hold.occupiedFrom,
+      occupiedTo: hold.occupiedTo,
+      now: input.at,
+      lock: true,
+      excludeHoldId: hold.id,
+    });
+  } catch (error) {
+    if (!(error instanceof BookingError)) throw error;
+    await tx.booking.releaseAllocationsForHold(hold.id, input.at);
+    await tx.booking.updateHold({ id: hold.id, state: "released", at: input.at });
+    await tx.audit.append({
+      actorKey: input.actorKey,
+      action: "booking.confirm_rejected",
+      targetKey: `booking_hold:${hold.id}`,
+      outcome: "failure",
+      change: {
+        holdId: hold.id,
+        serviceId: hold.serviceId,
+        locationId: hold.locationId,
+        reasonCode: error.code,
+        state: "released",
+      },
+      trace: input.traceId,
+      at: input.at,
+    });
+    return { kind: "rejected", message: error.message };
+  }
+  const contactInput = hold.contact as Record<string, unknown>;
+  const channels: Array<{ kind: "email" | "phone"; value: string }> = [];
+  if (typeof contactInput.email === "string") {
+    channels.push({ kind: "email", value: contactInput.email });
+  }
+  if (typeof contactInput.phone === "string") {
+    channels.push({ kind: "phone", value: contactInput.phone });
+  }
+  const display =
+    typeof contactInput.display === "string" && contactInput.display.trim().length > 0
+      ? contactInput.display.trim()
+      : "Booking guest";
+  const outcome = await processCrmIntake(tx, {
+    request: {
+      display,
+      ...(channels.length > 0 ? { channels } : {}),
+      source: input.source ?? "booking",
+      activity: {
+        sourceKey: `booking:${hold.id}`,
+        kind: "booking_confirmed",
+        at: input.at,
+        summary: {
+          holdId: hold.id,
+          serviceId: hold.serviceId,
+          locationId: hold.locationId,
+          start: hold.startAt,
+          end: hold.endAt,
+        },
+      },
+    },
+    at: input.at,
+    traceId: input.traceId,
+    actorKey: input.actorKey,
+    ...(input.knownContactId ? { knownContactId: input.knownContactId } : {}),
+  });
+  if (!outcome.ok) {
+    throw new BookingError(
+      "BOOKING_SLOT_UNAVAILABLE",
+      "Booking contact could not be resolved.",
+      409,
+    );
+  }
+  const booking = await tx.booking.createBooking({
+    holdId: hold.id,
+    contactId: outcome.contact.id,
+    serviceId: hold.serviceId,
+    locationId: hold.locationId,
+    startAt: hold.startAt,
+    endAt: hold.endAt,
+    occupiedFrom: hold.occupiedFrom,
+    occupiedTo: hold.occupiedTo,
+    zone: hold.zone,
+    status: "confirmed",
+    seriesId: null,
+    policy: hold.terms,
+    identityStatus: outcome.resolution,
+    reviewId: outcome.reviewId,
+    activityId: outcome.activity.id,
+    at: input.at,
+  });
+  await tx.booking.releaseAllocationsForHold(hold.id, input.at);
+  for (const allocation of planned) {
+    await tx.booking.createAllocation({
+      resourceId: allocation.resource.id,
+      holdId: hold.id,
+      bookingId: booking.id,
+      kind: allocation.kind,
+      units: allocation.units,
+      fromUtc: hold.occupiedFrom,
+      toUtc: hold.occupiedTo,
+      status: "converted",
+      at: input.at,
+    });
+  }
+  await tx.booking.updateHold({ id: hold.id, state: "converted", at: input.at });
+  await tx.booking.appendHistory({
+    bookingId: booking.id,
+    action: "confirmed",
+    actorKey: input.actorKey,
+    detail: {
+      holdId: hold.id,
+      start: booking.startAt,
+      end: booking.endAt,
+      resourceIds: planned.map((allocation) => allocation.resource.id),
+    },
+    at: input.at,
+  });
+  await tx.audit.append({
+    actorKey: input.actorKey,
+    action: "booking.confirmed",
+    targetKey: `booking:${booking.id}`,
+    outcome: "success",
+    change: {
+      bookingId: booking.id,
+      holdId: hold.id,
+      contactId: booking.contactId,
+      serviceId: booking.serviceId,
+      locationId: booking.locationId,
+      start: booking.startAt,
+      end: booking.endAt,
+      status: booking.status,
+      version: booking.revision,
+      allocationCount: planned.length,
+      identityStatus: booking.identityStatus,
+      reviewId: booking.reviewId,
+      activityId: booking.activityId,
+    },
+    trace: input.traceId,
+    at: input.at,
+  });
+  const streamSequence = await tx.outbox.nextStreamSequence("booking", booking.id);
+  await tx.outbox.append({
+    aggregateType: "booking",
+    aggregateId: booking.id,
+    streamSequence,
+    eventType: "booking.confirmed",
+    eventVersion: 1,
+    occurredAt: input.at,
+    trace: input.traceId,
+    payload: { bookingId: booking.id, version: booking.revision },
+    availableAt: input.at,
+  });
+  return {
+    kind: "confirmed",
+    bookingId: booking.id,
+    status: booking.status,
+    version: booking.revision,
+  };
 }
 
 export function bookingAllocationView(

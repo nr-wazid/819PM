@@ -250,6 +250,14 @@ export const apiErrorCodeSchema = z.enum([
   "BOOKING_IDEMPOTENCY_CONFLICT",
   "BOOKING_NOT_FOUND",
   "BOOKING_STATE_CONFLICT",
+  "QUEUE_TICKET_NOT_FOUND",
+  "QUEUE_TICKET_NOT_CALLABLE",
+  "QUEUE_VERSION_CONFLICT",
+  "QUEUE_STATE_CONFLICT",
+  "QUEUE_WAIT_ENTRY_CONFLICT",
+  "QUEUE_INVITATION_NOT_FOUND",
+  "QUEUE_INVITATION_CONFLICT",
+  "QUEUE_INVITATION_EXPIRED",
 ]);
 
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
@@ -7535,6 +7543,182 @@ export const calendarSyncDeleteResponseSchema = z
   .object({ deleted: z.literal(true), removedBlocks: z.number().int().nonnegative() })
   .strict();
 
+export const queueTicketStateSchema = z.enum([
+  "waiting",
+  "called",
+  "serving",
+  "completed",
+  "skipped",
+  "left",
+]);
+export type QueueTicketState = z.infer<typeof queueTicketStateSchema>;
+export const queueTicketSchema = z
+  .object({
+    id: z.string().min(1),
+    locationId: z.string().min(1),
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    number: z.number().int().positive(),
+    bookingId: z.string().min(1).nullable(),
+    contactId: z.string().min(1).nullable(),
+    urgency: z.number().int().min(0).max(10),
+    state: queueTicketStateSchema,
+    arrivedAt: z.number().int().nonnegative(),
+    calledAt: z.number().int().nonnegative().nullable(),
+    completedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const queueTicketCreateRequestSchema = z
+  .object({
+    bookingId: z.string().min(1).max(120).optional(),
+    contactId: z.string().min(1).max(120).optional(),
+    contact: z
+      .object({
+        display: z.string().trim().min(1).max(200).optional(),
+        email: z.string().trim().min(1).max(300).optional(),
+        phone: z.string().trim().min(1).max(80).optional(),
+      })
+      .strict()
+      .optional(),
+    urgency: z.number().int().min(0).max(10).optional(),
+  })
+  .strict();
+export const queueTicketCreateResponseSchema = z
+  .object({ ticket: queueTicketSchema, version: z.number().int().nonnegative() })
+  .strict();
+export const queueWaitStateSchema = z.enum([
+  "waiting",
+  "invited",
+  "accepted",
+  "declined",
+  "expired",
+  "left",
+]);
+export const queueWaitEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    locationId: z.string().min(1),
+    serviceId: z.string().min(1),
+    contactId: z.string().min(1),
+    window: z
+      .object({
+        start: z.number().int().nonnegative(),
+        end: z.number().int().nonnegative(),
+      })
+      .strict(),
+    joinedAt: z.number().int().nonnegative(),
+    state: queueWaitStateSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const queueInvitationStateSchema = z.enum(["offered", "accepted", "declined", "expired"]);
+export const queueInvitationSchema = z
+  .object({
+    id: z.string().min(1),
+    entryId: z.string().min(1),
+    locationId: z.string().min(1),
+    serviceId: z.string().min(1),
+    holdId: z.string().min(1),
+    ownerKey: z.string().min(1),
+    untilAt: z.number().int().nonnegative(),
+    state: queueInvitationStateSchema,
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const queueSnapshotResponseSchema = z
+  .object({
+    locationId: z.string().min(1),
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    version: z.number().int().nonnegative(),
+    tickets: z.array(queueTicketSchema),
+    waitlist: z.array(queueWaitEntrySchema),
+    invitations: z.array(queueInvitationSchema),
+  })
+  .strict();
+export const queueCallNextRequestSchema = z
+  .object({ queueVersion: z.number().int().nonnegative() })
+  .strict();
+export const queueCallNextResponseSchema = z
+  .object({
+    ticketId: z.string().min(1).nullable(),
+    number: z.number().int().positive().nullable(),
+    version: z.number().int().nonnegative(),
+  })
+  .strict();
+export const queueTicketStateRequestSchema = z
+  .object({
+    state: z.enum(["called", "serving", "completed", "skipped", "left"]),
+    queueVersion: z.number().int().nonnegative(),
+    reason: z.string().trim().max(300).optional(),
+  })
+  .strict();
+export const queueTicketStateResponseSchema = z
+  .object({ ticket: queueTicketSchema, version: z.number().int().nonnegative() })
+  .strict();
+export const queueWaitEntryCreateRequestSchema = z
+  .object({
+    locationId: z.string().min(1).max(120),
+    serviceId: z.string().min(1).max(120),
+    contact: z
+      .object({
+        display: z.string().trim().min(1).max(200).optional(),
+        email: z.string().trim().min(1).max(300).optional(),
+        phone: z.string().trim().min(1).max(80).optional(),
+      })
+      .strict(),
+    window: z
+      .object({
+        start: z.number().int().nonnegative(),
+        end: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export const queueWaitEntryCreateResponseSchema = z
+  .object({ entry: queueWaitEntrySchema, version: z.number().int().nonnegative() })
+  .strict();
+export const queueVacancyRequestSchema = z
+  .object({
+    serviceId: z.string().min(1).max(120),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+  })
+  .strict();
+export const queueVacancyResponseSchema = z
+  .object({
+    invitation: queueInvitationSchema.nullable(),
+    expired: z.number().int().nonnegative(),
+    version: z.number().int().nonnegative(),
+  })
+  .strict();
+export const queueInvitationAcceptRequestSchema = z
+  .object({
+    contactProof: z.string().min(1).max(200),
+    termsVersion: z.number().int().positive(),
+  })
+  .strict();
+export const queueInvitationDeclineRequestSchema = z
+  .object({ contactProof: z.string().min(1).max(200) })
+  .strict();
+export const queueInvitationResponseSchema = z
+  .object({ invitation: queueInvitationSchema })
+  .strict();
+export const queuePublicDisplayResponseSchema = z
+  .object({
+    locationId: z.string().min(1),
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    tickets: z.array(
+      z.object({ number: z.number().int().positive(), state: queueTicketStateSchema }).strict(),
+    ),
+  })
+  .strict();
+
 export const bookingHoldStateSchema = z.enum(["active", "converted", "expired", "released"]);
 export const bookingStatusSchema = z.enum(["confirmed", "cancelled", "completed", "no_show"]);
 export const bookingAllocationStatusSchema = z.enum(["active", "converted", "released"]);
@@ -7624,6 +7808,14 @@ export const bookingConfirmRequestSchema = z
   .strict();
 export const bookingConfirmResponseSchema = z
   .object({
+    bookingId: z.string().min(1),
+    status: bookingStatusSchema,
+    version: z.number().int().positive(),
+  })
+  .strict();
+export const queueInvitationAcceptResponseSchema = z
+  .object({
+    invitation: queueInvitationSchema,
     bookingId: z.string().min(1),
     status: bookingStatusSchema,
     version: z.number().int().positive(),

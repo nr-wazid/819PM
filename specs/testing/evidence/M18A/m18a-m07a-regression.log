@@ -1,0 +1,11 @@
+PASS M07-1 sqlite: published Seasonal Offers found in en, Accueil Principal in fr only, draft Secret Draft Story absent from index and results
+PASS M07-2 sqlite: stale protected public hit dropped before return and page backfilled with 2 valid hits; revoked staff destination hidden from stale staff index without title/count/suggestion leak
+PASS M07-3 sqlite: explicit rebuild swapped gen2→gen3 with 2 unique hits; two replayed update jobs kept gen3 with one service-b row
+PASS M07.A sqlite: hashed search metrics/click, redacted audit, search.indexed outbox payloads and gen3 row count verified
+PASS M07.A sqlite: gen3 public results, revoked staff filtering and click metric persisted after restart
+PASS M07-1 postgres: published Seasonal Offers found in en, Accueil Principal in fr only, draft Secret Draft Story absent from index and results
+PASS M07-2 postgres: stale protected public hit dropped before return and page backfilled with 2 valid hits; revoked staff destination hidden from stale staff index without title/count/suggestion leak
+PASS M07-3 postgres: explicit rebuild swapped gen2→gen3 with 2 unique hits; two replayed update jobs kept gen3 with one service-b row
+PASS M07.A postgres: hashed search metrics/click, redacted audit, search.indexed outbox payloads and gen3 row count verified
+PASS M07.A postgres: gen3 public results, revoked staff filtering and click metric persisted after restart
+M07.A checks passed

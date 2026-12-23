@@ -844,6 +844,55 @@ export interface BookingHistoryRecord {
   readonly createdAt: number;
 }
 
+export interface QueueStateRecord {
+  readonly locationId: string;
+  readonly version: number;
+  readonly updatedAt: number;
+}
+export type QueueTicketState = "waiting" | "called" | "serving" | "completed" | "skipped" | "left";
+export interface QueueTicketRecord {
+  readonly id: string;
+  readonly locationId: string;
+  readonly day: string;
+  readonly number: number;
+  readonly bookingId: string | null;
+  readonly contactId: string | null;
+  readonly urgency: number;
+  readonly state: QueueTicketState;
+  readonly arrivedAt: number;
+  readonly calledAt: number | null;
+  readonly completedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type QueueWaitState = "waiting" | "invited" | "accepted" | "declined" | "expired" | "left";
+export interface QueueWaitEntryRecord {
+  readonly id: string;
+  readonly locationId: string;
+  readonly serviceId: string;
+  readonly contactId: string;
+  readonly window: { readonly start: number; readonly end: number };
+  readonly joinedAt: number;
+  readonly state: QueueWaitState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export type QueueInvitationState = "offered" | "accepted" | "declined" | "expired";
+export interface QueueInvitationRecord {
+  readonly id: string;
+  readonly entryId: string;
+  readonly locationId: string;
+  readonly serviceId: string;
+  readonly holdId: string;
+  readonly untilAt: number;
+  readonly state: QueueInvitationState;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
 export type TaskState = "open" | "in_progress" | "done" | "cancelled";
 
 export type TaskRecurrenceFrequency = "daily" | "weekly" | "monthly";
@@ -3847,6 +3896,75 @@ export interface UnitOfWorkContext {
     }): Promise<ModuleRecord | null>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly queue: {
+    lockQueue(locationId: string, at: number): Promise<QueueStateRecord>;
+    getQueueState(locationId: string): Promise<QueueStateRecord>;
+    bumpQueueVersion(locationId: string, at: number): Promise<QueueStateRecord>;
+    nextTicketNumber(locationId: string, day: string): Promise<number>;
+    createTicket(input: {
+      id?: string;
+      locationId: string;
+      day: string;
+      number: number;
+      bookingId: string | null;
+      contactId: string | null;
+      urgency: number;
+      state: QueueTicketState;
+      arrivedAt: number;
+      at: number;
+    }): Promise<QueueTicketRecord>;
+    getTicket(id: string): Promise<QueueTicketRecord | null>;
+    getTicketByBooking(bookingId: string): Promise<QueueTicketRecord | null>;
+    listTickets(locationId: string, day: string): Promise<readonly QueueTicketRecord[]>;
+    updateTicket(input: {
+      id: string;
+      state: QueueTicketState;
+      calledAt?: number | null;
+      completedAt?: number | null;
+      at: number;
+    }): Promise<QueueTicketRecord | null>;
+    createWaitEntry(input: {
+      id?: string;
+      locationId: string;
+      serviceId: string;
+      contactId: string;
+      window: { readonly start: number; readonly end: number };
+      joinedAt: number;
+      state: QueueWaitState;
+      at: number;
+    }): Promise<QueueWaitEntryRecord>;
+    getWaitEntry(id: string): Promise<QueueWaitEntryRecord | null>;
+    listWaitEntries(input?: {
+      locationId?: string;
+      serviceId?: string;
+      state?: QueueWaitState;
+    }): Promise<readonly QueueWaitEntryRecord[]>;
+    updateWaitEntry(input: {
+      id: string;
+      state: QueueWaitState;
+      at: number;
+    }): Promise<QueueWaitEntryRecord | null>;
+    createInvitation(input: {
+      id?: string;
+      entryId: string;
+      locationId: string;
+      serviceId: string;
+      holdId: string;
+      untilAt: number;
+      state: QueueInvitationState;
+      at: number;
+    }): Promise<QueueInvitationRecord>;
+    getInvitation(id: string): Promise<QueueInvitationRecord | null>;
+    listInvitations(input?: {
+      locationId?: string;
+      state?: QueueInvitationState;
+    }): Promise<readonly QueueInvitationRecord[]>;
+    updateInvitation(input: {
+      id: string;
+      state: QueueInvitationState;
+      at: number;
+    }): Promise<QueueInvitationRecord | null>;
   };
   readonly booking: {
     createHold(input: {

@@ -219,7 +219,8 @@ export default function AccountPage() {
           <a href="/admin/security">Security alerts</a> ·{" "}
           <a href="/admin/developer">Developer tools</a> · <a href="/admin/crm">CRM contacts</a> ·{" "}
           <a href="/admin/tasks">Tasks</a> · <a href="/admin/bookings">Bookings</a> ·{" "}
-          <a href="/admin/forms">Forms</a> · <a href="/admin/resources">Resources and roster</a> ·{" "}
+          <a href="/admin/queue">Queue</a> · <a href="/admin/forms">Forms</a> ·{" "}
+          <a href="/admin/resources">Resources and roster</a> ·{" "}
           <a href="/admin/links">Tracking links</a> ·{" "}
           <a href="/admin/backups">Backup and recovery</a>
         </p>
