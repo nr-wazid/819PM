@@ -47,6 +47,16 @@ interface SiteManifest {
   routes: Array<{ locale: string; path: string; kind: string; targetKey: string }>;
   assets: Array<{ assetVersionId: string; blobKey: string; digest: string }>;
   dependencies: Array<{ sourceKey: string; consumer: string }>;
+  brand: {
+    revision: {
+      id: string;
+      resolvedTokens: Record<string, unknown>;
+      components: { button: { background: string; color: string } };
+    };
+    logo: { versionId: string; assetId: string } | null;
+    fonts: Array<unknown>;
+    icons: Array<unknown>;
+  } | null;
 }
 
 interface SiteSchedule {
@@ -916,6 +926,12 @@ export default function SiteAdminPage() {
                     Menus: {detailManifest.menus.length} · routes: {detailManifest.routes.length} ·
                     assets: {detailManifest.assets.length} · dependencies:{" "}
                     {detailManifest.dependencies.length}
+                  </p>
+                  <p>
+                    Brand snapshot:{" "}
+                    {detailManifest.brand
+                      ? `${detailManifest.brand.revision.id} · logo ${detailManifest.brand.logo?.versionId ?? "none"} · fonts ${detailManifest.brand.fonts.length} · icons ${detailManifest.brand.icons.length}`
+                      : "none"}
                   </p>
                 </div>
               ) : null}

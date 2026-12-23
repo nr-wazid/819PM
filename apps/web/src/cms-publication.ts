@@ -201,6 +201,7 @@ function buildManifestFromParts(input: {
   assets: readonly SiteManifestAsset[];
   redirects: readonly { locale: string; path: string; targetKey: string }[];
   dependencies: readonly SiteManifestDependency[];
+  brand: SiteManifest["brand"];
 }): CmsManifestBuildResult {
   const routeInputs: SiteRouteInput[] = input.pages.map((page) => ({
     locale: page.locale,
@@ -231,6 +232,7 @@ function buildManifestFromParts(input: {
     routes: routeValidation.routes.map((route) => ({ ...route })),
     assets: input.assets.map((asset) => ({ ...asset })),
     dependencies: input.dependencies.map((dependency) => ({ ...dependency })),
+    brand: input.brand,
   });
   return { ok: true, manifest, digest: digestManifest(manifest) };
 }
@@ -288,6 +290,7 @@ export function buildCmsManifestWithPage(
       targetKey: route.targetKey,
     })),
     dependencies,
+    brand: liveManifest?.brand ?? null,
   });
 }
 
@@ -330,6 +333,7 @@ export function removeCmsPageFromManifest(
       targetKey: route.targetKey,
     })),
     dependencies,
+    brand: liveManifest.brand,
   });
   if (!built.ok) return { ...built, changed: true };
   return { ...built, changed: true };

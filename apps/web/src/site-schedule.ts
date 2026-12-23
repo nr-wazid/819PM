@@ -21,6 +21,7 @@ export function buildSiteRemovalManifest(
       routes: [],
       assets: [],
       dependencies: [],
+      brand: liveManifest.brand,
     });
     return { ok: true, manifest: empty, digest: digestManifest(empty) };
   }
@@ -90,6 +91,7 @@ export function buildSiteRemovalManifest(
     routes: routeValidation.routes.map((route) => ({ ...route })),
     assets: remainingAssets.map((asset) => ({ ...asset })),
     dependencies: remainingDependencies.map((dependency) => ({ ...dependency })),
+    brand: liveManifest.brand,
   });
   return { ok: true, manifest, digest: digestManifest(manifest) };
 }

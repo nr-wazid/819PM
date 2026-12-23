@@ -1,6 +1,6 @@
-# Brand management, font families and icons (M44.A/B)
+# Brand management, fonts, icons and frozen release snapshots (M44.A/B/C)
 
-`brand.edit` is an owner bootstrap ability (delegable at `installation` scope). Migration `0018_brand` adds `brand_revision`, `font_face` and `icon`; M44.B activates `font_face` (`family`, `weight`, source `asset_version_id`, `rights_ref`, `reviewed`) and `icon` (`key`, source `asset_version_id`) without a new schema migration (schema remains level 44 from M04.B).
+`brand.edit` is an owner bootstrap ability (delegable at `installation` scope). Migration `0018_brand` adds `brand_revision`, `font_face` and `icon`; M44.B activates `font_face` (`family`, `weight`, source `asset_version_id`, `rights_ref`, `reviewed`) and `icon` (`key`, source `asset_version_id`) without a new schema migration. M44.C stores each published public brand projection (revision tokens/resolved tokens/components/issues, logo, available fonts/icons) as a frozen `brand` field inside each M01 site release manifest (current schema level 47).
 
 ## Token model and resolution
 
@@ -41,9 +41,16 @@
 - `GET /api/v1/public/brand` (no auth) returns the published revision preview `{revision, logo, fonts, icons}` or `404 REVISION_NOT_FOUND` when nothing is published. `fonts` lists approved/licensed/ready public font faces (`id, family, weight, assetVersionId, assetId`); `icons` lists registered ready public icon assets (`key, assetVersionId, assetId, title, alt`). Admin revision preview also includes those active arrays.
 - `/admin/brand` (linked from `/account` and `/`) creates revisions from parent defaults, selects ready logo version IDs, manages font faces (register weight/family/source/rights/review, approve, revoke license, disable/delete), manages icons (key + ready image version, remove), displays font/icon content links, shows blocking/warning issues with token anchors and previews fonts/icons alongside headings, actions, body text and logo with publish controls. `/brand` renders the published brand preview and links approved font/icon content.
 
+## Frozen brand snapshots with site releases (M44.C)
+
+- **Site release snapshot:** `buildSiteCandidate` captures the current published brand revision through the shared `apps/web/src/brand-public.ts` projection when preparing a release. Every new site manifest stores `brand: {revision, logo, fonts, icons} | null` plus dependency `brand_revision:{revisionId} -> brand` when a brand is published. The snapshot is immutable in the release manifest: publishing a later brand revision does not change an existing live release. CMS/scheduled manifest transforms preserve the live manifest's frozen `brand` snapshot.
+- **Public page/brand behavior:** `GET /api/v1/public/site/page` now returns the manifest's frozen `brand` snapshot alongside page tree/assets/menus. `GET /api/v1/public/brand` serves the live release's frozen brand snapshot when a live release exists (including `brand:null` when that release was published without a brand, yielding `404 REVISION_NOT_FOUND`); when no live release exists it falls back to the current published brand revision for standalone M44.A/B workflows. Logo/asset identity in the snapshot resolves to public asset bytes through `/api/v1/public/assets/{id}/content`.
+- **Restore/rollback:** Activating or rolling back to an older immutable M01 release restores both its pages and its frozen brand revision/logo/tokens/components together; the current admin `GET /api/v1/brand` latest/published revisions remain the newer published brand, unchanged by site rollback. Re-activating a newer release restores its newer frozen brand/page pair.
+- **UI:** `/admin/site` displays the frozen brand revision, logo version, font count and icon count in the release manifest summary; `/brand` continues rendering the live frozen brand via `/api/v1/public/brand`.
+
 ## Limits
 
-- M44.C (restore old brand with M01 releases/public pages), page-level override resolution in M01, browser download/font-face layout rendering and remaining P1 B/C/P2–P8 increments remain open. Brand token values currently cover preview/components; public pages consume them through M01/M44.C.
+- Page-level override resolution in M01, browser download/font-face layout rendering and remaining P1 B/C/P2–P8 increments remain open. Brand token values cover preview/components and public page brand snapshots.
 - Playwright browser interaction evidence, independent verifier and protected CI remain unavailable.
 
-**Verification:** `bun run verify:m44a` and `bun run verify:m44b` run local production-build SQLite + PostgreSQL 19.0 checks (M44.B also uses RustFS and the media worker); see `specs/testing/evidence/M44A.md` and `specs/testing/evidence/M44B.md`.
+**Verification:** `bun run verify:m44a`, `bun run verify:m44b` and `bun run verify:m44c` run local production-build SQLite + PostgreSQL 19.0 checks (M44.B/C also use RustFS and the media worker); see `specs/testing/evidence/M44A.md`, `specs/testing/evidence/M44B.md` and `specs/testing/evidence/M44C.md`.

@@ -29,8 +29,6 @@ import {
   assetUpdateRequestSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
-  type BrandFontPreview,
-  type BrandIconPreview,
   backupCreateRequestSchema,
   backupCreateResponseSchema,
   backupDetailResponseSchema,
@@ -555,6 +553,15 @@ import {
   redactTraceRecord,
   validateExtensionModuleManifest,
 } from "../developer";
+import {
+  BRAND_FONT_CONTENT_TYPES,
+  BRAND_ICON_CONTENT_TYPES,
+  brandFontFaceBody,
+  brandIssueBody,
+  brandPreviewExtras,
+  brandRevisionBody,
+  buildBrandPublicSnapshot,
+} from "../brand-public";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import {
@@ -819,22 +826,6 @@ function publicLocationBody(
   };
 }
 
-function brandIssueBody(issue: BrandIssueRecord) {
-  return brandIssueSchema.parse({
-    code: issue.code,
-    severity: issue.severity,
-    token: issue.token,
-    relatedToken: issue.relatedToken,
-    source: [...issue.source],
-    fallback: issue.fallback,
-    ratio: issue.ratio,
-    message: issue.message,
-  });
-}
-
-const FONT_CONTENT_TYPES = new Set(["font/woff2", "font/woff", "font/ttf"]);
-const ICON_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
 function brandTokensUseFamily(tokens: Readonly<Record<string, unknown>>, family: string): boolean {
   const wanted = family.trim().toLowerCase();
   for (const raw of Object.values(tokens)) {
@@ -849,32 +840,6 @@ function brandTokensUseFamily(tokens: Readonly<Record<string, unknown>>, family:
     }
   }
   return false;
-}
-
-async function brandFontFaceBody(tx: UnitOfWorkContext, record: FontFaceRecord) {
-  const version = await tx.media.getVersion(record.assetVersionId);
-  const asset = version ? await tx.media.getAsset(version.assetId) : null;
-  const blob = version ? await tx.media.getBlob(version.blobId) : null;
-  const available =
-    record.reviewed &&
-    record.rightsRef.trim().length > 0 &&
-    asset !== null &&
-    asset.state === "ready" &&
-    asset.visibility === "public" &&
-    blob !== null &&
-    FONT_CONTENT_TYPES.has(blob.contentType);
-  return brandFontFaceSchema.parse({
-    id: record.id,
-    family: record.family,
-    weight: record.weight,
-    assetVersionId: record.assetVersionId,
-    assetId: version?.assetId ?? record.assetVersionId,
-    rightsRef: record.rightsRef,
-    reviewed: record.reviewed,
-    available,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  });
 }
 
 async function brandIconBody(tx: UnitOfWorkContext, record: IconRecord) {
@@ -905,7 +870,7 @@ async function validateBrandFontSource(
   const asset = await tx.media.getAsset(version.assetId);
   if (!asset || asset.state !== "ready" || asset.visibility !== "public") return "not_ready";
   const blob = await tx.media.getBlob(version.blobId);
-  if (!blob || asset.kind !== "file" || !FONT_CONTENT_TYPES.has(blob.contentType)) {
+  if (!blob || asset.kind !== "file" || !BRAND_FONT_CONTENT_TYPES.has(blob.contentType)) {
     return "invalid_type";
   }
   return "ok";
@@ -920,69 +885,10 @@ async function validateBrandIconSource(
   const asset = await tx.media.getAsset(version.assetId);
   if (!asset || asset.state !== "ready" || asset.visibility !== "public") return "not_ready";
   const blob = await tx.media.getBlob(version.blobId);
-  if (!blob || asset.kind !== "image" || !ICON_CONTENT_TYPES.has(blob.contentType)) {
+  if (!blob || asset.kind !== "image" || !BRAND_ICON_CONTENT_TYPES.has(blob.contentType)) {
     return "invalid_type";
   }
   return "ok";
-}
-
-async function brandPreviewExtras(tx: UnitOfWorkContext): Promise<{
-  readonly fonts: BrandFontPreview[];
-  readonly icons: BrandIconPreview[];
-}> {
-  const fonts: BrandFontPreview[] = [];
-  for (const record of await tx.brand.listFontFaces()) {
-    const body = await brandFontFaceBody(tx, record);
-    if (!body.available) continue;
-    fonts.push({
-      id: body.id,
-      family: body.family,
-      weight: body.weight,
-      assetVersionId: body.assetVersionId,
-      assetId: body.assetId,
-    });
-  }
-  const icons: BrandIconPreview[] = [];
-  for (const record of await tx.brand.listIcons()) {
-    const version = await tx.media.getVersion(record.assetVersionId);
-    const asset = version ? await tx.media.getAsset(version.assetId) : null;
-    const blob = version ? await tx.media.getBlob(version.blobId) : null;
-    if (
-      !version ||
-      !asset ||
-      !blob ||
-      asset.state !== "ready" ||
-      asset.visibility !== "public" ||
-      !ICON_CONTENT_TYPES.has(blob.contentType)
-    ) {
-      continue;
-    }
-    icons.push({
-      key: record.key,
-      assetVersionId: record.assetVersionId,
-      assetId: version.assetId,
-      title: asset.title,
-      alt: asset.alt,
-    });
-  }
-  return { fonts, icons };
-}
-
-function brandRevisionBody(record: BrandRevisionRecord) {
-  return brandRevisionSchema.parse({
-    id: record.id,
-    parentId: record.parentId,
-    tokens: record.tokens,
-    resolvedTokens: record.resolvedTokens,
-    issues: record.issues.map(brandIssueBody),
-    components: record.components,
-    logoVersionId: record.logoVersionId,
-    state: record.state,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    publishedAt: record.publishedAt,
-    revision: record.revision,
-  });
 }
 
 function cmsSchemaBody(record: CmsSchemaRecord) {
@@ -13612,7 +13518,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           !blob ||
           asset.state !== "ready" ||
           asset.visibility !== "public" ||
-          !ICON_CONTENT_TYPES.has(blob.contentType)
+          !BRAND_ICON_CONTENT_TYPES.has(blob.contentType)
         ) {
           return null;
         }
@@ -13665,26 +13571,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     try {
       const runtime = await deps.getRuntime();
       const result = await runtime.database.transaction(async (tx) => {
-        const published = await tx.brand.getPublishedRevision();
-        if (!published) return null;
-        let logo = null;
-        if (published.logoVersionId) {
-          const version = await tx.media.getVersion(published.logoVersionId);
-          const asset = version ? await tx.media.getAsset(version.assetId) : null;
-          if (version && asset && asset.state === "ready") {
-            logo = {
-              versionId: version.id,
-              assetId: asset.id,
-              title: asset.title,
-              alt: asset.alt,
-              recipe: MEDIA_THUMBNAIL_RECIPE,
-            };
+        const live = await tx.site.getLive();
+        if (live.releaseId) {
+          const rawManifest = await tx.site.getReleaseManifest(live.releaseId);
+          const parsed = rawManifest ? siteManifestSchema.safeParse(rawManifest) : null;
+          if (parsed?.success) {
+            return { snapshot: parsed.data.brand };
           }
         }
-        const extras = await brandPreviewExtras(tx);
-        return { revision: published, logo, ...extras };
+        const published = await tx.brand.getPublishedRevision();
+        return { snapshot: await buildBrandPublicSnapshot(tx, published) };
       });
-      if (!result) {
+      if (!result.snapshot) {
         const { traceId, body } = errorBody(
           "REVISION_NOT_FOUND",
           "No brand revision has been published yet.",
@@ -13693,15 +13591,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
       }
-      return c.json(
-        brandPreviewResponseSchema.parse({
-          revision: brandRevisionBody(result.revision),
-          logo: result.logo,
-          fonts: result.fonts,
-          icons: result.icons,
-        }),
-        200,
-      );
+      return c.json(brandPreviewResponseSchema.parse(result.snapshot), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -25825,6 +25715,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             page,
             assets: manifest.assets,
             menus: manifest.menus.filter((menu) => menu.locale === localeTag),
+            brand: manifest.brand,
           };
         }
         const findRedirectMatch = (
@@ -25985,6 +25876,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           tree: result.page.tree,
           assets: result.assets,
           menus: result.menus,
+          brand: result.brand,
         }),
         200,
       );

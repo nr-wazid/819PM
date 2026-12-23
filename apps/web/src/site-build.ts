@@ -14,6 +14,7 @@ import {
   validateSiteRoutes,
 } from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
+import { buildBrandPublicSnapshot } from "./brand-public";
 
 export interface SiteCandidateFailure {
   readonly code: string;
@@ -44,6 +45,7 @@ export function sortManifest(manifest: SiteManifest): SiteManifest {
     dependencies: [...manifest.dependencies].sort((a, b) =>
       `${a.sourceKey}|${a.consumer}`.localeCompare(`${b.sourceKey}|${b.consumer}`),
     ),
+    brand: manifest.brand,
   };
 }
 
@@ -296,12 +298,18 @@ export async function buildSiteCandidate(
       },
     };
   }
+  const publishedBrandRevision = await tx.brand.getPublishedRevision();
+  const brand = await buildBrandPublicSnapshot(tx, publishedBrandRevision);
+  if (publishedBrandRevision) {
+    addDependency(`brand_revision:${publishedBrandRevision.id}`, "brand");
+  }
   const sorted = sortManifest({
     pages,
     menus,
     routes: [...routeValidation.routes],
     assets,
     dependencies,
+    brand,
   });
   return { ok: true, manifest: sorted, digest: digestManifest(sorted) };
 }

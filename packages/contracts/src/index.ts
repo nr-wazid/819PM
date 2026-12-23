@@ -2881,6 +2881,9 @@ export const siteManifestDependencySchema = z
   .strict();
 export type SiteManifestDependency = z.infer<typeof siteManifestDependencySchema>;
 
+export const siteManifestBrandSchema = brandPreviewResponseSchema;
+export type SiteManifestBrand = BrandPreviewResponse;
+
 export const siteManifestSchema = z
   .object({
     pages: z.array(siteManifestPageSchema),
@@ -2888,6 +2891,7 @@ export const siteManifestSchema = z
     routes: z.array(siteManifestRouteSchema),
     assets: z.array(siteManifestAssetSchema),
     dependencies: z.array(siteManifestDependencySchema),
+    brand: siteManifestBrandSchema.nullable(),
   })
   .strict();
 export type SiteManifest = z.infer<typeof siteManifestSchema>;
@@ -3017,6 +3021,7 @@ export const sitePublicPageResponseSchema = z
     tree: studioTreeSchema,
     assets: z.array(siteManifestAssetSchema),
     menus: z.array(siteManifestMenuSchema),
+    brand: siteManifestBrandSchema.nullable(),
   })
   .strict();
 export type SitePublicPageResponse = z.infer<typeof sitePublicPageResponseSchema>;
