@@ -19,6 +19,7 @@ import type {
   ResourceRecord,
   UnitOfWorkContext,
 } from "@sbp/database";
+import { enqueueBusinessAlert } from "./business-alerts";
 import { processCrmIntake } from "./crm";
 
 export class BookingError extends Error {
@@ -595,6 +596,14 @@ export async function confirmBookingHold(
     payload: { bookingId: booking.id, version: booking.revision },
     availableAt: input.at,
   });
+  await enqueueBusinessAlert(tx, {
+    kind: "business.appointment_changed",
+    sourceKey: `business.appointment_changed:booking:${booking.id}:confirmed:${booking.revision}`,
+    target: `/admin/bookings?booking=${booking.id}`,
+    severity: "info",
+    traceId: input.traceId,
+    at: input.at,
+  });
   return {
     kind: "confirmed",
     bookingId: booking.id,
@@ -674,6 +683,14 @@ export async function cancelBooking(
     trace: input.traceId,
     payload: { bookingId: booking.id, version: updated.revision },
     availableAt: input.at,
+  });
+  await enqueueBusinessAlert(tx, {
+    kind: "business.appointment_changed",
+    sourceKey: `business.appointment_changed:booking:${updated.id}:cancelled:${updated.revision}`,
+    target: `/admin/bookings?booking=${updated.id}`,
+    severity: "warning",
+    traceId: input.traceId,
+    at: input.at,
   });
   return { booking: updated, changed: true };
 }
@@ -814,6 +831,14 @@ export async function moveBooking(
     trace: input.traceId,
     payload: { bookingId: booking.id, version: updated.revision },
     availableAt: input.at,
+  });
+  await enqueueBusinessAlert(tx, {
+    kind: "business.appointment_changed",
+    sourceKey: `business.appointment_changed:booking:${updated.id}:moved:${updated.revision}`,
+    target: `/admin/bookings?booking=${updated.id}`,
+    severity: "info",
+    traceId: input.traceId,
+    at: input.at,
   });
   return updated;
 }

@@ -494,6 +494,9 @@ export const NOTICE_KIND_ABILITIES: Readonly<Record<string, string>> = Object.fr
   "task.escalation": "tasks.assign",
   "form.submission": "forms.manage",
   "queue.invitation": "queue.operate",
+  "business.new_lead": "crm.manage",
+  "business.task_due": "tasks.assign",
+  "business.appointment_changed": "booking.confirm",
 });
 
 export const NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;

@@ -589,6 +589,7 @@ import {
   adaptMenuTree,
   adaptStudioTree,
   addCalendarDays,
+  bookingWithinBusinessHours,
   buildSeoLocalSearchPreview,
   buildSeoLocalSocialPreview,
   buildSeoProviderPreview,
@@ -789,6 +790,7 @@ import {
   funnelVersionToContract,
   ingestFunnelFact,
 } from "../funnels";
+import { enqueueBusinessAlert } from "../business-alerts";
 import {
   OfferError,
   buildOfferQuote,
@@ -9520,6 +9522,56 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           at,
         });
         if (!saved) return { kind: "missing" as const };
+        const conflicts: Array<{ kind: string; reference: string }> = [];
+        const upcomingBookings = await tx.booking.listBookings({
+          locationId: id,
+          status: "confirmed",
+          from: at - 24 * 60 * 60_000,
+          limit: 500,
+        });
+        for (const booking of upcomingBookings) {
+          if (booking.endAt <= at) continue;
+          if (
+            bookingWithinBusinessHours({
+              startAt: booking.startAt,
+              endAt: booking.endAt,
+              week: validated.week,
+              exceptions: validated.exceptions,
+              zone: parsed.data.zone,
+            })
+          ) {
+            continue;
+          }
+          conflicts.push({ kind: "booking_outside_hours", reference: booking.id });
+          await tx.booking.appendHistory({
+            bookingId: booking.id,
+            action: "hours_conflict",
+            actorKey: `user:${session.user.id}`,
+            detail: {
+              locationId: id,
+              hoursVersion: saved.version,
+              reason: "booking_outside_hours",
+              startAt: booking.startAt,
+              endAt: booking.endAt,
+            },
+            at,
+          });
+        }
+        if (conflicts.length > 0) {
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "hours.conflicts_flagged",
+            targetKey: `location:${id}`,
+            outcome: "success",
+            change: {
+              locationId: id,
+              version: saved.version,
+              conflictCount: conflicts.length,
+            },
+            trace: traceId,
+            at,
+          });
+        }
         const weekIntervalCount = validated.week.reduce(
           (count, day) => count + day.intervals.length,
           0,
@@ -9535,6 +9587,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             weekIntervalCount,
             exceptionCount: validated.exceptions.length,
             zoneChanged: existing.zone !== saved.zone,
+            conflictCount: conflicts.length,
           },
           trace: traceId,
           at,
@@ -9550,7 +9603,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           payload: { locationId: id, version: saved.version },
           availableAt: at,
         });
-        return { kind: "ok" as const, version: saved.version };
+        return { kind: "ok" as const, version: saved.version, conflicts };
       });
       if (result.kind === "forbidden") {
         const { traceId: errorTrace, body } = errorBody(
@@ -9572,7 +9625,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(
-        hoursUpdateResponseSchema.parse({ version: result.version, conflicts: [] }),
+        hoursUpdateResponseSchema.parse({
+          version: result.version,
+          conflicts: result.conflicts,
+        }),
         200,
       );
     } catch {
@@ -36102,6 +36158,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           trace: traceId,
           payload: { bookingId: booking.id, status: updated.status, version: updated.revision },
           availableAt: at,
+        });
+        await enqueueBusinessAlert(tx, {
+          kind: "business.appointment_changed",
+          sourceKey: `business.appointment_changed:booking:${updated.id}:${updated.status}:${updated.revision}`,
+          target: `/admin/bookings?booking=${updated.id}`,
+          severity: "info",
+          traceId,
+          at,
         });
         return { kind: "ok" as const, booking: await loadBookingView(tx, updated) };
       });

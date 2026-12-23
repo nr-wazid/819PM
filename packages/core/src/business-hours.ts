@@ -443,3 +443,62 @@ export function previewBusinessHours(input: {
     exceptionApplied: day.exceptionApplied,
   };
 }
+
+export function bookingWithinBusinessHours(input: {
+  readonly startAt: number;
+  readonly endAt: number;
+  readonly week: readonly WeekDayHours[];
+  readonly exceptions: readonly ExceptionHours[];
+  readonly zone: string;
+}): boolean {
+  if (!isValidTimeZone(input.zone) || input.endAt <= input.startAt) return false;
+  const startLocal = localCalendarNow(input.startAt, input.zone);
+  const endLocal = localCalendarNow(input.endAt, input.zone);
+  const parseBoundary = (value: string): number | null =>
+    value === "24:00" ? 1440 : parseHoursTime(value);
+  const startMinute = parseHoursTime(startLocal.time);
+  const endMinute = parseHoursTime(endLocal.time);
+  if (startMinute === null || endMinute === null) return false;
+  const startIntervals = effectiveHoursForDate({
+    date: startLocal.date,
+    week: input.week,
+    exceptions: input.exceptions,
+  }).intervals;
+  if (startLocal.date === endLocal.date) {
+    return startIntervals.some((interval) => {
+      const from = parseBoundary(interval.start);
+      const to = parseBoundary(interval.end);
+      return (
+        from !== null &&
+        to !== null &&
+        startMinute < to &&
+        endMinute <= to &&
+        startMinute >= from &&
+        endMinute >= from
+      );
+    });
+  }
+  const startParts = parseCalendarDate(startLocal.date);
+  const endParts = parseCalendarDate(endLocal.date);
+  if (!startParts || !endParts) return false;
+  const startDay = Date.UTC(startParts.year, startParts.month - 1, startParts.day);
+  const endDay = Date.UTC(endParts.year, endParts.month - 1, endParts.day);
+  if (endDay - startDay !== 86_400_000) return false;
+  const startsOpen = startIntervals.some((interval) => {
+    const from = parseBoundary(interval.start);
+    const to = parseBoundary(interval.end);
+    return from !== null && to === 1440 && startMinute >= from && startMinute < 1440;
+  });
+  if (!startsOpen) return false;
+  if (endMinute === 0) return true;
+  const endIntervals = effectiveHoursForDate({
+    date: endLocal.date,
+    week: input.week,
+    exceptions: input.exceptions,
+  }).intervals;
+  return endIntervals.some((interval) => {
+    const from = parseBoundary(interval.start);
+    const to = parseBoundary(interval.end);
+    return from === 0 && to !== null && endMinute > 0 && endMinute <= to;
+  });
+}

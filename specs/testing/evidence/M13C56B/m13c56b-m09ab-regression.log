@@ -1,0 +1,7 @@
+PASS M09.A-1 sqlite: engagement.manage auth, admin/nav, placement/creative validation, weekend/DST local window parsing, mobile-only banner targeting, schedule persistence, activation and zero-impression preview verified
+PASS M09.A-2 sqlite: audience/referrer/UTM/device/page targeting, phone action routing, one-of-two popup winner, hidden-tab and replay-safe exposure accounting, dismissal persistence and key-free detail verified
+PASS M09.B sqlite: load/delay/scroll/inactivity/click/exit triggers, UTM rule mismatch, analytics consent gate, session/visitor caps, cooldown, persistent-rule skip, link/missing action handling and paused placement/creative blocking verified; schema 68 verified
+PASS M09.A-1 postgres: engagement.manage auth, admin/nav, placement/creative validation, weekend/DST local window parsing, mobile-only banner targeting, schedule persistence, activation and zero-impression preview verified
+PASS M09.A-2 postgres: audience/referrer/UTM/device/page targeting, phone action routing, one-of-two popup winner, hidden-tab and replay-safe exposure accounting, dismissal persistence and key-free detail verified
+PASS M09.B postgres: load/delay/scroll/inactivity/click/exit triggers, UTM rule mismatch, analytics consent gate, session/visitor caps, cooldown, persistent-rule skip, link/missing action handling and paused placement/creative blocking verified; schema 68 verified
+M09.A/M09.B checks passed

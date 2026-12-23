@@ -1,0 +1,7 @@
+PASS M13-A sqlite: weekly hours save, outbox/audit and overlap rejection preserved saved hours and explained not configured
+PASS M13-1 sqlite: Monday holiday exception replaced branch A hours only; branch B and other weeks stayed open
+PASS M13-3 sqlite: midnight crossover rendered 22:00-24:00 Monday and 00:00-02:00 Tuesday after server reload
+PASS M13-A postgres: weekly hours save, outbox/audit and overlap rejection preserved saved hours and explained not configured
+PASS M13-1 postgres: Monday holiday exception replaced branch A hours only; branch B and other weeks stayed open
+PASS M13-3 postgres: midnight crossover rendered 22:00-24:00 Monday and 00:00-02:00 Tuesday after server reload
+M13.A checks passed

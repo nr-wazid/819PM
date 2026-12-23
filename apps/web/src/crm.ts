@@ -16,6 +16,7 @@ import type {
   UnitOfWorkContext,
 } from "@sbp/database";
 import { canAccessOwnedResource, evaluatePolicy, type PolicySnapshot } from "@sbp/permissions";
+import { enqueueBusinessAlert } from "./business-alerts";
 
 export interface NormalizedCrmChannel {
   readonly kind: CrmChannelKind;
@@ -107,12 +108,13 @@ async function ensureLead(
   contact: CrmContactRecord,
   source: string,
   at: number,
+  traceId?: string,
 ): Promise<readonly CrmLeadRecord[]> {
   const existing = await tx.crm.listLeadsForContact(contact.id);
   if (existing.length > 0) return existing;
   const stage = await tx.crm.getDefaultStage();
   if (!stage) throw new Error("Default CRM stage is missing");
-  await tx.crm.createLead({
+  const lead = await tx.crm.createLead({
     contactId: contact.id,
     stageId: stage.id,
     source: source.slice(0, 120),
@@ -120,6 +122,16 @@ async function ensureLead(
     assignedUserId: contact.ownerUserId,
     at,
   });
+  if (traceId) {
+    await enqueueBusinessAlert(tx, {
+      kind: "business.new_lead",
+      sourceKey: `business.new_lead:${lead.id}`,
+      target: `/admin/crm?lead=${lead.id}`,
+      severity: "info",
+      traceId,
+      at,
+    });
+  }
   return tx.crm.listLeadsForContact(contact.id);
 }
 
@@ -202,7 +214,7 @@ export async function processCrmIntake(
         candidateCount: 0,
       };
     }
-    const leads = await ensureLead(tx, known, request.source ?? "intake", at);
+    const leads = await ensureLead(tx, known, request.source ?? "intake", at, traceId);
     const channels = await tx.crm.listChannels(known.id);
     await tx.audit.append({
       actorKey,
@@ -238,7 +250,7 @@ export async function processCrmIntake(
     const canonical = await resolveCanonicalContact(tx, existingActivity.contactId);
     if (!canonical) return { ok: false, message: "Existing activity contact is missing." };
     const channels = await tx.crm.listChannels(canonical.id);
-    const leads = await ensureLead(tx, canonical, request.source ?? "intake", at);
+    const leads = await ensureLead(tx, canonical, request.source ?? "intake", at, traceId);
     const canonicalActivity =
       existingActivity.contactId === canonical.id
         ? existingActivity
@@ -300,7 +312,7 @@ export async function processCrmIntake(
         candidateCount: 0,
       };
     }
-    const leads = await ensureLead(tx, canonical, request.source ?? "intake", at);
+    const leads = await ensureLead(tx, canonical, request.source ?? "intake", at, traceId);
     const channels = await tx.crm.listChannels(canonical.id);
     await tx.audit.append({
       actorKey,
@@ -376,7 +388,7 @@ export async function processCrmIntake(
         candidateCount: 0,
       };
     }
-    const leads = await ensureLead(tx, candidateContact, request.source ?? "intake", at);
+    const leads = await ensureLead(tx, candidateContact, request.source ?? "intake", at, traceId);
     const review = await tx.crm.createReview({
       kind: candidateContactIds.length > 1 ? "ambiguous_channel" : "duplicate_candidate",
       candidateContactIds,
@@ -465,7 +477,7 @@ export async function processCrmIntake(
       candidateCount: 0,
     };
   }
-  const leads = await ensureLead(tx, contact, request.source ?? "intake", at);
+  const leads = await ensureLead(tx, contact, request.source ?? "intake", at, traceId);
   const channels = await tx.crm.listChannels(contact.id);
   await tx.audit.append({
     actorKey,

@@ -753,7 +753,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         bookingAfterFailedMove.booking.allocations.filter(
           (allocation) => allocation.status === "converted",
         ).length === 2 &&
-        bookingAfterFailedMove.history.length === 1,
+        bookingAfterFailedMove.history.length === 2 &&
+        bookingAfterFailedMove.history[0]?.action === "confirmed" &&
+        bookingAfterFailedMove.history[1]?.action === "hours_conflict",
       `failed move changed old booking: ${JSON.stringify(bookingAfterFailedMove)}`,
     );
     const newStart = serviceStart(14);
@@ -784,7 +786,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       (await req(base, `/api/v1/bookings/${confirmed.bookingId}`, { cookie: staffCookie })).json,
     );
     check(
-      movedDetail.history.length === 2 && movedDetail.history[1]?.action === "moved",
+      movedDetail.history.length === 3 && movedDetail.history[2]?.action === "moved",
       "move history missing",
     );
     const oldSlotHold = await createHold(

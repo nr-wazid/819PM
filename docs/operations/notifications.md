@@ -9,8 +9,12 @@ In-app staff notices are persisted per recipient and survive reconnects/polling;
 - Targeted notices: `notifications.createForRecipient` inserts a single recipient notice idempotently on `(recipient, sourceKey)`, emits `notice.created` only when a row is created and is used by M39 task reminders (`kind:"task.reminder"`, required ability `tasks.assign`).
 - Escalation notices: M39.B `task.escalate` jobs call `notifications.fanOut` with `kind:"task.escalation"` (required ability `tasks.assign`, severity `critical`, source key `task.escalation:<taskId>:g<generation>`) so every installation-scope `tasks.assign` user receives one escalation notice when an open task remains overdue past its threshold; `notice.created` outbox rows are emitted per created notice.
 - Form submission notices: M10.A `notification` form actions enqueue `notice.event` jobs (`kind:"form.submission"`, required ability `forms.manage`, source key `form.submission:<submissionId>`, target `/admin/forms?submission=<submissionId>`); after commit the worker creates one notice per `forms.manage` user with `notice.created` outbox rows.
-- M57 health detail enqueues `notice.event` jobs when a check has an open or recovered incident; M55 exhausted jobs emit `job.exhausted` outbox events (consumer wiring for job.exhausted into `notice.event` is future M56.B).
+- M57 health detail enqueues `notice.event` jobs when a check has an open or recovered incident; M55 exhausted jobs emit `job.exhausted` outbox events (notice consumer wiring for `job.exhausted` remains open).
 
 ## Limits
 
-M56.B business alerts/cross-surface counts, M56.C digests/channel preferences, SSE invalidation hints, and Playwright browser automation remain open. UI verified via SSR/build/API.
+M56.C digests/channel preferences, SSE invalidation hints, and Playwright browser automation remain open. UI verified via SSR/build/API.
+
+## Business alerts (M56.B)
+
+`business.new_lead` (`crm.manage`) and `business.appointment_changed` (`booking.confirm`) fan out directly through notice fan-out in the source transaction; `business.task_due` (`tasks.assign`) fans out from the task reminder worker only when the task is actually due, open/in-progress and its current reminder generation matches. Deterministic source keys are `business.new_lead:<leadId>`, `business.task_due:<taskId>:<dueAt>` and `business.appointment_changed:booking:<id>:<action/status>:<revision>`. Notice uniqueness `(recipient_user_id, source_key)` keeps replay/worker rerun counts stable; `notice.created` is emitted once per created notice; targets deep-link to CRM, tasks and bookings and `/notices` hides inaccessible targets. Creating or reassigning a task does not create a due alert before it is due.

@@ -19,6 +19,7 @@ export {
   type BusinessHoursPreviewReason,
   type BusinessHoursPreviewStatus,
   type BusinessHoursValidationResult,
+  bookingWithinBusinessHours,
   type EffectiveDateHours,
   type EffectiveInterval,
   type ExceptionHours,

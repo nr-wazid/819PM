@@ -372,8 +372,15 @@ export default function BusinessAdminPage() {
         setError("Hours could not be saved. Check for overlaps, invalid dates or time zone.");
         return;
       }
-      const saved = (await response.json()) as { version: number; conflicts: unknown[] };
-      setMessage(`Hours saved as version ${saved.version}.`);
+      const saved = (await response.json()) as {
+        version: number;
+        conflicts: Array<{ kind: string; reference: string }>;
+      };
+      setMessage(
+        saved.conflicts.length > 0
+          ? `Hours saved as version ${saved.version}. Flagged ${saved.conflicts.length} future appointment(s) for staff review: ${saved.conflicts.map((conflict) => conflict.reference).join(", ")}.`
+          : `Hours saved as version ${saved.version}.`,
+      );
       await loadHours(selectedId);
       setLocations((current) =>
         current.map((location) =>

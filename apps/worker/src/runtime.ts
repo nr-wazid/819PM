@@ -738,6 +738,14 @@ async function finalizeTaskReminder(input: {
       } else if (task.dueAt === null || task.dueAt > input.now) {
         outcome = "not_due";
       } else {
+        await tx.notifications.fanOut({
+          sourceKey: `business.task_due:${task.id}:${task.dueAt}`,
+          kind: "business.task_due",
+          target: `/admin/tasks?task=${task.id}`,
+          severity: task.dueAt < input.now ? "warning" : "info",
+          at: input.now,
+          trace: locked.trace,
+        });
         const contact = await tx.crm.getContact(task.target);
         const snapshot = await tx.policy.getSnapshot();
         const assigneeExists = await tx.scopeRecords.userExists(task.assigneeUserId);

@@ -683,10 +683,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
           staffB.id,
       "task reminder audit mismatch",
     );
-    const reminderOutbox = await db.inspector.query<{ payload: unknown }>(
-      "SELECT payload FROM outbox WHERE event_type = 'notice.created'",
+    const reminderOutbox = await db.inspector.query<{ count: number | string }>(
+      "SELECT COUNT(*) AS count FROM outbox WHERE event_type = 'notice.created' AND CAST(payload AS text) LIKE ?",
+      [`%${staffBNotices.notices[0]?.id ?? ""}%`],
     );
-    check(reminderOutbox.length === 1, "task reminder notice event count mismatch");
+    check(Number(reminderOutbox[0]?.count) === 1, "task reminder notice event count mismatch");
     const task2Events = await db.inspector.query<{
       stream_sequence: number | string;
       payload: unknown;
