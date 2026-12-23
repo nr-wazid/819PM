@@ -51,6 +51,11 @@ export const apiErrorCodeSchema = z.enum([
   "DEPENDENCY_CYCLE",
   "DEPENDANTS_ACTIVE",
   "MODULE_IN_USE",
+  "IDEMPOTENCY_CONFLICT",
+  "DEVELOPER_CLIENT_NOT_FOUND",
+  "DEVELOPER_CLIENT_NAME_CONFLICT",
+  "EXTENSION_INCOMPATIBLE",
+  "TRACE_NOT_FOUND",
   "STALE_GENERATION",
   "ROUTE_CONFLICT",
   "MODULE_DISABLED",
@@ -3890,3 +3895,230 @@ export const publicSiteScriptsResponseSchema = z
     consent: z.array(publicSiteScriptConsentSchema),
   })
   .strict();
+
+export const developerClientScopeSchema = z.enum([
+  "developer.inspect",
+  "integrations.manage",
+  "connections.read",
+  "deliveries.read",
+]);
+export type DeveloperClientScope = z.infer<typeof developerClientScopeSchema>;
+
+export const developerClientCreateRequestSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80),
+    scopes: z.array(developerClientScopeSchema).min(1).max(4),
+  })
+  .strict();
+export type DeveloperClientCreateRequest = z.infer<typeof developerClientCreateRequestSchema>;
+
+export const developerClientSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    scopes: z.array(developerClientScopeSchema),
+    secretRef: z.string().min(1),
+    revokedAt: z.number().int().nonnegative().nullable(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type DeveloperClient = z.infer<typeof developerClientSchema>;
+
+export const developerClientResponseSchema = z
+  .object({
+    client: developerClientSchema,
+    secret: z.string().min(1),
+  })
+  .strict();
+export type DeveloperClientResponse = z.infer<typeof developerClientResponseSchema>;
+
+export const developerClientSummaryResponseSchema = z
+  .object({ client: developerClientSchema })
+  .strict();
+
+export const developerClientListResponseSchema = z
+  .object({ clients: z.array(developerClientSchema) })
+  .strict();
+export type DeveloperClientListResponse = z.infer<typeof developerClientListResponseSchema>;
+
+export const extensionTrustSchema = z.enum(["trusted", "untrusted"]);
+export type ExtensionTrust = z.infer<typeof extensionTrustSchema>;
+
+export const extensionManifestSchema = z
+  .object({
+    apiMajor: z.number().int().min(1).max(999),
+    key: z
+      .string()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9_-]*$/),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    displayName: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(500).optional(),
+    scopes: z.array(z.string().trim().min(1).max(80)).max(20),
+    permissions: z.array(z.string().trim().min(1).max(80)).max(30),
+    routes: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+    jobs: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  })
+  .strict();
+export type ExtensionManifest = z.infer<typeof extensionManifestSchema>;
+
+export const extensionCandidateSchema = z
+  .object({
+    manifest: extensionManifestSchema,
+    trust: extensionTrustSchema,
+  })
+  .strict();
+export type ExtensionCandidate = z.infer<typeof extensionCandidateSchema>;
+
+export const extensionSchema = z
+  .object({
+    key: z.string().min(1),
+    version: z.string().min(1),
+    manifest: extensionManifestSchema,
+    trust: extensionTrustSchema,
+    state: z.enum(["installed", "disabled"]),
+    installedAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type Extension = z.infer<typeof extensionSchema>;
+
+export const extensionResponseSchema = z.object({ extension: extensionSchema }).strict();
+export type ExtensionResponse = z.infer<typeof extensionResponseSchema>;
+
+export const extensionListResponseSchema = z
+  .object({ extensions: z.array(extensionSchema) })
+  .strict();
+export type ExtensionListResponse = z.infer<typeof extensionListResponseSchema>;
+
+export const extensionIssueSchema = z
+  .object({
+    code: z.string().min(1),
+    field: z.string().min(1).nullable(),
+    message: z.string().min(1).max(500),
+  })
+  .strict();
+export type ExtensionIssue = z.infer<typeof extensionIssueSchema>;
+
+export const extensionPreviewRequestSchema = extensionCandidateSchema;
+export type ExtensionPreviewRequest = z.infer<typeof extensionPreviewRequestSchema>;
+
+export const extensionPreviewResponseSchema = z
+  .object({
+    compatible: z.boolean(),
+    issues: z.array(extensionIssueSchema),
+    requiredScopes: z.array(z.string().min(1)),
+    requiredPermissions: z.array(z.string().min(1)),
+    changes: z
+      .object({
+        currentVersion: z.string().min(1).nullable(),
+        nextVersion: z.string().min(1),
+        replaces: z.boolean(),
+        declarative: z.boolean(),
+        routeCount: z.number().int().nonnegative(),
+        jobCount: z.number().int().nonnegative(),
+      })
+      .strict(),
+    pendingJobs: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ExtensionPreviewResponse = z.infer<typeof extensionPreviewResponseSchema>;
+
+export const developerOperationGrantSchema = z
+  .object({
+    kind: z.enum(["ability", "apiScope"]),
+    key: z.string().min(1),
+  })
+  .strict();
+export type DeveloperOperationGrant = z.infer<typeof developerOperationGrantSchema>;
+
+export const developerOperationSchema = z
+  .object({
+    id: z.string().min(1),
+    method: z.string().min(1),
+    path: z.string().min(1),
+    summary: z.string().min(1).max(300),
+    mutation: z.boolean(),
+    requiresIntent: z.boolean(),
+    requiresIdempotency: z.boolean(),
+    grant: developerOperationGrantSchema,
+    requestSchema: z.record(z.string(), z.unknown()),
+    responseSchema: z.record(z.string(), z.unknown()),
+    examples: z
+      .object({
+        request: z.unknown(),
+        response: z.unknown(),
+        markedAsExample: z.literal(true),
+      })
+      .strict(),
+  })
+  .strict();
+export type DeveloperOperation = z.infer<typeof developerOperationSchema>;
+
+export const developerOperationsResponseSchema = z
+  .object({
+    contractVersion: z.string().min(1),
+    apiMajor: z.number().int().positive(),
+    operations: z.array(developerOperationSchema),
+  })
+  .strict();
+export type DeveloperOperationsResponse = z.infer<typeof developerOperationsResponseSchema>;
+
+export const developerTraceOperationSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.enum(["request", "job", "provider", "audit"]),
+    name: z.string().min(1),
+    method: z.string().nullable(),
+    path: z.string().nullable(),
+    action: z.string().nullable(),
+    outcome: z.string().min(1),
+    statusCode: z.number().int().nullable(),
+    durationMs: z.number().int().nonnegative().nullable(),
+    at: z.number().int().nonnegative(),
+    correlationId: z.string().min(1),
+    change: z.record(z.string(), z.unknown()).nullable(),
+  })
+  .strict();
+export type DeveloperTraceOperation = z.infer<typeof developerTraceOperationSchema>;
+
+export const developerTraceEventSchema = z
+  .object({
+    id: z.string().min(1),
+    eventType: z.string().min(1),
+    aggregateType: z.string().min(1),
+    aggregateId: z.string().min(1),
+    eventVersion: z.number().int().positive(),
+    streamSequence: z.number().int().nonnegative(),
+    occurredAt: z.number().int().nonnegative(),
+    trace: z.string().min(1),
+    payload: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type DeveloperTraceEvent = z.infer<typeof developerTraceEventSchema>;
+
+export const developerTraceDeliverySchema = z
+  .object({
+    eventId: z.string().min(1),
+    connectionId: z.string().min(1),
+    deliveryKey: z.string().min(1),
+    disposition: z.enum(["pending", "retrying", "delivered", "exhausted", "blocked"]),
+    jobState: z.enum(["pending", "leased", "completed", "failed", "cancelled"]).nullable(),
+    attempts: z.array(outboundDeliveryAttemptSchema),
+  })
+  .strict();
+export type DeveloperTraceDelivery = z.infer<typeof developerTraceDeliverySchema>;
+
+export const developerTraceResponseSchema = z
+  .object({
+    trace: z.string().min(1),
+    operations: z.array(developerTraceOperationSchema),
+    events: z.array(developerTraceEventSchema),
+    deliveries: z.array(developerTraceDeliverySchema),
+  })
+  .strict();
+export type DeveloperTraceResponse = z.infer<typeof developerTraceResponseSchema>;

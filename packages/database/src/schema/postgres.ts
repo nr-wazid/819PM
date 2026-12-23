@@ -487,6 +487,69 @@ export const noticePreference = pgTable(
   ],
 );
 
+export const developerClient = pgTable(
+  "developer_client",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    secretRef: text("secret_ref").notNull().unique(),
+    secretHash: text("secret_hash").notNull().unique(),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [check("developer_client_revision_check", sql.raw("revision > 0"))],
+);
+
+export const extension = pgTable(
+  "extension",
+  {
+    key: text("key").primaryKey(),
+    version: text("version").notNull(),
+    manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull(),
+    trust: text("trust").notNull(),
+    state: text("state").notNull().default("installed"),
+    installedAt: bigint("installed_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("extension_trust_check", sql.raw("trust in ('trusted', 'untrusted')")),
+    check("extension_state_check", sql.raw("state in ('installed', 'disabled')")),
+    check("extension_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const developerTraceRef = pgTable(
+  "developer_trace_ref",
+  {
+    trace: text("trace").notNull(),
+    eventId: text("event_id").notNull(),
+    deliveryKey: text("delivery_key").notNull(),
+    at: bigint("at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.trace, table.eventId, table.deliveryKey] }),
+    index("developer_trace_ref_trace_at_idx").on(table.trace, table.at),
+  ],
+);
+
+export const developerIdempotency = pgTable(
+  "developer_idempotency",
+  {
+    key: text("key").primaryKey(),
+    action: text("action").notNull(),
+    actorKey: text("actor_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: integer("status_code").notNull(),
+    response: jsonb("response").$type<Record<string, unknown>>().notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  () => [check("developer_idempotency_status_check", sql.raw("status_code between 200 and 599"))],
+);
+
 export const connection = pgTable("connection", {
   id: text("id").primaryKey(),
   kind: text("kind").notNull(),
@@ -2109,6 +2172,10 @@ export const postgresSchema = {
   localPath,
   securityAlert,
   sessionWarning,
+  developerClient,
+  developerTraceRef,
+  developerIdempotency,
+  extension,
   connection,
   connectionSecret,
   inbound,

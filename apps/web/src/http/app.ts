@@ -84,9 +84,19 @@ import {
   designRevisionCreateResponseSchema,
   designRevisionSchema,
   designSchema,
+  developerClientCreateRequestSchema,
+  developerClientListResponseSchema,
+  developerClientResponseSchema,
+  developerClientSummaryResponseSchema,
+  developerOperationsResponseSchema,
+  developerTraceResponseSchema,
   diagnosticsExportResponseSchema,
   exportRequestSchema,
   exportResponseSchema,
+  extensionCandidateSchema,
+  extensionListResponseSchema,
+  extensionPreviewRequestSchema,
+  extensionResponseSchema,
   grantChangeRequestSchema,
   grantChangeResponseSchema,
   type HealthCheck,
@@ -314,6 +324,7 @@ import {
   type DesignIssueRecord,
   type DesignRecord,
   type DesignRevisionRecord,
+  type DeveloperClientRecord,
   type LocaleConfigRecord,
   type LocationRecord,
   type MenuRecord,
@@ -353,6 +364,16 @@ import {
   validateOfferingPrice,
   validateServiceSchedule,
 } from "../catalog";
+import {
+  DEVELOPER_INTENTS,
+  developerClientScopesAreUnique,
+  developerOperationsFor,
+  developerOperationsResponse,
+  evaluateExtensionCandidate,
+  extensionListToResponse,
+  extensionToResponse,
+  redactTraceRecord,
+} from "../developer";
 import { advanceHelpProgress, resolveHelp } from "../help";
 import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
 import { resolvePublishedLanguageLinks } from "../localization-links";
@@ -1223,6 +1244,100 @@ async function outboundDeliveryDisposition(
       at: delivery.at,
     })),
   });
+}
+
+function hashDeveloperSecret(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function developerClientBody(client: DeveloperClientRecord) {
+  return {
+    id: client.id,
+    name: client.name,
+    scopes: [...client.scopes],
+    secretRef: client.secretRef,
+    revokedAt: client.revokedAt,
+    createdAt: client.createdAt,
+    updatedAt: client.updatedAt,
+    revision: client.revision,
+  };
+}
+
+async function resolveDeveloperClient(
+  runtime: AppRuntime,
+  headers: Headers,
+): Promise<DeveloperClientRecord | null> {
+  const authorization = headers.get("authorization");
+  const key = headers.get("x-developer-key");
+  let token: string | null = null;
+  if (authorization && authorization.toLowerCase().startsWith("bearer ")) {
+    token = authorization.slice(7).trim();
+  } else if (key) {
+    token = key.trim();
+  }
+  if (!token || token.length < 20 || token.length > 300) return null;
+  const secretHash = hashDeveloperSecret(token);
+  return runtime.database.transaction(async (tx) => {
+    const client = await tx.developer.getClientBySecretHash(secretHash);
+    if (!client || client.revokedAt !== null) return null;
+    return client;
+  });
+}
+
+type DeveloperAccess =
+  | { readonly kind: "session"; readonly userId: string }
+  | { readonly kind: "client"; readonly client: DeveloperClientRecord }
+  | { readonly kind: "unauthenticated" }
+  | { readonly kind: "forbidden" };
+
+async function resolveDeveloperAccess(
+  runtime: AppRuntime,
+  headers: Headers,
+): Promise<DeveloperAccess> {
+  const session = await runtime.auth.api.getSession({ headers });
+  if (session) return { kind: "session", userId: session.user.id };
+  const hasCredential =
+    headers.get("authorization") !== null || headers.get("x-developer-key") !== null;
+  if (!hasCredential) return { kind: "unauthenticated" };
+  const client = await resolveDeveloperClient(runtime, headers);
+  if (!client) return { kind: "unauthenticated" };
+  if (!client.scopes.includes("developer.inspect")) return { kind: "forbidden" };
+  return { kind: "client", client };
+}
+
+function requireDeveloperMutationHeaders(
+  c: { req: { header: (name: string) => string | undefined } },
+  expectedIntent: string,
+):
+  | { readonly ok: true; readonly key: string }
+  | {
+      readonly ok: false;
+      readonly traceId: string;
+      readonly body: ReturnType<typeof errorBody>["body"];
+    } {
+  const intent = c.req.header("x-sbp-intent")?.trim();
+  const key = c.req.header("idempotency-key")?.trim();
+  if (intent !== expectedIntent) {
+    const failure = errorBody(
+      "INVALID_REQUEST",
+      `Provide x-sbp-intent: ${expectedIntent} for this explicit mutation.`,
+      false,
+    );
+    return { ok: false, ...failure };
+  }
+  if (!key || key.length < 8 || key.length > 120) {
+    const failure = errorBody(
+      "INVALID_REQUEST",
+      "Provide an Idempotency-Key header between 8 and 120 characters.",
+      false,
+    );
+    return { ok: false, ...failure };
+  }
+  return { ok: true, key };
+}
+
+function requestHash(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
 function requestTraceId(c: unknown): string {
@@ -6297,6 +6412,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             created: enqueued.created,
           },
           trace: traceId,
+          at,
+        });
+        await tx.developer.recordTraceRef({
+          trace: traceId,
+          eventId: parsed.data.eventId,
+          deliveryKey: `${connectionId}:${parsed.data.eventId}`,
           at,
         });
         return { kind: "ok" as const, jobId: enqueued.job.id };
@@ -19062,6 +19183,1079 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/developer/operations", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        let allowed: (grant: { kind: "ability" | "apiScope"; key: string }) => boolean;
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+          allowed = (grant) => {
+            if (grant.kind === "ability") {
+              return evaluatePolicy(snapshot, {
+                userId: access.userId,
+                ability: grant.key,
+                scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+              }).allowed;
+            }
+            return evaluatePolicy(snapshot, {
+              userId: access.userId,
+              ability: "integrations.manage",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed;
+          };
+        } else {
+          allowed = (grant) => access.client.scopes.includes(grant.key);
+        }
+        const operations = developerOperationsFor(allowed);
+        return { kind: "ok" as const, operations };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect developer operations.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(developerOperationsResponse(result.operations), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/developer/operations/:id", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const operationId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        let allowed: (grant: { kind: "ability" | "apiScope"; key: string }) => boolean;
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+          allowed = (grant) => {
+            if (grant.kind === "ability") {
+              return evaluatePolicy(snapshot, {
+                userId: access.userId,
+                ability: grant.key,
+                scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+              }).allowed;
+            }
+            return evaluatePolicy(snapshot, {
+              userId: access.userId,
+              ability: "integrations.manage",
+              scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+            }).allowed;
+          };
+        } else {
+          allowed = (grant) => access.client.scopes.includes(grant.key);
+        }
+        const all = developerOperationsFor(() => true);
+        if (!all.some((operation) => operation.id === operationId)) {
+          return { kind: "not_found" as const };
+        }
+        const operations = developerOperationsFor(allowed).filter(
+          (operation) => operation.id === operationId,
+        );
+        if (operations.length === 0) return { kind: "not_allowed" as const };
+        return { kind: "ok" as const, operations };
+      });
+      if (result.kind === "not_found") {
+        const { traceId, body } = errorBody("NOT_FOUND", "That operation does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "forbidden" || result.kind === "not_allowed") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "That operation is not available for the current grants.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(developerOperationsResponse(result.operations), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/developer/clients", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "developer.inspect",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return null;
+        return tx.developer.listClients();
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect developer clients.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(
+        developerClientListResponseSchema.parse({
+          clients: result.map((client) => developerClientBody(client)),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/developer/clients", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = developerClientCreateRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check client name and scopes.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    if (!developerClientScopesAreUnique(parsed.data.scopes)) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Client scopes must be unique.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const mutation = requireDeveloperMutationHeaders(c, DEVELOPER_INTENTS.clientCreate);
+    if (!mutation.ok) {
+      c.header(TRACE_HEADER, mutation.traceId);
+      return c.json(mutation.body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const actorKey = `user:${session.user.id}`;
+      const secret = `sbp_dev_${createHmac("sha256", runtime.config.betterAuthSecret)
+        .update(`${DEVELOPER_INTENTS.clientCreate}:${actorKey}:${mutation.key}`)
+        .digest("base64url")
+        .slice(0, 32)}`;
+      const bodyHash = requestHash({
+        name: parsed.data.name,
+        scopes: parsed.data.scopes,
+      });
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "developer.inspect",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.developer.getIdempotency(mutation.key);
+        if (existing) {
+          if (
+            existing.action !== DEVELOPER_INTENTS.clientCreate ||
+            existing.actorKey !== actorKey ||
+            existing.requestHash !== bodyHash
+          ) {
+            return { kind: "conflict" as const };
+          }
+          const clientId =
+            typeof existing.response.clientId === "string" ? existing.response.clientId : "";
+          const client = clientId ? await tx.developer.getClient(clientId) : null;
+          if (!client) return { kind: "missing" as const };
+          return {
+            kind: "ok" as const,
+            status: existing.statusCode,
+            response: developerClientResponseSchema.parse({
+              client: developerClientBody(client),
+              secret,
+            }),
+          };
+        }
+        const nameConflict = await tx.developer.getClientByName(parsed.data.name);
+        if (nameConflict) return { kind: "name_conflict" as const };
+        const created = await tx.developer.createClient({
+          name: parsed.data.name,
+          scopes: parsed.data.scopes,
+          secretRef: `devref_${newId()}`,
+          secretHash: hashDeveloperSecret(secret),
+          at,
+        });
+        await tx.audit.append({
+          actorKey,
+          action: "developer.client_created",
+          targetKey: `developer_client:${created.id}`,
+          outcome: "success",
+          change: {
+            clientId: created.id,
+            name: created.name,
+            scopes: [...created.scopes],
+            revision: created.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.developer.saveIdempotency({
+          key: mutation.key,
+          action: DEVELOPER_INTENTS.clientCreate,
+          actorKey,
+          requestHash: bodyHash,
+          statusCode: 201,
+          response: { clientId: created.id },
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          status: 201,
+          response: developerClientResponseSchema.parse({
+            client: developerClientBody(created),
+            secret,
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect developer clients.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "IDEMPOTENCY_CONFLICT",
+          "That Idempotency-Key was already used for another request.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "name_conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEVELOPER_CLIENT_NAME_CONFLICT",
+          "A developer client with that name already exists.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEVELOPER_CLIENT_NOT_FOUND",
+          "That developer client does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, result.status === 201 ? 201 : 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/developer/clients/:id/revoke", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const mutation = requireDeveloperMutationHeaders(c, DEVELOPER_INTENTS.clientRevoke);
+    if (!mutation.ok) {
+      c.header(TRACE_HEADER, mutation.traceId);
+      return c.json(mutation.body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const clientId = c.req.param("id");
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const actorKey = `user:${session.user.id}`;
+      const bodyHash = requestHash({ clientId });
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "developer.inspect",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const existing = await tx.developer.getIdempotency(mutation.key);
+        if (existing) {
+          if (
+            existing.action !== DEVELOPER_INTENTS.clientRevoke ||
+            existing.actorKey !== actorKey ||
+            existing.requestHash !== bodyHash
+          ) {
+            return { kind: "conflict" as const };
+          }
+          const storedId =
+            typeof existing.response.clientId === "string" ? existing.response.clientId : "";
+          const client = storedId ? await tx.developer.getClient(storedId) : null;
+          if (!client) return { kind: "missing" as const };
+          return {
+            kind: "ok" as const,
+            status: existing.statusCode,
+            response: developerClientSummaryResponseSchema.parse({
+              client: developerClientBody(client),
+            }),
+          };
+        }
+        const before = await tx.developer.getClient(clientId);
+        if (!before) return { kind: "missing" as const };
+        const updated = await tx.developer.revokeClient({ id: clientId, at });
+        if (!updated) return { kind: "missing" as const };
+        if (before.revokedAt === null && updated.revokedAt !== null) {
+          await tx.audit.append({
+            actorKey,
+            action: "developer.client_revoked",
+            targetKey: `developer_client:${updated.id}`,
+            outcome: "success",
+            change: {
+              clientId: updated.id,
+              name: updated.name,
+              revokedAt: updated.revokedAt,
+              revision: updated.revision,
+            },
+            trace: traceId,
+            at,
+          });
+        }
+        await tx.developer.saveIdempotency({
+          key: mutation.key,
+          action: DEVELOPER_INTENTS.clientRevoke,
+          actorKey,
+          requestHash: bodyHash,
+          statusCode: 200,
+          response: { clientId: updated.id },
+          at,
+        });
+        return {
+          kind: "ok" as const,
+          status: 200,
+          response: developerClientSummaryResponseSchema.parse({
+            client: developerClientBody(updated),
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect developer clients.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "IDEMPOTENCY_CONFLICT",
+          "That Idempotency-Key was already used for another request.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "DEVELOPER_CLIENT_NOT_FOUND",
+          "That developer client does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, result.status === 201 ? 201 : 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/developer/extensions/preview", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = extensionPreviewRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check the extension manifest and trust value.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+        }
+        const current = await tx.developer.getExtension(parsed.data.manifest.key);
+        const pending = await tx.jobs.list({ state: "pending", limit: 200 });
+        return {
+          kind: "ok" as const,
+          preview: evaluateExtensionCandidate({
+            manifest: parsed.data.manifest,
+            trust: parsed.data.trust,
+            currentVersion: current?.version ?? null,
+            pendingJobs: pending.length,
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect extensions.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(result.preview, 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/developer/extensions", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const result = await runtime.database.transaction(async (tx) => {
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return null;
+        }
+        return tx.developer.listExtensions();
+      });
+      if (!result) {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect extensions.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      return c.json(extensionListToResponse(result), 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/developer/extensions/install", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = extensionCandidateSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check the extension manifest and trust value.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const mutation = requireDeveloperMutationHeaders(c, DEVELOPER_INTENTS.extensionInstall);
+    if (!mutation.ok) {
+      c.header(TRACE_HEADER, mutation.traceId);
+      return c.json(mutation.body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const traceId = requestTraceId(c);
+      const at = runtime.clock.nowMs();
+      const actorKey =
+        access.kind === "session"
+          ? `user:${access.userId}`
+          : `developer_client:${access.client.id}`;
+      const bodyHash = requestHash({
+        manifest: parsed.data.manifest,
+        trust: parsed.data.trust,
+      });
+      const result = await runtime.database.transaction(async (tx) => {
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+        }
+        const existing = await tx.developer.getIdempotency(mutation.key);
+        if (existing) {
+          if (
+            existing.action !== DEVELOPER_INTENTS.extensionInstall ||
+            existing.actorKey !== actorKey ||
+            existing.requestHash !== bodyHash
+          ) {
+            return { kind: "conflict" as const };
+          }
+          const stored = extensionResponseSchema.safeParse(existing.response);
+          if (!stored.success) return { kind: "invalid" as const };
+          return { kind: "ok" as const, status: existing.statusCode, response: stored.data };
+        }
+        const current = await tx.developer.getExtension(parsed.data.manifest.key);
+        const pending = await tx.jobs.list({ state: "pending", limit: 200 });
+        const preview = evaluateExtensionCandidate({
+          manifest: parsed.data.manifest,
+          trust: parsed.data.trust,
+          currentVersion: current?.version ?? null,
+          pendingJobs: pending.length,
+        });
+        if (!preview.compatible) {
+          return { kind: "incompatible" as const, issues: preview.issues };
+        }
+        const saved = await tx.developer.upsertExtension({
+          key: parsed.data.manifest.key,
+          version: parsed.data.manifest.version,
+          manifest: parsed.data.manifest as unknown as Record<string, unknown>,
+          trust: parsed.data.trust,
+          state: "installed",
+          at,
+        });
+        await tx.audit.append({
+          actorKey:
+            access.kind === "session"
+              ? `user:${access.userId}`
+              : `developer_client:${access.client.id}`,
+          action: "extension.installed",
+          targetKey: `extension:${saved.key}`,
+          outcome: "success",
+          change: {
+            extensionKey: saved.key,
+            version: saved.version,
+            trust: saved.trust,
+            previousVersion: preview.changes.currentVersion,
+            scopeCount: parsed.data.manifest.scopes.length,
+            routeCount: preview.changes.routeCount,
+            jobCount: preview.changes.jobCount,
+            declarative: preview.changes.declarative,
+            revision: saved.revision,
+          },
+          trace: traceId,
+          at,
+        });
+        const event = await tx.outbox.append({
+          aggregateType: "extension",
+          aggregateId: saved.key,
+          streamSequence: saved.revision,
+          eventType: "extension.installed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            extensionKey: saved.key,
+            version: saved.version,
+            trust: saved.trust,
+            previousVersion: preview.changes.currentVersion,
+            declarative: preview.changes.declarative,
+          },
+          availableAt: at,
+        });
+        await tx.developer.recordTraceRef({
+          trace: traceId,
+          eventId: event.id,
+          deliveryKey: `extension:${saved.key}`,
+          at,
+        });
+        const response = extensionToResponse(saved);
+        await tx.developer.saveIdempotency({
+          key: mutation.key,
+          action: DEVELOPER_INTENTS.extensionInstall,
+          actorKey,
+          requestHash: bodyHash,
+          statusCode: 201,
+          response: response as unknown as Record<string, unknown>,
+          at,
+        });
+        return { kind: "ok" as const, status: 201, response };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to install extensions.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "conflict") {
+        const { traceId: errorTrace, body } = errorBody(
+          "IDEMPOTENCY_CONFLICT",
+          "That Idempotency-Key was already used for another request.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INTERNAL_ERROR",
+          "The request could not be completed.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 500);
+      }
+      if (result.kind === "incompatible") {
+        const detail = result.issues
+          .map((issue) => `${issue.field ? `${issue.field}: ` : ""}${issue.message}`)
+          .join("; ")
+          .slice(0, 420);
+        const { traceId: errorTrace, body } = errorBody(
+          "EXTENSION_INCOMPATIBLE",
+          `Extension manifest is incompatible: ${detail}`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(result.response, result.status === 201 ? 201 : 200);
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/developer/traces/:trace", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const access = await resolveDeveloperAccess(runtime, c.req.raw.headers);
+      if (access.kind === "unauthenticated") {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      if (access.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "The client lacks the developer.inspect scope.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      const trace = c.req.param("trace");
+      const result = await runtime.database.transaction(async (tx) => {
+        if (access.kind === "session") {
+          const snapshot = await tx.policy.getSnapshot();
+          const decision = evaluatePolicy(snapshot, {
+            userId: access.userId,
+            ability: "developer.inspect",
+            scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+          });
+          if (!decision.allowed) return { kind: "forbidden" as const };
+        }
+        const spans = await tx.telemetry.listByTrace(trace, 100);
+        const audits = (await tx.audit.query({ trace, limit: 100 })).items;
+        const events = await tx.outbox.listByTrace(trace, 100);
+        const refs = await tx.developer.listTraceRefs(trace);
+        if (spans.length === 0 && audits.length === 0 && events.length === 0 && refs.length === 0) {
+          return { kind: "missing" as const };
+        }
+        const operations = [
+          ...spans.map((span) => {
+            let method: string | null = null;
+            let path: string | null = null;
+            if (span.kind === "request") {
+              const separator = span.name.indexOf(" ");
+              if (separator > 0) {
+                method = span.name.slice(0, separator);
+                path = span.name.slice(separator + 1);
+              } else {
+                path = span.name;
+              }
+            }
+            const statusCode =
+              typeof span.attributes.statusCode === "number" ? span.attributes.statusCode : null;
+            return {
+              id: `span:${span.id}`,
+              kind: span.kind,
+              name: span.name,
+              method,
+              path,
+              action: null,
+              outcome: span.outcome,
+              statusCode,
+              durationMs: span.durationMs,
+              at: span.startedAt,
+              correlationId: span.trace,
+              change: null,
+            };
+          }),
+          ...audits.map((audit) => ({
+            id: `audit:${audit.id}`,
+            kind: "audit" as const,
+            name: audit.action,
+            method: null,
+            path: null,
+            action: audit.action,
+            outcome: audit.outcome,
+            statusCode: null,
+            durationMs: null,
+            at: audit.at,
+            correlationId: trace,
+            change: redactTraceRecord(audit.change),
+          })),
+        ].sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at - b.at));
+        const traceEvents = events.map((event) => ({
+          id: event.id,
+          eventType: event.eventType,
+          aggregateType: event.aggregateType,
+          aggregateId: event.aggregateId,
+          eventVersion: event.eventVersion,
+          streamSequence: event.streamSequence,
+          occurredAt: event.occurredAt,
+          trace: event.trace,
+          payload: redactTraceRecord(event.payload),
+        }));
+        const seenDeliveries = new Set<string>();
+        const deliveries: Array<Record<string, unknown>> = [];
+        for (const ref of refs) {
+          if (ref.deliveryKey.startsWith("extension:") || seenDeliveries.has(ref.deliveryKey)) {
+            continue;
+          }
+          const separator = ref.deliveryKey.indexOf(":");
+          if (separator <= 0) continue;
+          const connectionId = ref.deliveryKey.slice(0, separator);
+          const eventId = ref.deliveryKey.slice(separator + 1);
+          const disposition = await outboundDeliveryDisposition(tx, connectionId, eventId);
+          if (!disposition) continue;
+          seenDeliveries.add(ref.deliveryKey);
+          deliveries.push({
+            eventId,
+            connectionId,
+            deliveryKey: ref.deliveryKey,
+            disposition: disposition.disposition,
+            jobState: disposition.jobState,
+            attempts: disposition.attempts,
+          });
+        }
+        return {
+          kind: "ok" as const,
+          response: developerTraceResponseSchema.parse({
+            trace,
+            operations,
+            events: traceEvents,
+            deliveries,
+          }),
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to inspect traces.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody(
+          "TRACE_NOT_FOUND",
+          "No operations, events or deliveries were recorded for that trace.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(result.response, 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

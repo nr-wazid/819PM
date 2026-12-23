@@ -232,6 +232,13 @@
       "when": 1797997403374,
       "tag": "0032_module_bindings",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797998331806,
+      "tag": "0033_developer_tools",
+      "breakpoints": true
     }
   ]
 }

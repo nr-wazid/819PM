@@ -216,7 +216,8 @@ export default function AccountPage() {
           <a href="/admin/navigation">Navigation menus</a> ·{" "}
           <a href="/admin/site">Website releases</a> · <a href="/admin/seo">SEO metadata</a> ·{" "}
           <a href="/search">Search</a> · <a href="/maintenance">Maintenance status</a> ·{" "}
-          <a href="/admin/security">Security alerts</a>
+          <a href="/admin/security">Security alerts</a> ·{" "}
+          <a href="/admin/developer">Developer tools</a>
         </p>
       ) : null}
       {error ? (

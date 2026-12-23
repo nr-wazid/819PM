@@ -26,6 +26,7 @@ import { createBrandOperations } from "./brand-ops";
 import { createBusinessOperations } from "./business-ops";
 import { createCatalogOperations } from "./catalog-ops";
 import { createCmsOperations } from "./cms-ops";
+import { createDeveloperOperations } from "./developer-ops";
 import { createHelpOperations } from "./help-ops";
 import { createIntegrationOperations } from "./integrations-ops";
 import { createLocalizationOperations } from "./localization-ops";
@@ -763,6 +764,31 @@ export function createUnitOfWorkContext(
         `);
         return toNumber(rows[0]?.seq ?? 0, "seq") + 1;
       },
+      async listByTrace(trace: string, limit = 100): Promise<readonly OutboxRecord[]> {
+        if (trace.trim().length === 0) throw new Error("trace must be non-empty");
+        validateInteger(limit, "limit", 1);
+        if (limit > 500) throw new Error("limit must be <= 500");
+        const rows = await session.all<Record<string, unknown>>(sql`
+          SELECT id, aggregate_type, aggregate_id, stream_sequence, event_type,
+                 event_version, occurred_at, trace, payload, available_at
+          FROM outbox
+          WHERE trace = ${trace}
+          ORDER BY occurred_at ASC, id ASC
+          LIMIT ${limit}
+        `);
+        return rows.map((row) => ({
+          id: String(row.id),
+          aggregateType: String(row.aggregate_type),
+          aggregateId: String(row.aggregate_id),
+          streamSequence: toNumber(row.stream_sequence, "stream_sequence"),
+          eventType: String(row.event_type),
+          eventVersion: toNumber(row.event_version, "event_version"),
+          occurredAt: toNumber(row.occurred_at, "occurred_at"),
+          trace: String(row.trace),
+          payload: toJson<Record<string, unknown>>(row.payload),
+          availableAt: toNumber(row.available_at, "available_at"),
+        }));
+      },
     },
 
     jobs: {
@@ -1374,5 +1400,6 @@ export function createUnitOfWorkContext(
     notifications: createNotificationOperations(dialect, session),
     privacy: createPrivacyOperations(dialect, session),
     modules: createModuleOperations(dialect, session),
+    developer: createDeveloperOperations(dialect, session),
   };
 }

@@ -404,6 +404,46 @@ export interface OutboxRecord extends Omit<OutboxInput, "id"> {
   readonly id: string;
 }
 
+export interface DeveloperClientRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly scopes: readonly string[];
+  readonly secretRef: string;
+  readonly secretHash: string;
+  readonly revokedAt: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface ExtensionRecord {
+  readonly key: string;
+  readonly version: string;
+  readonly manifest: Record<string, unknown>;
+  readonly trust: "trusted" | "untrusted";
+  readonly state: "installed" | "disabled";
+  readonly installedAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface DeveloperTraceRefRecord {
+  readonly trace: string;
+  readonly eventId: string;
+  readonly deliveryKey: string;
+  readonly at: number;
+}
+
+export interface DeveloperIdempotencyRecord {
+  readonly key: string;
+  readonly action: string;
+  readonly actorKey: string;
+  readonly requestHash: string;
+  readonly statusCode: number;
+  readonly response: Record<string, unknown>;
+  readonly createdAt: number;
+}
+
 export type MfaUsedCodeKind = "totp" | "recovery";
 
 export interface MfaUsedCodeInput {
@@ -1407,6 +1447,7 @@ export interface UnitOfWorkContext {
   readonly outbox: {
     append(input: OutboxInput): Promise<OutboxRecord>;
     nextStreamSequence(aggregateType: string, aggregateId: string): Promise<number>;
+    listByTrace(trace: string, limit?: number): Promise<readonly OutboxRecord[]>;
   };
   readonly jobs: {
     enqueue(input: EnqueueJobInput): Promise<EnqueueJobResult>;
@@ -2197,6 +2238,7 @@ export interface UnitOfWorkContext {
   readonly telemetry: {
     recordSpan(input: TimingSpanInput): Promise<TimingSpanRecord>;
     listRecent(limit?: number): Promise<readonly TimingSpanRecord[]>;
+    listByTrace(trace: string, limit?: number): Promise<readonly TimingSpanRecord[]>;
   };
   readonly scopeRecords: {
     create(input: ScopeRecordCreateInput): Promise<ScopeRecord>;
@@ -2234,6 +2276,47 @@ export interface UnitOfWorkContext {
     registeredSearch(): Promise<readonly string[]>;
     applyTransition(input: ModuleTransitionInput): Promise<ModuleTransitionOutcome>;
     recordFailure(input: ModuleFailureRecord): Promise<void>;
+  };
+  readonly developer: {
+    listClients(): Promise<readonly DeveloperClientRecord[]>;
+    getClient(id: string): Promise<DeveloperClientRecord | null>;
+    getClientByName(name: string): Promise<DeveloperClientRecord | null>;
+    getClientBySecretHash(secretHash: string): Promise<DeveloperClientRecord | null>;
+    createClient(input: {
+      name: string;
+      scopes: readonly string[];
+      secretRef: string;
+      secretHash: string;
+      at: number;
+    }): Promise<DeveloperClientRecord>;
+    revokeClient(input: { id: string; at: number }): Promise<DeveloperClientRecord | null>;
+    listExtensions(): Promise<readonly ExtensionRecord[]>;
+    getExtension(key: string): Promise<ExtensionRecord | null>;
+    upsertExtension(input: {
+      key: string;
+      version: string;
+      manifest: Record<string, unknown>;
+      trust: "trusted" | "untrusted";
+      state: "installed" | "disabled";
+      at: number;
+    }): Promise<ExtensionRecord>;
+    recordTraceRef(input: {
+      trace: string;
+      eventId: string;
+      deliveryKey: string;
+      at: number;
+    }): Promise<void>;
+    listTraceRefs(trace: string): Promise<readonly DeveloperTraceRefRecord[]>;
+    getIdempotency(key: string): Promise<DeveloperIdempotencyRecord | null>;
+    saveIdempotency(input: {
+      key: string;
+      action: string;
+      actorKey: string;
+      requestHash: string;
+      statusCode: number;
+      response: Record<string, unknown>;
+      at: number;
+    }): Promise<DeveloperIdempotencyRecord>;
   };
   readonly policy: PolicyPort;
 }

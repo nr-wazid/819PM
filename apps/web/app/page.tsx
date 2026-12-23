@@ -77,6 +77,9 @@ export default function HomePage() {
           <a href="/admin/catalog">Service catalog</a>
         </li>
         <li>
+          <a href="/admin/developer">Developer tools</a>
+        </li>
+        <li>
           <a href="/catalog">Public catalog</a>
         </li>
         <li>

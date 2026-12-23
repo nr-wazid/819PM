@@ -1,0 +1,15 @@
+PASS M08.A sqlite: locale fallback cycle/missing/default constraints enforced and rejected changes preserve saved config
+PASS M08.A sqlite: normalized path collisions rejected without partial translation, path or audit rows
+PASS M08.A sqlite: required legal copy blocked approval and publication without fallback; queue reported missing/draft/approved counts
+PASS M08-1 sqlite: /home and /accueil resolve to the same subject with selected locale and explicit descriptive fallback
+PASS M08-3 sqlite: source update marked translations stale and preserved editor draft conflict until resaved at v2; intermediate fallback chain resolved correctly
+PASS M08.A sqlite: audit redacts localized values and translation.saved outbox preserves subject/locale/sourceVersion with request trace
+PASS M08.A sqlite: locale configs, approved translations, paths and single default persisted after reload; disabled locale write rejected
+PASS M08.A postgres: locale fallback cycle/missing/default constraints enforced and rejected changes preserve saved config
+PASS M08.A postgres: normalized path collisions rejected without partial translation, path or audit rows
+PASS M08.A postgres: required legal copy blocked approval and publication without fallback; queue reported missing/draft/approved counts
+PASS M08-1 postgres: /home and /accueil resolve to the same subject with selected locale and explicit descriptive fallback
+PASS M08-3 postgres: source update marked translations stale and preserved editor draft conflict until resaved at v2; intermediate fallback chain resolved correctly
+PASS M08.A postgres: audit redacts localized values and translation.saved outbox preserves subject/locale/sourceVersion with request trace
+PASS M08.A postgres: locale configs, approved translations, paths and single default persisted after reload; disabled locale write rejected
+M08.A checks passed

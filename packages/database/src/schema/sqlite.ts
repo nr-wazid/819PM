@@ -477,6 +477,69 @@ export const noticePreference = sqliteTable(
   ],
 );
 
+export const developerClient = sqliteTable(
+  "developer_client",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
+    secretRef: text("secret_ref").notNull().unique(),
+    secretHash: text("secret_hash").notNull().unique(),
+    revokedAt: integer("revoked_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [check("developer_client_revision_check", sql.raw("revision > 0"))],
+);
+
+export const extension = sqliteTable(
+  "extension",
+  {
+    key: text("key").primaryKey(),
+    version: text("version").notNull(),
+    manifest: text("manifest", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    trust: text("trust").notNull(),
+    state: text("state").notNull().default("installed"),
+    installedAt: integer("installed_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  () => [
+    check("extension_trust_check", sql.raw("trust in ('trusted', 'untrusted')")),
+    check("extension_state_check", sql.raw("state in ('installed', 'disabled')")),
+    check("extension_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const developerTraceRef = sqliteTable(
+  "developer_trace_ref",
+  {
+    trace: text("trace").notNull(),
+    eventId: text("event_id").notNull(),
+    deliveryKey: text("delivery_key").notNull(),
+    at: integer("at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.trace, table.eventId, table.deliveryKey] }),
+    index("developer_trace_ref_trace_at_idx").on(table.trace, table.at),
+  ],
+);
+
+export const developerIdempotency = sqliteTable(
+  "developer_idempotency",
+  {
+    key: text("key").primaryKey(),
+    action: text("action").notNull(),
+    actorKey: text("actor_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: integer("status_code").notNull(),
+    response: text("response", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  () => [check("developer_idempotency_status_check", sql.raw("status_code between 200 and 599"))],
+);
+
 export const connection = sqliteTable("connection", {
   id: text("id").primaryKey(),
   kind: text("kind").notNull(),
@@ -2118,6 +2181,10 @@ export const sqliteSchema = {
   localPath,
   securityAlert,
   sessionWarning,
+  developerClient,
+  developerTraceRef,
+  developerIdempotency,
+  extension,
   connection,
   connectionSecret,
   inbound,

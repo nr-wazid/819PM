@@ -78,5 +78,18 @@ export function createTelemetryOperations(dialect: DatabaseDialect, session: Tel
       `);
       return rows.map(mapSpan);
     },
+    async listByTrace(trace: string, limit = 100): Promise<readonly TimingSpanRecord[]> {
+      if (trace.trim().length === 0) throw new Error("trace must be non-empty");
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+        throw new Error("limit must be an integer between 1 and 1000");
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SPAN_COLUMNS} FROM timing_span
+        WHERE trace = ${trace}
+        ORDER BY started_at ASC, id ASC
+        LIMIT ${limit}
+      `);
+      return rows.map(mapSpan);
+    },
   };
 }
