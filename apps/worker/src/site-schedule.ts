@@ -234,6 +234,62 @@ export async function processSiteScheduleJob(input: {
         activationStatus: activation.status,
       });
     }
+    if (schedule.action === "expire" || schedule.action === "unpublish") {
+      const expiredPublications = await tx.cms.expirePublicationsForRemoval({
+        scope: schedule.scope,
+        pageKey: schedule.pageKey,
+        locale: schedule.locale,
+        at: input.now,
+      });
+      for (const removed of expiredPublications) {
+        const publication = removed.publication;
+        await tx.audit.append({
+          actorKey: `worker:${input.workerId}`,
+          action: "cms.publication_expired",
+          targetKey: `cms_publication:${publication.id}`,
+          outcome: "success",
+          change: {
+            publicationId: publication.id,
+            collectionKey: publication.collectionKey,
+            entryId: publication.entryId,
+            revisionId: publication.revisionId,
+            locale: publication.locale,
+            pageKey: publication.pageKey,
+            scheduleId: schedule.id,
+            releaseId: activation.release.id,
+            generation: activation.generation,
+            bindingCount: removed.bindingCount,
+            reason: schedule.action === "expire" ? "scheduled_expiration" : "scheduled_unpublish",
+            mode: input.mode,
+          },
+          trace: locked.trace,
+          at: input.now,
+        });
+        await tx.outbox.append({
+          aggregateType: "cms_publication",
+          aggregateId: publication.id,
+          streamSequence: publication.revision,
+          eventType: "cms.publication_removed",
+          eventVersion: 1,
+          occurredAt: input.now,
+          trace: locked.trace,
+          payload: {
+            publicationId: publication.id,
+            collectionKey: publication.collectionKey,
+            entryId: publication.entryId,
+            revisionId: publication.revisionId,
+            locale: publication.locale,
+            pageKey: publication.pageKey,
+            scheduleId: schedule.id,
+            releaseId: activation.release.id,
+            generation: activation.generation,
+            reason: "expired",
+          },
+          availableAt: input.now,
+        });
+      }
+    }
+
     const updated = await tx.site.markScheduleApplied({
       id: schedule.id,
       appliedGeneration: activation.generation,

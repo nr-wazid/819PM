@@ -91,6 +91,8 @@ export const apiErrorCodeSchema = z.enum([
   "REVISION_NOT_FOUND",
   "ASSET_NOT_READY",
   "COLLECTION_NOT_FOUND",
+  "CMS_TEMPLATE_NOT_FOUND",
+  "CMS_PUBLICATION_NOT_FOUND",
   "COLLECTION_EXISTS",
   "SCHEMA_NOT_FOUND",
   "ENTRY_NOT_FOUND",
@@ -4438,3 +4440,77 @@ export const thirdPartyModuleResponseSchema = z
   })
   .strict();
 export type ThirdPartyModuleResponse = z.infer<typeof thirdPartyModuleResponseSchema>;
+
+export const cmsPublicationStateSchema = z.enum(["published", "expired", "removed"]);
+export type CmsPublicationState = z.infer<typeof cmsPublicationStateSchema>;
+
+export const cmsPublicationBindingSchema = z
+  .object({
+    nodeId: z.string().min(1),
+    prop: z.string().min(1),
+    fieldId: z.string().min(1),
+    sourceKey: z.string().min(1),
+  })
+  .strict();
+export type CmsPublicationBinding = z.infer<typeof cmsPublicationBindingSchema>;
+
+export const cmsPublicationSchema = z
+  .object({
+    id: z.string().min(1),
+    collectionKey: z.string().min(1),
+    entryId: z.string().min(1),
+    revisionId: z.string().min(1),
+    locale: localeTagSchema,
+    templatePageKey: z.string().min(1),
+    pageKey: z.string().min(1),
+    slug: z.string().min(1),
+    path: z.string().min(1),
+    state: cmsPublicationStateSchema,
+    expiresAt: z.number().int().nonnegative().nullable(),
+    publishedAt: z.number().int().nonnegative(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export type CmsPublication = z.infer<typeof cmsPublicationSchema>;
+
+export const cmsEntryPublishRequestSchema = z
+  .object({
+    pageKey: sitePageKeySchema,
+    locale: localeTagSchema.optional(),
+    revisionId: z.string().min(1).optional(),
+    slugFieldId: z.string().min(1).optional(),
+    expiresAt: z.number().int().positive().optional(),
+  })
+  .strict();
+export type CmsEntryPublishRequest = z.infer<typeof cmsEntryPublishRequestSchema>;
+
+export const cmsEntryPublishResponseSchema = z
+  .object({
+    publication: cmsPublicationSchema,
+    bindings: z.array(cmsPublicationBindingSchema),
+    releaseId: z.string().min(1),
+    generation: z.number().int().positive(),
+    scheduleId: z.string().min(1).nullable(),
+  })
+  .strict();
+export type CmsEntryPublishResponse = z.infer<typeof cmsEntryPublishResponseSchema>;
+
+export const cmsEntryUnpublishRequestSchema = z.object({ locale: localeTagSchema }).strict();
+export type CmsEntryUnpublishRequest = z.infer<typeof cmsEntryUnpublishRequestSchema>;
+
+export const cmsEntryUnpublishResponseSchema = z
+  .object({
+    publication: cmsPublicationSchema,
+    bindingsRemoved: z.number().int().nonnegative(),
+    releaseId: z.string().min(1),
+    generation: z.number().int().positive(),
+  })
+  .strict();
+export type CmsEntryUnpublishResponse = z.infer<typeof cmsEntryUnpublishResponseSchema>;
+
+export const cmsPublicationListResponseSchema = z
+  .object({ publications: z.array(cmsPublicationSchema) })
+  .strict();
+export type CmsPublicationListResponse = z.infer<typeof cmsPublicationListResponseSchema>;

@@ -1173,6 +1173,41 @@ export interface CmsCollectionRecord {
   readonly revision: number;
 }
 
+export type CmsPublicationState = "published" | "expired" | "removed";
+
+export interface CmsPublicationRecord {
+  readonly id: string;
+  readonly collectionKey: string;
+  readonly entryId: string;
+  readonly revisionId: string;
+  readonly locale: string;
+  readonly templatePageKey: string;
+  readonly pageKey: string;
+  readonly slug: string;
+  readonly path: string;
+  readonly state: CmsPublicationState;
+  readonly expiresAt: number | null;
+  readonly publishedAt: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+
+export interface CmsPublicationBindingRecord {
+  readonly id: string;
+  readonly publicationId: string;
+  readonly nodeId: string;
+  readonly prop: string;
+  readonly fieldId: string;
+  readonly sourceKey: string;
+  readonly createdAt: number;
+}
+
+export interface CmsPublicationRemovalRecord {
+  readonly publication: CmsPublicationRecord;
+  readonly bindingCount: number;
+}
+
 export interface CmsBindingRecord {
   readonly id: string;
   readonly collectionKey: string;
@@ -2214,6 +2249,60 @@ export interface UnitOfWorkContext {
       collectionKey: string,
       locale?: string,
     ): Promise<readonly { entry: CmsEntryRecord; revision: CmsEntryRevisionRecord }[]>;
+    getLatestEntryRevisionForLocale(
+      entryId: string,
+      locale: string,
+    ): Promise<CmsEntryRevisionRecord | null>;
+    getPublicationById(id: string): Promise<CmsPublicationRecord | null>;
+    getPublicationForEntryLocale(
+      collectionKey: string,
+      entryId: string,
+      locale: string,
+    ): Promise<CmsPublicationRecord | null>;
+    listPublications(
+      collectionKey: string,
+      entryId?: string,
+    ): Promise<readonly CmsPublicationRecord[]>;
+    upsertPublication(input: {
+      collectionKey: string;
+      entryId: string;
+      revisionId: string;
+      locale: string;
+      templatePageKey: string;
+      pageKey: string;
+      slug: string;
+      path: string;
+      expiresAt: number | null;
+      at: number;
+    }): Promise<CmsPublicationRecord>;
+    listPublicationBindings(publicationId: string): Promise<readonly CmsPublicationBindingRecord[]>;
+    replacePublicationBindings(input: {
+      publicationId: string;
+      bindings: readonly {
+        readonly nodeId: string;
+        readonly prop: string;
+        readonly fieldId: string;
+        readonly sourceKey: string;
+      }[];
+      at: number;
+    }): Promise<readonly CmsPublicationBindingRecord[]>;
+    publishEntryRevision(input: {
+      entryId: string;
+      revisionId: string;
+      locale: string;
+      at: number;
+    }): Promise<CmsEntryRevisionRecord | null>;
+    clearPublication(input: {
+      publicationId: string;
+      state: "expired" | "removed";
+      at: number;
+    }): Promise<CmsPublicationRemovalRecord | null>;
+    expirePublicationsForRemoval(input: {
+      scope: "page" | "site";
+      pageKey: string | null;
+      locale: string | null;
+      at: number;
+    }): Promise<readonly CmsPublicationRemovalRecord[]>;
   };
   readonly brand: {
     createRevision(input: {

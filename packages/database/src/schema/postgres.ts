@@ -1900,6 +1900,68 @@ export const cmsEntryRevision = pgTable(
   ],
 );
 
+export const cmsPublication = pgTable(
+  "cms_publication",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => cmsEntry.id, { onDelete: "cascade" }),
+    revisionId: text("revision_id")
+      .notNull()
+      .references(() => cmsEntryRevision.id),
+    locale: text("locale").notNull(),
+    templatePageKey: text("template_page_key").notNull(),
+    pageKey: text("page_key").notNull(),
+    slug: text("slug").notNull(),
+    path: text("path").notNull(),
+    state: text("state").notNull().default("published"),
+    expiresAt: bigint("expires_at", { mode: "number" }),
+    publishedAt: bigint("published_at", { mode: "number" }).notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("cms_publication_entry_locale_uq").on(
+      table.collectionKey,
+      table.entryId,
+      table.locale,
+    ),
+    uniqueIndex("cms_publication_page_locale_uq").on(table.pageKey, table.locale),
+    index("cms_publication_state_idx").on(table.state, table.pageKey),
+    check("cms_publication_state_check", sql.raw("state in ('published', 'expired', 'removed')")),
+    check("cms_publication_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const cmsPublicationBinding = pgTable(
+  "cms_publication_binding",
+  {
+    id: text("id").primaryKey(),
+    publicationId: text("publication_id")
+      .notNull()
+      .references(() => cmsPublication.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    prop: text("prop").notNull(),
+    fieldId: text("field_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_publication_binding_uq").on(
+      table.publicationId,
+      table.nodeId,
+      table.prop,
+      table.fieldId,
+      table.sourceKey,
+    ),
+  ],
+);
+
 export const cmsFieldBinding = pgTable(
   "cms_field_binding",
   {
@@ -2203,6 +2265,8 @@ export const postgresSchema = {
   cmsFieldBinding,
   cmsUniqueValue,
   cmsRelation,
+  cmsPublication,
+  cmsPublicationBinding,
   design,
   designRevision,
   designBinding,

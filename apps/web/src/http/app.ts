@@ -59,6 +59,12 @@ import {
   cmsEntryCreateResponseSchema,
   cmsEntryDetailResponseSchema,
   cmsEntryListResponseSchema,
+  cmsEntryPublishRequestSchema,
+  cmsEntryPublishResponseSchema,
+  cmsEntryUnpublishRequestSchema,
+  cmsEntryUnpublishResponseSchema,
+  cmsPublicationListResponseSchema,
+  cmsPublicationSchema,
   cmsSchemaSchema,
   collectionCreateRequestSchema,
   collectionListResponseSchema,
@@ -337,6 +343,7 @@ import {
   type CmsCollectionRecord,
   type CmsEntryRecord,
   type CmsEntryRevisionRecord,
+  type CmsPublicationRecord,
   type CmsSchemaFieldRecord,
   type CmsSchemaRecord,
   type ConnectionRecord,
@@ -385,6 +392,16 @@ import {
   validateOfferingPrice,
   validateServiceSchedule,
 } from "../catalog";
+import {
+  buildCmsManifestWithPage,
+  cancelPendingCmsExpirationSchedules,
+  collectCmsTemplateBindings,
+  concreteCmsPage,
+  loadCmsTemplate,
+  projectCmsTemplateTree,
+  publishCmsSiteManifest,
+  removeCmsPageFromManifest,
+} from "../cms-publication";
 import {
   DEVELOPER_INTENTS,
   developerClientScopesAreUnique,
@@ -714,6 +731,26 @@ function cmsBindingBody(record: CmsBindingRecord) {
     consumer: record.consumer,
     createdAt: record.createdAt,
   };
+}
+
+function cmsPublicationBody(record: CmsPublicationRecord) {
+  return cmsPublicationSchema.parse({
+    id: record.id,
+    collectionKey: record.collectionKey,
+    entryId: record.entryId,
+    revisionId: record.revisionId,
+    locale: record.locale,
+    templatePageKey: record.templatePageKey,
+    pageKey: record.pageKey,
+    slug: record.slug,
+    path: record.path,
+    state: record.state,
+    expiresAt: record.expiresAt,
+    publishedAt: record.publishedAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    revision: record.revision,
+  });
 }
 
 function cmsEntryBody(record: CmsEntryRecord) {
@@ -11424,6 +11461,755 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 409);
       }
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/collections/:key/entries/:entryId/publications", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const collectionKey = c.req.param("key");
+      const entryId = c.req.param("entryId");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(collectionKey);
+        if (!loaded) return { kind: "collection_missing" as const };
+        const entry = await tx.cms.getEntry(entryId);
+        if (!entry || entry.collectionKey !== collectionKey) {
+          return { kind: "entry_missing" as const };
+        }
+        const publications = await tx.cms.listPublications(collectionKey, entryId);
+        return { kind: "ok" as const, publications };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to manage CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "collection_missing") {
+        const { traceId, body } = errorBody(
+          "COLLECTION_NOT_FOUND",
+          "That collection does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "entry_missing") {
+        const { traceId, body } = errorBody(
+          "ENTRY_NOT_FOUND",
+          "That entry does not exist in this collection.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(
+        cmsPublicationListResponseSchema.parse({
+          publications: result.publications.map(cmsPublicationBody),
+        }),
+        200,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/entries/:entryId/publish", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = cmsEntryPublishRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Provide pageKey and optional locale, revisionId, slugFieldId or expiresAt.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const collectionKey = c.req.param("key");
+      const entryId = c.req.param("entryId");
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const cmsDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        const siteDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!cmsDecision.allowed || !siteDecision.allowed) return { kind: "forbidden" as const };
+        const loaded = await tx.cms.getCollection(collectionKey);
+        if (!loaded) return { kind: "collection_missing" as const };
+        const entry = await tx.cms.getEntry(entryId);
+        if (!entry || entry.collectionKey !== collectionKey) {
+          return { kind: "entry_missing" as const };
+        }
+        const locales = await tx.localization.listLocales();
+        let localeTag = parsed.data.locale ?? null;
+        let revision: Awaited<ReturnType<typeof tx.cms.getEntryRevision>> = null;
+        if (parsed.data.revisionId) {
+          revision = await tx.cms.getEntryRevision(parsed.data.revisionId);
+          if (!revision || revision.entryId !== entryId) {
+            return { kind: "revision_missing" as const };
+          }
+          if (localeTag !== null && revision.locale !== localeTag) {
+            return {
+              kind: "invalid" as const,
+              message: "Revision locale does not match the requested locale.",
+            };
+          }
+          localeTag = revision.locale;
+        } else {
+          if (localeTag === null) {
+            const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
+            if (!defaultLocale) return { kind: "locale_missing" as const };
+            localeTag = defaultLocale.tag;
+          }
+          revision = await tx.cms.getLatestEntryRevisionForLocale(entryId, localeTag);
+          if (!revision) return { kind: "revision_missing" as const };
+        }
+        const localeConfig = locales.find((locale) => locale.tag === localeTag);
+        if (!localeConfig) return { kind: "locale_missing" as const };
+        if (!localeConfig.enabled) return { kind: "locale_disabled" as const };
+        const schema = await tx.cms.getSchema(revision.schemaId);
+        if (!schema || schema.collectionKey !== collectionKey) {
+          return { kind: "schema_missing" as const };
+        }
+        const slugField = parsed.data.slugFieldId
+          ? schema.fields.find((field) => field.id === parsed.data.slugFieldId)
+          : (schema.fields.find((field) => field.key === "slug") ??
+            schema.fields.find((field) => field.unique && field.type === "text"));
+        if (!slugField || slugField.type !== "text") {
+          return {
+            kind: "invalid" as const,
+            message: "Collection schema needs a text slug field to publish a dynamic page.",
+          };
+        }
+        const rawSlug = revision.data[slugField.id];
+        if (typeof rawSlug !== "string" || rawSlug.trim().length === 0) {
+          return {
+            kind: "invalid" as const,
+            message: "Published revision has no slug value.",
+          };
+        }
+        const slug = rawSlug.trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(slug)) {
+          return {
+            kind: "invalid" as const,
+            message: "Slug must be lowercase letters, digits, dash or underscore.",
+          };
+        }
+        if (parsed.data.expiresAt !== undefined && parsed.data.expiresAt <= at) {
+          return {
+            kind: "invalid" as const,
+            message: "expiresAt must be in the future.",
+          };
+        }
+        const templateResult = await loadCmsTemplate(tx, {
+          templatePageKey: parsed.data.pageKey,
+          locale: localeTag,
+        });
+        if (!templateResult.ok) {
+          if (templateResult.code === "template_missing") {
+            return { kind: "template_missing" as const, message: templateResult.message };
+          }
+          return { kind: "invalid" as const, message: templateResult.message };
+        }
+        const template = templateResult.template;
+        const concretePageKey = `cms-${collectionKey.slice(0, 40)}-${entryId}`;
+        const concretePath = substituteSiteRouteParams(template.page.path, { slug });
+        const projectedTree = projectCmsTemplateTree(
+          template.page.tree as unknown as Record<string, unknown>,
+          { collectionKey, data: revision.data },
+        );
+        const page = concreteCmsPage({
+          templatePage: template.page,
+          templatePageKey: parsed.data.pageKey,
+          concretePageKey,
+          path: concretePath,
+          tree: projectedTree,
+        });
+        const live = await tx.site.getLive();
+        let liveManifest: SiteManifest | null = null;
+        if (live.releaseId) {
+          const raw = await tx.site.getReleaseManifest(live.releaseId);
+          const parsedLive = raw ? siteManifestSchema.safeParse(raw) : null;
+          if (!parsedLive?.success) {
+            return { kind: "invalid" as const, message: "Live site manifest is invalid." };
+          }
+          liveManifest = parsedLive.data;
+        }
+        const manifestResult = buildCmsManifestWithPage(liveManifest, {
+          page,
+          templatePageKey: parsed.data.pageKey,
+          assets: template.assets,
+          dependencies: template.dependencies,
+          entrySourceKey: `cms_entry:${entryId}:${localeTag}`,
+        });
+        if (!manifestResult.ok) {
+          if (manifestResult.code === "route_conflict" || manifestResult.code === "reserved_path") {
+            return {
+              kind: "route_conflict" as const,
+              message: manifestResult.message,
+            };
+          }
+          return { kind: "invalid" as const, message: manifestResult.message };
+        }
+        let removal: ReturnType<typeof buildSiteRemovalManifest> | null = null;
+        if (parsed.data.expiresAt !== undefined) {
+          removal = buildSiteRemovalManifest(manifestResult.manifest, {
+            scope: "page",
+            pageKey: concretePageKey,
+            locale: localeTag,
+          });
+          if (!removal.ok) {
+            return { kind: "invalid" as const, message: removal.message };
+          }
+        }
+        const published = await publishCmsSiteManifest(tx, {
+          baseGeneration: live.generation,
+          manifest: manifestResult.manifest,
+          digest: manifestResult.digest,
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+          appUrl: runtime.config.appUrl,
+          searchReason: "cms.published",
+          auditExtra: {
+            cmsCollection: collectionKey,
+            cmsEntryId: entryId,
+            cmsLocale: localeTag,
+          },
+        });
+        if (published.status === "stale_generation") {
+          return { kind: "stale" as const, currentGeneration: published.currentGeneration };
+        }
+        await cancelPendingCmsExpirationSchedules(tx, {
+          pageKey: concretePageKey,
+          locale: localeTag,
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+          reason: "publication_replaced",
+        });
+        const publishedRevision = await tx.cms.publishEntryRevision({
+          entryId,
+          revisionId: revision.id,
+          locale: localeTag,
+          at,
+        });
+        if (!publishedRevision) throw new Error("CMS revision publish transition failed");
+        const publication = await tx.cms.upsertPublication({
+          collectionKey,
+          entryId,
+          revisionId: revision.id,
+          locale: localeTag,
+          templatePageKey: parsed.data.pageKey,
+          pageKey: concretePageKey,
+          slug,
+          path: concretePath,
+          expiresAt: parsed.data.expiresAt ?? null,
+          at,
+        });
+        const bindings = await tx.cms.replacePublicationBindings({
+          publicationId: publication.id,
+          bindings: collectCmsTemplateBindings(
+            template.page.tree as unknown as Record<string, unknown>,
+            collectionKey,
+          ),
+          at,
+        });
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.publication_published",
+          targetKey: `cms_publication:${publication.id}`,
+          outcome: "success",
+          change: {
+            publicationId: publication.id,
+            collectionKey,
+            entryId,
+            revisionId: revision.id,
+            locale: localeTag,
+            pageKey: concretePageKey,
+            templatePageKey: parsed.data.pageKey,
+            releaseId: published.release.id,
+            generation: published.generation,
+            bindingCount: bindings.length,
+            expiresAt: publication.expiresAt,
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "cms_publication",
+          aggregateId: publication.id,
+          streamSequence: publication.revision,
+          eventType: "cms.publication_published",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            publicationId: publication.id,
+            collectionKey,
+            entryId,
+            revisionId: revision.id,
+            locale: localeTag,
+            pageKey: concretePageKey,
+            releaseId: published.release.id,
+            generation: published.generation,
+          },
+          availableAt: at,
+        });
+        let scheduleId: string | null = null;
+        if (removal?.ok && parsed.data.expiresAt !== undefined) {
+          const expiresAt = parsed.data.expiresAt;
+          const readyOutcome = await tx.site.createReadyRelease({
+            baseGeneration: published.generation,
+            manifest: removal.manifest as unknown as Record<string, unknown>,
+            digest: removal.digest,
+            effectiveAt: expiresAt,
+            routes: removal.manifest.routes,
+            dependencies: removal.manifest.dependencies,
+            at,
+          });
+          if (readyOutcome.status !== "ok") {
+            throw new Error("CMS expiration release preparation raced live site");
+          }
+          const removalRelease = readyOutcome.release;
+          const schedule = await tx.site.createSchedule({
+            action: "expire",
+            scope: "page",
+            pageKey: concretePageKey,
+            locale: localeTag,
+            releaseId: removalRelease.id,
+            baseGeneration: published.generation,
+            baseReleaseId: published.release.id,
+            scheduledAt: expiresAt,
+            at,
+          });
+          const job = await tx.jobs.enqueue({
+            kind: "site.schedule",
+            dedupeKey: `site.schedule:${schedule.id}`,
+            dueAt: expiresAt,
+            payload: { scheduleId: schedule.id },
+            trace: traceId,
+            now: at,
+          });
+          await tx.audit.append({
+            actorKey: `user:${session.user.id}`,
+            action: "site.scheduled",
+            targetKey: `site_schedule:${schedule.id}`,
+            outcome: "success",
+            change: {
+              scheduleId: schedule.id,
+              action: schedule.action,
+              scope: schedule.scope,
+              pageKey: schedule.pageKey,
+              locale: schedule.locale,
+              releaseId: removalRelease.id,
+              baseGeneration: schedule.baseGeneration,
+              scheduledAt: schedule.scheduledAt,
+              jobId: job.job.id,
+              pageCount: removal.manifest.pages.length,
+              routeCount: removal.manifest.routes.length,
+              cmsPublicationId: publication.id,
+            },
+            trace: traceId,
+            at,
+          });
+          await tx.outbox.append({
+            aggregateType: "site_schedule",
+            aggregateId: schedule.id,
+            streamSequence: 1,
+            eventType: "site.scheduled",
+            eventVersion: 1,
+            occurredAt: at,
+            trace: traceId,
+            payload: {
+              scheduleId: schedule.id,
+              action: schedule.action,
+              scope: schedule.scope,
+              releaseId: removalRelease.id,
+              baseGeneration: schedule.baseGeneration,
+              scheduledAt: schedule.scheduledAt,
+            },
+            availableAt: at,
+          });
+          scheduleId = schedule.id;
+        }
+        return {
+          kind: "ok" as const,
+          publication,
+          bindings,
+          releaseId: published.release.id,
+          generation: published.generation,
+          scheduleId,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      const respond = (code: string, message: string, status: 400 | 404 | 409) => {
+        const { traceId: errorTrace, body } = errorBody(code, message.slice(0, 500), false);
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, status);
+      };
+      if (result.kind === "collection_missing") {
+        return respond("COLLECTION_NOT_FOUND", "That collection does not exist.", 404);
+      }
+      if (result.kind === "entry_missing") {
+        return respond("ENTRY_NOT_FOUND", "That entry does not exist in this collection.", 404);
+      }
+      if (result.kind === "revision_missing") {
+        return respond(
+          "REVISION_NOT_FOUND",
+          "No matching entry revision exists for the locale.",
+          404,
+        );
+      }
+      if (result.kind === "schema_missing") {
+        return respond("SCHEMA_NOT_FOUND", "That schema does not exist for this collection.", 404);
+      }
+      if (result.kind === "locale_missing") {
+        return respond("LOCALE_NOT_FOUND", "That locale does not exist.", 404);
+      }
+      if (result.kind === "locale_disabled") {
+        return respond("LOCALE_DISABLED", "That locale is disabled.", 409);
+      }
+      if (result.kind === "template_missing") {
+        return respond("CMS_TEMPLATE_NOT_FOUND", result.message, 404);
+      }
+      if (result.kind === "route_conflict") {
+        return respond("ROUTE_CONFLICT", result.message, 409);
+      }
+      if (result.kind === "stale") {
+        return respond(
+          "STALE_GENERATION",
+          `Site generation is ${result.currentGeneration}; retry publish.`,
+          409,
+        );
+      }
+      if (result.kind === "invalid") {
+        return respond("INVALID_REQUEST", result.message, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsEntryPublishResponseSchema.parse({
+          publication: cmsPublicationBody(result.publication),
+          bindings: result.bindings.map((binding) => ({
+            nodeId: binding.nodeId,
+            prop: binding.prop,
+            fieldId: binding.fieldId,
+            sourceKey: binding.sourceKey,
+          })),
+          releaseId: result.releaseId,
+          generation: result.generation,
+          scheduleId: result.scheduleId,
+        }),
+        201,
+      );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/collections/:key/entries/:entryId/unpublish", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = cmsEntryUnpublishRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody("INVALID_REQUEST", "Provide locale.", false);
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const collectionKey = c.req.param("key");
+      const entryId = c.req.param("entryId");
+      const localeTag = parsed.data.locale;
+      const at = runtime.clock.nowMs();
+      const traceId = requestTraceId(c);
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const cmsDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "cms.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        const siteDecision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "site.publish",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!cmsDecision.allowed || !siteDecision.allowed) return { kind: "forbidden" as const };
+        const publication = await tx.cms.getPublicationForEntryLocale(
+          collectionKey,
+          entryId,
+          localeTag,
+        );
+        if (!publication || publication.state !== "published") {
+          return { kind: "publication_missing" as const };
+        }
+        const live = await tx.site.getLive();
+        if (!live.releaseId) {
+          return { kind: "invalid" as const, message: "No live site manifest exists." };
+        }
+        const raw = await tx.site.getReleaseManifest(live.releaseId);
+        const parsedLive = raw ? siteManifestSchema.safeParse(raw) : null;
+        if (!parsedLive?.success) {
+          return { kind: "invalid" as const, message: "Live site manifest is invalid." };
+        }
+        const removal = removeCmsPageFromManifest(parsedLive.data, {
+          pageKey: publication.pageKey,
+          locale: publication.locale,
+        });
+        if (!removal.ok) {
+          return { kind: "invalid" as const, message: removal.message };
+        }
+        if (!removal.changed) {
+          return {
+            kind: "invalid" as const,
+            message: "Published CMS page is not present in the live site manifest.",
+          };
+        }
+        const published = await publishCmsSiteManifest(tx, {
+          baseGeneration: live.generation,
+          manifest: removal.manifest,
+          digest: removal.digest,
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+          appUrl: runtime.config.appUrl,
+          searchReason: "cms.removed",
+          auditExtra: {
+            cmsCollection: collectionKey,
+            cmsEntryId: entryId,
+            cmsLocale: localeTag,
+            cmsPublicationId: publication.id,
+            removal: "unpublished",
+          },
+        });
+        if (published.status === "stale_generation") {
+          return { kind: "stale" as const, currentGeneration: published.currentGeneration };
+        }
+        await cancelPendingCmsExpirationSchedules(tx, {
+          pageKey: publication.pageKey,
+          locale: publication.locale,
+          at,
+          traceId,
+          actorKey: `user:${session.user.id}`,
+          reason: "publication_unpublished",
+        });
+        const cleared = await tx.cms.clearPublication({
+          publicationId: publication.id,
+          state: "removed",
+          at,
+        });
+        if (!cleared) throw new Error("CMS publication clear raced");
+        await tx.audit.append({
+          actorKey: `user:${session.user.id}`,
+          action: "cms.publication_removed",
+          targetKey: `cms_publication:${publication.id}`,
+          outcome: "success",
+          change: {
+            publicationId: publication.id,
+            collectionKey,
+            entryId,
+            revisionId: publication.revisionId,
+            locale: publication.locale,
+            pageKey: publication.pageKey,
+            releaseId: published.release.id,
+            generation: published.generation,
+            bindingCount: cleared.bindingCount,
+            reason: "unpublished",
+          },
+          trace: traceId,
+          at,
+        });
+        await tx.outbox.append({
+          aggregateType: "cms_publication",
+          aggregateId: publication.id,
+          streamSequence: cleared.publication.revision,
+          eventType: "cms.publication_removed",
+          eventVersion: 1,
+          occurredAt: at,
+          trace: traceId,
+          payload: {
+            publicationId: publication.id,
+            collectionKey,
+            entryId,
+            revisionId: publication.revisionId,
+            locale: publication.locale,
+            pageKey: publication.pageKey,
+            releaseId: published.release.id,
+            generation: published.generation,
+            reason: "unpublished",
+          },
+          availableAt: at,
+        });
+        return {
+          kind: "ok" as const,
+          publication: cleared.publication,
+          bindingsRemoved: cleared.bindingCount,
+          releaseId: published.release.id,
+          generation: published.generation,
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId: errorTrace, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to publish CMS content.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 403);
+      }
+      if (result.kind === "publication_missing") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CMS_PUBLICATION_NOT_FOUND",
+          "No published CMS page exists for that entry and locale.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 404);
+      }
+      if (result.kind === "stale") {
+        const { traceId: errorTrace, body } = errorBody(
+          "STALE_GENERATION",
+          `Site generation is ${result.currentGeneration}; refresh and retry removal.`,
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "invalid") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          result.message.slice(0, 500),
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
+      c.header(TRACE_HEADER, traceId);
+      return c.json(
+        cmsEntryUnpublishResponseSchema.parse({
+          publication: cmsPublicationBody(result.publication),
+          bindingsRemoved: result.bindingsRemoved,
+          releaseId: result.releaseId,
+          generation: result.generation,
+        }),
+        200,
+      );
+    } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
         "The request could not be completed.",

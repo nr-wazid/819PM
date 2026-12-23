@@ -14,6 +14,9 @@ import type {
   CmsEntryRevisionOutcome,
   CmsEntryRevisionRecord,
   CmsEntryStatus,
+  CmsPublicationBindingRecord,
+  CmsPublicationRecord,
+  CmsPublicationRemovalRecord,
   CmsSchemaFieldRecord,
   CmsSchemaRecord,
   CmsSchemaUpdateOutcome,
@@ -106,6 +109,40 @@ function mapBinding(row: Record<string, unknown>): CmsBindingRecord {
     createdAt: toNumber(row.created_at, "created_at"),
   };
 }
+function mapPublication(row: Record<string, unknown>): CmsPublicationRecord {
+  return {
+    id: String(row.id),
+    collectionKey: String(row.collection_key),
+    entryId: String(row.entry_id),
+    revisionId: String(row.revision_id),
+    locale: String(row.locale),
+    templatePageKey: String(row.template_page_key),
+    pageKey: String(row.page_key),
+    slug: String(row.slug),
+    path: String(row.path),
+    state: String(row.state) as CmsPublicationRecord["state"],
+    expiresAt:
+      row.expires_at === null || row.expires_at === undefined
+        ? null
+        : toNumber(row.expires_at, "expires_at"),
+    publishedAt: toNumber(row.published_at, "published_at"),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapPublicationBinding(row: Record<string, unknown>): CmsPublicationBindingRecord {
+  return {
+    id: String(row.id),
+    publicationId: String(row.publication_id),
+    nodeId: String(row.node_id),
+    prop: String(row.prop),
+    fieldId: String(row.field_id),
+    sourceKey: String(row.source_key),
+    createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+
 function normalizeFields(
   inputs: readonly CmsFieldInputRecord[],
   _existingById: ReadonlyMap<string, CmsSchemaFieldRecord> | null,
@@ -163,6 +200,8 @@ const SCHEMA_COLUMNS = sql`id, collection_key, number, fields, created_at, updat
 const ENTRY_COLUMNS = sql`id, collection_key, head_revision_id, created_at, updated_at, revision`;
 const REVISION_COLUMNS = sql`id, entry_id, schema_id, locale, data, status, created_at, updated_at, revision`;
 const BINDING_COLUMNS = sql`id, collection_key, field_id, consumer, created_at`;
+const PUBLICATION_COLUMNS = sql`id, collection_key, entry_id, revision_id, locale, template_page_key, page_key, slug, path, state, expires_at, published_at, created_at, updated_at, revision`;
+const PUBLICATION_BINDING_COLUMNS = sql`id, publication_id, node_id, prop, field_id, source_key, created_at`;
 
 export function createCmsOperations(dialect: DatabaseDialect, session: CmsSession) {
   const getCollectionRow = async (key: string): Promise<CmsCollectionRecord | null> => {
@@ -188,6 +227,45 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
       SELECT ${REVISION_COLUMNS} FROM cms_entry_revision WHERE id = ${id} LIMIT 1
     `);
     return rows[0] ? mapEntryRevision(rows[0]) : null;
+  };
+  const getPublicationRow = async (id: string): Promise<CmsPublicationRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${PUBLICATION_COLUMNS} FROM cms_publication WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapPublication(rows[0]) : null;
+  };
+  const listBindingsRows = async (
+    publicationId: string,
+  ): Promise<readonly CmsPublicationBindingRecord[]> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${PUBLICATION_BINDING_COLUMNS} FROM cms_publication_binding
+      WHERE publication_id = ${publicationId}
+      ORDER BY node_id ASC, prop ASC, field_id ASC, source_key ASC
+    `);
+    return rows.map(mapPublicationBinding);
+  };
+  const clearPublicationRow = async (
+    publication: CmsPublicationRecord,
+    state: "expired" | "removed",
+    at: number,
+  ): Promise<CmsPublicationRemovalRecord> => {
+    const bindings = await listBindingsRows(publication.id);
+    await session.run(sql`
+      DELETE FROM cms_publication_binding WHERE publication_id = ${publication.id}
+    `);
+    await session.run(sql`
+      UPDATE cms_publication
+      SET state = ${state}, updated_at = ${at}, revision = revision + 1
+      WHERE id = ${publication.id}
+    `);
+    await session.run(sql`
+      UPDATE cms_entry_revision
+      SET status = 'superseded', updated_at = ${at}, revision = revision + 1
+      WHERE id = ${publication.revisionId} AND status = 'published'
+    `);
+    const updated = await getPublicationRow(publication.id);
+    if (!updated) throw new Error("CMS publication clear failed");
+    return { publication: updated, bindingCount: bindings.length };
   };
   const getActiveSchema = async (
     collection: CmsCollectionRecord,
@@ -484,6 +562,199 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
         }
       }
       return results;
+    },
+    async getLatestEntryRevisionForLocale(
+      entryId: string,
+      locale: string,
+    ): Promise<CmsEntryRevisionRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${REVISION_COLUMNS} FROM cms_entry_revision
+        WHERE entry_id = ${entryId} AND locale = ${locale}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `);
+      return rows[0] ? mapEntryRevision(rows[0]) : null;
+    },
+    async getPublicationById(id: string): Promise<CmsPublicationRecord | null> {
+      return getPublicationRow(id);
+    },
+    async getPublicationForEntryLocale(
+      collectionKey: string,
+      entryId: string,
+      locale: string,
+    ): Promise<CmsPublicationRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+        WHERE collection_key = ${collectionKey} AND entry_id = ${entryId}
+          AND locale = ${locale}
+        LIMIT 1
+      `);
+      return rows[0] ? mapPublication(rows[0]) : null;
+    },
+    async listPublications(
+      collectionKey: string,
+      entryId?: string,
+    ): Promise<readonly CmsPublicationRecord[]> {
+      const rows = entryId
+        ? await session.all<Record<string, unknown>>(sql`
+            SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+            WHERE collection_key = ${collectionKey} AND entry_id = ${entryId}
+            ORDER BY locale ASC, id ASC
+          `)
+        : await session.all<Record<string, unknown>>(sql`
+            SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+            WHERE collection_key = ${collectionKey}
+            ORDER BY entry_id ASC, locale ASC
+          `);
+      return rows.map(mapPublication);
+    },
+    async upsertPublication(input: {
+      collectionKey: string;
+      entryId: string;
+      revisionId: string;
+      locale: string;
+      templatePageKey: string;
+      pageKey: string;
+      slug: string;
+      path: string;
+      expiresAt: number | null;
+      at: number;
+    }): Promise<CmsPublicationRecord> {
+      const existing = await session.all<Record<string, unknown>>(sql`
+        SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+        WHERE collection_key = ${input.collectionKey} AND entry_id = ${input.entryId}
+          AND locale = ${input.locale}
+        LIMIT 1
+      `);
+      const id = existing[0] ? String(existing[0].id) : newId();
+      if (existing[0]) {
+        await session.run(sql`
+          UPDATE cms_publication
+          SET revision_id = ${input.revisionId}, template_page_key = ${input.templatePageKey},
+              page_key = ${input.pageKey}, slug = ${input.slug}, path = ${input.path},
+              state = 'published', expires_at = ${input.expiresAt},
+              published_at = ${input.at}, updated_at = ${input.at}, revision = revision + 1
+          WHERE id = ${id}
+        `);
+      } else {
+        await session.run(sql`
+          INSERT INTO cms_publication (
+            id, collection_key, entry_id, revision_id, locale, template_page_key,
+            page_key, slug, path, state, expires_at, published_at,
+            created_at, updated_at, revision
+          ) VALUES (
+            ${id}, ${input.collectionKey}, ${input.entryId}, ${input.revisionId},
+            ${input.locale}, ${input.templatePageKey}, ${input.pageKey}, ${input.slug},
+            ${input.path}, 'published', ${input.expiresAt}, ${input.at},
+            ${input.at}, ${input.at}, 1
+          )
+        `);
+      }
+      const saved = await getPublicationRow(id);
+      if (!saved) throw new Error("CMS publication upsert failed");
+      return saved;
+    },
+    async listPublicationBindings(
+      publicationId: string,
+    ): Promise<readonly CmsPublicationBindingRecord[]> {
+      return listBindingsRows(publicationId);
+    },
+    async replacePublicationBindings(input: {
+      publicationId: string;
+      bindings: readonly {
+        readonly nodeId: string;
+        readonly prop: string;
+        readonly fieldId: string;
+        readonly sourceKey: string;
+      }[];
+      at: number;
+    }): Promise<readonly CmsPublicationBindingRecord[]> {
+      await session.run(sql`
+        DELETE FROM cms_publication_binding WHERE publication_id = ${input.publicationId}
+      `);
+      const seen = new Set<string>();
+      for (const binding of input.bindings) {
+        const key = `${binding.nodeId}\u0000${binding.prop}\u0000${binding.fieldId}\u0000${binding.sourceKey}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await session.run(sql`
+          INSERT INTO cms_publication_binding (
+            id, publication_id, node_id, prop, field_id, source_key, created_at
+          ) VALUES (
+            ${newId()}, ${input.publicationId}, ${binding.nodeId}, ${binding.prop},
+            ${binding.fieldId}, ${binding.sourceKey}, ${input.at}
+          )
+        `);
+      }
+      return listBindingsRows(input.publicationId);
+    },
+    async publishEntryRevision(input: {
+      entryId: string;
+      revisionId: string;
+      locale: string;
+      at: number;
+    }): Promise<CmsEntryRevisionRecord | null> {
+      const revision = await getEntryRevision(input.revisionId);
+      if (!revision || revision.entryId !== input.entryId || revision.locale !== input.locale) {
+        return null;
+      }
+      await session.run(sql`
+        UPDATE cms_entry_revision
+        SET status = 'superseded', updated_at = ${input.at}, revision = revision + 1
+        WHERE entry_id = ${input.entryId} AND locale = ${input.locale}
+          AND status = 'published' AND id <> ${input.revisionId}
+      `);
+      await session.run(sql`
+        UPDATE cms_entry_revision
+        SET status = 'published', updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.revisionId}
+      `);
+      return getEntryRevision(input.revisionId);
+    },
+    async clearPublication(input: {
+      publicationId: string;
+      state: "expired" | "removed";
+      at: number;
+    }): Promise<CmsPublicationRemovalRecord | null> {
+      const publication = await getPublicationRow(input.publicationId);
+      if (!publication || publication.state !== "published") return null;
+      return clearPublicationRow(publication, input.state, input.at);
+    },
+    async expirePublicationsForRemoval(input: {
+      scope: "page" | "site";
+      pageKey: string | null;
+      locale: string | null;
+      at: number;
+    }): Promise<readonly CmsPublicationRemovalRecord[]> {
+      let rows: Record<string, unknown>[];
+      if (input.scope === "site") {
+        rows = await session.all<Record<string, unknown>>(sql`
+          SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+          WHERE state = 'published'
+          ORDER BY id ASC
+        `);
+      } else if (input.pageKey) {
+        rows = input.locale
+          ? await session.all<Record<string, unknown>>(sql`
+              SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+              WHERE state = 'published' AND page_key = ${input.pageKey}
+                AND locale = ${input.locale}
+              ORDER BY id ASC
+            `)
+          : await session.all<Record<string, unknown>>(sql`
+              SELECT ${PUBLICATION_COLUMNS} FROM cms_publication
+              WHERE state = 'published' AND page_key = ${input.pageKey}
+              ORDER BY id ASC
+            `);
+      } else {
+        rows = [];
+      }
+      const removed: CmsPublicationRemovalRecord[] = [];
+      for (const row of rows) {
+        const publication = mapPublication(row);
+        removed.push(await clearPublicationRow(publication, "expired", input.at));
+      }
+      return removed;
     },
   };
 }

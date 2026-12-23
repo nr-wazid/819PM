@@ -1898,6 +1898,68 @@ export const cmsEntryRevision = sqliteTable(
   ],
 );
 
+export const cmsPublication = sqliteTable(
+  "cms_publication",
+  {
+    id: text("id").primaryKey(),
+    collectionKey: text("collection_key")
+      .notNull()
+      .references(() => cmsCollection.key, { onDelete: "cascade" }),
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => cmsEntry.id, { onDelete: "cascade" }),
+    revisionId: text("revision_id")
+      .notNull()
+      .references(() => cmsEntryRevision.id),
+    locale: text("locale").notNull(),
+    templatePageKey: text("template_page_key").notNull(),
+    pageKey: text("page_key").notNull(),
+    slug: text("slug").notNull(),
+    path: text("path").notNull(),
+    state: text("state").notNull().default("published"),
+    expiresAt: integer("expires_at"),
+    publishedAt: integer("published_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("cms_publication_entry_locale_uq").on(
+      table.collectionKey,
+      table.entryId,
+      table.locale,
+    ),
+    uniqueIndex("cms_publication_page_locale_uq").on(table.pageKey, table.locale),
+    index("cms_publication_state_idx").on(table.state, table.pageKey),
+    check("cms_publication_state_check", sql.raw("state in ('published', 'expired', 'removed')")),
+    check("cms_publication_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const cmsPublicationBinding = sqliteTable(
+  "cms_publication_binding",
+  {
+    id: text("id").primaryKey(),
+    publicationId: text("publication_id")
+      .notNull()
+      .references(() => cmsPublication.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    prop: text("prop").notNull(),
+    fieldId: text("field_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("cms_publication_binding_uq").on(
+      table.publicationId,
+      table.nodeId,
+      table.prop,
+      table.fieldId,
+      table.sourceKey,
+    ),
+  ],
+);
+
 export const cmsFieldBinding = sqliteTable(
   "cms_field_binding",
   {
@@ -2209,6 +2271,8 @@ export const sqliteSchema = {
   cmsFieldBinding,
   cmsUniqueValue,
   cmsRelation,
+  cmsPublication,
+  cmsPublicationBinding,
   design,
   designRevision,
   designBinding,
