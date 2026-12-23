@@ -58,6 +58,8 @@ import {
   businessUpdateRequestSchema,
   type CrmIntakeRequest,
   type CrmSegmentRules,
+  catalogAvailabilityRequestSchema,
+  catalogAvailabilityResponseSchema,
   catalogCategoryCreateRequestSchema,
   catalogCategoryListResponseSchema,
   catalogCategoryResponseSchema,
@@ -485,6 +487,7 @@ import { Hono } from "hono";
 import { BackupFailure, performBackup, performCutover, performRestore } from "../backup";
 import {
   buildAdminServiceDetail,
+  buildCatalogAvailability,
   buildPublicCatalog,
   catalogCategoryToContract,
   catalogOfferingToContract,
@@ -19071,6 +19074,70 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.post("/public/catalog/availability", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    let payload: unknown;
+    try {
+      payload = await c.req.json();
+    } catch {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Request body must be valid JSON.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const parsed = catalogAvailabilityRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "Check locationId, serviceId, date and extra selections.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) =>
+        buildCatalogAvailability(tx, parsed.data),
+      );
+      if (result.status === "location_missing") {
+        const { traceId, body } = errorBody("LOCATION_NOT_FOUND", result.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.status === "service_missing" || result.status === "offering_missing") {
+        const { traceId, body } = errorBody("CATALOG_SERVICE_NOT_FOUND", result.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.status !== "ok") {
+        const { traceId, body } = errorBody("INVALID_REQUEST", result.message, false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      return c.json(catalogAvailabilityResponseSchema.parse(result.availability), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

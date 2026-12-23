@@ -1,14 +1,19 @@
 import {
+  type CatalogAvailabilityRequest,
+  type CatalogAvailabilityResponse,
   type CatalogCategory,
   type CatalogOffering,
   type CatalogPackageLine,
   type CatalogPublicCategory,
+  type CatalogPublicExtra,
   type CatalogPublicItem,
   type CatalogPublicResponse,
   type CatalogService,
+  catalogAvailabilityResponseSchema,
   catalogPublicResponseSchema,
   catalogServiceDetailResponseSchema,
 } from "@sbp/contracts";
+import { buildCatalogAvailabilitySlots, effectiveHoursForDate, parseCalendarDate } from "@sbp/core";
 import type {
   CatalogPackageLineRecord,
   CatalogServiceRecord,
@@ -190,6 +195,22 @@ export async function buildPublicCatalog(
     if (offering) offeringsByService.set(service.id, catalogOfferingToContract(offering));
   }
   const itemsByCategory = new Map<string, CatalogPublicItem[]>();
+  const extrasByService = new Map<string, CatalogPublicExtra[]>();
+  for (const service of services) {
+    const extras = await tx.catalog.listExtras(service.id);
+    extrasByService.set(
+      service.id,
+      extras
+        .filter((extra) => extra.serviceId === service.id)
+        .map((extra) => ({
+          id: extra.id,
+          name: extra.name,
+          price: extra.price,
+          minutes: extra.minutes,
+          limit: extra.limit,
+        })),
+    );
+  }
   const missingLocations: string[] = [];
   const makeItem = (
     service: CatalogServiceRecord,
@@ -208,6 +229,7 @@ export async function buildPublicCatalog(
       offeringVersion: offering.version,
       display: formatPriceDisplay(service.pricing, offering.amount, offering.currency),
     },
+    extras: extrasByService.get(service.id) ?? [],
     bookingAction: null,
   });
   for (const service of services) {
@@ -261,4 +283,148 @@ export async function buildAdminServiceDetail(
       limit: extra.limit,
     })),
   });
+}
+
+export type CatalogAvailabilityOutcome =
+  | { readonly status: "ok"; readonly availability: CatalogAvailabilityResponse }
+  | {
+      readonly status:
+        | "invalid_date"
+        | "location_missing"
+        | "service_missing"
+        | "not_bookable"
+        | "offering_missing"
+        | "extra_invalid";
+      readonly message: string;
+    };
+
+export async function buildCatalogAvailability(
+  tx: UnitOfWorkContext,
+  input: CatalogAvailabilityRequest,
+): Promise<CatalogAvailabilityOutcome> {
+  if (!parseCalendarDate(input.date)) {
+    return { status: "invalid_date", message: "date must be a valid YYYY-MM-DD date." };
+  }
+  const location = await tx.business.getLocation(input.locationId);
+  if (!location || !location.active) {
+    return {
+      status: "location_missing",
+      message: "That active location does not exist.",
+    };
+  }
+  const service = await tx.catalog.getService(input.serviceId);
+  if (!service || !service.active) {
+    return { status: "service_missing", message: "That active catalog service does not exist." };
+  }
+  if (!service.bookable || service.durationMin === null || service.durationMin <= 0) {
+    return { status: "not_bookable", message: "That service is not bookable." };
+  }
+  const offering = await tx.catalog.getOffering(service.id, location.id);
+  if (!offering || !offering.visible) {
+    return {
+      status: "offering_missing",
+      message: "That service is not offered publicly at this location.",
+    };
+  }
+  const extras = (await tx.catalog.listExtras(service.id)).filter(
+    (extra) => extra.serviceId === service.id,
+  );
+  const extrasById = new Map(extras.map((extra) => [extra.id, extra]));
+  const seen = new Set<string>();
+  const selectedExtras = [];
+  let extraMinutes = 0;
+  let extraPrice = 0;
+  for (const selection of input.extras ?? []) {
+    if (seen.has(selection.extraId)) {
+      return {
+        status: "extra_invalid",
+        message: `Extra ${selection.extraId} was selected more than once; use quantity instead.`,
+      };
+    }
+    seen.add(selection.extraId);
+    const extra = extrasById.get(selection.extraId);
+    if (!extra) {
+      return {
+        status: "extra_invalid",
+        message: `Extra ${selection.extraId} does not belong to this service.`,
+      };
+    }
+    if (selection.quantity > extra.limit) {
+      return {
+        status: "extra_invalid",
+        message: `Extra ${extra.name} allows at most ${extra.limit}.`,
+      };
+    }
+    const totalMinutes = extra.minutes * selection.quantity;
+    const totalPrice = extra.price * selection.quantity;
+    extraMinutes += totalMinutes;
+    extraPrice += totalPrice;
+    selectedExtras.push({
+      id: extra.id,
+      name: extra.name,
+      minutes: extra.minutes,
+      unitPrice: extra.price,
+      quantity: selection.quantity,
+      totalMinutes,
+      totalPrice,
+    });
+  }
+  const hours = await tx.business.getHoursConfig(location.id);
+  const hoursConfigured = hours
+    ? hours.version > 0 ||
+      hours.week.some((day) => day.intervals.length > 0) ||
+      hours.exceptions.length > 0
+    : false;
+  const effective = hours
+    ? effectiveHoursForDate({ date: input.date, week: hours.week, exceptions: hours.exceptions })
+    : { date: input.date, weekday: 0, intervals: [], exceptionApplied: false, closure: false };
+  const zone = hours?.zone ?? location.zone;
+  const beforeMin = service.beforeMin;
+  const afterMin = service.afterMin;
+  const totalDurationMin = beforeMin + service.durationMin + afterMin + extraMinutes;
+  const stepMin = input.stepMin ?? 30;
+  const slots = buildCatalogAvailabilitySlots({
+    intervals: effective.intervals,
+    durationMin: totalDurationMin,
+    stepMin,
+  });
+  const totalAmount = offering.amount === null ? null : offering.amount + extraPrice;
+  const totalDisplay =
+    service.pricing === "quote"
+      ? "Quote"
+      : totalAmount === null
+        ? "Unavailable"
+        : service.pricing === "free" && totalAmount === 0
+          ? "Free"
+          : `${service.pricing === "starting" ? "From " : ""}${offering.currency} ${(totalAmount / 100).toFixed(2)}`;
+  return {
+    status: "ok",
+    availability: catalogAvailabilityResponseSchema.parse({
+      locationId: location.id,
+      serviceId: service.id,
+      title: service.title,
+      date: input.date,
+      zone,
+      hoursConfigured,
+      exceptionApplied: effective.exceptionApplied,
+      closure: effective.closure,
+      stepMin,
+      durationMin: service.durationMin,
+      beforeMin,
+      afterMin,
+      extraMinutes,
+      totalDurationMin,
+      basePrice: {
+        pricing: service.pricing,
+        amount: offering.amount,
+        currency: offering.currency,
+        offeringVersion: offering.version,
+        display: formatPriceDisplay(service.pricing, offering.amount, offering.currency),
+      },
+      extras: selectedExtras,
+      totalAmount,
+      totalDisplay,
+      slots,
+    }),
+  };
 }

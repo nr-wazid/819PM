@@ -3978,6 +3978,17 @@ export const catalogPublicPriceSchema = z
   })
   .strict();
 
+export const catalogPublicExtraSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    price: z.number().int().nonnegative(),
+    minutes: z.number().int().positive(),
+    limit: z.number().int().positive(),
+  })
+  .strict();
+export type CatalogPublicExtra = z.infer<typeof catalogPublicExtraSchema>;
+
 export const catalogPublicItemSchema = z
   .object({
     serviceId: z.string().min(1),
@@ -3987,6 +3998,7 @@ export const catalogPublicItemSchema = z
     bookable: z.boolean(),
     durationMin: z.number().int().positive().nullable(),
     price: catalogPublicPriceSchema,
+    extras: z.array(catalogPublicExtraSchema),
     bookingAction: z.null(),
   })
   .strict();
@@ -4037,6 +4049,70 @@ export const catalogExtraResponseSchema = z
       .strict(),
   })
   .strict();
+
+export const catalogAvailabilityExtraSelectionSchema = z
+  .object({
+    extraId: z.string().min(1),
+    quantity: z.number().int().positive().max(100),
+  })
+  .strict();
+
+export const catalogAvailabilityRequestSchema = z
+  .object({
+    locationId: z.string().min(1),
+    serviceId: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    extras: z.array(catalogAvailabilityExtraSelectionSchema).max(20).optional(),
+    stepMin: z.number().int().min(5).max(120).optional(),
+  })
+  .strict();
+export type CatalogAvailabilityRequest = z.infer<typeof catalogAvailabilityRequestSchema>;
+
+export const catalogAvailabilitySlotSchema = z
+  .object({
+    start: z.string().min(1),
+    end: z.string().min(1),
+    startMinute: z.number().int().nonnegative(),
+    endMinute: z.number().int().positive(),
+  })
+  .strict();
+
+export const catalogAvailabilityExtraSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    minutes: z.number().int().positive(),
+    unitPrice: z.number().int().nonnegative(),
+    quantity: z.number().int().positive(),
+    totalMinutes: z.number().int().positive(),
+    totalPrice: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const catalogAvailabilityResponseSchema = z
+  .object({
+    locationId: z.string().min(1),
+    serviceId: z.string().min(1),
+    title: z.string().min(1),
+    date: z.string().min(1),
+    zone: z.string().min(1),
+    hoursConfigured: z.boolean(),
+    exceptionApplied: z.boolean(),
+    closure: z.boolean(),
+    stepMin: z.number().int().positive(),
+    durationMin: z.number().int().positive(),
+    beforeMin: z.number().int().nonnegative(),
+    afterMin: z.number().int().nonnegative(),
+    extraMinutes: z.number().int().nonnegative(),
+    totalDurationMin: z.number().int().positive(),
+    basePrice: catalogPublicPriceSchema,
+    extras: z.array(catalogAvailabilityExtraSchema),
+    totalAmount: z.number().int().nonnegative().nullable(),
+    totalDisplay: z.string().min(1),
+    slots: z.array(catalogAvailabilitySlotSchema),
+  })
+  .strict();
+export type CatalogAvailabilityResponse = z.infer<typeof catalogAvailabilityResponseSchema>;
 
 export type CatalogPackageLine = z.infer<typeof catalogPackageLineSchema>;
 export type CatalogPublicItem = z.infer<typeof catalogPublicItemSchema>;

@@ -2,17 +2,50 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+interface PublicExtra {
+  id: string;
+  name: string;
+  price: number;
+  minutes: number;
+  limit: number;
+}
+
+interface PublicItem {
+  serviceId: string;
+  title: string;
+  pricing: string;
+  bookable: boolean;
+  durationMin: number | null;
+  price: { display: string; amount: number | null; currency: string | null };
+  extras: PublicExtra[];
+  bookingAction: null;
+}
+
 interface PublicCategory {
   id: string;
   name: string;
-  items: Array<{
-    serviceId: string;
-    title: string;
-    pricing: string;
-    bookable: boolean;
-    price: { display: string; amount: number | null };
-    bookingAction: null;
+  items: PublicItem[];
+}
+
+interface Availability {
+  title: string;
+  date: string;
+  zone: string;
+  hoursConfigured: boolean;
+  exceptionApplied: boolean;
+  closure: boolean;
+  durationMin: number;
+  extraMinutes: number;
+  totalDurationMin: number;
+  totalDisplay: string;
+  extras: Array<{
+    id: string;
+    name: string;
+    quantity: number;
+    totalMinutes: number;
+    totalPrice: number;
   }>;
+  slots: Array<{ start: string; end: string }>;
 }
 
 interface PublicCatalog {
@@ -27,6 +60,12 @@ export default function PublicCatalogPage() {
   const [locationId, setLocationId] = useState("");
   const [catalog, setCatalog] = useState<PublicCatalog | null>(null);
   const [error, setError] = useState("");
+  const [availabilityDate, setAvailabilityDate] = useState(new Date().toISOString().slice(0, 10));
+  const [selectedServiceId, setSelectedServiceId] = useState("");
+  const [extraQuantities, setExtraQuantities] = useState<Record<string, number>>({});
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
 
   const loadCatalog = useCallback(async (targetLocationId: string) => {
     if (!targetLocationId) return;
@@ -41,10 +80,46 @@ export default function PublicCatalogPage() {
         return;
       }
       setCatalog((await response.json()) as PublicCatalog);
+      setSelectedServiceId("");
+      setExtraQuantities({});
+      setAvailability(null);
+      setAvailabilityError("");
     } catch {
       setError("Catalog could not be loaded.");
     }
   }, []);
+
+  async function loadAvailability() {
+    if (!catalog || selectedServiceId.length === 0) return;
+    setAvailabilityBusy(true);
+    setAvailabilityError("");
+    setAvailability(null);
+    try {
+      const response = await fetch("/api/v1/public/catalog/availability", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          locationId: catalog.locationId,
+          serviceId: selectedServiceId,
+          date: availabilityDate,
+          extras: Object.entries(extraQuantities)
+            .filter(([, quantity]) => quantity > 0)
+            .map(([extraId, quantity]) => ({ extraId, quantity })),
+          stepMin: 30,
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setAvailabilityError(body?.message ?? "Availability could not be resolved.");
+        return;
+      }
+      setAvailability((await response.json()) as Availability);
+    } catch {
+      setAvailabilityError("Availability could not be resolved.");
+    } finally {
+      setAvailabilityBusy(false);
+    }
+  }
 
   useEffect(() => {
     async function load() {
@@ -66,12 +141,18 @@ export default function PublicCatalogPage() {
     void load();
   }, [loadCatalog]);
 
+  const bookableItems: PublicItem[] = (catalog?.categories ?? [])
+    .flatMap((category) => category.items)
+    .filter((item) => item.bookable && item.durationMin !== null);
+  const selectedItem = bookableItems.find((item) => item.serviceId === selectedServiceId) ?? null;
+
   return (
     <>
       <h1>Catalog</h1>
       <p>
-        Public service and menu listing with branch prices. Menu items show their price only;
-        appointment controls are not rendered for non-bookable items.
+        Public service and menu listing with branch prices, add-ons and duration-aware availability
+        previews. Menu items show their price only; appointment controls are not rendered for
+        non-bookable items.
       </p>
       <p>
         <a href="/">Home</a> · <a href="/account">Account</a>
@@ -107,7 +188,20 @@ export default function PublicCatalogPage() {
                   <li key={item.serviceId}>
                     <strong>{item.title}</strong> — {item.price.display}
                     {item.pricing === "quote" ? " (quote required)" : ""}
-                    {item.bookable ? ` · ${item.price.display ? "reservable service" : ""}` : ""}
+                    {item.bookable
+                      ? ` · reservable service${item.durationMin ? ` · ${item.durationMin} min base` : ""}`
+                      : ""}
+                    {item.extras.length > 0 ? (
+                      <div>
+                        Add-ons:{" "}
+                        {item.extras
+                          .map(
+                            (extra) =>
+                              `${extra.name} (+${extra.minutes} min, +${(extra.price / 100).toFixed(2)})`,
+                          )
+                          .join("; ")}
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -116,6 +210,112 @@ export default function PublicCatalogPage() {
           {catalog.missingLocations.length > 0 ? (
             <p>Some bookable services are not assigned at this branch.</p>
           ) : null}
+          <section aria-labelledby="availability-heading">
+            <h2 id="availability-heading">Duration and add-on availability preview</h2>
+            <p>
+              Choose a bookable service, date and add-ons to see duration-aware start times. This
+              preview does not reserve an appointment; booking arrives with M17.
+            </p>
+            {bookableItems.length === 0 ? <p>No bookable services at this branch.</p> : null}
+            {bookableItems.length > 0 ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void loadAvailability();
+                }}
+              >
+                <label>
+                  Service
+                  <select
+                    value={selectedServiceId}
+                    onChange={(event) => {
+                      setSelectedServiceId(event.target.value);
+                      setExtraQuantities({});
+                      setAvailability(null);
+                    }}
+                  >
+                    <option value="">Choose a bookable service</option>
+                    {bookableItems.map((item) => (
+                      <option key={item.serviceId} value={item.serviceId}>
+                        {item.title} ({item.durationMin} min)
+                      </option>
+                    ))}
+                  </select>
+                </label>{" "}
+                <label>
+                  Date
+                  <input
+                    type="date"
+                    value={availabilityDate}
+                    onChange={(event) => setAvailabilityDate(event.target.value)}
+                  />
+                </label>{" "}
+                {selectedItem && selectedItem.extras.length > 0 ? (
+                  <fieldset>
+                    <legend>Add-ons</legend>
+                    {selectedItem.extras.map((extra) => (
+                      <label key={extra.id}>
+                        {extra.name} (+{extra.minutes} min, +{(extra.price / 100).toFixed(2)})
+                        <input
+                          type="number"
+                          min={0}
+                          max={extra.limit}
+                          value={extraQuantities[extra.id] ?? 0}
+                          onChange={(event) =>
+                            setExtraQuantities({
+                              ...extraQuantities,
+                              [extra.id]: Number(event.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : null}
+                <button type="submit" disabled={availabilityBusy || selectedServiceId.length === 0}>
+                  Show available start times
+                </button>
+              </form>
+            ) : null}
+            {availabilityError ? (
+              <p className="error" role="alert">
+                {availabilityError}
+              </p>
+            ) : null}
+            {availability ? (
+              <div>
+                <p>
+                  {availability.title} on {availability.date} ({availability.zone}) · base{" "}
+                  {availability.durationMin} min + add-ons {availability.extraMinutes} min ={" "}
+                  {availability.totalDurationMin} min · {availability.totalDisplay}
+                </p>
+                {availability.extras.length > 0 ? (
+                  <p>
+                    Selected add-ons:{" "}
+                    {availability.extras
+                      .map((extra) => `${extra.name} ×${extra.quantity}`)
+                      .join(", ")}
+                  </p>
+                ) : null}
+                {!availability.hoursConfigured ? (
+                  <p>Branch hours are not configured yet, so no start times are available.</p>
+                ) : availability.slots.length === 0 ? (
+                  <p>
+                    No start time fits this duration on that date
+                    {availability.closure ? " (branch closed)" : ""}.
+                  </p>
+                ) : (
+                  <ul>
+                    {availability.slots.map((slot) => (
+                      <li key={`${slot.start}-${slot.end}`}>
+                        {slot.start}–{slot.end}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+          </section>
         </div>
       ) : (
         <p>Choose a branch to view the menu.</p>

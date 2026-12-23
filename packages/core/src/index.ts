@@ -31,6 +31,11 @@ export {
   validateBusinessHours,
   type WeekDayHours,
 } from "./business-hours";
+export {
+  buildCatalogAvailabilitySlots,
+  type CatalogAvailabilityInterval,
+  type CatalogAvailabilitySlot,
+} from "./catalog";
 export { type Clock, fixedClock, systemClock } from "./clock";
 export {
   CMS_COLLECTION_PRESETS,
