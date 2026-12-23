@@ -110,7 +110,8 @@
     "verify:m13c56b": "bun scripts/m13c56b-verify.ts",
     "verify:m61b": "bun scripts/m61b-verify.ts",
     "verify:m38a": "bun scripts/m38a-verify.ts",
-    "verify:selected": "bun scripts/verify-selected.ts"
+    "verify:selected": "bun scripts/verify-selected.ts",
+    "verify:e2e": "bun scripts/e2e-critical-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
