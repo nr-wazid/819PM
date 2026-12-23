@@ -2261,8 +2261,165 @@ export const brandPreviewResponseSchema = z
   .strict();
 export type BrandPreviewResponse = z.infer<typeof brandPreviewResponseSchema>;
 
-export const cmsFieldTypeSchema = z.enum(["text", "number", "boolean", "select"]);
+export const cmsFieldTypeSchema = z.enum([
+  "text",
+  "rich_text",
+  "number",
+  "boolean",
+  "select",
+  "media",
+  "repeater",
+  "relation",
+  "computed",
+]);
 export type CmsFieldType = z.infer<typeof cmsFieldTypeSchema>;
+
+export const cmsSubfieldTypeSchema = z.enum([
+  "text",
+  "rich_text",
+  "number",
+  "boolean",
+  "select",
+  "media",
+]);
+export type CmsSubfieldType = z.infer<typeof cmsSubfieldTypeSchema>;
+
+const cmsAbilityRefSchema = z
+  .string()
+  .min(2)
+  .max(80)
+  .regex(/^[a-z][a-z0-9_.-]*$/);
+
+export const cmsSubfieldInputSchema = z
+  .object({
+    key: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/),
+    label: z.string().min(1).max(120).optional(),
+    type: cmsSubfieldTypeSchema,
+    required: z.boolean().optional(),
+    options: z.array(z.string().min(1).max(120)).min(1).max(50).optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.type === "select" && (!value.options || value.options.length === 0)) {
+      context.addIssue({ code: "custom", message: "select subfields require options" });
+    }
+    if (value.type !== "select" && value.options !== undefined) {
+      context.addIssue({ code: "custom", message: "options are only allowed on select subfields" });
+    }
+    if (value.options && new Set(value.options).size !== value.options.length) {
+      context.addIssue({ code: "custom", message: "subfield options must be unique" });
+    }
+    if (value.type !== "number" && (value.min !== undefined || value.max !== undefined)) {
+      context.addIssue({ code: "custom", message: "min/max are only allowed on number subfields" });
+    }
+    if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
+      context.addIssue({ code: "custom", message: "min must not exceed max" });
+    }
+  });
+export type CmsSubfieldInput = z.infer<typeof cmsSubfieldInputSchema>;
+
+export const cmsSubfieldSchema = z
+  .object({
+    key: z.string().min(1),
+    label: z.string().min(1),
+    type: cmsSubfieldTypeSchema,
+    required: z.boolean(),
+    options: z.array(z.string().min(1)).optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
+  })
+  .strict();
+export type CmsSubfield = z.infer<typeof cmsSubfieldSchema>;
+
+function refineCmsFieldShape(
+  value: {
+    type: CmsFieldType;
+    required?: boolean;
+    unique?: boolean;
+    options?: readonly string[];
+    subfields?: readonly unknown[];
+    targetCollection?: string;
+    multiple?: boolean;
+    formula?: string;
+    min?: number;
+    max?: number;
+  },
+  context: z.RefinementCtx,
+): void {
+  if (value.type === "select" && (!value.options || value.options.length === 0)) {
+    context.addIssue({ code: "custom", message: "select fields require options" });
+  }
+  if (value.type !== "select" && value.options !== undefined) {
+    context.addIssue({ code: "custom", message: "options are only allowed on select fields" });
+  }
+  if (value.options && new Set(value.options).size !== value.options.length) {
+    context.addIssue({ code: "custom", message: "options must be unique" });
+  }
+  if (value.type === "repeater" && (!value.subfields || value.subfields.length === 0)) {
+    context.addIssue({ code: "custom", message: "repeater fields require subfields" });
+  }
+  if (value.type !== "repeater" && value.subfields !== undefined) {
+    context.addIssue({ code: "custom", message: "subfields are only allowed on repeater fields" });
+  }
+  if (value.subfields) {
+    const keys = new Set<string>();
+    for (const raw of value.subfields) {
+      const key =
+        raw !== null && typeof raw === "object" && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>).key
+          : undefined;
+      if (typeof key === "string") {
+        if (keys.has(key.toLowerCase())) {
+          context.addIssue({ code: "custom", message: "repeater subfield keys must be unique" });
+        }
+        keys.add(key.toLowerCase());
+      }
+    }
+  }
+  if (value.type === "relation" && !value.targetCollection) {
+    context.addIssue({ code: "custom", message: "relation fields require targetCollection" });
+  }
+  if (value.type !== "relation" && value.targetCollection !== undefined) {
+    context.addIssue({
+      code: "custom",
+      message: "targetCollection is only allowed on relation fields",
+    });
+  }
+  if (value.type !== "relation" && value.multiple !== undefined) {
+    context.addIssue({ code: "custom", message: "multiple is only allowed on relation fields" });
+  }
+  if (value.type === "computed" && (!value.formula || value.formula.trim().length === 0)) {
+    context.addIssue({ code: "custom", message: "computed fields require formula" });
+  }
+  if (value.type !== "computed" && value.formula !== undefined) {
+    context.addIssue({ code: "custom", message: "formula is only allowed on computed fields" });
+  }
+  if (value.type === "computed" && (value.required === true || value.unique === true)) {
+    context.addIssue({ code: "custom", message: "computed fields cannot be required or unique" });
+  }
+  if (
+    value.unique === true &&
+    (value.type === "rich_text" ||
+      value.type === "media" ||
+      value.type === "repeater" ||
+      value.type === "relation" ||
+      value.type === "computed")
+  ) {
+    context.addIssue({ code: "custom", message: "unique is only allowed on scalar fields" });
+  }
+  if (value.type !== "number" && (value.min !== undefined || value.max !== undefined)) {
+    context.addIssue({ code: "custom", message: "min/max are only allowed on number fields" });
+  }
+  if (value.min !== undefined && value.max !== undefined && value.min > value.max) {
+    context.addIssue({ code: "custom", message: "min must not exceed max" });
+  }
+}
 
 export const cmsFieldInputSchema = z
   .object({
@@ -2277,19 +2434,22 @@ export const cmsFieldInputSchema = z
     required: z.boolean().optional(),
     unique: z.boolean().optional(),
     options: z.array(z.string().min(1).max(120)).min(1).max(50).optional(),
+    subfields: z.array(cmsSubfieldInputSchema).min(1).max(20).optional(),
+    targetCollection: z
+      .string()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z][a-z0-9_-]*$/)
+      .optional(),
+    multiple: z.boolean().optional(),
+    formula: z.string().min(1).max(200).optional(),
+    readAbility: cmsAbilityRefSchema.optional(),
+    writeAbility: cmsAbilityRefSchema.optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
   })
   .strict()
-  .superRefine((value, context) => {
-    if (value.type === "select" && (!value.options || value.options.length === 0)) {
-      context.addIssue({ code: "custom", message: "select fields require options" });
-    }
-    if (value.type !== "select" && value.options !== undefined) {
-      context.addIssue({ code: "custom", message: "options are only allowed on select fields" });
-    }
-    if (value.options && new Set(value.options).size !== value.options.length) {
-      context.addIssue({ code: "custom", message: "options must be unique" });
-    }
-  });
+  .superRefine(refineCmsFieldShape);
 export type CmsFieldInput = z.infer<typeof cmsFieldInputSchema>;
 
 export const cmsFieldSchema = z
@@ -2301,8 +2461,17 @@ export const cmsFieldSchema = z
     required: z.boolean(),
     unique: z.boolean(),
     options: z.array(z.string().min(1)).optional(),
+    subfields: z.array(cmsSubfieldSchema).optional(),
+    targetCollection: z.string().min(1).optional(),
+    multiple: z.boolean().optional(),
+    formula: z.string().min(1).optional(),
+    readAbility: z.string().min(1).optional(),
+    writeAbility: z.string().min(1).optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refineCmsFieldShape);
 export type CmsField = z.infer<typeof cmsFieldSchema>;
 
 export const cmsSchemaSchema = z

@@ -1,0 +1,9 @@
+PASS M61-1 sqlite: broken reference context resolved Fix a broken page reference and related actions; draft/fix guide verified/skipped/reset without touching the studio draft
+PASS M61-2 sqlite: staff without site.publish and owner after disabling website both received no /admin/site shortcut; broken guide hidden; local fallback remained available
+PASS M61.A sqlite: guide.completed outbox/audit redaction, seeded articles/guides and saved progress verified
+PASS M61-3 sqlite: local fallback help and guide progress persisted/advanced across restart with invalid proxy env and zero network calls; completion event stayed single
+PASS M61-1 postgres: broken reference context resolved Fix a broken page reference and related actions; draft/fix guide verified/skipped/reset without touching the studio draft
+PASS M61-2 postgres: staff without site.publish and owner after disabling website both received no /admin/site shortcut; broken guide hidden; local fallback remained available
+PASS M61.A postgres: guide.completed outbox/audit redaction, seeded articles/guides and saved progress verified
+PASS M61-3 postgres: local fallback help and guide progress persisted/advanced across restart with invalid proxy env and zero network calls; completion event stayed single
+M61.A checks passed

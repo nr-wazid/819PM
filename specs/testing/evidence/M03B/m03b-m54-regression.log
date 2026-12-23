@@ -1,0 +1,7 @@
+PASS M54-1 sqlite: enabled exports dependent feature, route registered once, audit/outbox recorded, core/dependants/stale guards enforced
+PASS M54-2 sqlite: cycle rejected with exact path cycle-a -> cycle-b -> cycle-a and incompatible version rejected
+PASS M54-3 sqlite: failed transition kept retained config and prior state; retry re-enabled with route registered once
+PASS M54-1 postgres: enabled exports dependent feature, route registered once, audit/outbox recorded, core/dependants/stale guards enforced
+PASS M54-2 postgres: cycle rejected with exact path cycle-a -> cycle-b -> cycle-a and incompatible version rejected
+PASS M54-3 postgres: failed transition kept retained config and prior state; retry re-enabled with route registered once
+M54 checks passed

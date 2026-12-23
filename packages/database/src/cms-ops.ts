@@ -17,11 +17,13 @@ import type {
   CmsPublicationBindingRecord,
   CmsPublicationRecord,
   CmsPublicationRemovalRecord,
+  CmsRelationRecord,
   CmsSchemaFieldRecord,
   CmsSchemaMigrationApplyOutcome,
   CmsSchemaMigrationRecord,
   CmsSchemaMigrationState,
   CmsSchemaRecord,
+  CmsSchemaSubfieldRecord,
   CmsSchemaUpdateOutcome,
   CmsStoredFieldType,
   DatabaseDialect,
@@ -40,6 +42,22 @@ export interface CmsFieldInputRecord {
   readonly required?: boolean;
   readonly unique?: boolean;
   readonly options?: readonly string[];
+  readonly subfields?: readonly {
+    readonly key: string;
+    readonly label?: string;
+    readonly type: CmsSchemaSubfieldRecord["type"];
+    readonly required?: boolean;
+    readonly options?: readonly string[];
+    readonly min?: number;
+    readonly max?: number;
+  }[];
+  readonly targetCollection?: string;
+  readonly multiple?: boolean;
+  readonly formula?: string;
+  readonly readAbility?: string;
+  readonly writeAbility?: string;
+  readonly min?: number;
+  readonly max?: number;
 }
 
 function toNumber(value: unknown, field: string): number {
@@ -165,6 +183,30 @@ function mapPublicationBinding(row: Record<string, unknown>): CmsPublicationBind
   };
 }
 
+function mapRelation(row: Record<string, unknown>): CmsRelationRecord {
+  return {
+    id: String(row.id),
+    sourceRevisionId: String(row.source_revision_id),
+    fieldKey: String(row.field_key),
+    targetKey: String(row.target_key),
+    position: toNumber(row.position, "position"),
+  };
+}
+
+function normalizeSubfields(
+  inputs: NonNullable<CmsFieldInputRecord["subfields"]>,
+): CmsSchemaSubfieldRecord[] {
+  return inputs.map((input) => ({
+    key: input.key,
+    label: input.label ?? input.key,
+    type: input.type,
+    required: input.required ?? false,
+    ...(input.options ? { options: [...input.options] } : {}),
+    ...(input.min !== undefined ? { min: input.min } : {}),
+    ...(input.max !== undefined ? { max: input.max } : {}),
+  }));
+}
+
 function normalizeFields(
   inputs: readonly CmsFieldInputRecord[],
   _existingById: ReadonlyMap<string, CmsSchemaFieldRecord> | null,
@@ -179,9 +221,35 @@ function normalizeFields(
       required: input.required ?? false,
       unique: input.unique ?? false,
       ...(input.type === "select" ? { options: [...(input.options ?? [])] } : {}),
+      ...(input.type === "repeater"
+        ? { subfields: normalizeSubfields(input.subfields ?? []) }
+        : {}),
+      ...(input.type === "relation" && input.targetCollection
+        ? { targetCollection: input.targetCollection }
+        : {}),
+      ...(input.type === "relation" && input.multiple !== undefined
+        ? { multiple: input.multiple }
+        : {}),
+      ...(input.type === "computed" && input.formula ? { formula: input.formula } : {}),
+      ...(input.readAbility ? { readAbility: input.readAbility } : {}),
+      ...(input.writeAbility ? { writeAbility: input.writeAbility } : {}),
+      ...(input.type === "number" && input.min !== undefined ? { min: input.min } : {}),
+      ...(input.type === "number" && input.max !== undefined ? { max: input.max } : {}),
     };
   });
 }
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
 function sameSchemaFields(
   left: readonly CmsSchemaFieldRecord[],
   right: readonly CmsSchemaFieldRecord[],
@@ -190,15 +258,7 @@ function sameSchemaFields(
   return left.every((field, index) => {
     const other = right[index];
     if (!other) return false;
-    return (
-      field.id === other.id &&
-      field.key === other.key &&
-      field.label === other.label &&
-      field.type === other.type &&
-      field.required === other.required &&
-      field.unique === other.unique &&
-      (field.options ?? []).join("\u0000") === (other.options ?? []).join("\u0000")
-    );
+    return canonicalJson(field) === canonicalJson(other);
   });
 }
 
@@ -214,6 +274,26 @@ function toCoreField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
     required: field.required,
     unique: field.unique,
     ...(field.options ? { options: field.options } : {}),
+    ...(field.subfields
+      ? {
+          subfields: field.subfields.map((subfield) => ({
+            key: subfield.key,
+            label: subfield.label,
+            type: subfield.type,
+            required: subfield.required,
+            ...(subfield.options ? { options: subfield.options } : {}),
+            ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+            ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+          })),
+        }
+      : {}),
+    ...(field.targetCollection ? { targetCollection: field.targetCollection } : {}),
+    ...(field.multiple !== undefined ? { multiple: field.multiple } : {}),
+    ...(field.formula ? { formula: field.formula } : {}),
+    ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+    ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+    ...(field.min !== undefined ? { min: field.min } : {}),
+    ...(field.max !== undefined ? { max: field.max } : {}),
   };
 }
 
@@ -226,7 +306,15 @@ const MIGRATION_COLUMNS = sql`id, collection_key, from_schema_id, proposed_field
 const PUBLICATION_COLUMNS = sql`id, collection_key, entry_id, revision_id, locale, template_page_key, page_key, slug, path, state, expires_at, published_at, created_at, updated_at, revision`;
 const PUBLICATION_BINDING_COLUMNS = sql`id, publication_id, node_id, prop, field_id, source_key, created_at`;
 
-export function createCmsOperations(dialect: DatabaseDialect, session: CmsSession) {
+export interface CmsOperationHooks {
+  readonly validateMedia?: (assetVersionId: string) => Promise<boolean>;
+}
+
+export function createCmsOperations(
+  dialect: DatabaseDialect,
+  session: CmsSession,
+  hooks?: CmsOperationHooks,
+) {
   const getCollectionRow = async (key: string): Promise<CmsCollectionRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
       SELECT ${COLLECTION_COLUMNS} FROM cms_collection WHERE key = ${key} LIMIT 1
@@ -627,6 +715,7 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
       schemaId?: string | null;
       locale: string;
       values: Readonly<Record<string, unknown>>;
+      canWrite?: (field: CmsSchemaFieldRecord) => boolean;
       at: number;
     }): Promise<CmsEntryRevisionOutcome> {
       const collection = await getCollectionRow(input.collectionKey);
@@ -637,9 +726,79 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
       if (!schema || schema.collectionKey !== input.collectionKey) {
         return { status: "schema_missing" };
       }
-      const validation = validateCmsValues(schema.fields.map(toCoreField), input.values);
+      const fieldRecordsById = new Map(schema.fields.map((field) => [field.id, field]));
+      const validation = validateCmsValues(schema.fields.map(toCoreField), input.values, {
+        canWrite: (coreField) => {
+          if (!input.canWrite) return true;
+          const record = fieldRecordsById.get(coreField.id);
+          return record ? input.canWrite(record) : true;
+        },
+      });
       if (!validation.ok) {
         return { status: "invalid_values", errors: validation.errors };
+      }
+      const dependencyErrors: Array<{
+        fieldId: string;
+        fieldKey: string;
+        message: string;
+      }> = [];
+      const relationTargets: Array<{ fieldKey: string; targetKeys: string[] }> = [];
+      for (const field of schema.fields) {
+        const value = validation.data[field.id];
+        if (value === undefined) continue;
+        if (field.type === "media" && hooks?.validateMedia) {
+          const ready = await hooks.validateMedia(String(value));
+          if (!ready) {
+            dependencyErrors.push({
+              fieldId: field.id,
+              fieldKey: field.key,
+              message: "Media asset version is missing or not ready.",
+            });
+          }
+        } else if (field.type === "repeater" && hooks?.validateMedia) {
+          const items = Array.isArray(value) ? value : [];
+          for (const [index, rawItem] of items.entries()) {
+            if (rawItem === null || typeof rawItem !== "object" || Array.isArray(rawItem)) continue;
+            const item = rawItem as Record<string, unknown>;
+            for (const subfield of field.subfields ?? []) {
+              if (subfield.type !== "media") continue;
+              const mediaValue = item[subfield.key];
+              if (typeof mediaValue !== "string") continue;
+              const ready = await hooks.validateMedia(mediaValue);
+              if (!ready) {
+                dependencyErrors.push({
+                  fieldId: field.id,
+                  fieldKey: `${field.key}[${index}].${subfield.key}`,
+                  message: "Media asset version is missing or not ready.",
+                });
+              }
+            }
+          }
+        } else if (field.type === "relation" && field.targetCollection) {
+          const targetKeys = field.multiple
+            ? Array.isArray(value)
+              ? value.map((entry) => String(entry))
+              : []
+            : [String(value)];
+          for (const targetKey of targetKeys) {
+            const targets = await session.all<Record<string, unknown>>(sql`
+              SELECT id FROM cms_entry
+              WHERE id = ${targetKey} AND collection_key = ${field.targetCollection}
+              LIMIT 1
+            `);
+            if (!targets[0]) {
+              dependencyErrors.push({
+                fieldId: field.id,
+                fieldKey: field.key,
+                message: `Related entry does not exist in ${field.targetCollection}.`,
+              });
+            }
+          }
+          relationTargets.push({ fieldKey: field.key, targetKeys });
+        }
+      }
+      if (dependencyErrors.length > 0) {
+        return { status: "invalid_values", errors: dependencyErrors };
       }
       let existingEntry: CmsEntryRecord | null = null;
       if (input.entryId) {
@@ -693,6 +852,14 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
           ${jsonValue(dialect, data)}, 'draft', ${input.at}, ${input.at}, 1
         )
       `);
+      for (const relation of relationTargets) {
+        for (const [position, targetKey] of relation.targetKeys.entries()) {
+          await session.run(sql`
+            INSERT INTO cms_relation (id, source_revision_id, field_key, target_key, position)
+            VALUES (${newId()}, ${revisionId}, ${relation.fieldKey}, ${targetKey}, ${position})
+          `);
+        }
+      }
       if (existingEntry) {
         await session.run(sql`
           UPDATE cms_entry
@@ -717,6 +884,14 @@ export function createCmsOperations(dialect: DatabaseDialect, session: CmsSessio
     },
     getEntry,
     getEntryRevision,
+    async listRelationsForRevision(revisionId: string): Promise<readonly CmsRelationRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT id, source_revision_id, field_key, target_key, position
+        FROM cms_relation WHERE source_revision_id = ${revisionId}
+        ORDER BY field_key ASC, position ASC
+      `);
+      return rows.map(mapRelation);
+    },
     async listEntryRevisions(entryId: string): Promise<readonly CmsEntryRevisionRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
         SELECT ${REVISION_COLUMNS} FROM cms_entry_revision

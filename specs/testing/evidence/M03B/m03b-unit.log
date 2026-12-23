@@ -1,0 +1,10 @@
+$ vitest run
+
+ RUN  v5.1.2 /home/anton/work/819PM
+
+
+ Test Files  28 passed (28)
+      Tests  104 passed (104)
+   Start at  18:22:03
+   Duration  2.51s (import 65%, transform 18%, tests 14%, worker 3%)
+

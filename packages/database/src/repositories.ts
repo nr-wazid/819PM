@@ -640,6 +640,7 @@ export function createUnitOfWorkContext(
     },
   };
 
+  const mediaOps = createMediaOperations(dialect, session);
   return {
     installations: {
       async create(input: NewInstallation): Promise<InstallationRecord> {
@@ -1395,9 +1396,17 @@ export function createUnitOfWorkContext(
     integrations: createIntegrationOperations(dialect, session),
     business: createBusinessOperations(dialect, session),
     localization: createLocalizationOperations(dialect, session),
-    media: createMediaOperations(dialect, session),
+    media: mediaOps,
     brand: createBrandOperations(dialect, session),
-    cms: createCmsOperations(dialect, session),
+    cms: createCmsOperations(dialect, session, {
+      validateMedia: async (assetVersionId) => {
+        const version = await mediaOps.getVersion(assetVersionId);
+        if (!version) return false;
+        const asset = await mediaOps.getAsset(version.assetId);
+        const blob = await mediaOps.getBlob(version.blobId);
+        return Boolean(asset && asset.state === "ready" && blob && blob.state === "clean");
+      },
+    }),
     studio: createStudioOperations(dialect, session),
     navigation: createNavigationOperations(dialect, session),
     seo: createSeoOperations(dialect, session),

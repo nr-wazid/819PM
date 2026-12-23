@@ -429,6 +429,8 @@ import {
   buildShortLinkPath,
   CMS_COLLECTION_PRESETS,
   type CmsFieldDefinition,
+  deriveCmsFields,
+  validateCmsFormula,
   createObjectStorage,
   detectImageContentType,
   formatLocalizedDateTime,
@@ -496,7 +498,9 @@ import {
   type CmsEntryRecord,
   type CmsEntryRevisionRecord,
   type CmsPublicationRecord,
+  type CmsSchemaFieldInputRecord,
   type CmsSchemaFieldRecord,
+  type CmsSchemaSubfieldRecord,
   type CmsSchemaMigrationRecord,
   type CmsSchemaRecord,
   type ConnectionRecord,
@@ -945,20 +949,44 @@ async function validateBrandIconSource(
   return "ok";
 }
 
+function cmsSubfieldBody(subfield: CmsSchemaSubfieldRecord) {
+  return {
+    key: subfield.key,
+    label: subfield.label,
+    type: subfield.type,
+    required: subfield.required,
+    ...(subfield.options ? { options: [...subfield.options] } : {}),
+    ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+    ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+  };
+}
+
+function cmsFieldBody(field: CmsSchemaFieldRecord) {
+  return {
+    id: field.id,
+    key: field.key,
+    label: field.label,
+    type: field.type,
+    required: field.required,
+    unique: field.unique,
+    ...(field.options ? { options: [...field.options] } : {}),
+    ...(field.subfields ? { subfields: field.subfields.map(cmsSubfieldBody) } : {}),
+    ...(field.targetCollection ? { targetCollection: field.targetCollection } : {}),
+    ...(field.multiple !== undefined ? { multiple: field.multiple } : {}),
+    ...(field.formula ? { formula: field.formula } : {}),
+    ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+    ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+    ...(field.min !== undefined ? { min: field.min } : {}),
+    ...(field.max !== undefined ? { max: field.max } : {}),
+  };
+}
+
 function cmsSchemaBody(record: CmsSchemaRecord) {
   return cmsSchemaSchema.parse({
     id: record.id,
     collectionKey: record.collectionKey,
     number: record.number,
-    fields: record.fields.map((field) => ({
-      id: field.id,
-      key: field.key,
-      label: field.label,
-      type: field.type,
-      required: field.required,
-      unique: field.unique,
-      ...(field.options ? { options: [...field.options] } : {}),
-    })),
+    fields: record.fields.map(cmsFieldBody),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   });
@@ -1015,12 +1043,50 @@ function cmsEntryBody(record: CmsEntryRecord) {
   };
 }
 
-function cmsRevisionFields(
+function cmsFieldReadable(
+  snapshot: PolicySnapshot,
+  userId: string | null,
+  field: CmsSchemaFieldRecord,
+): boolean {
+  if (!field.readAbility) return true;
+  if (!userId) return false;
+  return actorHasAbility(snapshot, userId, field.readAbility);
+}
+
+function cmsFieldWritable(
+  snapshot: PolicySnapshot,
+  userId: string,
+  field: CmsSchemaFieldRecord,
+): boolean {
+  if (!field.writeAbility) return true;
+  return actorHasAbility(snapshot, userId, field.writeAbility);
+}
+
+function cmsDerivedData(
+  fields: readonly CmsSchemaFieldRecord[],
   data: Readonly<Record<string, unknown>>,
+  canRead: (field: CmsSchemaFieldRecord) => boolean,
+): Record<string, unknown> {
+  const byId = new Map(fields.map((field) => [field.id, field]));
+  const coreFields = fields.map(toCoreCmsField);
+  const derived = deriveCmsFields(coreFields, data, {
+    readable: (coreField) => {
+      const record = byId.get(coreField.id);
+      return record ? canRead(record) : true;
+    },
+  });
+  for (const [fieldId, value] of Object.entries(data)) {
+    if (!byId.has(fieldId)) derived[fieldId] = value;
+  }
+  return derived;
+}
+
+function cmsRevisionFields(
+  derivedData: Readonly<Record<string, unknown>>,
   fieldsById: ReadonlyMap<string, CmsSchemaFieldRecord>,
 ): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
-  for (const [fieldId, value] of Object.entries(data)) {
+  for (const [fieldId, value] of Object.entries(derivedData)) {
     const field = fieldsById.get(fieldId);
     fields[field?.key ?? fieldId] = value;
   }
@@ -1030,14 +1096,15 @@ function cmsRevisionFields(
 function cmsRevisionBody(
   record: CmsEntryRevisionRecord,
   fieldsById: ReadonlyMap<string, CmsSchemaFieldRecord>,
+  derivedData: Readonly<Record<string, unknown>>,
 ) {
   return {
     id: record.id,
     entryId: record.entryId,
     schemaId: record.schemaId,
     locale: record.locale,
-    data: { ...record.data },
-    fields: cmsRevisionFields(record.data, fieldsById),
+    data: { ...derivedData },
+    fields: cmsRevisionFields(derivedData, fieldsById),
     status: record.status,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -1050,15 +1117,7 @@ function cmsSchemaMigrationBody(record: CmsSchemaMigrationRecord) {
     id: record.id,
     collectionKey: record.collectionKey,
     fromSchemaId: record.fromSchemaId,
-    proposedFields: record.proposedFields.map((field) => ({
-      id: field.id,
-      key: field.key,
-      label: field.label,
-      type: field.type,
-      required: field.required,
-      unique: field.unique,
-      ...(field.options ? { options: [...field.options] } : {}),
-    })),
+    proposedFields: record.proposedFields.map(cmsFieldBody),
     report: record.report,
     state: record.state,
     promotedSchemaId: record.promotedSchemaId,
@@ -1069,16 +1128,40 @@ function cmsSchemaMigrationBody(record: CmsSchemaMigrationRecord) {
 }
 
 function cmsFieldInputProblem(
-  fields: readonly { readonly key: string; readonly id?: string }[],
+  fields: readonly {
+    readonly key: string;
+    readonly id?: string;
+    readonly type?: string;
+    readonly formula?: string;
+    readonly readAbility?: string;
+    readonly writeAbility?: string;
+    readonly subfields?: readonly { readonly key: string }[];
+  }[],
 ): string | null {
   const keys = new Set<string>();
   const ids = new Set<string>();
+  const allowedAbilities: readonly string[] = [
+    ...DELEGABLE_ABILITIES,
+    ...OWNER_BOOTSTRAP_ABILITIES,
+  ];
   for (const field of fields) {
     if (keys.has(field.key)) return `Duplicate field key ${field.key}.`;
     keys.add(field.key);
     if (field.id) {
       if (ids.has(field.id)) return `Duplicate field id ${field.id}.`;
       ids.add(field.id);
+    }
+    for (const [label, ability] of [
+      ["readAbility", field.readAbility],
+      ["writeAbility", field.writeAbility],
+    ] as const) {
+      if (ability && !allowedAbilities.includes(ability)) {
+        return `${label} ${ability} is not a delegable or bootstrap ability.`;
+      }
+    }
+    if (field.type === "computed" && field.formula) {
+      const valid = validateCmsFormula(field.formula);
+      if (!valid.ok) return `Invalid computed formula: ${valid.message ?? "invalid formula"}`;
     }
   }
   return null;
@@ -1100,6 +1183,46 @@ function toCoreCmsField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
     required: field.required,
     unique: field.unique,
     ...(field.options ? { options: field.options } : {}),
+    ...(field.subfields
+      ? {
+          subfields: field.subfields.map((subfield) => ({
+            key: subfield.key,
+            label: subfield.label,
+            type: subfield.type,
+            required: subfield.required,
+            ...(subfield.options ? { options: subfield.options } : {}),
+            ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+            ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+          })),
+        }
+      : {}),
+    ...(field.targetCollection ? { targetCollection: field.targetCollection } : {}),
+    ...(field.multiple !== undefined ? { multiple: field.multiple } : {}),
+    ...(field.formula ? { formula: field.formula } : {}),
+    ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+    ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+    ...(field.min !== undefined ? { min: field.min } : {}),
+    ...(field.max !== undefined ? { max: field.max } : {}),
+  };
+}
+
+function cmsFieldRecordInput(field: CmsSchemaFieldRecord) {
+  return {
+    id: field.id,
+    key: field.key,
+    label: field.label,
+    type: field.type,
+    required: field.required,
+    unique: field.unique,
+    ...(field.options ? { options: [...field.options] } : {}),
+    ...(field.subfields ? { subfields: field.subfields.map(cmsSubfieldBody) } : {}),
+    ...(field.targetCollection ? { targetCollection: field.targetCollection } : {}),
+    ...(field.multiple !== undefined ? { multiple: field.multiple } : {}),
+    ...(field.formula ? { formula: field.formula } : {}),
+    ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+    ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+    ...(field.min !== undefined ? { min: field.min } : {}),
+    ...(field.max !== undefined ? { max: field.max } : {}),
   };
 }
 
@@ -14657,15 +14780,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const plan = await planCmsSchemaMigration(
           tx,
           key,
-          migration.proposedFields.map((field) => ({
-            id: field.id,
-            key: field.key,
-            label: field.label,
-            type: field.type,
-            required: field.required,
-            unique: field.unique,
-            ...(field.options ? { options: field.options } : {}),
-          })),
+          migration.proposedFields.map(cmsFieldRecordInput),
         );
         if (plan.status === "collection_missing") return { kind: "collection_missing" as const };
         if (plan.status === "field_missing" || plan.status === "field_bound") {
@@ -15055,6 +15170,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           schemaId: parsed.data.schemaId ?? null,
           locale: localeTag,
           values: parsed.data.values,
+          canWrite: (field) => cmsFieldWritable(snapshot, session.user.id, field),
           at,
         });
         if (outcome.status === "collection_missing") {
@@ -15278,6 +15394,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           schemaId: parsed.data.schemaId ?? null,
           locale: localeTag,
           values: parsed.data.values,
+          canWrite: (field) => cmsFieldWritable(snapshot, session.user.id, field),
           at,
         });
         if (outcome.status === "collection_missing") {
@@ -15654,9 +15771,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const template = templateResult.template;
         const concretePageKey = `cms-${collectionKey.slice(0, 40)}-${entryId}`;
         const concretePath = substituteSiteRouteParams(template.page.path, { slug });
+        const projectedData = cmsDerivedData(
+          schema.fields,
+          revision.data,
+          (field) => !field.readAbility,
+        );
         const projectedTree = projectCmsTemplateTree(
           template.page.tree as unknown as Record<string, unknown>,
-          { collectionKey, data: revision.data },
+          { collectionKey, data: projectedData },
         );
         const page = concreteCmsPage({
           templatePage: template.page,
@@ -16234,6 +16356,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           collectionKey: key,
           locale: localeParam ?? null,
           at,
+          canRead: (field) => cmsFieldReadable(snapshot, session.user.id, field),
         });
         if (exported.status === "collection_missing") {
           return { kind: "collection_missing" as const };
@@ -16351,6 +16474,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           dryRun,
           actorUserId: session.user.id,
           traceId,
+          canWrite: (field) => cmsFieldWritable(snapshot, session.user.id, field),
           at,
         });
         if (imported.status === "collection_missing") {
@@ -16500,12 +16624,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const activeSchema = loaded[1];
         if (!activeSchema) return { kind: "collection_missing" as const };
         const fieldsById = new Map(activeSchema.fields.map((field) => [field.id, field]));
+        const canRead = (field: CmsSchemaFieldRecord): boolean =>
+          cmsFieldReadable(snapshot, session.user.id, field);
         let filterField: CmsSchemaFieldRecord | null = null;
         if (parsedFilter !== null && parsedFilter.ok) {
           filterField =
             activeSchema.fields.find(
               (field) =>
-                field.key === parsedFilter.filter.field || field.id === parsedFilter.filter.field,
+                (field.key === parsedFilter.filter.field || field.id === parsedFilter.filter.field) &&
+                canRead(field),
             ) ?? null;
           if (!filterField)
             return { kind: "bad_filter" as const, message: "Unknown filter field." };
@@ -16517,12 +16644,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           if (!checked.ok) return { kind: "bad_filter" as const, message: checked.message };
         }
         const rows = await tx.cms.listEntryRevisionsForCollection(key, localeParam);
-        const matched = [];
+        const matched: Array<{
+          readonly row: (typeof rows)[number];
+          readonly derived: Record<string, unknown>;
+        }> = [];
         for (const row of rows) {
+          const derived = cmsDerivedData(activeSchema.fields, row.revision.data, canRead);
           if (filterField && parsedFilter !== null && parsedFilter.ok) {
             const evaluated = matchesCmsFilter(
               toCoreCmsField(filterField),
-              row.revision.data[filterField.id],
+              derived[filterField.id],
               parsedFilter.filter,
             );
             if (!evaluated.ok) {
@@ -16530,13 +16661,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             }
             if (!evaluated.matched) continue;
           }
-          matched.push(row);
+          matched.push({ row, derived });
         }
         const afterCursor = cursor
           ? matched.filter(
-              (row) =>
-                row.entry.createdAt > cursor.createdAt ||
-                (row.entry.createdAt === cursor.createdAt && row.entry.id > cursor.entryId),
+              (entry) =>
+                entry.row.entry.createdAt > cursor.createdAt ||
+                (entry.row.entry.createdAt === cursor.createdAt &&
+                  entry.row.entry.id > cursor.entryId),
             )
           : matched;
         const page = afterCursor.slice(0, limit);
@@ -16544,16 +16676,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const last = page[page.length - 1];
         const nextCursor =
           hasMore && last
-            ? Buffer.from(`${last.entry.createdAt}:${last.entry.id}`, "utf8").toString("base64url")
+            ? Buffer.from(
+                `${last.row.entry.createdAt}:${last.row.entry.id}`,
+                "utf8",
+              ).toString("base64url")
             : null;
-        const entries = page.map((row) => ({
-          entryId: row.entry.id,
-          revisionId: row.revision.id,
-          schemaId: row.revision.schemaId,
-          locale: row.revision.locale,
-          status: row.revision.status,
-          fields: cmsRevisionFields(row.revision.data, fieldsById),
-          createdAt: row.revision.createdAt,
+        const entries = page.map((entry) => ({
+          entryId: entry.row.entry.id,
+          revisionId: entry.row.revision.id,
+          schemaId: entry.row.revision.schemaId,
+          locale: entry.row.revision.locale,
+          status: entry.row.revision.status,
+          fields: cmsRevisionFields(entry.derived, fieldsById),
+          createdAt: entry.row.revision.createdAt,
         }));
         return { kind: "ok" as const, entries, nextCursor };
       });
@@ -16633,6 +16768,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!entry || entry.collectionKey !== key) return { kind: "missing" as const };
         const revisions = await tx.cms.listEntryRevisions(entryId);
         const fieldsById = new Map(activeSchema.fields.map((field) => [field.id, field]));
+        const canRead = (field: CmsSchemaFieldRecord): boolean =>
+          cmsFieldReadable(snapshot, session.user.id, field);
         const headRecord =
           revisions.find((revision) => revision.id === entry.headRevisionId) ??
           revisions[revisions.length - 1] ??
@@ -16640,8 +16777,20 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return {
           kind: "ok" as const,
           entry,
-          headRevision: headRecord ? cmsRevisionBody(headRecord, fieldsById) : null,
-          revisions: revisions.map((revision) => cmsRevisionBody(revision, fieldsById)),
+          headRevision: headRecord
+            ? cmsRevisionBody(
+                headRecord,
+                fieldsById,
+                cmsDerivedData(activeSchema.fields, headRecord.data, canRead),
+              )
+            : null,
+          revisions: revisions.map((revision) =>
+            cmsRevisionBody(
+              revision,
+              fieldsById,
+              cmsDerivedData(activeSchema.fields, revision.data, canRead),
+            ),
+          ),
         };
       });
       if (result.kind === "forbidden") {

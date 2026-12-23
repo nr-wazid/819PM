@@ -1554,7 +1554,26 @@ export type DesignReleaseOutcome =
   | { readonly status: "not_head"; readonly headRevisionId: string | null }
   | { readonly status: "blocked"; readonly issues: readonly DesignIssueRecord[] };
 
-export type CmsStoredFieldType = "text" | "number" | "boolean" | "select";
+export type CmsStoredFieldType =
+  | "text"
+  | "rich_text"
+  | "number"
+  | "boolean"
+  | "select"
+  | "media"
+  | "repeater"
+  | "relation"
+  | "computed";
+
+export interface CmsSchemaSubfieldRecord {
+  readonly key: string;
+  readonly label: string;
+  readonly type: "text" | "rich_text" | "number" | "boolean" | "select" | "media";
+  readonly required: boolean;
+  readonly options?: readonly string[];
+  readonly min?: number;
+  readonly max?: number;
+}
 
 export interface CmsSchemaFieldRecord {
   readonly id: string;
@@ -1564,6 +1583,48 @@ export interface CmsSchemaFieldRecord {
   readonly required: boolean;
   readonly unique: boolean;
   readonly options?: readonly string[];
+  readonly subfields?: readonly CmsSchemaSubfieldRecord[];
+  readonly targetCollection?: string;
+  readonly multiple?: boolean;
+  readonly formula?: string;
+  readonly readAbility?: string;
+  readonly writeAbility?: string;
+  readonly min?: number;
+  readonly max?: number;
+}
+
+export interface CmsSchemaFieldInputRecord {
+  readonly id?: string;
+  readonly key: string;
+  readonly label?: string;
+  readonly type: CmsStoredFieldType;
+  readonly required?: boolean;
+  readonly unique?: boolean;
+  readonly options?: readonly string[];
+  readonly subfields?: readonly {
+    readonly key: string;
+    readonly label?: string;
+    readonly type: CmsSchemaSubfieldRecord["type"];
+    readonly required?: boolean;
+    readonly options?: readonly string[];
+    readonly min?: number;
+    readonly max?: number;
+  }[];
+  readonly targetCollection?: string;
+  readonly multiple?: boolean;
+  readonly formula?: string;
+  readonly readAbility?: string;
+  readonly writeAbility?: string;
+  readonly min?: number;
+  readonly max?: number;
+}
+
+export interface CmsRelationRecord {
+  readonly id: string;
+  readonly sourceRevisionId: string;
+  readonly fieldKey: string;
+  readonly targetKey: string;
+  readonly position: number;
 }
 
 export interface CmsSchemaRecord {
@@ -2772,20 +2833,12 @@ export interface UnitOfWorkContext {
     ): Promise<readonly [CmsCollectionRecord, CmsSchemaRecord | null] | null>;
     createCollection(input: {
       key: string;
-      fields: readonly (Partial<CmsSchemaFieldRecord> & {
-        key: string;
-        label?: string;
-        type: CmsStoredFieldType;
-      })[];
+      fields: readonly CmsSchemaFieldInputRecord[];
       at: number;
     }): Promise<{ collection: CmsCollectionRecord; schema: CmsSchemaRecord } | null>;
     updateSchema(input: {
       collectionKey: string;
-      fields: readonly (Partial<CmsSchemaFieldRecord> & {
-        key: string;
-        label?: string;
-        type: CmsStoredFieldType;
-      })[];
+      fields: readonly CmsSchemaFieldInputRecord[];
       at: number;
     }): Promise<CmsSchemaUpdateOutcome>;
     getSchema(id: string): Promise<CmsSchemaRecord | null>;
@@ -2842,8 +2895,10 @@ export interface UnitOfWorkContext {
       schemaId?: string | null;
       locale: string;
       values: Readonly<Record<string, unknown>>;
+      canWrite?: (field: CmsSchemaFieldRecord) => boolean;
       at: number;
     }): Promise<CmsEntryRevisionOutcome>;
+    listRelationsForRevision(revisionId: string): Promise<readonly CmsRelationRecord[]>;
     getEntry(id: string): Promise<CmsEntryRecord | null>;
     getEntryRevision(id: string): Promise<CmsEntryRevisionRecord | null>;
     listEntryRevisions(entryId: string): Promise<readonly CmsEntryRevisionRecord[]>;

@@ -97,6 +97,8 @@ export const DELEGABLE_ABILITIES = [
   "links.manage",
   "backup.operate",
   "crm.private.read",
+  "cms.private.read",
+  "cms.private.write",
 ] as const;
 export type DelegableAbility = (typeof DELEGABLE_ABILITIES)[number];
 

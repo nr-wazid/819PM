@@ -27,7 +27,7 @@
 ## UI and limits
 
 - `/admin/cms` (linked from `/account` and `/`) provides collection creation with Blog preset/custom fields, schema JSON editing, field bindings, draft entry form with typed fields, typed filtering, cursor paging, draft reopen/history and field-level errors.
-- M03.D localized dynamic publication/scheduling/removal is covered below. M03.B (rich text, media, repeaters, relations, custom fields, computed/denied fields) remains open. `cms_relation` exists as a placeholder. Playwright interaction evidence, independent verifier and CI remain unavailable; remaining P1 B/C and P2–P8 increments remain open.
+- M03.D localized dynamic publication/scheduling/removal is covered below. M03.B rich text, media, repeaters, relations, custom business fields and computed/denied values is covered below. Playwright interaction evidence, independent verifier and CI remain unavailable; remaining P1 B/C and P2–P8 increments remain open.
 
 ## CSV/JSON round-trip transfer and schema migrations (M03.C)
 
@@ -54,3 +54,17 @@ Migration `0037_cms_publications` (schema level 38) adds `cms_publication` (per 
 - **Limits:** M03.B rich-text/media/repeater/relations/custom computed fields, CMS admin publish UI, browser automation, independent verifier/protected CI and remaining P1 B/C/P2–P8 increments remain open.
 
 **Verification:** `bun run verify:m03a` and `bun run verify:m03c` run local production-build SQLite + PostgreSQL 19.0 checks; see `specs/testing/evidence/M03A.md` and `specs/testing/evidence/M03C.md`.
+
+
+## Rich text, media, repeaters, relations, custom business fields and computed values (M03.B)
+
+Field definitions now support types `text`, `rich_text`, `number`, `boolean`, `select`, `media`, `repeater`, `relation` and `computed` (stored in existing `cms_schema` JSON; no new migration, schema level remains 51). Additional field metadata: `subfields` (bounded scalar/rich_text/media schema, max 20), `targetCollection`/`multiple` for relation, `formula` for computed, `readAbility`/`writeAbility` custom business field policies, and numeric `min`/`max` constraints. The contracts validate shapes, unique subfield keys, type-specific options/constraints and reject unique on complex/computed types. `cms.private.read` and `cms.private.write` are delegable abilities (not owner bootstrap defaults); owner-only access can be delegated through a custom role.
+
+- **Rich text:** `@sbp/core` `sanitizeRichText` escapes text, allows only `p/br/strong/em/b/i/ul/ol/li/a/blockquote/h2/h3/h4/code/pre`, allows `a[href]` with http/https/mailto/tel/root-relative/fragment URLs, strips unknown tags, and rejects script/style/iframe/object/embed/svg/math/form/event-handler/`javascript:` markup with a field error. Values are stored sanitized.
+- **Media:** `media` values are asset version ids. `@sbp/core` validates the id shape, and `@sbp/database` `createEntryRevision` rechecks through the owning `tx.media` operations that the version exists with a ready asset and clean blob; missing/processing assets fail with field-level `400 INVALID_REQUEST` and no revision row. Repeater subfield media values receive the same check with indexed paths (`field[i].subfield`).
+- **Repeaters:** array of objects (max 50 items) keyed by declared subfield keys, with required/min/max/rich-text/media validation per item. Unknown item keys and invalid nested values produce path-qualified field errors; repeaters are excluded from filters (400).
+- **Relations:** validated target entry ids in the declared `targetCollection` (single or unique array up to 100 for `multiple`). Every write replaces/creates `cms_relation` rows (`source_revision_id`, `field_key`, `target_key`, `position`) atomically with the revision; missing or cross-collection targets are rejected.
+- **Custom business fields and computed values:** numeric `min`/`max` constraints are enforced on writes. `computed` fields accept only bounded formulas (`sum(a,b,..)`, `concat(a,b,..)`, `+ - * /`, parentheses, numbers, field keys; max 200 chars/80 tokens/12 nesting, reserved identifiers rejected). Client-supplied computed values are rejected (`Computed fields are derived and cannot be written.`). Derived reads compute values from stored fields before returning.
+- **Denied fields:** `readAbility`/`writeAbility` are checked against current policy via `actorHasAbility`. Missing write ability rejects writes containing that field; missing read ability omits the field from revision `data`/`fields`, list results, export JSON/CSV, filter fields (treated as unknown -> 400) and computed output (a computed formula referencing a denied/missing field is omitted rather than leaking). Public M03.D page projection uses anonymous access, so read-restricted fields and computed values depending on them are excluded from published pages. Import/export and audit/outbox events exclude or reject denied values; audit/outbox payloads still carry ids/counts only.
+
+**Verification:** `bun run verify:m03b` runs local production-build SQLite + PostgreSQL 19.0 checks (rich text/media/repeater/relation/computed/field-policy validation, masked queries/derived output/exports/imports and event redaction); see `specs/testing/evidence/M03B.md`. M03.B does not add a migration (schema level remains 51).

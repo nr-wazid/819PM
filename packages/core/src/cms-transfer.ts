@@ -105,7 +105,11 @@ export type CmsConvertResult =
 
 export function parseCsvCmsValue(field: CmsFieldDefinition, raw: string): CmsConvertResult {
   if (raw.trim().length === 0) return { ok: true, value: undefined, omit: true };
-  if (field.type === "text") return { ok: true, value: raw, omit: false };
+  if (field.type === "text" || field.type === "rich_text") {
+    return { ok: true, value: raw, omit: false };
+  }
+  if (field.type === "computed") return { ok: true, value: undefined, omit: true };
+  if (field.type === "media") return { ok: true, value: raw.trim(), omit: false };
   if (field.type === "select") {
     const value = raw.trim();
     if (!(field.options ?? []).includes(value)) {
@@ -120,10 +124,27 @@ export function parseCsvCmsValue(field: CmsFieldDefinition, raw: string): CmsCon
     }
     return { ok: true, value, omit: false };
   }
-  const normalized = raw.trim().toLowerCase();
-  if (normalized === "true") return { ok: true, value: true, omit: false };
-  if (normalized === "false") return { ok: true, value: false, omit: false };
-  return { ok: false, message: "Value must be true or false." };
+  if (field.type === "boolean") {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "true") return { ok: true, value: true, omit: false };
+    if (normalized === "false") return { ok: true, value: false, omit: false };
+    return { ok: false, message: "Value must be true or false." };
+  }
+  if (field.type === "relation" && !field.multiple) {
+    return { ok: true, value: raw.trim(), omit: false };
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (field.type === "repeater" && !Array.isArray(parsed)) {
+      return { ok: false, message: "Repeater CSV cells must contain a JSON array." };
+    }
+    if (field.type === "relation" && !Array.isArray(parsed)) {
+      return { ok: false, message: "Multiple relation CSV cells must contain a JSON array." };
+    }
+    return { ok: true, value: parsed, omit: false };
+  } catch {
+    return { ok: false, message: "Value must be valid JSON for this field type." };
+  }
 }
 
 export function convertCmsMigrationValue(input: {
@@ -135,6 +156,13 @@ export function convertCmsMigrationValue(input: {
   const { fromType, toType, value } = input;
   if (value === undefined || value === null) return { ok: true, value: undefined, omit: true };
   if (fromType === toType) return { ok: true, value, omit: false };
+  const scalarTypes: readonly CmsFieldType[] = ["text", "number", "boolean", "select"];
+  if (!scalarTypes.includes(fromType) || !scalarTypes.includes(toType)) {
+    return {
+      ok: false,
+      message: `Converting ${fromType} to ${toType} is not supported.`,
+    };
+  }
   if (toType === "text") {
     if (typeof value === "string") return { ok: true, value, omit: false };
     if (typeof value === "number" && Number.isFinite(value)) {

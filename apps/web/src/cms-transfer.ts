@@ -15,6 +15,8 @@ import type {
   CmsEntryRevisionRecord,
   CmsSchemaFieldRecord,
   CmsSchemaRecord,
+  CmsSchemaSubfieldRecord,
+  CmsStoredFieldType,
   UnitOfWorkContext,
 } from "@sbp/database";
 
@@ -22,10 +24,26 @@ export interface CmsMigrationFieldInput {
   readonly id?: string;
   readonly key: string;
   readonly label?: string;
-  readonly type: "text" | "number" | "boolean" | "select";
+  readonly type: CmsStoredFieldType;
   readonly required?: boolean;
   readonly unique?: boolean;
   readonly options?: readonly string[];
+  readonly subfields?: readonly {
+    readonly key: string;
+    readonly label?: string;
+    readonly type: CmsSchemaSubfieldRecord["type"];
+    readonly required?: boolean;
+    readonly options?: readonly string[];
+    readonly min?: number;
+    readonly max?: number;
+  }[];
+  readonly targetCollection?: string;
+  readonly multiple?: boolean;
+  readonly formula?: string;
+  readonly readAbility?: string;
+  readonly writeAbility?: string;
+  readonly min?: number;
+  readonly max?: number;
 }
 
 export interface CmsMigrationRevisionUpdate {
@@ -60,7 +78,7 @@ export type CmsMigrationPlanOutcome =
       readonly uniqueClaims: readonly CmsMigrationUniqueClaim[];
     };
 
-function toCoreField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
+export function toCoreField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
   return {
     id: field.id,
     key: field.key,
@@ -69,21 +87,100 @@ function toCoreField(field: CmsSchemaFieldRecord): CmsFieldDefinition {
     required: field.required,
     unique: field.unique,
     ...(field.options ? { options: field.options } : {}),
+    ...(field.subfields
+      ? {
+          subfields: field.subfields.map((subfield) => ({
+            key: subfield.key,
+            label: subfield.label,
+            type: subfield.type,
+            required: subfield.required,
+            ...(subfield.options ? { options: subfield.options } : {}),
+            ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+            ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+          })),
+        }
+      : {}),
+    ...(field.targetCollection ? { targetCollection: field.targetCollection } : {}),
+    ...(field.multiple !== undefined ? { multiple: field.multiple } : {}),
+    ...(field.formula ? { formula: field.formula } : {}),
+    ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+    ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+    ...(field.min !== undefined ? { min: field.min } : {}),
+    ...(field.max !== undefined ? { max: field.max } : {}),
+  };
+}
+
+function normalizeFieldShape(field: CmsSchemaFieldRecord): CmsSchemaFieldRecord {
+  return {
+    id: field.id,
+    key: field.key,
+    label: field.label,
+    type: field.type,
+    required: field.required,
+    unique: field.unique,
+    ...(field.type === "select" ? { options: [...(field.options ?? [])] } : {}),
+    ...(field.type === "repeater"
+      ? {
+          subfields: (field.subfields ?? []).map((subfield) => ({
+            key: subfield.key,
+            label: subfield.label,
+            type: subfield.type,
+            required: subfield.required,
+            ...(subfield.type === "select" ? { options: [...(subfield.options ?? [])] } : {}),
+            ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+            ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+          })),
+        }
+      : {}),
+    ...(field.type === "relation" && field.targetCollection
+      ? { targetCollection: field.targetCollection }
+      : {}),
+    ...(field.type === "relation" && field.multiple !== undefined
+      ? { multiple: field.multiple }
+      : {}),
+    ...(field.type === "computed" && field.formula ? { formula: field.formula } : {}),
+    ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+    ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+    ...(field.type === "number" && field.min !== undefined ? { min: field.min } : {}),
+    ...(field.type === "number" && field.max !== undefined ? { max: field.max } : {}),
   };
 }
 
 function normalizeProposedFields(
   inputs: readonly CmsMigrationFieldInput[],
 ): CmsSchemaFieldRecord[] {
-  return inputs.map((input) => ({
-    id: input.id ?? newId(),
-    key: input.key,
-    label: input.label ?? input.key,
-    type: input.type,
-    required: input.required ?? false,
-    unique: input.unique ?? false,
-    ...(input.type === "select" ? { options: [...(input.options ?? [])] } : {}),
-  }));
+  return inputs.map((input) => {
+    const field: CmsSchemaFieldRecord = {
+      id: input.id ?? newId(),
+      key: input.key,
+      label: input.label ?? input.key,
+      type: input.type,
+      required: input.type === "computed" ? false : (input.required ?? false),
+      unique: input.type === "computed" ? false : (input.unique ?? false),
+      ...(input.options ? { options: [...input.options] } : {}),
+      ...(input.subfields
+        ? {
+            subfields: input.subfields.map((subfield) => ({
+              key: subfield.key,
+              label: subfield.label ?? subfield.key,
+              type: subfield.type,
+              required: subfield.required ?? false,
+              ...(subfield.options ? { options: [...subfield.options] } : {}),
+              ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+              ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+            })),
+          }
+        : {}),
+      ...(input.targetCollection ? { targetCollection: input.targetCollection } : {}),
+      ...(input.multiple !== undefined ? { multiple: input.multiple } : {}),
+      ...(input.formula ? { formula: input.formula } : {}),
+      ...(input.readAbility ? { readAbility: input.readAbility } : {}),
+      ...(input.writeAbility ? { writeAbility: input.writeAbility } : {}),
+      ...(input.min !== undefined ? { min: input.min } : {}),
+      ...(input.max !== undefined ? { max: input.max } : {}),
+    };
+    return normalizeFieldShape(field);
+  });
 }
 
 export async function planCmsSchemaMigration(
@@ -301,12 +398,16 @@ export async function buildCmsExport(
     readonly collectionKey: string;
     readonly locale: string | null;
     readonly at: number;
+    readonly canRead?: (field: CmsSchemaFieldRecord) => boolean;
   },
 ): Promise<CmsExportOutcome> {
   const loaded = await tx.cms.getCollection(input.collectionKey);
   if (!loaded || !loaded[1]) return { status: "collection_missing" };
   const schema = loaded[1];
-  const fieldsById = new Map(schema.fields.map((field) => [field.id, field]));
+  const exportFields = schema.fields.filter(
+    (field) => field.type !== "computed" && (input.canRead ? input.canRead(field) : true),
+  );
+  const fieldsById = new Map(exportFields.map((field) => [field.id, field]));
   const latest = await tx.cms.listLatestEntryRevisions(input.collectionKey);
   const selected = input.locale
     ? latest.filter((row) => row.revision.locale === input.locale)
@@ -327,7 +428,7 @@ export async function buildCmsExport(
     schemaNumber: schema.number,
     locale: input.locale,
     exportedAt: input.at,
-    fields: schema.fields.map((field) => ({
+    fields: exportFields.map((field) => ({
       id: field.id,
       key: field.key,
       label: field.label,
@@ -335,6 +436,26 @@ export async function buildCmsExport(
       required: field.required,
       unique: field.unique,
       ...(field.options ? { options: [...field.options] } : {}),
+      ...(field.subfields
+        ? {
+            subfields: field.subfields.map((subfield) => ({
+              key: subfield.key,
+              label: subfield.label,
+              type: subfield.type,
+              required: subfield.required,
+              ...(subfield.options ? { options: [...subfield.options] } : {}),
+              ...(subfield.min !== undefined ? { min: subfield.min } : {}),
+              ...(subfield.max !== undefined ? { max: subfield.max } : {}),
+            })),
+          }
+        : {}),
+      ...(field.targetCollection ? { targetCollection: field.targetCollection } : {}),
+      ...(field.multiple !== undefined ? { multiple: field.multiple } : {}),
+      ...(field.formula ? { formula: field.formula } : {}),
+      ...(field.readAbility ? { readAbility: field.readAbility } : {}),
+      ...(field.writeAbility ? { writeAbility: field.writeAbility } : {}),
+      ...(field.min !== undefined ? { min: field.min } : {}),
+      ...(field.max !== undefined ? { max: field.max } : {}),
     })),
     entries: selected
       .slice()
@@ -350,10 +471,10 @@ export async function buildCmsExport(
         fields: toFields(row.revision),
       })),
   };
-  const headers = ["locale", ...schema.fields.map((field) => field.key)];
+  const headers = ["locale", ...exportFields.map((field) => field.key)];
   const csvRows = document.entries.map((entry) => [
     entry.locale,
-    ...schema.fields.map((field) => cmsCsvCellValue(entry.fields[field.key])),
+    ...exportFields.map((field) => cmsCsvCellValue(entry.fields[field.key])),
   ]);
   return {
     status: "ok",
@@ -379,6 +500,7 @@ export async function runCmsImport(
     readonly dryRun: boolean;
     readonly actorUserId: string;
     readonly traceId: string;
+    readonly canWrite?: (field: CmsSchemaFieldRecord) => boolean;
     readonly at: number;
   },
 ): Promise<CmsImportOutcome> {
@@ -508,7 +630,14 @@ export async function runCmsImport(
     let validData: Record<string, unknown> | null = null;
     const rowClaims: Array<{ key: string; fieldId: string; scope: string; value: string }> = [];
     if (issues.length === 0 && parsed.localeValue !== null) {
-      const validation = validateCmsValues(coreFields, parsed.values);
+      const schemaFieldsById = new Map(schema.fields.map((field) => [field.id, field]));
+      const validation = validateCmsValues(coreFields, parsed.values, {
+        canWrite: (coreField) => {
+          if (!input.canWrite) return true;
+          const record = schemaFieldsById.get(coreField.id);
+          return record ? input.canWrite(record) : true;
+        },
+      });
       if (!validation.ok) {
         for (const issue of validation.errors) {
           issues.push({ fieldKey: issue.fieldKey, message: issue.message });
@@ -565,6 +694,7 @@ export async function runCmsImport(
       schemaId: schema.id,
       locale: parsed.localeValue,
       values: validData,
+      ...(input.canWrite ? { canWrite: input.canWrite } : {}),
       at: input.at,
     });
     if (outcome.status === "invalid_values") {
