@@ -1,6 +1,6 @@
 # Media library, folders, tags and bulk uploads (M04.A/B)
 
-`media.write` is an owner bootstrap ability (delegable at `installation` scope). Migration `0017_media` adds `folder`, `asset`, `upload`, `blob`, `asset_version`, `variant` and `asset_usage`; migration `0043_media_batches` (schema level 44) adds `folder.revision` and durable `asset_batch`/`asset_batch_item` records for bulk uploads and per-item retry.
+`media.write` is an owner bootstrap ability (delegable at `installation` scope). Migration `0017_media` adds `folder`, `asset`, `upload`, `blob`, `asset_version`, `variant` and `asset_usage`; migration `0043_media_batches` adds `folder.revision` and durable `asset_batch`/`asset_batch_item` records for bulk uploads and per-item retry; migration `0049_media_processing` (schema level 50) adds `asset_version.processing` for quality/responsive variant configuration.
 
 ## Storage configuration
 
@@ -41,10 +41,16 @@
 - Finalizing a new upload for an existing asset creates another version; prior versions, blobs and variants remain stored and retrievable by `?versionId=` while the public projection follows the new current version.
 - `/admin/media` (linked from `/account` and `/`) manages folders (create/edit/delete), creates image/video/file assets with folder/tags, edits asset metadata/folder/tags, filters assets by folder/tag/kind/title, uploads/finalizes any supported media, runs multi-file bulk uploads with per-item state/error/retry, and displays versions/variants/original content links. `/media` lists ready public media with image variants and video/file content links. Video/file media are exposed as links rather than embedded players because no caption tracks are authored yet.
 
+## Crop, compression, responsive WebP, usages and pinned rollback bytes (M04.C)
+
+- **Finalize options:** `POST /api/v1/assets/{id}/finalize` accepts optional `crop {x,y,width,height}` (0–1 normalized, positive width/height within bounds), `quality` (1–100) and `responsiveWidths` (unique integers 64–4096, max 4). Invalid crop/quality/widths return `400 INVALID_REQUEST` without creating a version. Options are stored on `asset_version.crop` and `asset_version.processing`, and exposed in admin asset detail (`versions[].crop`, `versions[].processing`). With no options, existing behavior is unchanged (single `thumb:256:webp:80`).
+- **Worker variants:** The media worker uses core `createMediaImageVariants` (sharp) to crop the source region, resize aspect-preservingly and encode compressed WebP: custom runs emit `thumb:256:webp:{quality}` plus `responsive:{width}:webp:{quality}` per requested width (never upscaling beyond cropped width). All variants are content-addressed under `media/{visibility}/variants/{recipe}/{digest}.webp`, stored as clean blobs, verified by SHA-256 and served through admin `/assets/{id}/variants/{recipe}/content` and public `/public/assets/{id}/variants/{recipe}/content`; `media.ready` audit/outbox remains atomic and records variant counts.
+- **Usage tracking:** Site releases record `asset_usage` rows when activated/created for each page tree asset version (`site_release:{releaseId}:page:{pageKey}:{locale}`) plus brand logo/font/icon snapshot references. `GET /api/v1/assets/{id}/usages?versionId=` (session + `media.write`) lists usage records filtered by optional version (unknown asset/version `404 ASSET_NOT_FOUND`/`VERSION_NOT_FOUND`). Replacing an asset creates a new version/current bytes without erasing old version usages; a five-page release lists exactly five page-scoped uses.
+- **Rollback bytes:** Public asset original/variant content endpoints accept optional `versionId` for a ready public asset/version belonging to that asset (otherwise current version), verifying blob digest before serving. Rollback to an older site release restores its manifest asset version pins, and fetching pinned `versionId` returns the old original/variant bytes even while the asset's current version holds newer replacement bytes. Manifest asset lists are pruned to versions actually referenced by candidate pages.
+
 ## Limits
 
-- M04.C (crop/resize/compression/responsive WebP variants, asset usage inspection and removal blocking, rollback UI), video transcoding/poster generation/caption authoring, and M13/M01 bound section updates remain open. No asset/folder removal API for non-empty folders is exposed yet; empty folder deletion is available.
+- Asset removal blocking APIs/UI beyond usage listing, responsive `<picture>` markup generation, video transcoding/poster/caption authoring, and M13/M01 bound section updates remain open. No asset/folder removal API for non-empty folders is exposed yet; empty folder deletion is available.
+- **Verification:** `bun run verify:m04a`, `bun run verify:m04b` and `bun run verify:m04c` run local production-build SQLite + PostgreSQL 19.0 checks (RustFS + media worker for M04.B/C); see `specs/testing/evidence/M04A.md`, `specs/testing/evidence/M04B.md` and `specs/testing/evidence/M04C.md`.
 - Orphan quarantine cleanup for abandoned reservations is not scheduled (expired reservations stop counting after state transition when touched; objects from abnormal failures require operator cleanup). Playwright browser interaction evidence, independent verifier and protected CI remain unavailable.
 
-
-**Verification:** `bun run verify:m04a` and `bun run verify:m04b` run local production-build SQLite + PostgreSQL 19.0 RustFS checks; see `specs/testing/evidence/M04A.md` and `specs/testing/evidence/M04B.md`.

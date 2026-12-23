@@ -5,6 +5,7 @@ import type {
   AssetBatchRecord,
   AssetRecord,
   AssetState,
+  AssetUsageRecord,
   AssetVersionRecord,
   AssetVisibility,
   BlobRecord,
@@ -146,6 +147,7 @@ function mapVersion(row: Record<string, unknown>): AssetVersionRecord {
     digest: String(row.digest),
     focus: toJson<Record<string, unknown>>(row.focus),
     crop: toJson<Record<string, unknown>>(row.crop),
+    processing: toJson<Record<string, unknown>>(row.processing),
     createdAt: toNumber(row.created_at, "created_at"),
     updatedAt: toNumber(row.updated_at, "updated_at"),
   };
@@ -173,7 +175,15 @@ const BATCH_COLUMNS = sql`id, batch_key, folder_id, visibility, created_at, upda
 const BATCH_ITEM_COLUMNS = sql`id, batch_id, item_index, asset_id, upload_id, filename, content_type, declared_size, state, error_code, retry_count, created_at, updated_at, revision`;
 const UPLOAD_COLUMNS = sql`id, asset_id, filename, declared_size, content_type, visibility, state, digest, width, height, quarantine_key, version_id, error_code, expires_at, created_at, updated_at, revision`;
 const BLOB_COLUMNS = sql`id, digest, visibility, blob_key, size, content_type, width, height, state, created_at, updated_at`;
-const VERSION_COLUMNS = sql`id, asset_id, upload_id, blob_id, digest, focus, crop, created_at, updated_at`;
+const VERSION_COLUMNS = sql`id, asset_id, upload_id, blob_id, digest, focus, crop, processing, created_at, updated_at`;
+function mapUsage(row: Record<string, unknown>): AssetUsageRecord {
+  return {
+    id: String(row.id),
+    versionId: String(row.version_id),
+    consumer: String(row.consumer),
+    createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
 const VARIANT_COLUMNS = sql`id, version_id, recipe, blob_id, blob_key, digest, size, content_type, width, height, created_at, updated_at`;
 
 export function createMediaOperations(dialect: DatabaseDialect, session: MediaSession) {
@@ -450,6 +460,8 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
       uploadId: string;
       alt: string;
       focus: Record<string, unknown>;
+      crop: Record<string, unknown>;
+      processing: Record<string, unknown>;
       at: number;
     }): Promise<FinalizeUploadOutcome> {
       const asset = await getAsset(input.assetId);
@@ -504,10 +516,11 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
       const versionId = newId();
       await session.run(sql`
         INSERT INTO asset_version (
-          id, asset_id, upload_id, blob_id, digest, focus, crop, created_at, updated_at
+          id, asset_id, upload_id, blob_id, digest, focus, crop, processing, created_at, updated_at
         ) VALUES (
           ${versionId}, ${input.assetId}, ${input.uploadId}, ${blob.id}, ${upload.digest},
-          ${jsonValue(dialect, input.focus)}, ${jsonValue(dialect, {})}, ${input.at}, ${input.at}
+          ${jsonValue(dialect, input.focus)}, ${jsonValue(dialect, input.crop)},
+          ${jsonValue(dialect, input.processing)}, ${input.at}, ${input.at}
         )
       `);
       await session.run(sql`
@@ -537,6 +550,53 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
         ORDER BY created_at ASC, id ASC
       `);
       return rows.map(mapVersion);
+    },
+    async recordAssetUsage(input: {
+      versionId: string;
+      consumer: string;
+      at: number;
+    }): Promise<AssetUsageRecord> {
+      const id = newId();
+      if (dialect === "postgres") {
+        await session.run(sql`
+          INSERT INTO asset_usage (id, version_id, consumer, created_at)
+          VALUES (${id}, ${input.versionId}, ${input.consumer}, ${input.at})
+          ON CONFLICT (version_id, consumer) DO NOTHING
+        `);
+      } else {
+        await session.run(sql`
+          INSERT OR IGNORE INTO asset_usage (id, version_id, consumer, created_at)
+          VALUES (${id}, ${input.versionId}, ${input.consumer}, ${input.at})
+        `);
+      }
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT id, version_id, consumer, created_at FROM asset_usage
+        WHERE version_id = ${input.versionId} AND consumer = ${input.consumer} LIMIT 1
+      `);
+      const row = rows[0];
+      if (!row) throw new Error("Asset usage insert failed");
+      return mapUsage(row);
+    },
+    async listAssetUsages(
+      assetId: string,
+      versionId?: string | null,
+    ): Promise<readonly AssetUsageRecord[]> {
+      const rows = versionId
+        ? await session.all<Record<string, unknown>>(sql`
+            SELECT u.id, u.version_id, u.consumer, u.created_at
+            FROM asset_usage u
+            INNER JOIN asset_version v ON v.id = u.version_id
+            WHERE v.asset_id = ${assetId} AND u.version_id = ${versionId}
+            ORDER BY u.created_at ASC, u.consumer ASC, u.id ASC
+          `)
+        : await session.all<Record<string, unknown>>(sql`
+            SELECT u.id, u.version_id, u.consumer, u.created_at
+            FROM asset_usage u
+            INNER JOIN asset_version v ON v.id = u.version_id
+            WHERE v.asset_id = ${assetId}
+            ORDER BY u.created_at ASC, u.consumer ASC, u.id ASC
+          `);
+      return rows.map(mapUsage);
     },
     async listVariants(versionId: string): Promise<readonly VariantRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`

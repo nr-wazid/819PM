@@ -64,6 +64,9 @@
     },
     "packages/core": {
       "name": "@sbp/core",
+      "dependencies": {
+        "sharp": "0.35.6",
+      },
     },
     "packages/database": {
       "name": "@sbp/database",

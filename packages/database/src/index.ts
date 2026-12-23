@@ -20,6 +20,7 @@ export type {
   AssetBatchRecord,
   AssetRecord,
   AssetState,
+  AssetUsageRecord,
   AssetVersionRecord,
   AssetVisibility,
   AuditInput,

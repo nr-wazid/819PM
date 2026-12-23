@@ -116,8 +116,10 @@ export {
   localizedLongTextSample,
 } from "./localization-format";
 export {
+  createMediaImageVariants,
   createMediaThumbnail,
   detectImageContentType,
+  type GeneratedImageVariant,
   type GeneratedThumbnail,
   type InspectedImage,
   type InspectedMediaUpload,
@@ -132,6 +134,8 @@ export {
   MEDIA_VIDEO_TYPES,
   type MediaFileContentType,
   type MediaImageContentType,
+  type MediaImageCrop,
+  type MediaImageProcessingOptions,
   type MediaKind,
   type MediaUploadContentType,
   type MediaVideoContentType,
@@ -162,6 +166,12 @@ export {
   type NavigationLayout,
   validateMenuTree,
 } from "./navigation";
+export {
+  type NavigationRenderLayout,
+  type RenderAccessibleMenuInput,
+  type RenderedMenuTarget,
+  renderAccessibleMenuHtml,
+} from "./navigation-render";
 export {
   createObjectStorage,
   type ObjectStorage,

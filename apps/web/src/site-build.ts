@@ -283,6 +283,14 @@ export async function buildSiteCandidate(
 
   if (failure) return { ok: false, failure };
 
+  const referencedAssets = new Set<string>();
+  for (const page of pages) {
+    for (const assetVersionId of collectSiteAssetVersionIds(page.tree)) {
+      referencedAssets.add(assetVersionId);
+    }
+  }
+  assets = assets.filter((asset) => referencedAssets.has(asset.assetVersionId));
+
   // Re-resolve menu subject targets against current M08 localized paths so page
   // renames and both header/footer menus converge in the same immutable release.
   removeDependencies(

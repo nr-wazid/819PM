@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 
 export const MEDIA_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type MediaImageContentType = (typeof MEDIA_IMAGE_TYPES)[number];
@@ -259,4 +260,100 @@ export async function createMediaThumbnail(
         : `thumb:${boxPx}:webp:${MEDIA_THUMBNAIL_QUALITY}`,
     contentType: "image/webp",
   };
+}
+
+export interface MediaImageCrop {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface MediaImageProcessingOptions {
+  readonly crop?: MediaImageCrop | null;
+  readonly quality?: number;
+  readonly responsiveWidths?: readonly number[];
+}
+
+export interface GeneratedImageVariant {
+  readonly bytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly recipe: string;
+  readonly contentType: "image/webp";
+}
+
+export async function createMediaImageVariants(
+  bytes: Uint8Array,
+  options: MediaImageProcessingOptions = {},
+): Promise<GeneratedImageVariant[]> {
+  const quality = options.quality ?? MEDIA_THUMBNAIL_QUALITY;
+  const responsiveWidths = options.responsiveWidths ?? [];
+  const crop = options.crop ?? null;
+  if (crop === null && quality === MEDIA_THUMBNAIL_QUALITY && responsiveWidths.length === 0) {
+    const thumbnail = await createMediaThumbnail(bytes);
+    return [{ ...thumbnail }];
+  }
+  const source = await sharp(bytes).metadata();
+  const sourceWidth = source.width ?? 0;
+  const sourceHeight = source.height ?? 0;
+  if (sourceWidth < 1 || sourceHeight < 1) throw new Error("Invalid image dimensions");
+  let left = 0;
+  let top = 0;
+  let cropWidth = sourceWidth;
+  let cropHeight = sourceHeight;
+  if (crop !== null) {
+    for (const value of [crop.x, crop.y, crop.width, crop.height]) {
+      if (!Number.isFinite(value)) throw new Error("Invalid crop coordinates");
+    }
+    if (
+      crop.x < 0 ||
+      crop.y < 0 ||
+      crop.width <= 0 ||
+      crop.height <= 0 ||
+      crop.x + crop.width > 1 + 1e-9 ||
+      crop.y + crop.height > 1 + 1e-9
+    ) {
+      throw new Error("Crop rectangle outside image bounds");
+    }
+    left = Math.min(sourceWidth - 1, Math.round(crop.x * sourceWidth));
+    top = Math.min(sourceHeight - 1, Math.round(crop.y * sourceHeight));
+    cropWidth = Math.max(1, Math.min(sourceWidth - left, Math.round(crop.width * sourceWidth)));
+    cropHeight = Math.max(1, Math.min(sourceHeight - top, Math.round(crop.height * sourceHeight)));
+  }
+  const render = async (
+    maxWidth: number,
+    recipePrefix: "thumb" | "responsive",
+  ): Promise<GeneratedImageVariant> => {
+    const scale = Math.min(1, maxWidth / cropWidth);
+    const width = Math.max(1, Math.round(cropWidth * scale));
+    const height = Math.max(1, Math.round(cropHeight * scale));
+    let pipeline = sharp(bytes);
+    if (crop !== null) {
+      pipeline = pipeline.extract({ left, top, width: cropWidth, height: cropHeight });
+    }
+    const output = await pipeline
+      .resize(width, height, { fit: "fill" })
+      .webp({ quality })
+      .toBuffer();
+    const outputMeta = await sharp(output).metadata();
+    const outputWidth = outputMeta.width ?? 0;
+    const outputHeight = outputMeta.height ?? 0;
+    if (outputWidth < 1 || outputHeight < 1) throw new Error("Variant verification failed");
+    return {
+      bytes: new Uint8Array(output),
+      width: outputWidth,
+      height: outputHeight,
+      recipe:
+        recipePrefix === "thumb"
+          ? `thumb:${MEDIA_THUMBNAIL_BOX}:webp:${quality}`
+          : `responsive:${maxWidth}:webp:${quality}`,
+      contentType: "image/webp",
+    };
+  };
+  const variants: GeneratedImageVariant[] = [await render(MEDIA_THUMBNAIL_BOX, "thumb")];
+  for (const width of [...new Set(responsiveWidths)].sort((a, b) => a - b)) {
+    variants.push(await render(width, "responsive"));
+  }
+  return variants;
 }

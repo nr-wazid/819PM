@@ -1005,6 +1005,10 @@ export const assetVersion = pgTable(
     digest: text("digest").notNull(),
     focus: jsonb("focus").$type<Record<string, unknown>>().notNull(),
     crop: jsonb("crop").$type<Record<string, unknown>>().notNull(),
+    processing: jsonb("processing")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },

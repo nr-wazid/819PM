@@ -1003,6 +1003,10 @@ export const assetVersion = sqliteTable(
     digest: text("digest").notNull(),
     focus: text("focus", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
     crop: text("crop", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    processing: text("processing", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'`),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

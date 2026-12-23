@@ -1,0 +1,15 @@
+PASS M60.A sqlite: explicit-intent idempotent developer client hashed secret and unique audit verified
+PASS M60.A sqlite: explorer generated from shipping schemas with examples marked and restricted client could not see connections.create secret field
+PASS M60.A sqlite: real authorized operation traced to event id and delivered webhook disposition with secrets and private payload redacted
+PASS M60.A sqlite: extension preview validated compatibility/scopes, install enforced intent+idempotency with single audit/event and rejected incompatible manifests
+PASS M60.A sqlite: failed extension install rolled back registry/audit/event/trace/idempotency, left pending job intact, retry succeeded at revision 2
+PASS M60.A sqlite: revoked client token stopped immediately, revoke audited once, developer audit values redacted
+PASS M60.A sqlite: extension registry, revoked client, redacted trace and pending job persisted after restart
+PASS M60.A postgres: explicit-intent idempotent developer client hashed secret and unique audit verified
+PASS M60.A postgres: explorer generated from shipping schemas with examples marked and restricted client could not see connections.create secret field
+PASS M60.A postgres: real authorized operation traced to event id and delivered webhook disposition with secrets and private payload redacted
+PASS M60.A postgres: extension preview validated compatibility/scopes, install enforced intent+idempotency with single audit/event and rejected incompatible manifests
+PASS M60.A postgres: failed extension install rolled back registry/audit/event/trace/idempotency, left pending job intact, retry succeeded at revision 2
+PASS M60.A postgres: revoked client token stopped immediately, revoke audited once, developer audit values redacted
+PASS M60.A postgres: extension registry, revoked client, redacted trace and pending job persisted after restart
+M60.A checks passed

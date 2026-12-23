@@ -1,5 +1,5 @@
 import {
-  createMediaThumbnail,
+  createMediaImageVariants,
   createObjectStorage,
   inspectMediaUpload,
   MEDIA_IMAGE_TYPES,
@@ -83,6 +83,7 @@ export async function processMediaJob(input: {
         height: number | null;
         recipe: string | null;
         variantSize: number;
+        variantCount: number;
         mediaKind: string;
       },
     ): Promise<MediaProcessStatus> => {
@@ -124,6 +125,7 @@ export async function processMediaJob(input: {
             height: metadata.height,
             variantRecipe: metadata.recipe,
             variantSize: metadata.variantSize,
+            variantCount: metadata.variantCount,
             mediaKind: metadata.mediaKind,
             mode: input.mode,
           },
@@ -265,22 +267,37 @@ export async function processMediaJob(input: {
           height: null,
           recipe: null,
           variantSize: 0,
+          variantCount: 0,
           mediaKind,
         });
       }
-      const thumbnail = await createMediaThumbnail(bytes);
-      const variantDigest = sha256HexBytes(thumbnail.bytes);
-      const variantKey = `media/${upload.visibility}/variants/${recipeKeySegment(thumbnail.recipe)}/${variantDigest}.webp`;
-      await input.storage.putObject({
-        key: variantKey,
-        bytes: thumbnail.bytes,
-        contentType: thumbnail.contentType,
+      const rawCrop = version.crop;
+      const crop =
+        typeof rawCrop.x === "number" &&
+        typeof rawCrop.y === "number" &&
+        typeof rawCrop.width === "number" &&
+        typeof rawCrop.height === "number"
+          ? {
+              x: rawCrop.x,
+              y: rawCrop.y,
+              width: rawCrop.width,
+              height: rawCrop.height,
+            }
+          : null;
+      const rawProcessing = version.processing;
+      const quality = typeof rawProcessing.quality === "number" ? rawProcessing.quality : undefined;
+      const responsiveWidths = Array.isArray(rawProcessing.responsiveWidths)
+        ? rawProcessing.responsiveWidths.filter(
+            (entry): entry is number => typeof entry === "number" && Number.isFinite(entry),
+          )
+        : [];
+      const generatedVariants = await createMediaImageVariants(bytes, {
+        crop,
+        quality,
+        responsiveWidths,
       });
-      const variantStored = await input.storage.getObject(variantKey);
-      if (sha256HexBytes(variantStored) !== variantDigest) {
-        return failAttempt("variant_verification_failed");
-      }
-      await input.storage.deleteObject(upload.quarantineKey);
+      const firstVariant = generatedVariants[0];
+      if (!firstVariant) return failAttempt("transform_failed");
       const originalBlob = await tx.media.getOrCreateCleanBlob({
         digest: upload.digest,
         visibility: upload.visibility,
@@ -291,35 +308,50 @@ export async function processMediaJob(input: {
         height: meta.height,
         at: input.now,
       });
-      const variantBlob = await tx.media.getOrCreateCleanBlob({
-        digest: variantDigest,
-        visibility: upload.visibility,
-        blobKey: variantKey,
-        size: thumbnail.bytes.byteLength,
-        contentType: thumbnail.contentType,
-        width: thumbnail.width,
-        height: thumbnail.height,
-        at: input.now,
-      });
-      await tx.media.upsertVariant({
-        versionId,
-        recipe: thumbnail.recipe,
-        blobId: variantBlob.id,
-        blobKey: variantKey,
-        digest: variantDigest,
-        size: thumbnail.bytes.byteLength,
-        contentType: thumbnail.contentType,
-        width: thumbnail.width,
-        height: thumbnail.height,
-        at: input.now,
-      });
+      for (const variant of generatedVariants) {
+        const variantDigest = sha256HexBytes(variant.bytes);
+        const variantKey = `media/${upload.visibility}/variants/${recipeKeySegment(variant.recipe)}/${variantDigest}.webp`;
+        await input.storage.putObject({
+          key: variantKey,
+          bytes: variant.bytes,
+          contentType: variant.contentType,
+        });
+        const variantStored = await input.storage.getObject(variantKey);
+        if (sha256HexBytes(variantStored) !== variantDigest) {
+          return failAttempt("variant_verification_failed");
+        }
+        const variantBlob = await tx.media.getOrCreateCleanBlob({
+          digest: variantDigest,
+          visibility: upload.visibility,
+          blobKey: variantKey,
+          size: variant.bytes.byteLength,
+          contentType: variant.contentType,
+          width: variant.width,
+          height: variant.height,
+          at: input.now,
+        });
+        await tx.media.upsertVariant({
+          versionId,
+          recipe: variant.recipe,
+          blobId: variantBlob.id,
+          blobKey: variantKey,
+          digest: variantDigest,
+          size: variant.bytes.byteLength,
+          contentType: variant.contentType,
+          width: variant.width,
+          height: variant.height,
+          at: input.now,
+        });
+      }
+      await input.storage.deleteObject(upload.quarantineKey);
       await tx.media.completeMediaProcess({ uploadId, versionId, assetId, at: input.now });
       return finishCompleted(true, {
         digest: originalBlob.digest,
         width: meta.width,
         height: meta.height,
-        recipe: thumbnail.recipe,
-        variantSize: thumbnail.bytes.byteLength,
+        recipe: firstVariant.recipe,
+        variantSize: firstVariant.bytes.byteLength,
+        variantCount: generatedVariants.length,
         mediaKind,
       });
     } catch (error) {

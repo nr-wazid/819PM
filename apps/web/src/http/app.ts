@@ -27,6 +27,7 @@ import {
   assetResponseSchema,
   assetSchema,
   assetUpdateRequestSchema,
+  assetUsageListResponseSchema,
   auditListResponseSchema,
   authorizeResponseSchema,
   backupCreateRequestSchema,
@@ -210,6 +211,7 @@ import {
   locationUpdateRequestSchema,
   markNoticeReadRequestSchema,
   markNoticeReadResponseSchema,
+  mediaCropSchema,
   menuCreateRequestSchema,
   menuDetailResponseSchema,
   menuListResponseSchema,
@@ -438,6 +440,7 @@ import {
   projectHoursRange,
   resolveContact,
   resolveLocalizedFields,
+  renderAccessibleMenuHtml,
   resolveSiteLayoutChain,
   runSiteDiagnostics,
   SEO_MAX_EXTERNAL_CHECKS,
@@ -576,6 +579,7 @@ import {
   shortLinkViewFor,
 } from "../links";
 import { resolvePublishedLanguageLinks } from "../localization-links";
+import { recordReleaseAssetUsages } from "../media-usage";
 import { applyPresetToConfig, listPresetSummaries, presetToContract } from "../presets";
 import { resolvePrivacySubject } from "../privacy-subject";
 import type { AppRuntime } from "../runtime";
@@ -1312,6 +1316,7 @@ function variantBody(record: VariantRecord) {
 }
 
 function assetVersionBody(record: AssetVersionRecord, variants: readonly VariantRecord[]) {
+  const cropParsed = mediaCropSchema.safeParse(record.crop);
   return {
     id: record.id,
     assetId: record.assetId,
@@ -1319,7 +1324,8 @@ function assetVersionBody(record: AssetVersionRecord, variants: readonly Variant
     blobId: record.blobId,
     digest: record.digest,
     focus: record.focus,
-    crop: record.crop,
+    crop: cropParsed.success ? cropParsed.data : null,
+    processing: record.processing,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     variants: variants.map(variantBody),
@@ -11666,7 +11672,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     if (!parsed.success) {
       const { traceId, body } = errorBody(
         "INVALID_REQUEST",
-        "Provide uploadId, alt text and optional focus coordinates.",
+        "Provide uploadId, alt text and optional focus, crop, quality or responsive widths.",
         false,
       );
       c.header(TRACE_HEADER, traceId);
@@ -11696,6 +11702,13 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           uploadId: parsed.data.uploadId,
           alt: parsed.data.alt,
           focus: parsed.data.focus ?? { x: 0.5, y: 0.5 },
+          crop: parsed.data.crop ?? {},
+          processing: {
+            ...(parsed.data.quality !== undefined ? { quality: parsed.data.quality } : {}),
+            ...(parsed.data.responsiveWidths !== undefined
+              ? { responsiveWidths: parsed.data.responsiveWidths }
+              : {}),
+          },
           at,
         });
         if (outcome.status === "asset_missing") return { kind: "asset_missing" as const };
@@ -11807,6 +11820,90 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         result.newlyFinalized ? 202 : 200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/assets/:id/usages", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
+      if (!session) {
+        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 401);
+      }
+      const assetId = c.req.param("id");
+      const versionId = c.req.query("versionId");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "media.write",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const asset = await tx.media.getAsset(assetId);
+        if (!asset) return { kind: "missing" as const };
+        if (versionId) {
+          const version = await tx.media.getVersion(versionId);
+          if (!version || version.assetId !== assetId) return { kind: "missing_version" as const };
+        }
+        const usages = await tx.media.listAssetUsages(assetId, versionId ?? null);
+        return {
+          kind: "ok" as const,
+          response: {
+            assetId,
+            versionId: versionId ?? null,
+            usages: usages.map((usage) => ({
+              id: usage.id,
+              versionId: usage.versionId,
+              consumer: usage.consumer,
+              createdAt: usage.createdAt,
+            })),
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        const { traceId, body } = errorBody(
+          "FORBIDDEN",
+          "You do not have access to read media usage.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 403);
+      }
+      if (result.kind === "missing") {
+        const { traceId, body } = errorBody("ASSET_NOT_FOUND", "That asset does not exist.", false);
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      if (result.kind === "missing_version") {
+        const { traceId, body } = errorBody(
+          "VERSION_NOT_FOUND",
+          "That asset version does not exist for this asset.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return c.json(assetUsageListResponseSchema.parse(result.response), 200);
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",
@@ -12052,6 +12149,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const runtime = await deps.getRuntime();
       const assetId = c.req.param("id");
       const recipe = c.req.param("recipe");
+      const requestedVersionId = c.req.query("versionId");
       const result = await runtime.database.transaction(async (tx) => {
         const asset = await tx.media.getAsset(assetId);
         if (
@@ -12062,7 +12160,9 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         ) {
           return null;
         }
-        const version = await tx.media.getVersion(asset.currentVersionId);
+        const version = await tx.media.getVersion(
+          requestedVersionId ?? asset.currentVersionId,
+        );
         if (!version || version.assetId !== asset.id) return null;
         const variant = await tx.media.getVariant(version.id, recipe);
         return variant;
@@ -12114,6 +12214,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     try {
       const runtime = await deps.getRuntime();
       const assetId = c.req.param("id");
+      const requestedVersionId = c.req.query("versionId");
       const result = await runtime.database.transaction(async (tx) => {
         const asset = await tx.media.getAsset(assetId);
         if (
@@ -12124,10 +12225,12 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         ) {
           return null;
         }
-        const version = await tx.media.getVersion(asset.currentVersionId);
+        const version = await tx.media.getVersion(
+          requestedVersionId ?? asset.currentVersionId,
+        );
         if (!version || version.assetId !== asset.id) return null;
         const blob = await tx.media.getBlob(version.blobId);
-        if (!blob) return null;
+        if (!blob || blob.state !== "clean" || blob.visibility !== "public") return null;
         return blob;
       });
       if (!result) {
@@ -24344,6 +24447,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           return { kind: "stale" as const, currentGeneration: outcome.currentGeneration };
         }
         const release = outcome.release;
+        await recordReleaseAssetUsages(tx, release.id, candidate.manifest, at);
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
           action: "site.published",
@@ -26059,6 +26163,92 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         }),
         200,
       );
+    } catch {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+  });
+
+  app.get("/public/navigation/:menuKey", async (c) => {
+    if (!deps?.getRuntime) {
+      const { traceId, body } = errorBody(
+        "INTERNAL_ERROR",
+        "The request could not be completed.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 500);
+    }
+    const localeParam = c.req.query("locale");
+    if (localeParam !== undefined && !localeTagSchema.safeParse(localeParam).success) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "locale must be a lowercase locale tag.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const currentPathParam = c.req.query("currentPath") ?? "/";
+    const currentPath = normalizeSitePath(currentPathParam);
+    if (currentPath === null) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "currentPath must be a valid normalized site path.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    try {
+      const runtime = await deps.getRuntime();
+      const result = await runtime.database.transaction(async (tx) => {
+        const live = await tx.site.getLive();
+        if (!live.releaseId) return null;
+        const release = await tx.site.getRelease(live.releaseId);
+        if (!release || release.state !== "active") return null;
+        const rawManifest = await tx.site.getReleaseManifest(live.releaseId);
+        const parsed = rawManifest ? siteManifestSchema.safeParse(rawManifest) : null;
+        if (!parsed?.success) return null;
+        const locales = await tx.localization.listLocales();
+        const locale =
+          localeParam ?? locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag;
+        if (!locale) return null;
+        const menu = parsed.data.menus.find(
+          (entry) => entry.menuKey === c.req.param("menuKey") && entry.locale === locale,
+        );
+        if (!menu) return null;
+        return renderAccessibleMenuHtml({
+          menuKey: menu.menuKey,
+          locale: menu.locale,
+          layout: menu.layout,
+          tree: menu.tree,
+          targets: menu.targets,
+          currentPath,
+        });
+      });
+      if (result === null) {
+        const { traceId, body } = errorBody(
+          "MENU_NOT_FOUND",
+          "That live navigation menu does not exist.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 404);
+      }
+      return new Response(result, {
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
     } catch {
       const { traceId, body } = errorBody(
         "INTERNAL_ERROR",

@@ -1904,6 +1904,46 @@ export const assetBatchRetryResponseSchema = z
   .object({ item: assetBatchItemSchema, upload: uploadSchema })
   .strict();
 
+export const mediaCropSchema = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    width: z.number().positive().max(1),
+    height: z.number().positive().max(1),
+  })
+  .strict()
+  .refine((crop) => crop.x + crop.width <= 1 + 1e-9 && crop.y + crop.height <= 1 + 1e-9, {
+    message: "Crop rectangle must stay within image bounds.",
+  });
+export type MediaCrop = z.infer<typeof mediaCropSchema>;
+
+export const assetVersionProcessingSchema = z
+  .object({
+    quality: z.number().int().min(1).max(100).optional(),
+    responsiveWidths: z.array(z.number().int().min(64).max(4096)).max(4).optional(),
+  })
+  .strict();
+export type AssetVersionProcessing = z.infer<typeof assetVersionProcessingSchema>;
+
+export const assetUsageSchema = z
+  .object({
+    id: z.string().min(1),
+    versionId: z.string().min(1),
+    consumer: z.string().min(1).max(300),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AssetUsage = z.infer<typeof assetUsageSchema>;
+
+export const assetUsageListResponseSchema = z
+  .object({
+    assetId: z.string().min(1),
+    versionId: z.string().min(1).nullable(),
+    usages: z.array(assetUsageSchema),
+  })
+  .strict();
+export type AssetUsageListResponse = z.infer<typeof assetUsageListResponseSchema>;
+
 export const variantSchema = z
   .object({
     id: z.string().min(1),
@@ -1929,7 +1969,8 @@ export const assetVersionSchema = z
     blobId: z.string().min(1),
     digest: z.string().min(1),
     focus: z.record(z.string(), z.unknown()),
-    crop: z.record(z.string(), z.unknown()),
+    crop: mediaCropSchema.nullable(),
+    processing: assetVersionProcessingSchema,
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     variants: z.array(variantSchema),
@@ -1955,6 +1996,15 @@ export const assetFinalizeRequestSchema = z
         y: z.number().min(0).max(1),
       })
       .strict()
+      .optional(),
+    crop: mediaCropSchema.optional(),
+    quality: z.number().int().min(1).max(100).optional(),
+    responsiveWidths: z
+      .array(z.number().int().min(64).max(4096))
+      .max(4)
+      .refine((widths) => new Set(widths).size === widths.length, {
+        message: "responsiveWidths must not contain duplicates.",
+      })
       .optional(),
   })
   .strict();

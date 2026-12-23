@@ -6,5 +6,8 @@
     ".": "./src/index.ts",
     "./studio": "./src/studio.ts",
     "./navigation": "./src/navigation.ts"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
   }
 }

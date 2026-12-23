@@ -1,0 +1,15 @@
+PASS M54.C sqlite: M60 validation accepted declared capabilities and reported undeclared/missing/mismatched manifests
+PASS M54.C sqlite: undeclared/mismatched/missing registrations rejected; valid manifest stored inactive as third-party with audit/outbox
+PASS M54.C sqlite: undeclared route capability rejected activation with no state transition, routes or audit/outbox change
+PASS M54.C sqlite: restored declarations activated module once; second declaration removal rejected re-enable; restore re-enabled at generation 4
+PASS M54.C sqlite: invalid auto-activated dependency blocked child activation atomically; restored declarations activated dependency and child once
+PASS M54.C sqlite: third-party sources, redacted audit and outbox event counts verified
+PASS M54.C sqlite: third-party manifests, extension registry, active generations and single route/search registrations persisted after restart
+PASS M54.C postgres: M60 validation accepted declared capabilities and reported undeclared/missing/mismatched manifests
+PASS M54.C postgres: undeclared/mismatched/missing registrations rejected; valid manifest stored inactive as third-party with audit/outbox
+PASS M54.C postgres: undeclared route capability rejected activation with no state transition, routes or audit/outbox change
+PASS M54.C postgres: restored declarations activated module once; second declaration removal rejected re-enable; restore re-enabled at generation 4
+PASS M54.C postgres: invalid auto-activated dependency blocked child activation atomically; restored declarations activated dependency and child once
+PASS M54.C postgres: third-party sources, redacted audit and outbox event counts verified
+PASS M54.C postgres: third-party manifests, extension registry, active generations and single route/search registrations persisted after restart
+M54.C checks passed

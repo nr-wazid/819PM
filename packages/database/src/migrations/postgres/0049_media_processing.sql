@@ -1,0 +1,1 @@
+ALTER TABLE "asset_version" ADD COLUMN "processing" jsonb DEFAULT '{}'::jsonb NOT NULL;

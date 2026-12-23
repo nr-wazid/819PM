@@ -1,4 +1,6 @@
+import { siteManifestSchema } from "@sbp/contracts";
 import type { SiteReleaseRecord, UnitOfWorkContext } from "@sbp/database";
+import { recordReleaseAssetUsages } from "./media-usage";
 import { evaluateSetupCompletion } from "./setup";
 
 export interface ScheduledSiteActivation {
@@ -46,6 +48,11 @@ export async function activatePreparedSiteRelease(
     return { status: "release_not_ready", state: outcome.state };
   }
   const release = outcome.release;
+  const rawManifest = await tx.site.getReleaseManifest(release.id);
+  const parsedManifest = rawManifest ? siteManifestSchema.safeParse(rawManifest) : null;
+  if (parsedManifest?.success) {
+    await recordReleaseAssetUsages(tx, release.id, parsedManifest.data, input.at);
+  }
   const changed = outcome.previousReleaseId !== release.id;
   if (!changed) {
     return {

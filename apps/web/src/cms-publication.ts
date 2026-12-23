@@ -7,6 +7,7 @@ import type {
 } from "@sbp/contracts";
 import { isDynamicSitePath, type SiteRouteInput, validateSiteRoutes } from "@sbp/core";
 import type { SiteReleaseRecord, UnitOfWorkContext } from "@sbp/database";
+import { recordReleaseAssetUsages } from "./media-usage";
 import { evaluateSetupCompletion } from "./setup";
 import { buildSiteCandidate, digestManifest, sortManifest } from "./site-build";
 
@@ -370,6 +371,7 @@ export async function publishCmsSiteManifest(
     return { status: "stale_generation", currentGeneration: outcome.currentGeneration };
   }
   const release = outcome.release;
+  await recordReleaseAssetUsages(tx, release.id, input.manifest, input.at);
   const generation = release.generation ?? input.baseGeneration + 1;
   await tx.audit.append({
     actorKey: input.actorKey,

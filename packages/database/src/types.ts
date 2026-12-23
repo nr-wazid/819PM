@@ -1778,8 +1778,16 @@ export interface AssetVersionRecord {
   readonly digest: string;
   readonly focus: Record<string, unknown>;
   readonly crop: Record<string, unknown>;
+  readonly processing: Record<string, unknown>;
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+export interface AssetUsageRecord {
+  readonly id: string;
+  readonly versionId: string;
+  readonly consumer: string;
+  readonly createdAt: number;
 }
 
 export interface VariantRecord {
@@ -2900,10 +2908,21 @@ export interface UnitOfWorkContext {
       uploadId: string;
       alt: string;
       focus: Record<string, unknown>;
+      crop: Record<string, unknown>;
+      processing: Record<string, unknown>;
       at: number;
     }): Promise<FinalizeUploadOutcome>;
     getVersion(id: string): Promise<AssetVersionRecord | null>;
     listVersions(assetId: string): Promise<readonly AssetVersionRecord[]>;
+    recordAssetUsage(input: {
+      versionId: string;
+      consumer: string;
+      at: number;
+    }): Promise<AssetUsageRecord>;
+    listAssetUsages(
+      assetId: string,
+      versionId?: string | null,
+    ): Promise<readonly AssetUsageRecord[]>;
     listVariants(versionId: string): Promise<readonly VariantRecord[]>;
     getVariant(versionId: string, recipe: string): Promise<VariantRecord | null>;
     getBlob(id: string): Promise<BlobRecord | null>;
