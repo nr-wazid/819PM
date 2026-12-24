@@ -5,7 +5,7 @@ PASS ui1: operational tokens meet AA contrast in light and dark (26 pairs per th
 PASS ui1: focus-visible, reduced-motion, dark switching and Radix dialog wiring present
 PASS ui1: shell search and /search URL query wiring present
 PASS ui1:sqlite: fresh database migrated and production server ready
-PASS ui1:sqlite: 75 static routes return 200 inside the shared shell with one main landmark
+PASS ui1:sqlite: 76 static routes return 200 inside the shared shell with one main landmark
 PASS ui1:sqlite: home renders operational shell with 12 nav sections and controls
 PASS ui1:sqlite: home preserves title, description, primary actions and all old hrefs
 PASS ui1:sqlite: production CSS and JS assets load with tokens, dark scheme, focus and reduced-motion rules
@@ -13,7 +13,7 @@ PASS ui1:sqlite: admin overview renders 12 sections with honest analytics state
 PASS ui1:sqlite: /search reads q, locale and scope from URL and preserves search copy
 PASS ui1:sqlite: existing verifier-visible text remains on key pages
 PASS ui1:postgres: fresh database migrated and production server ready
-PASS ui1:postgres: 75 static routes return 200 inside the shared shell with one main landmark
+PASS ui1:postgres: 76 static routes return 200 inside the shared shell with one main landmark
 PASS ui1:postgres: home renders operational shell with 12 nav sections and controls
 PASS ui1:postgres: home preserves title, description, primary actions and all old hrefs
 PASS ui1:postgres: production CSS and JS assets load with tokens, dark scheme, focus and reduced-motion rules

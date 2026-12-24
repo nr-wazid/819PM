@@ -675,7 +675,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — preserve exact string/number/boolean types in PropertyEditor round-trip with focused tests; stable React keys for CMS field rows; raw comma-separated options input parsed on blur/commit (preserve trailing commas) with tests/browser checks; update evidence.
 - Verification: pending fresh gate + verifier PASS + re-audit MILESTONE_10.
 - Prevention: structured editor round-trip tests for each value type and focus-while-typing; never JSON.parse user string cells into mixed types; never key rows by editable text.
-- Status: OPEN.
+- Status: closed (verified in final MILESTONE_10 audit PASS; committed 9744129).
 
 ### G2-53 · MILESTONE_10 audit: UI.2 nav/help/search/evidence non-blocking notes
 - Category: navigation / privacy / verification precision
@@ -687,7 +687,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M1] Evidence: `UI1.md:21,53` cites `UI1/ui1-unit.log` as 50/215 but that file has 49/206; 50/215 is in `UI1/verified/ui1-unit.log`; UI.2 changed `/search` without `/search` screenshot; `UI2.md:30,32` says 114 captures while screenshots/ has 117 PNGs (114+3 extras).
 - Correction: pending builder fix where feasible alongside G2-52; update evidence honestly.
 - Verification: pending re-audit MILESTONE_10.
-- Status: OPEN.
+- Status: closed (verified in final MILESTONE_10 audit PASS; committed 9744129).
 
 ### G2-54 · UI.2 shell search repeated staff submit no-op and portal scope/query leak
 - Category: functional / privacy / UI
@@ -698,7 +698,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — intercept staff AND portal shell search in-memory (never q in URL) preserving scope; handle repeated same-URL submissions by reliably triggering a fresh request (event/store/version) and consuming/clearing pending term exactly once; add browser checks for repeated staff submits and portal-scope submit/no URL term.
 - Verification: pending fresh gate + verifier PASS + MILESTONE_10 re-audit.
 - Prevention: test repeated actions on same route and sensitive-query URL absence across every shell surface.
-- Status: OPEN.
+- Status: closed (verified in final MILESTONE_10 audit PASS; committed 9744129).
 
 ### G2-55 · UI.2 portal mobile quick links omit aria-current (M1) and stale verified ui1.log (M0)
 - Category: accessibility / evidence hygiene
@@ -706,4 +706,4 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Root cause: `apps/web/src/ui/portal-shell.tsx:256-338` mobile portal quick links set `aria-current` only for Overview/Help; Documents/Quotes/Invoices/Orders/Memberships/Book lack current indication on mobile (desktop PortalNavigation sets it). Stale `specs/testing/evidence/UI2/verified/ui1.log` 75-route artifact remains in verified dir; UI2.md cites current 76-route `UI2/ui1.log` correctly.
 - Correction: pending builder fix — compute `aria-current` for all portal nav items in mobile quick links; remove/refresh stale verified log by fresh gate run.
 - Verification: pending fresh gate/verifier.
-- Status: OPEN.
+- Status: closed (verified in final MILESTONE_10 audit PASS; committed 9744129).

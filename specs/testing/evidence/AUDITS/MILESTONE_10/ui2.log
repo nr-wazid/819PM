@@ -1,24 +1,26 @@
 PASS ui2: shared kit additions (selects, checkbox, Advanced JSON, public brand, portal shell, search URL) present
 PASS ui2: core pages use shared kit, public pages use brand scope, portal pages use kit, CMS/Studio structured editors present
-PASS ui2: search uses submitted state, clears pending busy state, and redacts staff/portal query terms from URLs
-PASS ui2: portal shell has private navigation, no staff markers/admin links, and root shell routes /portal/* to it
+PASS ui2: search uses submitted state, clears pending busy state, redacts staff/portal query terms, and hands off staff shell searches without URL terms
+PASS ui2: portal shell has private navigation with Help, no staff markers/admin links, and root shell routes /portal/* to it
 PASS ui2: base typography restored, public brand scope is page-scoped and operational tokens stay independent
 PASS ui2: accessible field associations and 44px-oriented touch/focus controls present on restyled surfaces
 PASS ui2: design-system sidebar width/aria wording corrected and UI.2 revisit notes recorded
 PASS ui2:sqlite: fresh database migrated and production server ready
-PASS ui2:sqlite: 24 core pages return 200 with the correct shell, one main landmark and PageHeader structure
+PASS ui2:sqlite: 25 core pages return 200 with the correct shell, one main landmark and PageHeader structure
 PASS ui2:sqlite: all core pages preserve required headings, states and verifier-visible copy
 PASS ui2:sqlite: portal routes use the private customer shell with no staff nav sections or admin links
 PASS ui2:sqlite: public pages render inside page-scope brand token wrapper
+PASS ui2:sqlite: navigation active ownership resolves one aria-current destination and one active section per route
 PASS ui2:sqlite: sign-in form keeps labelled required email/password semantics and autocomplete
 PASS ui2:sqlite: /search keeps URL-prefill compatibility, scoped copy and visible controls
 PASS ui2:sqlite: claim/business/brand contract flow works and public brand snapshot returns published tokens
 PASS ui2:sqlite: database schema level 91, brand revision row and audit entries verified
 PASS ui2:postgres: fresh database migrated and production server ready
-PASS ui2:postgres: 24 core pages return 200 with the correct shell, one main landmark and PageHeader structure
+PASS ui2:postgres: 25 core pages return 200 with the correct shell, one main landmark and PageHeader structure
 PASS ui2:postgres: all core pages preserve required headings, states and verifier-visible copy
 PASS ui2:postgres: portal routes use the private customer shell with no staff nav sections or admin links
 PASS ui2:postgres: public pages render inside page-scope brand token wrapper
+PASS ui2:postgres: navigation active ownership resolves one aria-current destination and one active section per route
 PASS ui2:postgres: sign-in form keeps labelled required email/password semantics and autocomplete
 PASS ui2:postgres: /search keeps URL-prefill compatibility, scoped copy and visible controls
 PASS ui2:postgres: claim/business/brand contract flow works and public brand snapshot returns published tokens

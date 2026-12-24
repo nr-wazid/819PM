@@ -1,16 +1,16 @@
 ▲ Next.js 16.5.3 (Turbopack)
-✓ Running next.config.ts took 65ms
+✓ Running next.config.ts took 70ms
 
   Creating an optimized production build ...
-✓ Compiled successfully in 339ms
+✓ Compiled successfully in 371ms
   Running TypeScript ...
-  Finished TypeScript in 2.7s ...
+  Finished TypeScript in 3.4s ...
   Collecting page data using 15 workers ...
-  Generating static pages using 15 workers (0/78) ...
-  Generating static pages using 15 workers (19/78) 
-  Generating static pages using 15 workers (38/78) 
-  Generating static pages using 15 workers (58/78) 
-✓ Generating static pages using 15 workers (78/78) in 1087ms
+  Generating static pages using 15 workers (0/79) ...
+  Generating static pages using 15 workers (19/79) 
+  Generating static pages using 15 workers (39/79) 
+  Generating static pages using 15 workers (59/79) 
+✓ Generating static pages using 15 workers (79/79) in 1035ms
   Finalizing page optimization ...
 
 Route (app)
@@ -83,6 +83,7 @@ Route (app)
 ├ ƒ /pay/[token]
 ├ ○ /portal
 ├ ○ /portal/documents
+├ ○ /portal/help
 ├ ○ /portal/invoices
 ├ ○ /portal/memberships
 ├ ○ /portal/orders
