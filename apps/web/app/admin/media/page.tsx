@@ -35,6 +35,7 @@ interface AssetVersion {
   id: string;
   digest: string;
   focus: Record<string, unknown>;
+  contentAvailable: boolean;
   createdAt: number;
   variants: Variant[];
 }
@@ -1006,36 +1007,49 @@ export default function MediaAdminPage() {
               <h3>
                 Version {version.id} · digest {version.digest.slice(0, 16)}…
               </h3>
-              <p>
-                Focus: {JSON.stringify(version.focus)} ·{" "}
-                <a
-                  href={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/content?versionId=${encodeURIComponent(version.id)}`}
-                >
-                  Open original content
-                </a>
-              </p>
-              {detail.asset.kind === "image" && version.variants.length === 0 ? (
+              <p>Focus: {JSON.stringify(version.focus)}</p>
+              {version.contentAvailable ? (
+                <p>
+                  <a
+                    href={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/content?versionId=${encodeURIComponent(version.id)}`}
+                  >
+                    Open original content
+                  </a>
+                </p>
+              ) : (
+                <p>
+                  Quarantined until inspection completes. Quarantined content has no public URL or
+                  preview.
+                </p>
+              )}
+              {version.contentAvailable &&
+              detail.asset.kind === "image" &&
+              version.variants.length === 0 ? (
                 <p>No variants generated yet.</p>
               ) : null}
-              {detail.asset.kind !== "image" && version.variants.length === 0 ? (
+              {version.contentAvailable &&
+              detail.asset.kind !== "image" &&
+              version.variants.length === 0 ? (
                 <p>
                   Video and file versions are stored as verified originals without image thumbnails.
                 </p>
               ) : null}
-              {version.variants.map((variant) => (
-                <figure key={variant.id}>
-                  <img
-                    src={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/variants/${encodeURIComponent(variant.recipe)}/content?versionId=${encodeURIComponent(version.id)}`}
-                    alt={detail.asset.alt || detail.asset.title}
-                    width={variant.width ?? undefined}
-                    height={variant.height ?? undefined}
-                  />
-                  <figcaption>
-                    {variant.recipe} · {variant.contentType} · {variant.width ?? "?"}×
-                    {variant.height ?? "?"} · {variant.size} bytes
-                  </figcaption>
-                </figure>
-              ))}
+              {version.contentAvailable
+                ? version.variants.map((variant) => (
+                    <figure key={variant.id}>
+                      <img
+                        src={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/variants/${encodeURIComponent(variant.recipe)}/content?versionId=${encodeURIComponent(version.id)}`}
+                        alt={detail.asset.alt || detail.asset.title}
+                        width={variant.width ?? undefined}
+                        height={variant.height ?? undefined}
+                      />
+                      <figcaption>
+                        {variant.recipe} · {variant.contentType} · {variant.width ?? "?"}×
+                        {variant.height ?? "?"} · {variant.size} bytes
+                      </figcaption>
+                    </figure>
+                  ))
+                : null}
             </article>
           ))}
         </section>

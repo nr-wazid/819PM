@@ -1,4 +1,8 @@
-import { documentContentDisposition, type ObjectStorage } from "@sbp/core";
+import {
+  documentContentDisposition,
+  documentVersionDeliveryAllowed,
+  type ObjectStorage,
+} from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
 import type { PolicySnapshot } from "@sbp/permissions";
 import { DocumentError, loadVersionAccess, readVerifiedDocumentBytes } from "./common";
@@ -13,7 +17,7 @@ export async function readStaffDocumentVersion(
   traceId: string,
 ) {
   const { version, item, checklist } = await loadVersionAccess(tx, snapshot, userId, versionId);
-  if (version.state === "quarantined") {
+  if (!documentVersionDeliveryAllowed({ versionState: version.state, channel: "staff" })) {
     throw new DocumentError(
       "DOCUMENT_VERSION_QUARANTINED",
       "Quarantined documents cannot be downloaded.",

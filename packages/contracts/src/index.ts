@@ -2248,6 +2248,7 @@ export const assetVersionSchema = z
     focus: z.record(z.string(), z.unknown()),
     crop: mediaCropSchema.nullable(),
     processing: assetVersionProcessingSchema,
+    contentAvailable: z.boolean(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
     variants: z.array(variantSchema),
@@ -2303,12 +2304,14 @@ export const publicAssetSchema = z
     alt: z.string(),
     tags: z.array(z.string()),
     currentVersionId: z.string().min(1),
+    contentPath: z.string().min(1),
     width: z.number().int().positive().nullable(),
     height: z.number().int().positive().nullable(),
     variants: z.array(
       z
         .object({
           recipe: z.string().min(1),
+          contentPath: z.string().min(1),
           contentType: z.enum(["image/png", "image/jpeg", "image/webp"]),
           width: z.number().int().positive().nullable(),
           height: z.number().int().positive().nullable(),

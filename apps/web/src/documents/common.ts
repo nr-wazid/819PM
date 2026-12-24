@@ -1,4 +1,11 @@
-import { type ObjectStorage, sha256HexBytes, validateDocumentBytes } from "@sbp/core";
+import {
+  documentVersionDeliveryAllowed,
+  isSafeUploadObjectKey,
+  type ObjectStorage,
+  sha256HexBytes,
+  uploadPolicyForDocument,
+  validateDocumentBytes,
+} from "@sbp/core";
 import type {
   CrmContactRecord,
   DocumentChecklistRecord,
@@ -219,6 +226,20 @@ export async function readVerifiedDocumentBytes(
   storage: ObjectStorage,
   version: DocumentVersionRecord,
 ): Promise<Uint8Array> {
+  if (!documentVersionDeliveryAllowed({ versionState: version.state, channel: "staff" })) {
+    throw new DocumentError(
+      "DOCUMENT_VERSION_QUARANTINED",
+      "Quarantined documents cannot be read.",
+      409,
+    );
+  }
+  if (!isSafeUploadObjectKey(uploadPolicyForDocument(), version.blobKey)) {
+    throw new DocumentError(
+      "DOCUMENT_OBJECT_INVALID",
+      "The stored document failed storage policy validation.",
+      404,
+    );
+  }
   let bytes: Uint8Array;
   try {
     bytes = await storage.getObject(version.blobKey);

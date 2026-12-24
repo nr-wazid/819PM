@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ObjectStorage } from "@sbp/core";
+import { documentVersionDeliveryAllowed, type ObjectStorage } from "@sbp/core";
 import type { PortalLinkRecord, UnitOfWorkContext } from "@sbp/database";
 import type { PolicySnapshot } from "@sbp/permissions";
 import {
@@ -105,7 +105,7 @@ export async function signPortalDocumentVersion(
     }
     return { signature: documentSignatureView(existing), replayed: true };
   }
-  if (version.state === "quarantined") {
+  if (!documentVersionDeliveryAllowed({ versionState: version.state, channel: "portal" })) {
     throw new DocumentError(
       "DOCUMENT_VERSION_QUARANTINED",
       "Quarantined documents cannot be signed.",

@@ -335,3 +335,4 @@ export {
   templateComponentSupported,
   validateTemplateSectionNode,
 } from "./templates";
+export * from "./upload-policy";

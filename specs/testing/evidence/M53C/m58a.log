@@ -1,0 +1,19 @@
+PASS M58.A sqlite: backup.operate authorization, saved public page, restricted private file and settled external delivery seeded
+PASS M58.A sqlite: backup captured consistent database/object/config manifest with pinned checksums and no recovery key value
+PASS M58.A sqlite: missing pinned object and missing recovery key failed verification with no target or live-data change
+PASS M58.A sqlite: restore verified database/objects/configuration, marked backup proven and left target isolated with sends disabled
+PASS M58.A sqlite: fresh host opened saved public page and private file with original references; restored pending job and sends stayed paused while isolated
+PASS M58.A sqlite: cutover checklist enforced, isolated gate cleared and restored jobs did not resend the settled webhook while pending job completed once
+PASS M58.A sqlite: fresh host public page, private file, restore state and cutover persisted after restart
+PASS M58.A sqlite: separate operator CLI restored and verified a clean target without web login
+PASS M58.A sqlite: restore lifecycle states, backup.verified outbox/audit counts, redaction and schema 84 verified
+PASS M58.A postgres: backup.operate authorization, saved public page, restricted private file and settled external delivery seeded
+PASS M58.A postgres: backup captured consistent database/object/config manifest with pinned checksums and no recovery key value
+PASS M58.A postgres: missing pinned object and missing recovery key failed verification with no target or live-data change
+PASS M58.A postgres: restore verified database/objects/configuration, marked backup proven and left target isolated with sends disabled
+PASS M58.A postgres: fresh host opened saved public page and private file with original references; restored pending job and sends stayed paused while isolated
+PASS M58.A postgres: cutover checklist enforced, isolated gate cleared and restored jobs did not resend the settled webhook while pending job completed once
+PASS M58.A postgres: fresh host public page, private file, restore state and cutover persisted after restart
+PASS M58.A postgres: separate operator CLI restored and verified a clean target without web login
+PASS M58.A postgres: restore lifecycle states, backup.verified outbox/audit counts, redaction and schema 84 verified
+M58.A checks passed

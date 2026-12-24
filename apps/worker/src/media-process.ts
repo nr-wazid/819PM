@@ -1,15 +1,20 @@
 import {
   createMediaImageVariants,
   createObjectStorage,
+  evaluateUploadPolicy,
   inspectMediaUpload,
+  isQuarantineObjectKey,
+  isSafeUploadObjectKey,
   MEDIA_IMAGE_TYPES,
   type MediaImageContentType,
   type MediaUploadContentType,
-  mediaContentTypeExtension,
   mediaKindForContentType,
+  mediaOriginalObjectKey,
+  mediaVariantObjectKey,
   type ObjectStorage,
   type ObjectStorageConfig,
   sha256HexBytes,
+  uploadPolicyForMediaVisibility,
 } from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle } from "@sbp/database";
 import type { Logger } from "pino";
@@ -33,10 +38,6 @@ export function storageFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): ObjectStorage {
   return createObjectStorage(storageConfigFromEnv(env));
-}
-
-function recipeKeySegment(recipe: string): string {
-  return recipe.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
 export async function processMediaJob(input: {
@@ -221,6 +222,16 @@ export async function processMediaJob(input: {
     ) {
       return failAttempt("upload_not_quarantined");
     }
+    const policy = uploadPolicyForMediaVisibility(upload.visibility);
+    const policyDecision = evaluateUploadPolicy({
+      policy,
+      contentType: upload.contentType,
+      declaredSize: upload.declaredSize,
+      maxBytes: upload.declaredSize,
+    });
+    if (!policyDecision.allowed || !isQuarantineObjectKey(upload.quarantineKey)) {
+      return failAttempt("upload_policy_denied");
+    }
     if (
       mediaKind === "image" &&
       !MEDIA_IMAGE_TYPES.includes(upload.contentType as MediaImageContentType)
@@ -230,6 +241,9 @@ export async function processMediaJob(input: {
     const contentType = upload.contentType as MediaUploadContentType;
     try {
       const bytes = await input.storage.getObject(upload.quarantineKey);
+      if (bytes.byteLength !== upload.declaredSize) {
+        return failAttempt("quarantine_size_mismatch");
+      }
       const digest = sha256HexBytes(bytes);
       if (digest !== upload.digest) return failAttempt("quarantine_digest_mismatch");
       const meta = await inspectMediaUpload(bytes, contentType);
@@ -237,8 +251,14 @@ export async function processMediaJob(input: {
       if (meta.width !== upload.width || meta.height !== upload.height) {
         return failAttempt("quarantine_metadata_mismatch");
       }
-      const extension = mediaContentTypeExtension(contentType);
-      const originalKey = `media/${upload.visibility}/original/${upload.digest}.${extension}`;
+      const originalKey = mediaOriginalObjectKey({
+        policy,
+        digest: upload.digest,
+        contentType,
+      });
+      if (!isSafeUploadObjectKey(policy, originalKey)) {
+        return failAttempt("unsafe_storage_key");
+      }
       await input.storage.putObject({
         key: originalKey,
         bytes,
@@ -310,7 +330,14 @@ export async function processMediaJob(input: {
       });
       for (const variant of generatedVariants) {
         const variantDigest = sha256HexBytes(variant.bytes);
-        const variantKey = `media/${upload.visibility}/variants/${recipeKeySegment(variant.recipe)}/${variantDigest}.webp`;
+        const variantKey = mediaVariantObjectKey({
+          policy,
+          recipe: variant.recipe,
+          digest: variantDigest,
+        });
+        if (!isSafeUploadObjectKey(policy, variantKey)) {
+          return failAttempt("unsafe_storage_key");
+        }
         await input.storage.putObject({
           key: variantKey,
           bytes: variant.bytes,

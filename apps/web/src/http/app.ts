@@ -555,6 +555,7 @@ import {
   type CmsFieldDefinition,
   deriveCmsFields,
   detectImageContentType,
+  evaluateUploadPolicy,
   formatLocalizedDateTime,
   formatLocalizedMoney,
   formatLocalizedNumber,
@@ -562,6 +563,7 @@ import {
   hashSitePassword,
   inspectMediaUpload,
   isDynamicSitePath,
+  isQuarantineObjectKey,
   isReservedSitePath,
   isValidTimeZone,
   localCalendarNow,
@@ -571,7 +573,9 @@ import {
   type MediaUploadContentType,
   matchesCmsFilter,
   matchSiteRoutePattern,
+  mediaAssetDeliveryAllowed,
   mediaKindForContentType,
+  mediaVariantDeliveryAllowed,
   moduleActionMatches,
   moduleProvidedActions,
   newId,
@@ -594,6 +598,7 @@ import {
   renderAccessibleMenuHtml,
   resolveContact,
   resolveLocalizedFields,
+  resolvePublicMediaUrls,
   resolveSiteLayoutChain,
   runSiteDiagnostics,
   type ScheduleRule,
@@ -603,6 +608,7 @@ import {
   sha256HexBytes,
   shortLinkStatus,
   substituteSiteRouteParams,
+  uploadPolicyForMediaVisibility,
   validateBusinessHours,
   validateCmsFormula,
   validateExperimentVariantKeys,
@@ -1660,7 +1666,11 @@ function variantBody(record: VariantRecord) {
   });
 }
 
-function assetVersionBody(record: AssetVersionRecord, variants: readonly VariantRecord[]) {
+function assetVersionBody(
+  record: AssetVersionRecord,
+  variants: readonly VariantRecord[],
+  contentAvailable: boolean,
+) {
   const cropParsed = mediaCropSchema.safeParse(record.crop);
   return {
     id: record.id,
@@ -1671,6 +1681,7 @@ function assetVersionBody(record: AssetVersionRecord, variants: readonly Variant
     focus: record.focus,
     crop: cropParsed.success ? cropParsed.data : null,
     processing: record.processing,
+    contentAvailable,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     variants: variants.map(variantBody),
@@ -11132,9 +11143,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!asset) return { kind: "missing" as const };
         const versionRecords = await tx.media.listVersions(assetId);
         const versions = [];
+        const policy = uploadPolicyForMediaVisibility(asset.visibility);
         for (const version of versionRecords) {
           const variants = await tx.media.listVariants(version.id);
-          versions.push(assetVersionBody(version, variants));
+          const blob = await tx.media.getBlob(version.blobId);
+          const contentAvailable = mediaAssetDeliveryAllowed({
+            policy,
+            assetState: asset.state,
+            assetVisibility: asset.visibility,
+            blobState: blob?.state ?? null,
+            channel: "staff",
+          });
+          versions.push(assetVersionBody(version, variants, contentAvailable));
         }
         return { kind: "ok" as const, asset, versions };
       });
@@ -11356,8 +11376,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
-        if (parsed.data.size > runtime.config.mediaMaxUploadBytes) {
-          const asset = await tx.media.getAsset(assetId);
+        const asset = await tx.media.getAsset(assetId);
+        const policy = uploadPolicyForMediaVisibility(asset?.visibility ?? "public");
+        const policyDecision = evaluateUploadPolicy({
+          policy,
+          contentType: parsed.data.contentType,
+          declaredSize: parsed.data.size,
+          maxBytes: runtime.config.mediaMaxUploadBytes,
+        });
+        if (!policyDecision.allowed) {
           if (asset) {
             await tx.audit.append({
               actorKey: `user:${session.user.id}`,
@@ -11366,7 +11393,11 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
               outcome: "failure",
               change: {
                 assetId,
-                errorCode: "upload_too_large",
+                errorCode:
+                  policyDecision.reason === "file_too_large"
+                    ? "upload_too_large"
+                    : policyDecision.reason,
+                policy,
                 declaredBytes: parsed.data.size,
                 maxBytes: runtime.config.mediaMaxUploadBytes,
               },
@@ -11374,7 +11405,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
               at,
             });
           }
-          return { kind: "too_large" as const };
+          if (policyDecision.reason === "file_too_large") {
+            return { kind: "too_large" as const };
+          }
+          return { kind: "policy_denied" as const, reason: policyDecision.reason };
         }
         const outcome = await tx.media.createUpload({
           assetId,
@@ -11480,6 +11514,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 413);
       }
+      if (result.kind === "policy_denied") {
+        const { traceId: errorTrace, body } = errorBody(
+          "INVALID_REQUEST",
+          "That upload is not permitted by the upload policy.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 400);
+      }
       c.header(TRACE_HEADER, traceId);
       return c.json(uploadResponseSchema.parse({ upload: uploadBody(result.upload) }), 201);
     } catch {
@@ -11542,7 +11585,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (upload.state === "rejected")
           return { kind: "rejected" as const, errorCode: "upload_rejected" };
         if (upload.state !== "reserved") return { kind: "not_reserved" as const };
-        const reject = async (errorCode: string) => {
+        const policy = uploadPolicyForMediaVisibility(upload.visibility);
+        const reject = async (errorCode: string, policyReason?: string) => {
           const rejected = await tx.media.markUploadRejected(upload.id, errorCode, at);
           await tx.media.syncBatchItemForUpload({
             uploadId: upload.id,
@@ -11555,19 +11599,51 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             action: "upload.rejected",
             targetKey: `upload:${upload.id}`,
             outcome: "failure",
-            change: { uploadId: upload.id, assetId: upload.assetId, errorCode },
+            change: {
+              uploadId: upload.id,
+              assetId: upload.assetId,
+              policy,
+              errorCode,
+              ...(policyReason !== undefined ? { policyReason } : {}),
+            },
             trace: traceId,
             at,
           });
           return { kind: "rejected" as const, errorCode, upload: rejected };
         };
-        if (rawBytes.byteLength > runtime.config.mediaMaxUploadBytes) {
-          return reject("upload_too_large");
+        if (!isQuarantineObjectKey(upload.quarantineKey)) {
+          return reject("unsafe_storage_key", "unsafe_storage_key");
+        }
+        const policyDecision = evaluateUploadPolicy({
+          policy,
+          contentType: upload.contentType,
+          declaredSize: rawBytes.byteLength,
+          maxBytes: runtime.config.mediaMaxUploadBytes,
+        });
+        if (!policyDecision.allowed) {
+          return reject(
+            policyDecision.reason === "file_too_large" ? "upload_too_large" : "media_type_mismatch",
+            policyDecision.reason,
+          );
         }
         if (rawBytes.byteLength !== upload.declaredSize) return reject("size_mismatch");
         if (headerContentType !== upload.contentType) return reject("media_type_mismatch");
         const declaredKind = mediaKindForContentType(upload.contentType);
         if (declaredKind === null) return reject("media_type_mismatch");
+        const declaredPolicyDecision = evaluateUploadPolicy({
+          policy,
+          contentType: upload.contentType,
+          declaredSize: upload.declaredSize,
+          maxBytes: runtime.config.mediaMaxUploadBytes,
+        });
+        if (!declaredPolicyDecision.allowed) {
+          return reject(
+            declaredPolicyDecision.reason === "file_too_large"
+              ? "upload_too_large"
+              : "media_type_mismatch",
+            declaredPolicyDecision.reason,
+          );
+        }
         if (declaredKind === "image" && detectImageContentType(rawBytes) !== upload.contentType) {
           return reject("media_type_mismatch");
         }
@@ -12251,6 +12327,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
+        const pendingUpload = await tx.media.getUpload(parsed.data.uploadId);
+        if (pendingUpload && pendingUpload.assetId === assetId) {
+          const policyDecision = evaluateUploadPolicy({
+            policy: uploadPolicyForMediaVisibility(pendingUpload.visibility),
+            contentType: pendingUpload.contentType,
+            declaredSize: pendingUpload.declaredSize,
+            maxBytes: runtime.config.mediaMaxUploadBytes,
+          });
+          if (!policyDecision.allowed || !isQuarantineObjectKey(pendingUpload.quarantineKey)) {
+            return { kind: "upload_policy_denied" as const };
+          }
+        }
         const outcome = await tx.media.finalizeUpload({
           assetId,
           uploadId: parsed.data.uploadId,
@@ -12356,7 +12444,8 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       if (
         result.kind === "upload_rejected" ||
         result.kind === "upload_not_ready" ||
-        result.kind === "upload_asset_mismatch"
+        result.kind === "upload_asset_mismatch" ||
+        result.kind === "upload_policy_denied"
       ) {
         const { traceId: errorTrace, body } = errorBody(
           "UPLOAD_INVALID",
@@ -12505,6 +12594,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!version || version.assetId !== assetId) return { kind: "missing" as const };
         const blob = await tx.media.getBlob(version.blobId);
         if (!blob) return { kind: "missing" as const };
+        const allowed = mediaAssetDeliveryAllowed({
+          policy: uploadPolicyForMediaVisibility(asset.visibility),
+          assetState: asset.state,
+          assetVisibility: asset.visibility,
+          blobState: blob.state,
+          channel: "staff",
+        });
+        if (!allowed) return { kind: "not_ready" as const };
         return { kind: "ok" as const, blob, version };
       });
       if (result.kind === "forbidden") {
@@ -12524,6 +12621,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId, body } = errorBody(
+          "ASSET_NOT_READY",
+          "That asset content is quarantined until inspection completes.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
       }
       const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blob.blobKey);
@@ -12588,6 +12694,17 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!version || version.assetId !== assetId) return { kind: "missing" as const };
         const variant = await tx.media.getVariant(versionId, recipe);
         if (!variant) return { kind: "missing" as const };
+        const versionBlob = await tx.media.getBlob(version.blobId);
+        const variantBlob = await tx.media.getBlob(variant.blobId);
+        const allowed = mediaVariantDeliveryAllowed({
+          policy: uploadPolicyForMediaVisibility(asset.visibility),
+          assetState: asset.state,
+          assetVisibility: asset.visibility,
+          versionBlobState: versionBlob?.state ?? null,
+          variantBlobState: variantBlob?.state ?? null,
+          channel: "staff",
+        });
+        if (!allowed) return { kind: "not_ready" as const };
         return { kind: "ok" as const, variant };
       });
       if (result.kind === "forbidden") {
@@ -12607,6 +12724,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId, body } = errorBody(
+          "ASSET_NOT_READY",
+          "That media variant is quarantined until inspection completes.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
       }
       const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.variant.blobKey);
@@ -12657,6 +12783,23 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           if (!version || version.assetId !== asset.id) continue;
           const blob = await tx.media.getBlob(version.blobId);
           const variants = await tx.media.listVariants(version.id);
+          const variantBlobs = new Map<string, string | null>();
+          for (const variant of variants) {
+            const variantBlob = await tx.media.getBlob(variant.blobId);
+            variantBlobs.set(variant.recipe, variantBlob?.state ?? null);
+          }
+          const urls = resolvePublicMediaUrls({
+            assetId: asset.id,
+            assetState: asset.state,
+            assetVisibility: asset.visibility,
+            versionBlobState: blob?.state ?? null,
+            variants: variants.map((variant) => ({
+              recipe: variant.recipe,
+              blobState: variantBlobs.get(variant.recipe) ?? null,
+            })),
+          });
+          if (!urls || !blob) continue;
+          const urlByRecipe = new Map(urls.variants.map((entry) => [entry.recipe, entry.contentPath]));
           mapped.push({
             id: asset.id,
             kind: asset.kind,
@@ -12664,15 +12807,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             alt: asset.alt,
             tags: [...asset.tags],
             currentVersionId: version.id,
-            width: blob?.width ?? null,
-            height: blob?.height ?? null,
-            variants: variants.map((variant) => ({
-              recipe: variant.recipe,
-              contentType: variant.contentType,
-              width: variant.width,
-              height: variant.height,
-              size: variant.size,
-            })),
+            contentPath: urls.contentPath,
+            width: blob.width,
+            height: blob.height,
+            variants: variants
+              .filter((variant) => urlByRecipe.has(variant.recipe))
+              .map((variant) => ({
+                recipe: variant.recipe,
+                contentPath: urlByRecipe.get(variant.recipe) ?? "",
+                contentType: variant.contentType,
+                width: variant.width,
+                height: variant.height,
+                size: variant.size,
+              })),
           });
         }
         return mapped;
@@ -12706,19 +12853,27 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const requestedVersionId = c.req.query("versionId");
       const result = await runtime.database.transaction(async (tx) => {
         const asset = await tx.media.getAsset(assetId);
-        if (
-          !asset ||
-          asset.state !== "ready" ||
-          asset.visibility !== "public" ||
-          !asset.currentVersionId
-        ) {
-          return null;
-        }
+        if (!asset || !asset.currentVersionId) return null;
         const version = await tx.media.getVersion(
           requestedVersionId ?? asset.currentVersionId,
         );
         if (!version || version.assetId !== asset.id) return null;
         const variant = await tx.media.getVariant(version.id, recipe);
+        if (!variant) return null;
+        const versionBlob = await tx.media.getBlob(version.blobId);
+        const variantBlob = await tx.media.getBlob(variant.blobId);
+        if (
+          !mediaVariantDeliveryAllowed({
+            policy: uploadPolicyForMediaVisibility(asset.visibility),
+            assetState: asset.state,
+            assetVisibility: asset.visibility,
+            versionBlobState: versionBlob?.state ?? null,
+            variantBlobState: variantBlob?.state ?? null,
+            channel: "public",
+          })
+        ) {
+          return null;
+        }
         return variant;
       });
       if (!result) {
@@ -12771,20 +12926,21 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       const requestedVersionId = c.req.query("versionId");
       const result = await runtime.database.transaction(async (tx) => {
         const asset = await tx.media.getAsset(assetId);
-        if (
-          !asset ||
-          asset.state !== "ready" ||
-          asset.visibility !== "public" ||
-          !asset.currentVersionId
-        ) {
-          return null;
-        }
+        if (!asset || !asset.currentVersionId) return null;
         const version = await tx.media.getVersion(
           requestedVersionId ?? asset.currentVersionId,
         );
         if (!version || version.assetId !== asset.id) return null;
         const blob = await tx.media.getBlob(version.blobId);
-        if (!blob || blob.state !== "clean" || blob.visibility !== "public") return null;
+        if (!blob || blob.visibility !== "public") return null;
+        const allowed = mediaAssetDeliveryAllowed({
+          policy: uploadPolicyForMediaVisibility(asset.visibility),
+          assetState: asset.state,
+          assetVisibility: asset.visibility,
+          blobState: blob.state,
+          channel: "public",
+        });
+        if (!allowed) return null;
         return blob;
       });
       if (!result) {
@@ -13503,8 +13659,17 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const font = await tx.brand.getFontFace(c.req.param("id"));
         if (!font) return { kind: "missing" as const };
         const version = await tx.media.getVersion(font.assetVersionId);
+        const asset = version ? await tx.media.getAsset(version.assetId) : null;
         const blob = version ? await tx.media.getBlob(version.blobId) : null;
-        if (!version || !blob) return { kind: "missing" as const };
+        if (!version || !asset || !blob) return { kind: "missing" as const };
+        const allowed = mediaAssetDeliveryAllowed({
+          policy: uploadPolicyForMediaVisibility(asset.visibility),
+          assetState: asset.state,
+          assetVisibility: asset.visibility,
+          blobState: blob.state,
+          channel: "staff",
+        });
+        if (!allowed) return { kind: "not_ready" as const };
         return { kind: "ok" as const, blob };
       });
       if (result.kind === "forbidden") {
@@ -13524,6 +13689,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_READY",
+          "That brand font is quarantined until inspection completes.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
       }
       const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blob.blobKey);
@@ -13836,8 +14010,17 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const icon = await tx.brand.getIcon(c.req.param("key"));
         if (!icon) return { kind: "missing" as const };
         const version = await tx.media.getVersion(icon.assetVersionId);
+        const asset = version ? await tx.media.getAsset(version.assetId) : null;
         const blob = version ? await tx.media.getBlob(version.blobId) : null;
-        if (!version || !blob) return { kind: "missing" as const };
+        if (!version || !asset || !blob) return { kind: "missing" as const };
+        const allowed = mediaAssetDeliveryAllowed({
+          policy: uploadPolicyForMediaVisibility(asset.visibility),
+          assetState: asset.state,
+          assetVisibility: asset.visibility,
+          blobState: blob.state,
+          channel: "staff",
+        });
+        if (!allowed) return { kind: "not_ready" as const };
         return { kind: "ok" as const, blob };
       });
       if (result.kind === "forbidden") {
@@ -13857,6 +14040,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, errorTrace);
         return c.json(body, 404);
+      }
+      if (result.kind === "not_ready") {
+        const { traceId: errorTrace, body } = errorBody(
+          "ASSET_NOT_READY",
+          "That brand icon is quarantined until inspection completes.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
       }
       const storage = storageForRuntimeConfig(runtime.config);
       const bytes = await storage.getObject(result.blob.blobKey);
@@ -13916,7 +14108,19 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (revision.logoVersionId) {
           const version = await tx.media.getVersion(revision.logoVersionId);
           const asset = version ? await tx.media.getAsset(version.assetId) : null;
-          if (version && asset && asset.state === "ready") {
+          const blob = version ? await tx.media.getBlob(version.blobId) : null;
+          if (
+            version &&
+            asset &&
+            blob &&
+            mediaAssetDeliveryAllowed({
+              policy: uploadPolicyForMediaVisibility(asset.visibility),
+              assetState: asset.state,
+              assetVisibility: asset.visibility,
+              blobState: blob.state,
+              channel: "public",
+            })
+          ) {
             logo = {
               versionId: version.id,
               assetId: asset.id,
@@ -14118,8 +14322,22 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const body = await brandFontFaceBody(tx, font);
         if (!body.available) return null;
         const version = await tx.media.getVersion(font.assetVersionId);
+        const asset = version ? await tx.media.getAsset(version.assetId) : null;
         const blob = version ? await tx.media.getBlob(version.blobId) : null;
-        if (!version || !blob) return null;
+        if (
+          !version ||
+          !asset ||
+          !blob ||
+          !mediaAssetDeliveryAllowed({
+            policy: uploadPolicyForMediaVisibility(asset.visibility),
+            assetState: asset.state,
+            assetVisibility: asset.visibility,
+            blobState: blob.state,
+            channel: "public",
+          })
+        ) {
+          return null;
+        }
         return blob;
       });
       if (!result) {
@@ -14178,9 +14396,14 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           !version ||
           !asset ||
           !blob ||
-          asset.state !== "ready" ||
-          asset.visibility !== "public" ||
-          !BRAND_ICON_CONTENT_TYPES.has(blob.contentType)
+          !BRAND_ICON_CONTENT_TYPES.has(blob.contentType) ||
+          !mediaAssetDeliveryAllowed({
+            policy: uploadPolicyForMediaVisibility(asset.visibility),
+            assetState: asset.state,
+            assetVisibility: asset.visibility,
+            blobState: blob.state,
+            channel: "public",
+          })
         ) {
           return null;
         }

@@ -252,6 +252,8 @@ export default function PortalDocumentsPage() {
                         Download {version.filename}
                       </a>
                     </p>
+                  ) : version.state === "quarantined" ? (
+                    <p>Quarantined until inspection completes; no preview or public URL exists.</p>
                   ) : null}
                   {version.signature ? (
                     <div>

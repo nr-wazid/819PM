@@ -1,0 +1,432 @@
+{
+  "role": "verifier",
+  "incrementId": "M53.C",
+  "timestamp": "2026-12-24T00:31:45.092Z",
+  "head": "e24819cb85105ed87963ae746131c7d7c28c9031",
+  "fingerprint": "5234d93c7940e50bb57b37a58b1a76b5cba4d84ccdd94f7c81d5d5213113b4ac",
+  "verdict": "PASS",
+  "failures": [],
+  "warnings": [
+    "Existing verifier modified (requires verifier scrutiny): scripts/m53c-verify.ts"
+  ],
+  "changedFiles": [
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/media/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/media/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/documents/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/brand-public.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/documents/checklists.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/documents/common.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/documents/downloads.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/documents/portal.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/documents/signatures.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/http/app.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/worker/src/document-scan.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/worker/src/media-process.ts"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/documents.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/media.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/PROGRESS.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/revisit-notes.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/security.md"
+    },
+    {
+      "status": "M",
+      "path": "package.json"
+    },
+    {
+      "status": "M",
+      "path": "packages/contracts/src/index.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/core/src/index.ts"
+    },
+    {
+      "status": "A",
+      "path": "packages/core/src/upload-policy.ts"
+    },
+    {
+      "status": "A",
+      "path": "packages/core/tests/upload-policy.test.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/database/src/media-ops.ts"
+    },
+    {
+      "status": "A",
+      "path": "scripts/m53c-verify.ts"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C.md"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/e2e-critical.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/gate-result.json"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/k02.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/k03.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m50.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-build.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-lint.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-parity.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-schema-level.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-smoke.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-typecheck.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c-unit.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m53c.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/m58a.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/e2e-critical.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m01a.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m04a.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m04b.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m04c.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m06c.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m38a.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m38b.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m38c.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/regression/m44c.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/e2e-critical.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/k02.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/k03.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m50.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-build.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-lint.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-parity.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-schema-level.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-smoke.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-typecheck.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c-unit.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m53c.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verified/m58a.log"
+    },
+    {
+      "status": "A",
+      "path": "specs/testing/evidence/M53C/verify-result.json"
+    }
+  ],
+  "schemaBumpOnlyVerifiers": [],
+  "modifiedExistingVerifiers": [
+    "scripts/m53c-verify.ts"
+  ],
+  "protectedOk": true,
+  "selectedVerifiers": [
+    {
+      "name": "e2e-critical",
+      "reasons": [
+        "critical journey boundary changed"
+      ]
+    },
+    {
+      "name": "k02",
+      "reasons": [
+        "database layer changed"
+      ]
+    },
+    {
+      "name": "k03",
+      "reasons": [
+        "worker runtime changed",
+        "worker/database foundation changed"
+      ]
+    },
+    {
+      "name": "m50",
+      "reasons": [
+        "permissions/contracts/http boundary changed"
+      ]
+    },
+    {
+      "name": "m53c",
+      "reasons": [
+        "existing verifier modified (must pass)",
+        "slice verifier"
+      ]
+    },
+    {
+      "name": "m58a",
+      "reasons": [
+        "schema/backup baseline boundary changed"
+      ]
+    }
+  ],
+  "skippedVerifiers": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 1243,
+      "log": "specs/testing/evidence/M53C/verified/m53c-lint.log",
+      "sha256": "541004023f524822e25b9793687db6be6f8d23b98dea455d823f744d6206d2b0",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3145,
+      "log": "specs/testing/evidence/M53C/verified/m53c-typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 3821,
+      "log": "specs/testing/evidence/M53C/verified/m53c-unit.log",
+      "sha256": "78f12a2b49af26597a3b0d9273c0dc0c011422c13cf3dbd7d875e658d9a065d9",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 6555,
+      "log": "specs/testing/evidence/M53C/verified/m53c-build.log",
+      "sha256": "36c79d55ca120a91012744e97e43b7841bbbc99e5e567b5fc4548f6ead098051",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 1896,
+      "log": "specs/testing/evidence/M53C/verified/m53c-smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 39,
+      "log": "specs/testing/evidence/M53C/verified/m53c-schema-level.log",
+      "sha256": "ccd3b286967344a6bfac06d8ed37800fab972488c747fad49fc20def5a2f22ab",
+      "passLines": 0
+    },
+    {
+      "name": "parity",
+      "command": "bun scripts/gate/parity.ts",
+      "exitCode": 0,
+      "durationMs": 2315,
+      "log": "specs/testing/evidence/M53C/verified/m53c-parity.log",
+      "sha256": "7a402703a0cd75270a0298d0fcc1917d22c20646578901421af519bcb4d57459",
+      "passLines": 0
+    },
+    {
+      "name": "verify:e2e-critical",
+      "command": "bun scripts/e2e-critical-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13777,
+      "log": "specs/testing/evidence/M53C/verified/e2e-critical.log",
+      "sha256": "01cf871a2cc27555510571cf8da30b6e6c40eea0e8a66497d99af50ff1e8de8c",
+      "passLines": 6
+    },
+    {
+      "name": "verify:k02",
+      "command": "bun scripts/k02-verify.ts",
+      "exitCode": 0,
+      "durationMs": 1440,
+      "log": "specs/testing/evidence/M53C/verified/k02.log",
+      "sha256": "7da6ea3b4e0dc02096d393e59fa992dca23980ec2277df7a0d3371c94ddd4aa0",
+      "passLines": 18
+    },
+    {
+      "name": "verify:k03",
+      "command": "bun scripts/k03-verify.ts",
+      "exitCode": 0,
+      "durationMs": 4696,
+      "log": "specs/testing/evidence/M53C/verified/k03.log",
+      "sha256": "ca63f5f98c4c925342dde62dab29b3112f8377e1ca5035cef8a17628253dab68",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m50",
+      "command": "bun scripts/m50-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8854,
+      "log": "specs/testing/evidence/M53C/verified/m50.log",
+      "sha256": "9cfeaf5cf690c2838737fbe27a8ce7e80ae58ec56fd6c09f8109914510ede32b",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m53c",
+      "command": "bun scripts/m53c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 14029,
+      "log": "specs/testing/evidence/M53C/verified/m53c.log",
+      "sha256": "ca01ccf5e24fabe5706a42d7e3758b70643e0c54d2c714994ba86be0f3f5e0d5",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m58a",
+      "command": "bun scripts/m58a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 39607,
+      "log": "specs/testing/evidence/M53C/verified/m58a.log",
+      "sha256": "d89ed6864dac84cf8a81fa13689d7a7c952a3972402314977e3606b0383fdfed",
+      "passLines": 18
+    }
+  ],
+  "notes": {}
+}

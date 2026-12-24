@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   documentContentDisposition,
+  documentObjectKey,
+  documentVersionDeliveryAllowed,
+  evaluateUploadPolicy,
+  isSafeUploadObjectKey,
   type ObjectStorage,
   sanitizeDocumentFilename,
   sha256HexBytes,
+  uploadPolicyForDocument,
   validateDocumentBytes,
 } from "@sbp/core";
 import type {
@@ -76,10 +81,18 @@ export async function portalDocumentsView(
           const signature = await tx.documents.getSignature(version.id, subject);
           versionViews.push(
             portalVersionView(version, {
-              downloadable: version.state !== "quarantined" && activeGrant,
+              downloadable:
+                documentVersionDeliveryAllowed({
+                  versionState: version.state,
+                  channel: "portal",
+                }) && activeGrant,
               canSign:
                 record.state !== "cancelled" &&
                 signature === null &&
+                documentVersionDeliveryAllowed({
+                  versionState: version.state,
+                  channel: "portal",
+                }) &&
                 (version.state === "ready_for_review" || version.state === "accepted"),
               signature,
             }),
@@ -169,18 +182,32 @@ export async function uploadPortalDocumentVersion(
     throw new DocumentError("INVALID_REQUEST", "Provide a valid document filename.", 400);
   }
   const contentType = input.contentType.trim().toLowerCase();
+  const policy = uploadPolicyForDocument();
+  const policyDecision = evaluateUploadPolicy({
+    policy,
+    contentType,
+    declaredSize: input.bytes.byteLength,
+    maxBytes: input.maxBytes,
+  });
+  if (!policyDecision.allowed) {
+    if (policyDecision.reason === "content_type_not_allowed") {
+      throw new DocumentError(
+        "DOCUMENT_TYPE_NOT_ALLOWED",
+        "That file type is not allowed for this item.",
+        400,
+      );
+    }
+    if (policyDecision.reason === "empty_file") {
+      throw new DocumentError("INVALID_REQUEST", "The uploaded file is empty.", 400);
+    }
+    throw new DocumentError("DOCUMENT_TOO_LARGE", "The uploaded file exceeds the size limit.", 400);
+  }
   if (!initialItem.allowedTypes.includes(contentType)) {
     throw new DocumentError(
       "DOCUMENT_TYPE_NOT_ALLOWED",
       "That file type is not allowed for this item.",
       400,
     );
-  }
-  if (input.bytes.byteLength === 0) {
-    throw new DocumentError("INVALID_REQUEST", "The uploaded file is empty.", 400);
-  }
-  if (input.bytes.byteLength > input.maxBytes) {
-    throw new DocumentError("DOCUMENT_TOO_LARGE", "The uploaded file exceeds the size limit.", 400);
   }
   const validation = validateDocumentBytes(input.bytes, contentType);
   if (!validation.ok) {
@@ -211,7 +238,14 @@ export async function uploadPortalDocumentVersion(
   const nextNumber = (versions[0]?.number ?? 0) + 1;
   const digest = sha256HexBytes(input.bytes);
   const versionId = randomUUID();
-  const blobKey = `documents/${versionId}/${digest}`;
+  const blobKey = documentObjectKey(versionId, digest);
+  if (!isSafeUploadObjectKey(policy, blobKey)) {
+    throw new DocumentError(
+      "DOCUMENT_STORAGE_FAILED",
+      "The document could not be stored safely.",
+      409,
+    );
+  }
   await input.storage.putObject({ key: blobKey, bytes: input.bytes, contentType });
   const stored = await input.storage.getObject(blobKey);
   if (sha256HexBytes(stored) !== digest) {
@@ -260,6 +294,8 @@ export async function uploadPortalDocumentVersion(
       mimeType: contentType,
       size: input.bytes.byteLength,
       digest,
+      policy,
+      policyState: "quarantined",
     },
     trace: input.traceId,
     at: input.at,
@@ -305,7 +341,7 @@ export async function readPortalDocumentVersion(
       404,
     );
   }
-  if (version.state === "quarantined") {
+  if (!documentVersionDeliveryAllowed({ versionState: version.state, channel: "portal" })) {
     throw new DocumentError(
       "DOCUMENT_VERSION_QUARANTINED",
       "Quarantined documents cannot be downloaded.",
@@ -403,7 +439,10 @@ export async function portalSharedDocumentsView(
         version: documentVersionView(version),
         grant: documentGrantView(grant),
         canDownload:
-          version.state !== "quarantined" &&
+          documentVersionDeliveryAllowed({
+            versionState: version.state,
+            channel: "portal",
+          }) &&
           grant.scope === "download" &&
           grant.revokedAt === null &&
           grant.expiresAt > at,

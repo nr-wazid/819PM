@@ -17,10 +17,16 @@
 - `POST /api/v1/document-versions/:id/grants` requires session + `documents.review`; M38.A accepted `{subject:"contact:<contactId>", expiresAt}` for the checklist contact and the version must not be quarantined (M38.B extends this contract to scoped shares for other contacts below). `POST /api/v1/document-grants/:id/revoke` sets `revokedAt` once (idempotent) and audits `document.grant_revoked`.
 - `GET /api/v1/portal/document-versions/:id/download` checks the portal link and version ownership first (`404 DOCUMENT_VERSION_NOT_FOUND` for other customers), refuses quarantined versions and enforces active grants per read: missing grants return `403 DOCUMENT_GRANT_REQUIRED`, expired grants `DOCUMENT_GRANT_EXPIRED`, and revoked grants `DOCUMENT_GRANT_REVOKED`. It verifies digest/inspection before streaming bytes with private no-store/attachment headers and audits `document.version_downloaded` (portal channel, ids only). Grants/links revoked or expired stop the next read immediately.
 
+## Upload policy enforcement (M53.C)
+
+- `PUT /api/v1/portal/document-items/:id/versions` applies the shared `document_private` upload policy (allowlist, positive size within `MEDIA_MAX_UPLOAD_BYTES`) before item allowed-type and magic-byte/UTF-8 inspection; rejected uploads create no version/job/audit rows. Valid bytes are stored at the policy-owned key `documents/<versionId>/<sha256>` and enter `quarantined`.
+- Delivery checks share `documentVersionDeliveryAllowed`: staff download, portal download, grants, signatures, portal views and shared-document views all refuse `quarantined` versions. Public URLs for documents never exist (`GET /api/v1/public/document-versions/{id}/download` and `/api/v1/public/documents` return 404). The document worker verifies the exact policy key/digest before inspection; scanner outage keeps the version/item quarantined and non-deliverable, and a successful recheck moves it to `ready_for_review`. A replacement upload is a new quarantine cycle and never inherits earlier grant access or signature evidence.
+- `/admin/documents` and `/portal/documents` hide download/preview controls while a version is quarantined and state that quarantined content has no preview or public URL.
+
 ## UI and limits
 
 - `/admin/documents` (linked from `/` and `/account`) lets authorized staff create checklists, inspect missing/quarantined/review-ready/accepted items with correction reasons, accept or request corrections, create/revoke customer share grants and download scanned versions. `/portal/documents` (linked from `/portal`) shows the customer's checklist, upload progress, correction reasons, allowed upload types and upload/download controls; only linked contacts' checklists appear.
-- Verification: `bun run verify:m38a` runs local production-build SQLite + PostgreSQL 19.0 scenarios; M38.B and M38.C are verified by `verify:m38b` and `verify:m38c`. Browser/Playwright automation, independent verifier and protected CI remain open.
+- Verification: `bun run verify:m38a` runs local production-build SQLite + PostgreSQL 19.0 scenarios; M38.B and M38.C are verified by `verify:m38b` and `verify:m38c`; `bun run verify:m53c` verifies the M53.C upload policy at M04/M38. Browser/Playwright automation, independent verifier and protected CI remain open. Document inspection remains local deterministic validation without an external malware/antivirus engine.
 
 ## M38.B additions
 

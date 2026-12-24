@@ -21,7 +21,17 @@ Password sign-in failures are tracked durably per normalized account identifier 
 - **Security center API**: `GET /api/v1/security/alerts` requires `security.review` at `installation` (owner bootstrap role has it) and supports `state`, `severity` and `rule` filters; callers without the ability get `403 FORBIDDEN`, unauthenticated callers `401`. `POST /api/v1/security/alerts/{id}/acknowledge` requires `{reason}` (1–500 chars), marks the alert `acknowledged` with actor/time/reason, increments revision, and appends `security.alert.acknowledged` audit with alert metadata and reason length (the reason remains on the alert row; audit does not duplicate free text). Re-acknowledging updates the reason/timestamp.
 - **Security center UI**: `/admin/security` (linked from `/account`) lists alerts, occurrences and acknowledgement state, and lets a reviewer acknowledge an open alert with a reason. Browser automation remains pending.
 
+## Upload policy (M53.C)
+
+One shared policy in `packages/core/src/upload-policy.ts` owns upload classes, allowlists, size decisions, storage-key derivation and delivery rules for both M04 media and M38 private documents:
+
+- **Classes**: `media_public` and `media_restricted` accept the configured media types (`image/png`, `image/jpeg`, `image/webp`, `video/mp4`, `video/webm`, `application/pdf`, `text/plain`, `application/zip`, `font/woff2`, `font/woff`, `font/ttf`); `document_private` accepts `application/pdf`, `image/jpeg`, `image/png`, `text/plain`. Executable/web-active types such as HTML, SVG and JavaScript are never accepted. Declared size must be positive and within `MEDIA_MAX_UPLOAD_BYTES`.
+- **Detected content**: M04 calls `inspectMediaUpload` (magic bytes, image decode and dimensions; video/file signatures) and M38 calls `validateDocumentBytes` (magic bytes/UTF-8 inspection) before content enters quarantine. A mismatch rejects the upload without selectable version/blob rows, and an unavailable worker/scanner keeps the item quarantined/processing.
+- **Storage**: upload objects enter `quarantine/<uploadId>` first. Clean outputs use policy-owned namespaces and content-addressed keys: `media/public/...`, `media/restricted/...` (`original/<sha256>.<safe-extension>`, `variants/<recipe>/<sha256>.webp`) and `documents/<versionId>/<sha256>`. Keys reject traversal/unsafe segments and executable extensions; user filenames never determine storage paths.
+- **Quarantine delivery**: a blob/version is deliverable only after it is `clean` or a document version has left `quarantined`. Public media listings/URLs (`contentPath`/variant paths), staff preview/download, brand/SEO asset surfaces and portal document lists/downloads all consult the shared delivery rules. Quarantined content has no public URL, no preview, no grant/signature path and no download; tampering a row back to quarantine immediately removes those paths on the next read.
+
 ## Current limits
 
-- M53.C upload policy enforcement remains open; security center SSE/live updates, audit retention partitions and external alert routing remain later work.
+- Upload inspection is local deterministic type/digest/structural validation plus a simulated unavailable-scanner failure mode; no external antivirus/malware engine is integrated.
+- Security center SSE/live updates, audit retention partitions and external alert routing remain later work.
 - Grouped alerts currently cover repeated password login failures; other rules can reuse the same `security_alert`/`session_warning` operations in later modules.

@@ -1,4 +1,4 @@
-import { mediaKindForContentType, newId } from "@sbp/core";
+import { mediaKindForContentType, newId, quarantineObjectKey } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   AssetBatchItemRecord,
@@ -516,7 +516,7 @@ export function createMediaOperations(dialect: DatabaseDialect, session: MediaSe
           updated_at, revision
         ) VALUES (
           ${id}, ${input.assetId}, ${input.filename}, ${input.declaredSize}, ${input.contentType},
-          ${asset.visibility}, 'reserved', NULL, NULL, NULL, ${`quarantine/${id}`}, NULL, NULL,
+          ${asset.visibility}, 'reserved', NULL, NULL, NULL, ${quarantineObjectKey(id)}, NULL, NULL,
           ${input.expiresAt}, ${input.at}, ${input.at}, 1
         )
       `);

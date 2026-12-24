@@ -8,7 +8,11 @@ import {
   brandPreviewResponseSchema,
   brandRevisionSchema,
 } from "@sbp/contracts";
-import { MEDIA_THUMBNAIL_RECIPE } from "@sbp/core";
+import {
+  MEDIA_THUMBNAIL_RECIPE,
+  mediaAssetDeliveryAllowed,
+  uploadPolicyForMediaVisibility,
+} from "@sbp/core";
 import type {
   BrandIssueRecord,
   BrandRevisionRecord,
@@ -57,10 +61,15 @@ export async function brandFontFaceBody(tx: UnitOfWorkContext, record: FontFaceR
     record.reviewed &&
     record.rightsRef.trim().length > 0 &&
     asset !== null &&
-    asset.state === "ready" &&
-    asset.visibility === "public" &&
     blob !== null &&
-    BRAND_FONT_CONTENT_TYPES.has(blob.contentType);
+    BRAND_FONT_CONTENT_TYPES.has(blob.contentType) &&
+    mediaAssetDeliveryAllowed({
+      policy: uploadPolicyForMediaVisibility(asset.visibility),
+      assetState: asset.state,
+      assetVisibility: asset.visibility,
+      blobState: blob.state,
+      channel: "public",
+    });
   return brandFontFaceSchema.parse({
     id: record.id,
     family: record.family,
@@ -100,9 +109,14 @@ export async function brandPreviewExtras(tx: UnitOfWorkContext): Promise<{
       !version ||
       !asset ||
       !blob ||
-      asset.state !== "ready" ||
-      asset.visibility !== "public" ||
-      !BRAND_ICON_CONTENT_TYPES.has(blob.contentType)
+      !BRAND_ICON_CONTENT_TYPES.has(blob.contentType) ||
+      !mediaAssetDeliveryAllowed({
+        policy: uploadPolicyForMediaVisibility(asset.visibility),
+        assetState: asset.state,
+        assetVisibility: asset.visibility,
+        blobState: blob.state,
+        channel: "public",
+      })
     ) {
       continue;
     }
@@ -126,7 +140,19 @@ export async function buildBrandPublicSnapshot(
   if (published.logoVersionId) {
     const version = await tx.media.getVersion(published.logoVersionId);
     const asset = version ? await tx.media.getAsset(version.assetId) : null;
-    if (version && asset && asset.state === "ready") {
+    const blob = version ? await tx.media.getBlob(version.blobId) : null;
+    if (
+      version &&
+      asset &&
+      blob &&
+      mediaAssetDeliveryAllowed({
+        policy: uploadPolicyForMediaVisibility(asset.visibility),
+        assetState: asset.state,
+        assetVisibility: asset.visibility,
+        blobState: blob.state,
+        channel: "public",
+      })
+    ) {
       logo = {
         versionId: version.id,
         assetId: asset.id,

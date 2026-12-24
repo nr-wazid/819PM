@@ -1,4 +1,4 @@
-import { normalizeDocumentAllowedTypes } from "@sbp/core";
+import { documentVersionDeliveryAllowed, normalizeDocumentAllowedTypes } from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
 import { canAccessOwnedResource, type PolicySnapshot } from "@sbp/permissions";
 import { resolveCrmAccess } from "../crm";
@@ -158,7 +158,7 @@ export async function reviewDocumentVersion(
   if (input.decision === "needs_changes" && reason.length === 0) {
     throw new DocumentError("INVALID_REQUEST", "A correction reason is required.", 400);
   }
-  if (version.state === "quarantined") {
+  if (!documentVersionDeliveryAllowed({ versionState: version.state, channel: "staff" })) {
     throw new DocumentError(
       "DOCUMENT_VERSION_NOT_READY",
       "This document version has not passed quarantine yet.",
@@ -277,7 +277,7 @@ export async function createDocumentGrant(
     actorUserId,
     input.versionId,
   );
-  if (version.state === "quarantined") {
+  if (!documentVersionDeliveryAllowed({ versionState: version.state, channel: "staff" })) {
     throw new DocumentError(
       "DOCUMENT_VERSION_QUARANTINED",
       "Quarantined documents cannot be shared until inspection completes.",

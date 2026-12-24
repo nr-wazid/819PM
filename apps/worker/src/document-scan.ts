@@ -1,4 +1,11 @@
-import { type ObjectStorage, sha256HexBytes, validateDocumentBytes } from "@sbp/core";
+import {
+  documentObjectKey,
+  isSafeUploadObjectKey,
+  type ObjectStorage,
+  sha256HexBytes,
+  uploadPolicyForDocument,
+  validateDocumentBytes,
+} from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle } from "@sbp/database";
 import type { Logger } from "pino";
 import type { WorkerMode } from "./runtime";
@@ -174,6 +181,12 @@ export async function processDocumentScanJob(input: {
     if (input.scannerUnavailable) return failAttempt("scanner_unavailable");
 
     try {
+      if (
+        !isSafeUploadObjectKey(uploadPolicyForDocument(), version.blobKey) ||
+        version.blobKey !== documentObjectKey(version.id, version.digest)
+      ) {
+        return failAttempt("unsafe_storage_key");
+      }
       const bytes = await input.storage.getObject(version.blobKey);
       if (sha256HexBytes(bytes) !== version.digest) return failAttempt("document_digest_mismatch");
       if (bytes.byteLength !== version.size) return failAttempt("document_size_mismatch");

@@ -9,10 +9,12 @@ interface PublicAsset {
   alt: string;
   tags: string[];
   currentVersionId: string;
+  contentPath: string;
   width: number | null;
   height: number | null;
   variants: Array<{
     recipe: string;
+    contentPath: string;
     contentType: string;
     width: number | null;
     height: number | null;
@@ -71,22 +73,18 @@ export default function PublicMediaPage() {
           </p>
           {asset.kind === "video" ? (
             <p>
-              <a href={`/api/v1/public/assets/${encodeURIComponent(asset.id)}/content`}>
-                Open video {asset.title}
-              </a>
+              <a href={asset.contentPath}>Open video {asset.title}</a>
             </p>
           ) : null}
           {asset.kind === "file" ? (
             <p>
-              <a href={`/api/v1/public/assets/${encodeURIComponent(asset.id)}/content`}>
-                Download {asset.title}
-              </a>
+              <a href={asset.contentPath}>Download {asset.title}</a>
             </p>
           ) : null}
           {asset.variants.map((variant) => (
             <figure key={variant.recipe}>
               <img
-                src={`/api/v1/public/assets/${encodeURIComponent(asset.id)}/variants/${encodeURIComponent(variant.recipe)}/content`}
+                src={variant.contentPath}
                 alt={asset.alt || asset.title}
                 width={variant.width ?? undefined}
                 height={variant.height ?? undefined}
