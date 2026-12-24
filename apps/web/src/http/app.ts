@@ -754,9 +754,9 @@ import {
 } from "../catalog";
 import {
   buildCmsManifestWithPage,
+  buildConcreteCmsPage,
   cancelPendingCmsExpirationSchedules,
   collectCmsTemplateBindings,
-  concreteCmsPage,
   loadCmsTemplate,
   projectCmsTemplateTree,
   publishCmsSiteManifest,
@@ -16200,13 +16200,17 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           template.page.tree as unknown as Record<string, unknown>,
           { collectionKey, data: projectedData, fields: schema.fields },
         );
-        const page = concreteCmsPage({
+        const concretePage = await buildConcreteCmsPage(tx, {
           templatePage: template.page,
           templatePageKey: parsed.data.pageKey,
           concretePageKey,
           path: concretePath,
           tree: projectedTree,
         });
+        if (!concretePage.ok) {
+          return { kind: "invalid" as const, message: concretePage.message };
+        }
+        const page = concretePage.page;
         const live = await tx.site.getLive();
         let liveManifest: SiteManifest | null = null;
         if (live.releaseId) {
@@ -26708,6 +26712,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           layoutKey: result.page.layoutKey,
           layouts: result.page.layouts,
           tree: result.page.tree,
+          render: result.page.render ?? { scopedCss: "", components: [], scriptSlots: [] },
           assets: result.assets,
           menus: result.menus,
           brand: result.brand,

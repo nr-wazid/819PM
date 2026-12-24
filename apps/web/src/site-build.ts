@@ -11,11 +11,18 @@ import {
   normalizeSitePath,
   resolveSiteLayoutChain,
   type SiteRouteInput,
+  type StudioTree,
   validateSiteRoutes,
 } from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
 import { buildBrandPublicSnapshot } from "./brand-public";
-import { resolveSharedTree, sharedSectionContentMap } from "./studio";
+import {
+  loadStudioRestrictedContext,
+  renderStudioPage,
+  resolveSharedTree,
+  sharedSectionContentMap,
+  validateStudioRestrictedTree,
+} from "./studio";
 
 export interface SiteCandidateFailure {
   readonly code: string;
@@ -74,6 +81,13 @@ export async function buildSiteCandidate(
       sharedSections = await sharedSectionContentMap(tx);
     }
     return sharedSections;
+  };
+  let studioRestricted: Awaited<ReturnType<typeof loadStudioRestrictedContext>> | null = null;
+  const loadRestrictedContext = async () => {
+    if (!studioRestricted) {
+      studioRestricted = await loadStudioRestrictedContext(tx);
+    }
+    return studioRestricted;
   };
 
   let failure: SiteCandidateFailure | null = null;
@@ -155,6 +169,30 @@ export async function buildSiteCandidate(
       addDependency(`local_path:${design.locale}:${path}`, consumer);
       const { sections, revisions } = await loadSharedSections();
       const resolvedTree = resolveSharedTree(designRevision.tree, sections, revisions);
+      const restrictedContext = await loadRestrictedContext();
+      const restrictedIssues = validateStudioRestrictedTree(
+        resolvedTree as unknown as StudioTree,
+        restrictedContext,
+      );
+      if (restrictedIssues.length > 0) {
+        const first = restrictedIssues[0];
+        failure = {
+          code: "restricted_content_invalid",
+          message:
+            `Design revision ${revisionId} contains invalid restricted content: ${first?.code ?? "issue"} at node ${first?.nodeId ?? "unknown"}: ${first?.message ?? "Invalid restricted content"}`.slice(
+              0,
+              500,
+            ),
+          detail: {
+            revisionId,
+            issueCount: restrictedIssues.length,
+            firstCode: first?.code ?? null,
+            nodeId: first?.nodeId ?? null,
+          },
+        };
+        break;
+      }
+      const render = renderStudioPage(resolvedTree as unknown as StudioTree, restrictedContext);
       const assetVersionIds = collectSiteAssetVersionIds(resolvedTree);
       const pageAssets: SiteManifestAsset[] = [];
       for (const assetVersionId of assetVersionIds) {
@@ -231,6 +269,7 @@ export async function buildSiteCandidate(
         layouts,
         passwordHash: pageConfig.passwordHash ?? null,
         tree: resolvedTree as SiteManifestPage["tree"],
+        render,
       });
       continue;
     }

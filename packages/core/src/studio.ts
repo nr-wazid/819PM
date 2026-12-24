@@ -7,18 +7,29 @@ export const STUDIO_COMPONENT_TYPES = [
   "button",
   "card",
   "image",
+  "component",
+  "script_slot",
 ] as const;
 export type StudioComponentType = (typeof STUDIO_COMPONENT_TYPES)[number];
 
 export const STUDIO_ALLOWED_CHILDREN: Readonly<Record<string, readonly string[]>> = Object.freeze({
   page: ["section"],
-  section: ["heading", "text", "button", "card", "image"],
-  card: ["heading", "text", "button", "image"],
+  section: ["heading", "text", "button", "card", "image", "component", "script_slot"],
+  card: ["heading", "text", "button", "image", "component"],
   heading: [],
   text: [],
   button: [],
   image: [],
+  component: [],
+  script_slot: [],
 });
+
+export const STUDIO_COMPONENT_KEY_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,119}$/;
+export const STUDIO_SCRIPT_SLOT_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{1,59}$/;
+export const STUDIO_SCOPED_CSS_MAX_LENGTH = 4000;
+export const STUDIO_RESTRICTED_PROPS_MAX_BYTES = 8000;
+export const STUDIO_RESTRICTED_PROPS_MAX_DEPTH = 6;
+export const STUDIO_SCOPE_ATTRIBUTE = "data-studio-node";
 
 export const STUDIO_BREAKPOINTS = ["tablet", "mobile"] as const;
 export type StudioBreakpoint = (typeof STUDIO_BREAKPOINTS)[number];
@@ -48,6 +59,8 @@ export interface StudioNode {
   readonly layout?: Readonly<Record<string, unknown>>;
   readonly sharedKey?: string;
   readonly sharedRevision?: number;
+  readonly componentKey?: string;
+  readonly scopedCss?: string;
   readonly overrides?: Readonly<Record<string, StudioNodeOverride>>;
   readonly bindings?: readonly StudioNodeBinding[];
   readonly children: readonly StudioNode[];
@@ -105,6 +118,7 @@ export interface StudioSharedSectionContent {
   readonly type: "section";
   readonly props: Readonly<Record<string, unknown>>;
   readonly layout?: Readonly<Record<string, unknown>>;
+  readonly scopedCss?: string;
   readonly overrides?: Readonly<Record<string, StudioNodeOverride>>;
   readonly bindings?: readonly StudioNodeBinding[];
   readonly children: readonly StudioNode[];
@@ -116,6 +130,84 @@ export interface StudioSharedSectionEntry {
   readonly sharedRevision?: number;
   readonly content: StudioSharedSectionContent;
 }
+
+export interface StudioScopedCssDeclaration {
+  readonly property: string;
+  readonly value: string;
+}
+
+export interface StudioScopedCssRule {
+  readonly selector: string;
+  readonly declarations: readonly StudioScopedCssDeclaration[];
+}
+
+export type StudioScopedCssParseResult =
+  | { readonly ok: true; readonly rules: readonly StudioScopedCssRule[] }
+  | { readonly ok: false; readonly message: string };
+
+export interface StudioComponentDeclaration {
+  readonly key: string;
+  readonly extensionKey: string;
+  readonly extensionVersion: string;
+  readonly trust: "trusted" | "untrusted";
+  readonly state: "installed" | "disabled";
+}
+
+export interface StudioScriptDeclaration {
+  readonly id: string;
+  readonly provider: string;
+  readonly purpose: string;
+  readonly placement: "head" | "body_start" | "body_end";
+  readonly origin: string;
+  readonly digest: string;
+  readonly consentCategory: string;
+  readonly approved: boolean;
+  readonly enabled: boolean;
+}
+
+export interface StudioRestrictedContext {
+  readonly components: readonly StudioComponentDeclaration[];
+  readonly scripts: ReadonlyMap<string, StudioScriptDeclaration>;
+}
+
+export interface StudioRestrictedIssue {
+  readonly code: string;
+  readonly nodeId: string;
+  readonly message: string;
+}
+
+export interface StudioRenderedComponent {
+  readonly nodeId: string;
+  readonly componentKey: string;
+  readonly extensionKey: string;
+  readonly extensionVersion: string;
+  readonly props: Readonly<Record<string, unknown>>;
+}
+
+export interface StudioRenderedScriptSlot {
+  readonly nodeId: string;
+  readonly slotKey: string;
+  readonly scriptId: string;
+  readonly provider: string;
+  readonly purpose: string;
+  readonly placement: "head" | "body_start" | "body_end";
+  readonly origin: string;
+  readonly digest: string;
+  readonly consentCategory: string;
+  readonly isolated: true;
+}
+
+export interface StudioRenderModel {
+  readonly scopedCss: string;
+  readonly components: readonly StudioRenderedComponent[];
+  readonly scriptSlots: readonly StudioRenderedScriptSlot[];
+}
+
+export const EMPTY_STUDIO_RENDER_MODEL: StudioRenderModel = Object.freeze({
+  scopedCss: "",
+  components: Object.freeze([]),
+  scriptSlots: Object.freeze([]),
+});
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -205,6 +297,16 @@ function normalizeCanonicalNode(raw: unknown): StudioNode | null {
     }
     sharedRevision = raw.sharedRevision;
   }
+  let componentKey: string | undefined;
+  if (raw.componentKey !== undefined) {
+    if (typeof raw.componentKey !== "string") return null;
+    componentKey = raw.componentKey;
+  }
+  let scopedCss: string | undefined;
+  if (raw.scopedCss !== undefined) {
+    if (typeof raw.scopedCss !== "string") return null;
+    if (raw.scopedCss.trim().length > 0) scopedCss = raw.scopedCss;
+  }
   const overrides = normalizeOverride(raw.overrides ?? raw.breakpoints);
   const bindings = normalizeBindings(raw.bindings);
   if (bindings === "invalid") return null;
@@ -223,9 +325,571 @@ function normalizeCanonicalNode(raw: unknown): StudioNode | null {
     ...(layout ? { layout } : {}),
     ...(sharedKey !== undefined ? { sharedKey } : {}),
     ...(sharedRevision !== undefined ? { sharedRevision } : {}),
+    ...(componentKey !== undefined ? { componentKey } : {}),
+    ...(scopedCss !== undefined ? { scopedCss } : {}),
     ...(overrides ? { overrides } : {}),
     ...(bindings ? { bindings } : {}),
     children,
+  };
+}
+
+const SCOPED_CSS_PROPERTIES: ReadonlySet<string> = new Set([
+  "align-content",
+  "align-items",
+  "align-self",
+  "aspect-ratio",
+  "background",
+  "background-color",
+  "border",
+  "border-bottom",
+  "border-bottom-color",
+  "border-bottom-left-radius",
+  "border-bottom-right-radius",
+  "border-bottom-style",
+  "border-bottom-width",
+  "border-collapse",
+  "border-color",
+  "border-left",
+  "border-left-color",
+  "border-left-style",
+  "border-left-width",
+  "border-radius",
+  "border-right",
+  "border-right-color",
+  "border-right-style",
+  "border-right-width",
+  "border-spacing",
+  "border-style",
+  "border-top",
+  "border-top-color",
+  "border-top-left-radius",
+  "border-top-right-radius",
+  "border-top-style",
+  "border-top-width",
+  "border-width",
+  "box-shadow",
+  "box-sizing",
+  "color",
+  "column-gap",
+  "cursor",
+  "display",
+  "flex",
+  "flex-basis",
+  "flex-direction",
+  "flex-grow",
+  "flex-shrink",
+  "flex-wrap",
+  "font",
+  "font-family",
+  "font-size",
+  "font-style",
+  "font-variant",
+  "font-weight",
+  "gap",
+  "grid-auto-columns",
+  "grid-auto-flow",
+  "grid-auto-rows",
+  "grid-column",
+  "grid-row",
+  "grid-template-columns",
+  "grid-template-rows",
+  "height",
+  "hyphens",
+  "justify-content",
+  "justify-items",
+  "justify-self",
+  "letter-spacing",
+  "line-height",
+  "list-style",
+  "list-style-type",
+  "margin",
+  "margin-bottom",
+  "margin-left",
+  "margin-right",
+  "margin-top",
+  "max-height",
+  "max-width",
+  "min-height",
+  "min-width",
+  "object-fit",
+  "object-position",
+  "opacity",
+  "order",
+  "outline-color",
+  "outline-style",
+  "outline-width",
+  "overflow",
+  "overflow-wrap",
+  "overflow-x",
+  "overflow-y",
+  "padding",
+  "padding-bottom",
+  "padding-left",
+  "padding-right",
+  "padding-top",
+  "place-content",
+  "place-items",
+  "place-self",
+  "row-gap",
+  "text-align",
+  "text-decoration",
+  "text-decoration-color",
+  "text-overflow",
+  "text-transform",
+  "text-wrap",
+  "transform",
+  "transform-origin",
+  "transition",
+  "vertical-align",
+  "white-space",
+  "width",
+  "word-break",
+  "word-spacing",
+]);
+const SCOPED_CSS_VALUE_PATTERN = /^[A-Za-z0-9#%.,()\-+_*\s/]+$/;
+const SCOPED_CSS_FORBIDDEN_VALUE =
+  /(?:url\s*\(|expression\s*\(|javascript\s*:|@|!important|<\s*\/|\/\*|\*\/|<|>|\\|`|;|\{|\})/i;
+const SCOPED_CSS_SIMPLE =
+  "(?:[a-z][a-z0-9-]*|\\.[a-z_][a-z0-9_-]*|#[a-z_][a-z0-9_-]*|:[a-z][a-z0-9-]*)";
+const SCOPED_CSS_SELECTOR = new RegExp(`^&(?:\\s*(?:[>+~]\\s*)?${SCOPED_CSS_SIMPLE}+)*$`);
+const RESTRICTED_PROP_KEY_PATTERN =
+  /^(?:__proto__|constructor|prototype|dangerouslysetinnerhtml|innerhtml|outerhtml|html|script|srcdoc)$/i;
+const RESTRICTED_EVENT_KEY_PATTERN = /^on[a-z]/i;
+
+function isRestrictedPropKey(key: string): boolean {
+  return RESTRICTED_PROP_KEY_PATTERN.test(key) || RESTRICTED_EVENT_KEY_PATTERN.test(key);
+}
+
+function hasBalancedCssValueParentheses(value: string): boolean {
+  let depth = 0;
+  for (const char of value) {
+    if (char === "(") {
+      depth += 1;
+      if (depth > 16) return false;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0;
+}
+
+function parseScopedCssDeclaration(raw: string):
+  | { readonly ok: true; readonly declaration: StudioScopedCssDeclaration }
+  | {
+      readonly ok: false;
+      readonly message: string;
+    } {
+  const text = raw.trim();
+  if (text.length === 0) return { ok: false, message: "Empty CSS declaration." };
+  const colon = text.indexOf(":");
+  if (colon <= 0) {
+    return {
+      ok: false,
+      message: `CSS declaration "${text.slice(0, 60)}" requires property: value.`,
+    };
+  }
+  const property = text.slice(0, colon).trim().toLowerCase();
+  const value = text.slice(colon + 1).trim();
+  if (!/^[a-z][a-z0-9-]{1,40}$/.test(property)) {
+    return { ok: false, message: `Scoped CSS property "${property.slice(0, 40)}" is invalid.` };
+  }
+  if (!SCOPED_CSS_PROPERTIES.has(property)) {
+    return { ok: false, message: `Scoped CSS property "${property}" is not allowed.` };
+  }
+  if (value.length === 0) {
+    return { ok: false, message: `Scoped CSS property "${property}" requires a value.` };
+  }
+  if (value.length > 200) {
+    return { ok: false, message: `Scoped CSS value for "${property}" exceeds 200 characters.` };
+  }
+  if (SCOPED_CSS_FORBIDDEN_VALUE.test(value)) {
+    return {
+      ok: false,
+      message: `Scoped CSS value for "${property}" contains a forbidden token.`,
+    };
+  }
+  if (!SCOPED_CSS_VALUE_PATTERN.test(value)) {
+    return {
+      ok: false,
+      message: `Scoped CSS value for "${property}" contains unsupported characters.`,
+    };
+  }
+  if (!hasBalancedCssValueParentheses(value)) {
+    return {
+      ok: false,
+      message: `Scoped CSS value for "${property}" has unbalanced parentheses.`,
+    };
+  }
+  return { ok: true, declaration: { property, value } };
+}
+
+export function parseScopedCss(input: string): StudioScopedCssParseResult {
+  if (typeof input !== "string") {
+    return { ok: false, message: "Scoped CSS must be a string." };
+  }
+  if (input.length > STUDIO_SCOPED_CSS_MAX_LENGTH) {
+    return {
+      ok: false,
+      message: `Scoped CSS exceeds ${STUDIO_SCOPED_CSS_MAX_LENGTH} characters.`,
+    };
+  }
+  const source = input.trim();
+  if (source.length === 0) return { ok: true, rules: [] };
+  const rules: StudioScopedCssRule[] = [];
+  const rootDeclarations: StudioScopedCssDeclaration[] = [];
+  let index = 0;
+  while (index < source.length) {
+    while (index < source.length && /\s/.test(source[index] ?? "")) index += 1;
+    if (index >= source.length) break;
+    const start = index;
+    let delimiter = -1;
+    let delimiterChar = "";
+    for (let cursor = index; cursor < source.length; cursor += 1) {
+      const ch = source[cursor] ?? "";
+      if (ch === ";" || ch === "{" || ch === "}") {
+        delimiter = cursor;
+        delimiterChar = ch;
+        break;
+      }
+    }
+    if (delimiterChar === "}") {
+      return { ok: false, message: "Scoped CSS contains an unexpected closing brace." };
+    }
+    const head = source.slice(start, delimiter === -1 ? source.length : delimiter).trim();
+    if (delimiter === -1 || delimiterChar === ";") {
+      if (head.length > 0) {
+        const parsed = parseScopedCssDeclaration(head);
+        if (!parsed.ok) return parsed;
+        rootDeclarations.push(parsed.declaration);
+      }
+      index = delimiter === -1 ? source.length : delimiter + 1;
+      continue;
+    }
+    if (head.length === 0) {
+      return { ok: false, message: "Scoped CSS rule requires a selector before {." };
+    }
+    const selector = head;
+    if (!SCOPED_CSS_SELECTOR.test(selector)) {
+      return {
+        ok: false,
+        message: `Scoped CSS selector "${selector.slice(0, 80)}" must start with & and use simple selectors.`,
+      };
+    }
+    let close = -1;
+    for (let cursor = delimiter + 1; cursor < source.length; cursor += 1) {
+      const ch = source[cursor] ?? "";
+      if (ch === "{") {
+        return { ok: false, message: "Nested CSS blocks are not allowed in scoped CSS." };
+      }
+      if (ch === "}") {
+        close = cursor;
+        break;
+      }
+    }
+    if (close === -1) {
+      return { ok: false, message: `Scoped CSS rule "${selector.slice(0, 80)}" is unterminated.` };
+    }
+    const block = source.slice(delimiter + 1, close);
+    const declarations: StudioScopedCssDeclaration[] = [];
+    for (const rawDeclaration of block.split(";")) {
+      if (rawDeclaration.trim().length === 0) continue;
+      const parsed = parseScopedCssDeclaration(rawDeclaration);
+      if (!parsed.ok) return parsed;
+      declarations.push(parsed.declaration);
+    }
+    if (declarations.length === 0) {
+      return {
+        ok: false,
+        message: `Scoped CSS rule "${selector.slice(0, 80)}" requires at least one declaration.`,
+      };
+    }
+    rules.push({ selector, declarations });
+    index = close + 1;
+    while (index < source.length && /\s/.test(source[index] ?? "")) index += 1;
+    if (source[index] === ";") index += 1;
+  }
+  if (rootDeclarations.length > 0) {
+    rules.unshift({ selector: "&", declarations: rootDeclarations });
+  }
+  return { ok: true, rules };
+}
+
+function escapeScopedAttributeValue(value: string): string {
+  let escaped = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (
+      (code >= 0x30 && code <= 0x39) ||
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a) ||
+      char === "_" ||
+      char === "-" ||
+      char === "." ||
+      char === ":"
+    ) {
+      escaped += char;
+    } else {
+      escaped += `\\${code.toString(16)} `;
+    }
+  }
+  return escaped;
+}
+
+export function escapeStudioAttributeValue(value: string): string {
+  let escaped = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (char === "&") escaped += "&amp;";
+    else if (char === '"') escaped += "&quot;";
+    else if (char === "'") escaped += "&#39;";
+    else if (char === "<") escaped += "&lt;";
+    else if (char === ">") escaped += "&gt;";
+    else if (code === 0x0a) escaped += "&#10;";
+    else if (code === 0x0d) escaped += "&#13;";
+    else if (code === 0x0c) escaped += "&#12;";
+    else if (code === 0x09) escaped += "&#9;";
+    else if (code < 0x20 || code === 0x7f) escaped += `&#x${code.toString(16)};`;
+    else escaped += char;
+  }
+  return escaped;
+}
+
+export function compileStudioScopedCss(tree: StudioTree): string {
+  const chunks: string[] = [];
+  const visit = (node: StudioNode): void => {
+    if (node.scopedCss !== undefined && node.scopedCss.trim().length > 0) {
+      const parsed = parseScopedCss(node.scopedCss);
+      if (parsed.ok) {
+        const scope = `[${STUDIO_SCOPE_ATTRIBUTE}="${escapeScopedAttributeValue(node.id)}"]`;
+        for (const rule of parsed.rules) {
+          const scopedSelector =
+            rule.selector === "&" ? scope : `${scope}${rule.selector.slice(1)}`;
+          const declarations = rule.declarations
+            .map((declaration) => `${declaration.property}: ${declaration.value};`)
+            .join(" ");
+          chunks.push(`${scopedSelector} { ${declarations} }`);
+        }
+      }
+    }
+    for (const child of node.children) visit(child);
+  };
+  visit(tree.root);
+  return chunks.join("\n");
+}
+
+function validateRestrictedProps(
+  value: unknown,
+  path: string,
+  depth: number,
+  nodeId: string,
+  issues: StudioValidationIssue[],
+): void {
+  if (depth > STUDIO_RESTRICTED_PROPS_MAX_DEPTH) {
+    issues.push({
+      code: "restricted_props_too_deep",
+      nodeId,
+      path,
+      message: `Restricted props on ${nodeId} exceed ${STUDIO_RESTRICTED_PROPS_MAX_DEPTH} levels.`,
+    });
+    return;
+  }
+  if (typeof value === "string") {
+    if (value.length > 2000) {
+      issues.push({
+        code: "restricted_prop_value",
+        nodeId,
+        path,
+        message: `Restricted prop string on ${nodeId} exceeds 2000 characters.`,
+      });
+    }
+    return;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      issues.push({
+        code: "restricted_prop_value",
+        nodeId,
+        path,
+        message: `Restricted prop number on ${nodeId} must be finite.`,
+      });
+    }
+    return;
+  }
+  if (typeof value === "boolean" || value === null) return;
+  if (Array.isArray(value)) {
+    if (value.length > 100) {
+      issues.push({
+        code: "restricted_prop_value",
+        nodeId,
+        path,
+        message: `Restricted prop array on ${nodeId} exceeds 100 items.`,
+      });
+      return;
+    }
+    for (const [entryIndex, entry] of value.entries()) {
+      validateRestrictedProps(entry, `${path}[${entryIndex}]`, depth + 1, nodeId, issues);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > 100) {
+      issues.push({
+        code: "restricted_prop_value",
+        nodeId,
+        path,
+        message: `Restricted prop object on ${nodeId} exceeds 100 keys.`,
+      });
+      return;
+    }
+    for (const [key, entry] of entries) {
+      if (isRestrictedPropKey(key)) {
+        issues.push({
+          code: "restricted_prop_key",
+          nodeId,
+          path: `${path}.${key}`,
+          message: `Restricted prop key ${key} is not allowed on ${nodeId}.`,
+        });
+        continue;
+      }
+      validateRestrictedProps(entry, `${path}.${key}`, depth + 1, nodeId, issues);
+    }
+  }
+}
+
+function restrictedPropsBytes(props: Readonly<Record<string, unknown>>): number {
+  try {
+    return new TextEncoder().encode(JSON.stringify(props)).length;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+const RESTRICTED_COMPONENT_PROPS = new Set(["slotKey", "scriptId"]);
+
+export function validateStudioRestrictedContent(
+  tree: StudioTree,
+  context: StudioRestrictedContext,
+): StudioRestrictedIssue[] {
+  const issues: StudioRestrictedIssue[] = [];
+  const visit = (node: StudioNode): void => {
+    if (node.type === "component" && node.componentKey !== undefined) {
+      const matches = context.components.filter((candidate) => candidate.key === node.componentKey);
+      const active = matches.filter(
+        (candidate) => candidate.trust === "trusted" && candidate.state === "installed",
+      );
+      if (active.length === 0) {
+        if (matches.some((candidate) => candidate.trust === "untrusted")) {
+          issues.push({
+            code: "component_untrusted",
+            nodeId: node.id,
+            message: `Component ${node.componentKey} on node ${node.id} is only declared by an untrusted extension.`,
+          });
+        } else if (matches.some((candidate) => candidate.state === "disabled")) {
+          issues.push({
+            code: "component_disabled",
+            nodeId: node.id,
+            message: `Component ${node.componentKey} on node ${node.id} belongs to a disabled extension.`,
+          });
+        } else {
+          issues.push({
+            code: "component_not_registered",
+            nodeId: node.id,
+            message: `Component ${node.componentKey} on node ${node.id} is not declared by an installed trusted extension.`,
+          });
+        }
+      } else if (
+        active.length > 1 ||
+        new Set(active.map((candidate) => candidate.extensionKey)).size > 1
+      ) {
+        issues.push({
+          code: "component_ambiguous",
+          nodeId: node.id,
+          message: `Component ${node.componentKey} on node ${node.id} is declared by more than one trusted extension.`,
+        });
+      }
+    }
+    if (node.type === "script_slot") {
+      const slotKey = typeof node.props.slotKey === "string" ? node.props.slotKey : "";
+      const scriptId = typeof node.props.scriptId === "string" ? node.props.scriptId : "";
+      const script = scriptId.length > 0 ? context.scripts.get(scriptId) : undefined;
+      if (!script) {
+        issues.push({
+          code: "script_slot_missing",
+          nodeId: node.id,
+          message: `Script slot ${slotKey || node.id} on node ${node.id} references missing M62 script ${scriptId || "none"}.`,
+        });
+      } else if (!script.approved) {
+        issues.push({
+          code: "script_slot_unapproved",
+          nodeId: node.id,
+          message: `Script slot ${slotKey || node.id} on node ${node.id} references unapproved M62 script ${scriptId}.`,
+        });
+      } else if (!script.enabled) {
+        issues.push({
+          code: "script_slot_disabled",
+          nodeId: node.id,
+          message: `Script slot ${slotKey || node.id} on node ${node.id} references disabled M62 script ${scriptId}.`,
+        });
+      }
+    }
+    for (const child of node.children) visit(child);
+  };
+  visit(tree.root);
+  return issues;
+}
+
+export function renderStudioDocument(
+  tree: StudioTree,
+  context: StudioRestrictedContext,
+): StudioRenderModel {
+  const components: StudioRenderedComponent[] = [];
+  const scriptSlots: StudioRenderedScriptSlot[] = [];
+  const visit = (node: StudioNode): void => {
+    if (node.type === "component" && node.componentKey !== undefined) {
+      const active = context.components.filter(
+        (candidate) =>
+          candidate.key === node.componentKey &&
+          candidate.trust === "trusted" &&
+          candidate.state === "installed",
+      );
+      if (active.length === 1 && active[0]) {
+        components.push({
+          nodeId: node.id,
+          componentKey: node.componentKey,
+          extensionKey: active[0].extensionKey,
+          extensionVersion: active[0].extensionVersion,
+          props: cloneValue(node.props),
+        });
+      }
+    }
+    if (node.type === "script_slot") {
+      const slotKey = typeof node.props.slotKey === "string" ? node.props.slotKey : "";
+      const scriptId = typeof node.props.scriptId === "string" ? node.props.scriptId : "";
+      const script = context.scripts.get(scriptId);
+      if (script && script.approved && script.enabled && slotKey.length > 0) {
+        scriptSlots.push({
+          nodeId: node.id,
+          slotKey,
+          scriptId,
+          provider: script.provider,
+          purpose: script.purpose,
+          placement: script.placement,
+          origin: script.origin,
+          digest: script.digest,
+          consentCategory: script.consentCategory,
+          isolated: true,
+        });
+      }
+    }
+    for (const child of node.children) visit(child);
+  };
+  visit(tree.root);
+  return {
+    scopedCss: compileStudioScopedCss(tree),
+    components,
+    scriptSlots,
   };
 }
 
@@ -382,6 +1046,7 @@ function validateLayoutToken(
 interface StudioValidationContext {
   readonly seenIds: Set<string>;
   readonly seenSharedKeys: Set<string>;
+  readonly seenScriptSlots: Set<string>;
   readonly issues: StudioValidationIssue[];
 }
 
@@ -437,6 +1102,136 @@ function validateNode(
       path,
       message: "Page nodes cannot be nested.",
     });
+  }
+  if (node.type === "component") {
+    if (node.componentKey === undefined) {
+      issues.push({
+        code: "component_key_missing",
+        nodeId: node.id,
+        path: `${path}.componentKey`,
+        message: `Component node ${node.id} requires a declared componentKey.`,
+      });
+    } else if (!STUDIO_COMPONENT_KEY_PATTERN.test(node.componentKey)) {
+      issues.push({
+        code: "invalid_component_key",
+        nodeId: node.id,
+        path: `${path}.componentKey`,
+        message: `Component key ${node.componentKey} on ${node.id} is invalid.`,
+      });
+    }
+    if (node.children.length > 0) {
+      issues.push({
+        code: "component_children_forbidden",
+        nodeId: node.id,
+        path: `${path}.children`,
+        message: `Restricted component node ${node.id} cannot have children.`,
+      });
+    }
+    const serializedBytes = restrictedPropsBytes(node.props);
+    if (serializedBytes > STUDIO_RESTRICTED_PROPS_MAX_BYTES) {
+      issues.push({
+        code: "restricted_props_too_large",
+        nodeId: node.id,
+        path: `${path}.props`,
+        message: `Restricted props on ${node.id} exceed ${STUDIO_RESTRICTED_PROPS_MAX_BYTES} bytes.`,
+      });
+    } else {
+      validateRestrictedProps(node.props, `${path}.props`, 0, node.id, issues);
+    }
+  } else if (node.componentKey !== undefined) {
+    issues.push({
+      code: "component_key_not_allowed",
+      nodeId: node.id,
+      path: `${path}.componentKey`,
+      message: `Component key is only allowed on component nodes, not ${node.type} ${node.id}.`,
+    });
+  }
+  if (node.type === "script_slot") {
+    if (node.children.length > 0) {
+      issues.push({
+        code: "script_slot_children_forbidden",
+        nodeId: node.id,
+        path: `${path}.children`,
+        message: `Script slot node ${node.id} cannot have children.`,
+      });
+    }
+    if (node.bindings && node.bindings.length > 0) {
+      issues.push({
+        code: "script_slot_bindings_forbidden",
+        nodeId: node.id,
+        path: `${path}.bindings`,
+        message: `Script slot node ${node.id} cannot carry CMS bindings.`,
+      });
+    }
+    if (node.overrides && Object.keys(node.overrides).length > 0) {
+      issues.push({
+        code: "script_slot_overrides_forbidden",
+        nodeId: node.id,
+        path: `${path}.overrides`,
+        message: `Script slot node ${node.id} cannot carry responsive overrides.`,
+      });
+    }
+    const propKeys = Object.keys(node.props).sort();
+    const allowedKeys = [...RESTRICTED_COMPONENT_PROPS].sort();
+    if (
+      propKeys.length !== allowedKeys.length ||
+      propKeys.some((key, index) => key !== allowedKeys[index])
+    ) {
+      issues.push({
+        code: "invalid_script_slot_props",
+        nodeId: node.id,
+        path: `${path}.props`,
+        message: `Script slot node ${node.id} requires only slotKey and scriptId props.`,
+      });
+    }
+    const slotKey = node.props.slotKey;
+    if (typeof slotKey !== "string" || !STUDIO_SCRIPT_SLOT_KEY_PATTERN.test(slotKey)) {
+      issues.push({
+        code: "invalid_script_slot_key",
+        nodeId: node.id,
+        path: `${path}.props.slotKey`,
+        message: `Script slot key on ${node.id} must match the restricted slot key format.`,
+      });
+    } else {
+      if (context.seenScriptSlots.has(slotKey)) {
+        issues.push({
+          code: "duplicate_script_slot",
+          nodeId: node.id,
+          path: `${path}.props.slotKey`,
+          message: `Script slot key ${slotKey} is used more than once in this tree.`,
+        });
+      }
+      context.seenScriptSlots.add(slotKey);
+    }
+    const scriptId = node.props.scriptId;
+    if (typeof scriptId !== "string" || scriptId.trim().length === 0 || scriptId.length > 120) {
+      issues.push({
+        code: "invalid_script_slot_script",
+        nodeId: node.id,
+        path: `${path}.props.scriptId`,
+        message: `Script slot ${slotKey ?? node.id} on ${node.id} requires an M62 scriptId.`,
+      });
+    }
+  }
+  if (node.scopedCss !== undefined) {
+    if (typeof node.scopedCss !== "string") {
+      issues.push({
+        code: "invalid_scoped_css",
+        nodeId: node.id,
+        path: `${path}.scopedCss`,
+        message: `Scoped CSS on ${node.id} must be a string.`,
+      });
+    } else {
+      const parsedCss = parseScopedCss(node.scopedCss);
+      if (!parsedCss.ok) {
+        issues.push({
+          code: "invalid_scoped_css",
+          nodeId: node.id,
+          path: `${path}.scopedCss`,
+          message: `Scoped CSS on ${node.id} is invalid: ${parsedCss.message}`,
+        });
+      }
+    }
   }
   if (slotParentType !== null) {
     const allowed = STUDIO_ALLOWED_CHILDREN[slotParentType] ?? [];
@@ -546,6 +1341,15 @@ function validateNode(
         nodeId: node.id,
         path,
         message: `Node ${node.id} has an invalid field binding.`,
+      });
+      continue;
+    }
+    if (isRestrictedPropKey(binding.prop)) {
+      issues.push({
+        code: "restricted_prop_key",
+        nodeId: node.id,
+        path: `${path}.bindings.${binding.prop}`,
+        message: `Binding prop ${binding.prop} on ${node.id} is a restricted prop key.`,
       });
       continue;
     }
@@ -683,6 +1487,7 @@ export function validateStudioTree(tree: StudioTree): StudioValidationResult {
   validateNode(tree.root, null, "root", 0, false, {
     seenIds: new Set<string>(),
     seenSharedKeys: new Set<string>(),
+    seenScriptSlots: new Set<string>(),
     issues,
   });
   return issues.length > 0 ? { ok: false, issues } : { ok: true };
@@ -877,6 +1682,8 @@ export function resolveStudioTreeForBreakpoint(
       ...(layout ? { layout } : {}),
       ...(node.sharedKey !== undefined ? { sharedKey: node.sharedKey } : {}),
       ...(node.sharedRevision !== undefined ? { sharedRevision: node.sharedRevision } : {}),
+      ...(node.componentKey !== undefined ? { componentKey: node.componentKey } : {}),
+      ...(node.scopedCss !== undefined ? { scopedCss: node.scopedCss } : {}),
       ...(node.overrides ? { overrides: cloneValue(node.overrides) } : {}),
       ...(node.bindings ? { bindings: cloneValue(node.bindings) } : {}),
       children: node.children.map(resolveNode),
@@ -890,6 +1697,7 @@ export function sharedSectionContentForNode(node: StudioNode): StudioSharedSecti
     type: "section",
     props: cloneValue(node.props),
     ...(node.layout ? { layout: cloneValue(node.layout) } : {}),
+    ...(node.scopedCss !== undefined ? { scopedCss: node.scopedCss } : {}),
     ...(node.overrides ? { overrides: cloneValue(node.overrides) } : {}),
     ...(node.bindings ? { bindings: cloneValue(node.bindings) } : {}),
     children: cloneValue(node.children),
@@ -938,6 +1746,7 @@ export function applyStudioSharedSections(
         ...(content.layout ? { layout: cloneValue(content.layout) } : {}),
         ...(node.sharedKey !== undefined ? { sharedKey: node.sharedKey } : {}),
         ...(sharedRevision !== undefined ? { sharedRevision } : {}),
+        ...(content.scopedCss !== undefined ? { scopedCss: content.scopedCss } : {}),
         ...(content.overrides ? { overrides: cloneValue(content.overrides) } : {}),
         ...(content.bindings ? { bindings: cloneValue(content.bindings) } : {}),
         children: resolvedChildren,

@@ -3110,6 +3110,63 @@ export const studioSharedSectionListResponseSchema = z
   .strict();
 export type StudioSharedSectionListResponse = z.infer<typeof studioSharedSectionListResponseSchema>;
 
+export const studioRenderedComponentSchema = z
+  .object({
+    nodeId: z.string().min(1),
+    componentKey: z.string().min(1).max(120),
+    extensionKey: z.string().min(1),
+    extensionVersion: z.string().min(1),
+    props: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+export type StudioRenderedComponent = z.infer<typeof studioRenderedComponentSchema>;
+
+export const studioRenderedScriptSlotSchema = z
+  .object({
+    nodeId: z.string().min(1),
+    slotKey: z.string().min(1).max(60),
+    scriptId: z.string().min(1),
+    provider: z.string().min(1),
+    purpose: z.string().min(1),
+    placement: z.enum(["head", "body_start", "body_end"]),
+    origin: z.string().min(1),
+    digest: z.string().length(64),
+    consentCategory: z.string().min(1),
+    isolated: z.literal(true),
+  })
+  .strict();
+export type StudioRenderedScriptSlot = z.infer<typeof studioRenderedScriptSlotSchema>;
+
+export const studioRenderModelSchema = z
+  .object({
+    scopedCss: z.string(),
+    components: z.array(studioRenderedComponentSchema),
+    scriptSlots: z.array(studioRenderedScriptSlotSchema),
+  })
+  .strict();
+export type StudioRenderModel = z.infer<typeof studioRenderModelSchema>;
+
+export const studioDeveloperComponentSchema = z
+  .object({
+    key: z.string().min(1).max(120),
+    extensionKey: z.string().min(1),
+    extensionVersion: z.string().min(1),
+  })
+  .strict();
+export type StudioDeveloperComponent = z.infer<typeof studioDeveloperComponentSchema>;
+
+export const studioDeveloperComponentListResponseSchema = z
+  .object({ components: z.array(studioDeveloperComponentSchema) })
+  .strict();
+export type StudioDeveloperComponentListResponse = z.infer<
+  typeof studioDeveloperComponentListResponseSchema
+>;
+
+export const designPreviewRequestSchema = z
+  .object({ revisionId: z.string().min(1).optional() })
+  .strict();
+export type DesignPreviewRequest = z.infer<typeof designPreviewRequestSchema>;
+
 export const designCreateRequestSchema = z
   .object({
     pageKey: z
@@ -3368,6 +3425,7 @@ export const siteManifestPageSchema = z
     layouts: z.array(z.string().min(1)),
     passwordHash: z.string().min(1).nullable(),
     tree: studioTreeSchema,
+    render: studioRenderModelSchema.optional(),
   })
   .strict();
 export type SiteManifestPage = z.infer<typeof siteManifestPageSchema>;
@@ -3548,6 +3606,7 @@ export const sitePublicPageResponseSchema = z
     layoutKey: z.string().min(1),
     layouts: z.array(z.string().min(1)),
     tree: studioTreeSchema,
+    render: studioRenderModelSchema,
     assets: z.array(siteManifestAssetSchema),
     menus: z.array(siteManifestMenuSchema),
     brand: siteManifestBrandSchema.nullable(),

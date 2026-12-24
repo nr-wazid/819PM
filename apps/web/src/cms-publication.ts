@@ -11,11 +11,17 @@ import {
   projectStudioBindings,
   type SiteRouteInput,
   validateSiteRoutes,
+  validateStudioTree,
 } from "@sbp/core";
 import type { SiteReleaseRecord, UnitOfWorkContext } from "@sbp/database";
 import { recordReleaseAssetUsages } from "./media-usage";
 import { evaluateSetupCompletion } from "./setup";
 import { buildSiteCandidate, digestManifest, sortManifest } from "./site-build";
+import {
+  loadStudioRestrictedContext,
+  renderStudioPage,
+  validateStudioRestrictedTree,
+} from "./studio";
 
 export interface CmsTemplatePage {
   readonly page: SiteManifestPage;
@@ -165,12 +171,71 @@ export function concreteCmsPage(input: {
   concretePageKey: string;
   path: string;
   tree: Record<string, unknown>;
+  render: NonNullable<SiteManifestPage["render"]>;
 }): SiteManifestPage {
   return {
     ...input.templatePage,
     pageKey: input.concretePageKey,
     path: input.path,
     tree: input.tree as SiteManifestPage["tree"],
+    render: input.render,
+  };
+}
+
+export type ConcreteCmsPageResult =
+  | { readonly ok: true; readonly page: SiteManifestPage }
+  | { readonly ok: false; readonly message: string };
+
+export async function buildConcreteCmsPage(
+  tx: UnitOfWorkContext,
+  input: {
+    templatePage: SiteManifestPage;
+    templatePageKey: string;
+    concretePageKey: string;
+    path: string;
+    tree: Record<string, unknown>;
+  },
+): Promise<ConcreteCmsPageResult> {
+  const adapted = adaptStudioTree(input.tree);
+  if (!adapted.ok) {
+    return { ok: false, message: `Projected CMS tree is invalid: ${adapted.message}` };
+  }
+  const structural = validateStudioTree(adapted.tree);
+  if (!structural.ok) {
+    const first = structural.issues[0];
+    return {
+      ok: false,
+      message:
+        `Projected CMS tree failed validation at ${first?.path ?? "tree"} (${first?.code ?? "invalid"}): ${first?.message ?? "invalid projected tree"}`.slice(
+          0,
+          480,
+        ),
+    };
+  }
+  const context = await loadStudioRestrictedContext(tx);
+  const restrictedIssues = validateStudioRestrictedTree(adapted.tree, context);
+  if (restrictedIssues.length > 0) {
+    const first = restrictedIssues[0];
+    return {
+      ok: false,
+      message:
+        `Projected CMS restricted content failed validation at node ${first?.nodeId ?? "unknown"} (${first?.code ?? "invalid"}): ${first?.message ?? "invalid restricted content"}`.slice(
+          0,
+          480,
+        ),
+    };
+  }
+  const render = renderStudioPage(adapted.tree, context);
+  return {
+    ok: true,
+    page: concreteCmsPage({
+      templatePage: input.templatePage,
+      templatePageKey: input.templatePageKey,
+      concretePageKey: input.concretePageKey,
+      path: input.path,
+      tree: adapted.tree as unknown as Record<string, unknown>,
+      render,
+    }),
   };
 }
 

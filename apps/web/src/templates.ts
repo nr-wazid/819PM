@@ -131,7 +131,7 @@ export function validateTemplatePayload(
     return {
       ok: false,
       code: "TEMPLATE_INVALID",
-      message: `Template section is invalid at ${first?.path ?? "content.node"}: ${first?.message ?? "invalid section tree"}`,
+      message: `Template section is invalid at ${first?.path ?? "content.node"} (${first?.code ?? "invalid"}): ${first?.message ?? "invalid section tree"}`,
     };
   }
   return { ok: true, node: node.node, componentTypes: node.componentTypes };

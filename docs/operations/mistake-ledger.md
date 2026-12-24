@@ -319,3 +319,56 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 ### M02.B final verifier residual notes (M0/non-blocking)
 - Ledger G2-18/G2-19 statuses were updated after commit in the bookkeeping commit; no product impact.
 - Residual open gaps: browser/Playwright/keyboard/accessibility/mobile viewport proof; nested repeaters >1 level and nested shared sections rejected by design; shared edits resolve on read/next M01 release build, not frozen live releases; M45.B linked template refresh and protected CI remain separate.
+
+## M02.C entries
+
+### G2-21 · M02.C scoped CSS node ID escapes attribute scope
+- Category: security / execution / requirement
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `packages/core/src/studio.ts:594-604` `escapeScopedAttributeValue` escapes only `\` and `"`, while node IDs are arbitrary non-empty strings (`normalizeCanonicalNode` line 274; no ID pattern in `validateStudioTree`). A node ID containing newline/braces passes adapt/validation and compiles to breakout CSS: id `x\n] { color: red; } body { background: blue; } /*` produced selector `[data-studio-node="x\n] { ... } /*"] { color: green; }`; ID containing `</style><script>` not escaped for HTML `<style>` context. Reachable via save revision + preview render/compile.
+- Scope: `escapeScopedAttributeValue`, scoped CSS compiler, node ID validation/rendering.
+- Correction: pending builder root-cause fix (robust CSS string escaping for all dangerous chars incl newline/control/`<`/`>`/quotes/backslash, or strict safe ID validation; HTML `<style>` context safety; preserve legitimate existing IDs such as `card-repeat:0`).
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: never interpolate arbitrary IDs into CSS/HTML; escape by context and test hostile IDs through save/preview/public render.
+- Status: fixed and verified in fresh checks (pending final commit).
+
+### G2-22 · M02.C scoped CSS value allowlist accepts comment delimiters
+- Category: security / input validation
+- Severity: M1
+- Root cause: `packages/core/src/studio.ts:449-450` CSS value allowlist permits comment delimiters: `parseScopedCss("color: red /*")` returns ok and compiles `... { color: red /*; }`, an unterminated comment that can swallow following compiled rules.
+- Scope: scoped CSS parser/value validation.
+- Correction: pending builder fix (reject/strip comment delimiters and other token-breaking sequences; test).
+- Verification: pending fresh gate.
+- Prevention: allowlist must exclude comment/semicolon/brace/control tokens; fuzz CSS inputs in unit tests.
+- Status: fixed and verified in fresh checks (pending final commit).
+
+### G2-23 · M02.C missing API-level verifier assertions and evidence overclaims
+- Category: verification / omission
+- Severity: M1
+- Root cause: `scripts/m02c-verify.ts` has no API-level assertions for `script_slot_missing`, `component_untrusted`, `component_disabled`, `component_ambiguous` (only `component_untrusted` unit-tested), foreign-revision preview `REVISION_NOT_FOUND`, or candidate-build rejection when a previously released script is later unapproved/disabled; work-packet Checks row mentions unknown script slots. Evidence scoped-CSS isolation claim overstates escaping and Gaps omits API coverage gaps for untrusted/disabled/ambiguous components and missing script slots.
+- Scope: M02.C verifier tests + evidence.
+- Correction: pending builder fix (add real API assertions and align evidence/gaps precisely).
+- Verification: pending fresh evidence check.
+- Prevention: every work-packet claim must map to executed API-level assertion or explicit declared gap.
+- Status: fixed and verified in fresh checks (pending final commit).
+
+### G2-24 · M02.C published CMS pages from Studio templates bypass validation and render recompute
+- Category: requirement / security / scope / regression
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/cms-publication.ts:162-174` `concreteCmsPage` spreads `templatePage` including its frozen `render`; `apps/web/src/http/app.ts:16199-16208` builds CMS projection tree without restricted validation or render recompute.
+- Evidence: independent real-HTTP SQLite probe — installed trusted extension `studio.promo`, CMS collection with repeater + bound component template, template saved clean, released, CMS entry published. Public CMS page `/articles/glow` returned tree cards `card-repeat:0/1` while `render.scopedCss` targeted `[data-studio-node="card-repeat"]`; tree component props `{"title":"Bound Title"}` while `render.components` still `{"title":"Template Bound"}`; binding `prop:"dangerouslySetInnerHTML"` saved with zero issues and appeared in published component props, bypassing M02.C `restricted_prop_key` validation.
+- Scope: CMS template publication from Studio templates (render model, restricted props/components/scripts validation).
+- Correction: pending builder fix — CMS publication must recompute resolved render model from projected tree and run the same resolved-tree Studio/CMS restricted validation (reject restricted prop bindings at save/publish; block or fail closed). Add real HTTP save/release/publish/public tests both dialects.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: every publication consumer must derive render/validation from one shared resolved-tree pipeline, never spread stale render; test cross-module Studio→CMS publication.
+- Status: OPEN.
+
+### G2-25 · M02.C scoped CSS value allowlist accepts unbalanced parentheses
+- Category: input validation / execution
+- Severity: M1
+- Root cause: `packages/core/src/studio.ts:449-459` allows unbalanced parentheses, e.g. `parseScopedCss("color: rgb(1, 2, 3")` returns ok and compiles `… { color: rgb(1, 2, 3; }`, an unclosed function that can swallow following rules/styles.
+- Scope: scoped CSS parser/value validation.
+- Correction: pending builder fix (validate balanced parentheses/quotes/functions; reject unbalanced; add unit tests).
+- Verification: pending fresh gate.
+- Prevention: CSS value grammar must be fully balanced; test unbalanced function inputs.
+- Status: OPEN.

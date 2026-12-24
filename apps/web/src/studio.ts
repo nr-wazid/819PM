@@ -1,10 +1,17 @@
 import type { StudioAffectedPage } from "@sbp/contracts";
+import { extensionManifestSchema } from "@sbp/contracts";
 import {
   applyStudioSharedSections,
   collectStudioSharedKeys,
   extractStudioSharedSections,
+  renderStudioDocument,
+  type StudioComponentDeclaration,
+  type StudioRestrictedContext,
+  type StudioRestrictedIssue,
+  type StudioScriptDeclaration,
   type StudioSharedSectionContent,
   type StudioTree,
+  validateStudioRestrictedContent,
 } from "@sbp/core";
 import type { DesignIssueRecord, DesignRecord, UnitOfWorkContext } from "@sbp/database";
 
@@ -31,6 +38,7 @@ function isEmptySharedContent(content: StudioSharedSectionContent): boolean {
   return (
     Object.keys(content.props).length === 0 &&
     content.layout === undefined &&
+    content.scopedCss === undefined &&
     content.overrides === undefined &&
     content.bindings === undefined &&
     content.children.length === 0
@@ -62,6 +70,114 @@ export function resolveSharedTree(
   if (sections.size === 0) return tree;
   const resolved = applyStudioSharedSections(tree as unknown as StudioTree, sections, revisions);
   return resolved as unknown as Record<string, unknown>;
+}
+
+export async function loadStudioRestrictedContext(
+  tx: UnitOfWorkContext,
+): Promise<StudioRestrictedContext> {
+  const extensions = await tx.developer.listExtensions();
+  const components: StudioComponentDeclaration[] = [];
+  for (const extension of extensions) {
+    const parsed = extensionManifestSchema.safeParse(extension.manifest);
+    if (!parsed.success) continue;
+    for (const key of parsed.data.components ?? []) {
+      components.push({
+        key,
+        extensionKey: extension.key,
+        extensionVersion: extension.version,
+        trust: extension.trust === "trusted" ? "trusted" : "untrusted",
+        state: extension.state === "disabled" ? "disabled" : "installed",
+      });
+    }
+  }
+  const scripts = new Map<string, StudioScriptDeclaration>();
+  for (const script of await tx.siteAdmin.listScripts()) {
+    scripts.set(script.id, {
+      id: script.id,
+      provider: script.provider,
+      purpose: script.purpose,
+      placement: script.placement,
+      origin: script.origin,
+      digest: script.digest,
+      consentCategory: script.consentCategory,
+      approved: script.approvedByUserId !== null,
+      enabled: script.enabled,
+    });
+  }
+  return { components, scripts };
+}
+
+export function activeStudioComponents(context: StudioRestrictedContext): {
+  readonly key: string;
+  readonly extensionKey: string;
+  readonly extensionVersion: string;
+}[] {
+  const seen = new Set<string>();
+  const result: { key: string; extensionKey: string; extensionVersion: string }[] = [];
+  for (const component of context.components) {
+    if (component.trust !== "trusted" || component.state !== "installed") continue;
+    const id = `${component.key}|${component.extensionKey}|${component.extensionVersion}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    result.push({
+      key: component.key,
+      extensionKey: component.extensionKey,
+      extensionVersion: component.extensionVersion,
+    });
+  }
+  result.sort(
+    (left, right) =>
+      left.key.localeCompare(right.key) || left.extensionKey.localeCompare(right.extensionKey),
+  );
+  return result;
+}
+
+export function studioRestrictedIssueRecords(
+  issues: readonly StudioRestrictedIssue[],
+): DesignIssueRecord[] {
+  return issues.map((issue) => ({
+    code: issue.code,
+    severity: "error" as const,
+    nodeId: issue.nodeId,
+    fieldId: null,
+    sourceKey: null,
+    subfield: null,
+    message: issue.message,
+  }));
+}
+
+export function validateStudioRestrictedTree(
+  tree: StudioTree,
+  context: StudioRestrictedContext,
+): DesignIssueRecord[] {
+  return studioRestrictedIssueRecords(validateStudioRestrictedContent(tree, context));
+}
+
+export function renderStudioPage(tree: StudioTree, context: StudioRestrictedContext) {
+  const model = renderStudioDocument(tree, context);
+  return {
+    scopedCss: model.scopedCss,
+    components: [...model.components],
+    scriptSlots: [...model.scriptSlots],
+  };
+}
+
+export function studioRestrictedCounts(tree: StudioTree): {
+  readonly componentCount: number;
+  readonly scopedCssCount: number;
+  readonly scriptSlotCount: number;
+} {
+  let componentCount = 0;
+  let scopedCssCount = 0;
+  let scriptSlotCount = 0;
+  const visit = (node: StudioTree["root"]): void => {
+    if (node.type === "component") componentCount += 1;
+    if (node.scopedCss !== undefined && node.scopedCss.trim().length > 0) scopedCssCount += 1;
+    if (node.type === "script_slot") scriptSlotCount += 1;
+    for (const child of node.children) visit(child);
+  };
+  visit(tree.root);
+  return { componentCount, scopedCssCount, scriptSlotCount };
 }
 
 export async function collectAffectedPages(

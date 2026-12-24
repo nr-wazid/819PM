@@ -1,0 +1,317 @@
+{
+  "role": "verifier",
+  "incrementId": "M02.C",
+  "timestamp": "2026-12-24T04:24:22.861Z",
+  "head": "10d863f5081e8d1dbdb77804b121234c74ecb81a",
+  "fingerprint": "d03b588a285dace4b901a70256631c0d560d7781dd122844f821d32f56a8c580",
+  "verdict": "PASS",
+  "failures": [],
+  "warnings": [],
+  "changedFiles": [
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/studio/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/cms-publication.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/http/app.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/http/routes/studio.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/site-build.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/studio.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/templates.ts"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/developer.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/mistake-ledger.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/revisit-notes.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/site-admin.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/studio.md"
+    },
+    {
+      "status": "M",
+      "path": "package.json"
+    },
+    {
+      "status": "M",
+      "path": "packages/contracts/src/index.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/contracts/tests/contracts.test.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/core/src/index.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/core/src/studio.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/core/tests/studio.test.ts"
+    },
+    {
+      "status": "??",
+      "path": "scripts/m02c-verify.ts"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C.md"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/e2e-critical.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/gate-result.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02b-regression.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c-build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c-lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c-schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c-smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c-typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c-unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m02c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m03d-regression.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m45a-regression.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m50.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/m58a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/e2e-critical.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c-build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c-lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c-schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c-smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c-typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c-unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m02c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m50.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verified/m58a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M02C/verify-result.json"
+    }
+  ],
+  "schemaBumpOnlyVerifiers": [],
+  "modifiedExistingVerifiers": [],
+  "protectedOk": true,
+  "selectedVerifiers": [
+    {
+      "name": "e2e-critical",
+      "reasons": [
+        "critical journey boundary changed"
+      ]
+    },
+    {
+      "name": "m02c",
+      "reasons": [
+        "slice verifier"
+      ]
+    },
+    {
+      "name": "m50",
+      "reasons": [
+        "permissions/contracts/http boundary changed"
+      ]
+    },
+    {
+      "name": "m58a",
+      "reasons": [
+        "schema/backup baseline boundary changed"
+      ]
+    }
+  ],
+  "skippedVerifiers": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 1068,
+      "log": "specs/testing/evidence/M02C/verified/m02c-lint.log",
+      "sha256": "47527ea7be60da1121ab6f42600016b4c45666c2adcac2f833a02b8d6fbca1b4",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3350,
+      "log": "specs/testing/evidence/M02C/verified/m02c-typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 3774,
+      "log": "specs/testing/evidence/M02C/verified/m02c-unit.log",
+      "sha256": "7f5ab1a9964c7f9e943dcbe3bbbd55e6bea86522872b255249a30660dd191591",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 6694,
+      "log": "specs/testing/evidence/M02C/verified/m02c-build.log",
+      "sha256": "ea9c4b76b7503316107c368ac68b09d3c972defe31c4e9bc8d1e7ccccaaa5399",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 1970,
+      "log": "specs/testing/evidence/M02C/verified/m02c-smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 38,
+      "log": "specs/testing/evidence/M02C/verified/m02c-schema-level.log",
+      "sha256": "e855c85ff400b26308d4e38ba1b57f0e5bea20ebcd199ddaa7ed4c58b70a7c63",
+      "passLines": 0
+    },
+    {
+      "name": "verify:e2e-critical",
+      "command": "bun scripts/e2e-critical-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13860,
+      "log": "specs/testing/evidence/M02C/verified/e2e-critical.log",
+      "sha256": "d782a7ef6c4bc34d550f1529688dd6cab251fc78247b04084f6a407e2e262189",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m02c",
+      "command": "bun scripts/m02c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12751,
+      "log": "specs/testing/evidence/M02C/verified/m02c.log",
+      "sha256": "fd3e754d96804734fa10746fef93a2618ceafa7fb702b3ca3e2dceaecce61ff7",
+      "passLines": 24
+    },
+    {
+      "name": "verify:m50",
+      "command": "bun scripts/m50-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8776,
+      "log": "specs/testing/evidence/M02C/verified/m50.log",
+      "sha256": "9cfeaf5cf690c2838737fbe27a8ce7e80ae58ec56fd6c09f8109914510ede32b",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m58a",
+      "command": "bun scripts/m58a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 35877,
+      "log": "specs/testing/evidence/M02C/verified/m58a.log",
+      "sha256": "706425be416838fe0c4694af6e39b5fd3df85d7006f5a4cd9b6b0f3e35002bf4",
+      "passLines": 18
+    }
+  ],
+  "notes": {
+    "parity": "skipped (no packages/database change)"
+  }
+}

@@ -3,14 +3,20 @@ import {
   adaptStudioTree,
   applyStudioSharedSections,
   collectStudioSharedKeys,
+  compileStudioScopedCss,
+  escapeStudioAttributeValue,
   extractStudioSharedSections,
   moveStudioNode,
+  parseScopedCss,
   projectStudioBindings,
+  renderStudioDocument,
   resolveStudioTreeForBreakpoint,
   STUDIO_SCHEMA_VERSION,
   StudioHistory,
+  type StudioRestrictedContext,
   type StudioTree,
   validateStudioCmsBindings,
+  validateStudioRestrictedContent,
   validateStudioTree,
 } from "../src/index";
 
@@ -581,5 +587,296 @@ describe("M02.B studio layout overrides, shared sections and repeating bindings"
     expect(children).toHaveLength(1);
     expect(children[0]?.id).toBe("related-node");
     expect(children[0]?.props.related).toEqual(["entry-1", "entry-2"]);
+  });
+});
+
+describe("M02.C restricted developer components, scoped CSS and script slots", () => {
+  const context: StudioRestrictedContext = {
+    components: [
+      {
+        key: "studio.promo",
+        extensionKey: "promo-ext",
+        extensionVersion: "1.2.0",
+        trust: "trusted",
+        state: "installed",
+      },
+      {
+        key: "studio.legacy",
+        extensionKey: "legacy-ext",
+        extensionVersion: "0.1.0",
+        trust: "untrusted",
+        state: "installed",
+      },
+    ],
+    scripts: new Map([
+      [
+        "script_ok",
+        {
+          id: "script_ok",
+          provider: "analytics-provider",
+          purpose: "Visit measurement",
+          placement: "head" as const,
+          origin: "https://analytics.example.test",
+          digest: "a".repeat(64),
+          consentCategory: "analytics",
+          approved: true,
+          enabled: true,
+        },
+      ],
+      [
+        "script_off",
+        {
+          id: "script_off",
+          provider: "ads-provider",
+          purpose: "Campaign measurement",
+          placement: "body_end" as const,
+          origin: "https://ads.example.test",
+          digest: "b".repeat(64),
+          consentCategory: "marketing",
+          approved: false,
+          enabled: true,
+        },
+      ],
+    ]),
+  };
+
+  function restrictedTree(): StudioTree {
+    return {
+      schemaVersion: STUDIO_SCHEMA_VERSION,
+      root: {
+        id: "root",
+        type: "page",
+        props: { title: "Restricted" },
+        children: [
+          {
+            id: "sec-dev",
+            type: "section",
+            props: { title: "Developer" },
+            scopedCss: "color: #112233; & .title { font-weight: 700; }",
+            children: [
+              {
+                id: "dev-promo",
+                type: "component",
+                componentKey: "studio.promo",
+                props: { title: "Promo", items: [{ label: "A" }] },
+                children: [],
+              },
+              {
+                id: "dev-slot",
+                type: "script_slot",
+                props: { slotKey: "analytics-slot", scriptId: "script_ok" },
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  it("parses and compiles scoped CSS only under a node scope attribute", () => {
+    const parsed = parseScopedCss("color: #112233; & .title { font-weight: 700; }");
+    expect(parsed.ok).toBe(true);
+    const tree = restrictedTree();
+    expect(validateStudioTree(tree).ok).toBe(true);
+    expect(compileStudioScopedCss(tree)).toBe(
+      '[data-studio-node="sec-dev"] { color: #112233; }\n[data-studio-node="sec-dev"] .title { font-weight: 700; }',
+    );
+    for (const bad of [
+      ".global { color: red; }",
+      "& .title { background: url(https://evil.example.test/x.png); }",
+      "& .title { position: fixed; }",
+      "& .title { color: red; } @import url(https://evil.example.test/a.css);",
+      "& .title { color: expression(alert(1)); }",
+    ]) {
+      expect(parseScopedCss(bad).ok).toBe(false);
+    }
+    const badTree = restrictedTree();
+    (badTree.root.children[0] as { scopedCss?: string }).scopedCss = ".global { color: red; }";
+    const validation = validateStudioTree(badTree);
+    expect(validation.ok).toBe(false);
+    if (!validation.ok) {
+      expect(validation.issues.some((issue) => issue.code === "invalid_scoped_css")).toBe(true);
+    }
+  });
+
+  it("validates restricted component registry, props and script slot state", () => {
+    const tree = restrictedTree();
+    expect(validateStudioRestrictedContent(tree, context)).toEqual([]);
+    const rendered = renderStudioDocument(tree, context);
+    expect(rendered.components).toEqual([
+      {
+        nodeId: "dev-promo",
+        componentKey: "studio.promo",
+        extensionKey: "promo-ext",
+        extensionVersion: "1.2.0",
+        props: { title: "Promo", items: [{ label: "A" }] },
+      },
+    ]);
+    expect(rendered.scriptSlots).toHaveLength(1);
+    expect(rendered.scriptSlots[0]).toMatchObject({
+      nodeId: "dev-slot",
+      slotKey: "analytics-slot",
+      scriptId: "script_ok",
+      isolated: true,
+      placement: "head",
+    });
+
+    const unknown = restrictedTree();
+    (unknown.root.children[0]!.children[0] as { componentKey?: string }).componentKey =
+      "studio.missing";
+    expect(validateStudioRestrictedContent(unknown, context)[0]?.code).toBe(
+      "component_not_registered",
+    );
+    const untrusted = restrictedTree();
+    (untrusted.root.children[0]!.children[0] as { componentKey?: string }).componentKey =
+      "studio.legacy";
+    expect(validateStudioRestrictedContent(untrusted, context)[0]?.code).toBe(
+      "component_untrusted",
+    );
+
+    const unapproved = restrictedTree();
+    (unapproved.root.children[0]!.children[1] as { props: Record<string, unknown> }).props = {
+      slotKey: "ads-slot",
+      scriptId: "script_off",
+    };
+    expect(validateStudioRestrictedContent(unapproved, context)[0]?.code).toBe(
+      "script_slot_unapproved",
+    );
+    expect(renderStudioDocument(unapproved, context).scriptSlots).toEqual([]);
+
+    const forbiddenProp = restrictedTree();
+    (forbiddenProp.root.children[0]!.children[0] as { props: Record<string, unknown> }).props = {
+      dangerouslySetInnerHTML: "<script>alert(1)</script>",
+    };
+    const propResult = validateStudioTree(forbiddenProp);
+    expect(propResult.ok).toBe(false);
+    if (!propResult.ok) {
+      expect(propResult.issues.some((issue) => issue.code === "restricted_prop_key")).toBe(true);
+    }
+
+    const forbiddenBinding = restrictedTree();
+    (
+      forbiddenBinding.root.children[0]!.children[0] as unknown as {
+        bindings: { prop: string; fieldId: string; sourceKey: string }[];
+      }
+    ).bindings = [{ prop: "dangerouslySetInnerHTML", fieldId: "f_title", sourceKey: "articles" }];
+    const bindingResult = validateStudioTree(forbiddenBinding);
+    expect(bindingResult.ok).toBe(false);
+    if (!bindingResult.ok) {
+      expect(bindingResult.issues.some((issue) => issue.code === "restricted_prop_key")).toBe(true);
+    }
+
+    const children = restrictedTree();
+    (children.root.children[0]!.children[0] as unknown as { children: unknown[] }).children = [
+      { id: "child", type: "text", props: {}, children: [] },
+    ];
+    const childResult = validateStudioTree(children);
+    expect(childResult.ok).toBe(false);
+    if (!childResult.ok) {
+      expect(
+        childResult.issues.some((issue) => issue.code === "component_children_forbidden"),
+      ).toBe(true);
+    }
+
+    const duplicateSlot = restrictedTree();
+    (duplicateSlot.root.children[0] as unknown as { children: unknown[] }).children = [
+      ...duplicateSlot.root.children[0]!.children,
+      {
+        id: "dev-slot-2",
+        type: "script_slot",
+        props: { slotKey: "analytics-slot", scriptId: "script_ok" },
+        children: [],
+      },
+    ];
+    const slotResult = validateStudioTree(duplicateSlot);
+    expect(slotResult.ok).toBe(false);
+    if (!slotResult.ok) {
+      expect(slotResult.issues.some((issue) => issue.code === "duplicate_script_slot")).toBe(true);
+    }
+  });
+
+  it("escapes hostile node IDs and rejects CSS comment delimiters", () => {
+    expect(parseScopedCss("color: red /*").ok).toBe(false);
+    expect(parseScopedCss("color: red */").ok).toBe(false);
+    expect(parseScopedCss("& .title { color: red /*; }").ok).toBe(false);
+    expect(parseScopedCss("color: rgb(1, 2, 3").ok).toBe(false);
+    expect(parseScopedCss("color: rgb(1, 2, 3))").ok).toBe(false);
+    expect(parseScopedCss("& .title { color: rgb(1, 2, 3; }").ok).toBe(false);
+    expect(parseScopedCss("color: rgb(0 0 0 / 50%)").ok).toBe(true);
+    expect(parseScopedCss("color: calc((100% - 1px))").ok).toBe(true);
+
+    const hostileId =
+      "x</style><script>alert(1)</script>\n] { color: red; } body { background: blue; } /*";
+    const hostileTree: StudioTree = {
+      schemaVersion: STUDIO_SCHEMA_VERSION,
+      root: {
+        id: "root",
+        type: "page",
+        props: { title: "Hostile" },
+        children: [
+          {
+            id: hostileId,
+            type: "section",
+            props: { title: "Scoped" },
+            scopedCss: "color: #445566; & .title { font-weight: 700; }",
+            children: [],
+          },
+        ],
+      },
+    };
+    expect(validateStudioTree(hostileTree).ok).toBe(true);
+    const compiled = compileStudioScopedCss(hostileTree);
+    expect(compiled).not.toContain("</style");
+    expect(compiled).not.toContain("<script");
+    expect(compiled).not.toContain("\n] {");
+    expect(compiled).not.toContain("body {");
+    expect(compiled.startsWith('[data-studio-node="x\\3c ')).toBe(true);
+    expect(compiled.split("\n").every((line) => line.startsWith('[data-studio-node="'))).toBe(true);
+    expect(compiled).toContain("\\3c ");
+    expect(compiled).toContain("\\3e ");
+    expect(compiled).toContain("\\a ");
+    expect(compiled).toContain("\\7b ");
+    expect(compileStudioScopedCss(restrictedTree())).toContain('[data-studio-node="sec-dev"]');
+
+    expect(escapeStudioAttributeValue("x\"<&'\n\r\f\t\x01")).toBe(
+      "x&quot;&lt;&amp;&#39;&#10;&#13;&#12;&#9;&#x1;",
+    );
+  });
+
+  it("preserves scoped CSS through shared section resolution", () => {
+    const tree: StudioTree = {
+      schemaVersion: STUDIO_SCHEMA_VERSION,
+      root: {
+        id: "root",
+        type: "page",
+        props: {},
+        children: [
+          {
+            id: "shared-home",
+            type: "section",
+            sharedKey: "dev",
+            props: {},
+            children: [],
+          },
+        ],
+      },
+    };
+    const sections = new Map([
+      [
+        "dev",
+        {
+          type: "section" as const,
+          props: { title: "Shared" },
+          scopedCss: "& .title { color: #222222; }",
+          children: [],
+        },
+      ],
+    ]);
+    const resolved = applyStudioSharedSections(tree, sections, new Map([["dev", 2]]));
+    expect(resolved.root.children[0]?.scopedCss).toBe("& .title { color: #222222; }");
+    expect(compileStudioScopedCss(resolved)).toBe(
+      '[data-studio-node="shared-home"] .title { color: #222222; }',
+    );
   });
 });

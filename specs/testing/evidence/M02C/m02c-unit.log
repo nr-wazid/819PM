@@ -1,0 +1,13 @@
+
+ RUN  v5.1.2 /home/anton/work/819PM
+
+
+ Test Files  42 passed (42)
+      Tests  163 passed (163)
+   Start at  10:19:51
+   Duration  3.49s (import 64%, transform 18%, tests 15%, worker 4%)
+
+    Isolate  42 workers spawned · ~270ms startup each (spawn + environment, per file)
+             at least ~486ms faster with isolate: false — reuses workers across files instead of one per file
+
+$ vitest run

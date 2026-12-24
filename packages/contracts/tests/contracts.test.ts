@@ -4,9 +4,11 @@ import {
   apiVersionResponseSchema,
   designDetailResponseSchema,
   designIssueSchema,
+  designPreviewRequestSchema,
   liveResponseSchema,
   presetDefaultCollectionSchema,
   readyResponseSchema,
+  studioRenderModelSchema,
 } from "../src/index";
 
 const TRACE_ID = "11111111-1111-4111-8111-111111111111";
@@ -110,5 +112,46 @@ describe("M02.B shared contracts", () => {
       affectedPages: [{ designId: "d1", pageKey: "home", locale: "en", sharedKeys: ["promo"] }],
     });
     expect(detail.affectedPages[0]?.sharedKeys).toEqual(["promo"]);
+  });
+});
+
+describe("M02.C restricted render contracts", () => {
+  it("parses the shared render model and isolated script slot descriptors", () => {
+    const render = studioRenderModelSchema.parse({
+      scopedCss: '[data-studio-node="promo"] { color: #112233; }',
+      components: [
+        {
+          nodeId: "promo",
+          componentKey: "studio.promo",
+          extensionKey: "promo-ext",
+          extensionVersion: "1.0.0",
+          props: { title: "Promo" },
+        },
+      ],
+      scriptSlots: [
+        {
+          nodeId: "slot",
+          slotKey: "analytics-slot",
+          scriptId: "script-1",
+          provider: "analytics",
+          purpose: "Visit measurement",
+          placement: "head",
+          origin: "https://analytics.example.test",
+          digest: "a".repeat(64),
+          consentCategory: "analytics",
+          isolated: true,
+        },
+      ],
+    });
+    expect(render.scriptSlots[0]?.isolated).toBe(true);
+    expect(
+      studioRenderModelSchema.safeParse({
+        scopedCss: "",
+        components: [],
+        scriptSlots: [{ ...render.scriptSlots[0], isolated: false }],
+      }).success,
+    ).toBe(false);
+    expect(designPreviewRequestSchema.parse({}).revisionId).toBeUndefined();
+    expect(designPreviewRequestSchema.safeParse({ revisionId: "r1" }).success).toBe(true);
   });
 });

@@ -56,6 +56,53 @@ interface DesignDetail {
   affectedPages: StudioAffectedPage[];
 }
 
+interface AvailableComponent {
+  key: string;
+  extensionKey: string;
+  extensionVersion: string;
+}
+
+interface AvailableScript {
+  id: string;
+  provider: string;
+  purpose: string;
+  placement: string;
+  approved: boolean;
+  enabled: boolean;
+}
+
+interface StudioPreviewRender {
+  scopedCss: string;
+  components: Array<{
+    nodeId: string;
+    componentKey: string;
+    extensionKey: string;
+    extensionVersion: string;
+    props: Record<string, unknown>;
+  }>;
+  scriptSlots: Array<{
+    nodeId: string;
+    slotKey: string;
+    scriptId: string;
+    placement: string;
+    origin: string;
+    isolated: boolean;
+  }>;
+}
+
+interface StudioPreviewResponse {
+  valid: boolean;
+  page: {
+    pageKey: string;
+    locale: string;
+    path: string;
+    tree: StudioTree;
+    render?: StudioPreviewRender;
+  } | null;
+  failureCode: string | null;
+  message: string | null;
+}
+
 function initialTree(): StudioTree {
   return {
     schemaVersion: 1,
@@ -128,6 +175,8 @@ function OutlineNode({
           aria-pressed={selectedId === node.id}
         >
           {node.id} · {node.type}
+          {node.componentKey ? ` · component ${node.componentKey}` : ""}
+          {node.scopedCss ? " · scoped css" : ""}
           {node.sharedKey ? ` · shared ${node.sharedKey}` : ""}
           {node.overrides?.mobile ? " · mobile override" : ""}
           {node.bindings && node.bindings.length > 0
@@ -176,7 +225,13 @@ export default function StudioAdminPage() {
   const [overrideJson, setOverrideJson] = useState("{}");
   const [overrideLayoutJson, setOverrideLayoutJson] = useState("{}");
   const [sharedKey, setSharedKey] = useState("");
+  const [componentKey, setComponentKey] = useState("");
+  const [scopedCss, setScopedCss] = useState("");
   const [bindingsJson, setBindingsJson] = useState("[]");
+  const [availableComponents, setAvailableComponents] = useState<AvailableComponent[]>([]);
+  const [availableScripts, setAvailableScripts] = useState<AvailableScript[]>([]);
+  const [preview, setPreview] = useState<StudioPreviewResponse | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [newDesign, setNewDesign] = useState({ pageKey: "home", locale: "en" });
   const [error, setError] = useState("");
@@ -190,6 +245,8 @@ export default function StudioAdminPage() {
     setOverrideJson(JSON.stringify(node?.overrides?.mobile?.props ?? {}, null, 2));
     setOverrideLayoutJson(JSON.stringify(node?.overrides?.mobile?.layout ?? {}, null, 2));
     setSharedKey(node?.sharedKey ?? "");
+    setComponentKey(node?.componentKey ?? "");
+    setScopedCss(node?.scopedCss ?? "");
     setBindingsJson(JSON.stringify(node?.bindings ?? [], null, 2));
   }, []);
 
@@ -203,6 +260,37 @@ export default function StudioAdminPage() {
     }
     const data = (await response.json()) as { sharedSections: StudioSharedSection[] };
     setSharedSections(data.sharedSections);
+  }, []);
+
+  const loadRestrictedOptions = useCallback(async () => {
+    try {
+      const componentsResponse = await fetch("/api/v1/studio/components", {
+        credentials: "same-origin",
+      });
+      if (componentsResponse.ok) {
+        const data = (await componentsResponse.json()) as {
+          components: AvailableComponent[];
+        };
+        setAvailableComponents(data.components);
+      } else {
+        setAvailableComponents([]);
+      }
+    } catch {
+      setAvailableComponents([]);
+    }
+    try {
+      const scriptsResponse = await fetch("/api/v1/site/scripts", {
+        credentials: "same-origin",
+      });
+      if (scriptsResponse.ok) {
+        const data = (await scriptsResponse.json()) as { scripts: AvailableScript[] };
+        setAvailableScripts(data.scripts.filter((script) => script.approved && script.enabled));
+      } else {
+        setAvailableScripts([]);
+      }
+    } catch {
+      setAvailableScripts([]);
+    }
   }, []);
 
   const loadDesign = useCallback(
@@ -263,6 +351,7 @@ export default function StudioAdminPage() {
         setEmail(session.user.email ?? "");
         await loadDesigns();
         await loadSharedSections();
+        await loadRestrictedOptions();
       } catch {
         setError("Studio could not be loaded. Check the connection and reload.");
       } finally {
@@ -270,7 +359,7 @@ export default function StudioAdminPage() {
       }
     }
     void load();
-  }, [loadDesigns, loadSharedSections]);
+  }, [loadDesigns, loadSharedSections, loadRestrictedOptions]);
 
   function applyHistoryMove(nodeId: string, direction: "up" | "down") {
     if (!history.move(nodeId, direction)) return;
@@ -328,6 +417,8 @@ export default function StudioAdminPage() {
       return;
     }
     const sharedKeyValue = sharedKey.trim();
+    const componentKeyValue = componentKey.trim();
+    const scopedCssValue = scopedCss.trim();
     const next = updateNode(tree, selectedNodeId, (node) => {
       const nextOverrides: Record<string, NonNullable<StudioNode["overrides"]>[string]> = {
         ...(node.overrides ?? {}),
@@ -345,6 +436,10 @@ export default function StudioAdminPage() {
         props,
         ...(Object.keys(layout).length > 0 ? { layout } : { layout: undefined }),
         ...(sharedKeyValue.length > 0 ? { sharedKey: sharedKeyValue } : { sharedKey: undefined }),
+        ...(componentKeyValue.length > 0
+          ? { componentKey: componentKeyValue }
+          : { componentKey: undefined }),
+        ...(scopedCssValue.length > 0 ? { scopedCss: scopedCssValue } : { scopedCss: undefined }),
         overrides: Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
         bindings: bindings.length > 0 ? bindings : undefined,
       };
@@ -352,6 +447,7 @@ export default function StudioAdminPage() {
     history.update(next);
     setTree(history.current());
     setDirty(true);
+    setPreview(null);
     setMessage(`Updated node ${selectedNodeId}.`);
   }
 
@@ -418,6 +514,121 @@ export default function StudioAdminPage() {
     setSelectedNodeId(id);
     syncInspector(history.current(), id);
     setDirty(true);
+  }
+
+  function addDeveloperComponent() {
+    const firstComponent = availableComponents[0];
+    if (!firstComponent) {
+      setError("Install a trusted M60.C extension declaring a component before adding one.");
+      return;
+    }
+    const id = `component-${Date.now()}`;
+    let next = tree;
+    if (!tree.root.children[0]) {
+      next = updateNode(next, tree.root.id, (root) => ({
+        ...root,
+        children: [{ id: "section-1", type: "section", props: { title: "Section" }, children: [] }],
+      }));
+    }
+    const sectionId = next.root.children[0]?.id ?? "section-1";
+    next = updateNode(next, sectionId, (section) => ({
+      ...section,
+      children: [
+        ...section.children,
+        {
+          id,
+          type: "component",
+          componentKey: firstComponent.key,
+          props: {},
+          children: [],
+        },
+      ],
+    }));
+    history.update(next);
+    setTree(history.current());
+    setSelectedNodeId(id);
+    syncInspector(history.current(), id);
+    setDirty(true);
+    setPreview(null);
+    setMessage(`Added restricted developer component ${firstComponent.key}.`);
+  }
+
+  function addScriptSlot() {
+    const firstScript = availableScripts[0];
+    if (!firstScript) {
+      setError(
+        "Approve and enable an M62 script in Site administration before adding an isolated script slot.",
+      );
+      return;
+    }
+    const id = `script-slot-${Date.now()}`;
+    const slotKey = `slot-${Date.now()}`;
+    let next = tree;
+    if (!tree.root.children[0]) {
+      next = updateNode(next, tree.root.id, (root) => ({
+        ...root,
+        children: [{ id: "section-1", type: "section", props: { title: "Section" }, children: [] }],
+      }));
+    }
+    const sectionId = next.root.children[0]?.id ?? "section-1";
+    next = updateNode(next, sectionId, (section) => ({
+      ...section,
+      children: [
+        ...section.children,
+        {
+          id,
+          type: "script_slot",
+          props: { slotKey, scriptId: firstScript.id },
+          children: [],
+        },
+      ],
+    }));
+    history.update(next);
+    setTree(history.current());
+    setSelectedNodeId(id);
+    syncInspector(history.current(), id);
+    setDirty(true);
+    setPreview(null);
+    setMessage(`Added isolated script slot ${slotKey} for approved M62 script ${firstScript.id}.`);
+  }
+
+  async function previewHead() {
+    if (previewBusy || !detail?.design.headRevisionId) return;
+    setPreviewBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/designs/${encodeURIComponent(detail.design.id)}/preview`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ revisionId: detail.design.headRevisionId }),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as
+        | StudioPreviewResponse
+        | { message?: string }
+        | null;
+      if (!response.ok) {
+        setError(
+          (data as { message?: string } | null)?.message ?? "Preview could not be rendered.",
+        );
+        return;
+      }
+      const parsed = data as StudioPreviewResponse;
+      setPreview(parsed);
+      setMessage(
+        parsed.valid
+          ? `Preview rendered isolated for ${parsed.page?.pageKey ?? "page"}.`
+          : `Preview failed: ${parsed.failureCode ?? "unknown"} ${parsed.message ?? ""}`.trim(),
+      );
+    } catch {
+      setError("Preview could not be rendered. Check the connection and try again.");
+    } finally {
+      setPreviewBusy(false);
+    }
   }
 
   async function createDesign() {
@@ -558,6 +769,7 @@ export default function StudioAdminPage() {
     return (
       <>
         <h1>Studio designs</h1>
+        <p>Editor controls stay isolated from scoped CSS and script slots.</p>
         <HelpSidePanel context="publish:path_unresolved" />
         <p role="status">Loading Studio designs…</p>
       </>
@@ -686,6 +898,30 @@ export default function StudioAdminPage() {
             <button type="button" className="secondary" onClick={addCard}>
               Add card
             </button>{" "}
+            <button
+              type="button"
+              className="secondary"
+              disabled={availableComponents.length === 0}
+              onClick={addDeveloperComponent}
+            >
+              Add developer component
+            </button>{" "}
+            <button
+              type="button"
+              className="secondary"
+              disabled={availableScripts.length === 0}
+              onClick={addScriptSlot}
+            >
+              Add isolated script slot
+            </button>{" "}
+            <button
+              type="button"
+              className="secondary"
+              disabled={previewBusy || !detail.design.headRevisionId}
+              onClick={() => void previewHead()}
+            >
+              Preview head (isolated)
+            </button>{" "}
             <button type="button" disabled={busy} onClick={() => void saveRevision()}>
               Save revision
             </button>{" "}
@@ -801,6 +1037,41 @@ export default function StudioAdminPage() {
             </p>
           </div>
           <div>
+            <label htmlFor="studio-component-key">Developer component key</label>
+            <input
+              id="studio-component-key"
+              type="text"
+              value={componentKey}
+              list="studio-component-options"
+              placeholder={availableComponents[0]?.key ?? "declared.extension.component"}
+              onChange={(event) => setComponentKey(event.target.value)}
+            />
+            <datalist id="studio-component-options">
+              {availableComponents.map((component) => (
+                <option key={`${component.key}:${component.extensionKey}`} value={component.key} />
+              ))}
+            </datalist>
+            <p>
+              Only components declared by installed, trusted M60.C extensions are accepted;
+              untrusted or undeclared keys block release.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="studio-scoped-css">Scoped CSS</label>
+            <textarea
+              id="studio-scoped-css"
+              rows={5}
+              value={scopedCss}
+              placeholder={"color: #112233;\n& .title { font-weight: 700; }"}
+              onChange={(event) => setScopedCss(event.target.value)}
+            />
+            <p>
+              Rules are validated separately and compiled only under {`[data-studio-node="…"]`}.
+              At-rules, urls, scripts and global selectors are rejected. Editor controls never
+              inject this CSS.
+            </p>
+          </div>
+          <div>
             <label htmlFor="studio-shared-key">Shared section key</label>
             <input
               id="studio-shared-key"
@@ -827,6 +1098,34 @@ export default function StudioAdminPage() {
           <button type="button" onClick={applyInspector}>
             Apply inspector
           </button>
+
+          <section aria-labelledby="studio-preview-heading">
+            <h3 id="studio-preview-heading">Isolated preview</h3>
+            <p>
+              Preview uses the same deterministic render model as the public site, but scoped CSS,
+              component props and script slots are shown as text only and are never injected into
+              editor controls.
+            </p>
+            {preview === null ? (
+              <p>No preview rendered yet.</p>
+            ) : preview.valid && preview.page ? (
+              <div>
+                <p>
+                  Preview for {preview.page.pageKey} ({preview.page.locale}) at {preview.page.path}.
+                </p>
+                <h4>Components</h4>
+                <pre>{JSON.stringify(preview.page.render?.components ?? [], null, 2)}</pre>
+                <h4>Scoped CSS</h4>
+                <pre>{preview.page.render?.scopedCss ?? ""}</pre>
+                <h4>Isolated script slots</h4>
+                <pre>{JSON.stringify(preview.page.render?.scriptSlots ?? [], null, 2)}</pre>
+              </div>
+            ) : (
+              <p role="alert">
+                {preview.failureCode ?? "preview_failed"}: {preview.message ?? "Preview failed."}
+              </p>
+            )}
+          </section>
 
           <h3>Revision history</h3>
           <ul className="session-list">

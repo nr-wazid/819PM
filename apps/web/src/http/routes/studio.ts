@@ -3,6 +3,7 @@ import {
   designDetailResponseSchema,
   designIssueSchema,
   designListResponseSchema,
+  designPreviewRequestSchema,
   designReleaseResponseSchema,
   designResponseSchema,
   designRevisionCreateRequestSchema,
@@ -10,6 +11,8 @@ import {
   designRevisionSchema,
   designSchema,
   type StudioAffectedPage,
+  sitePreviewResponseSchema,
+  studioDeveloperComponentListResponseSchema,
   studioSharedSectionListResponseSchema,
 } from "@sbp/contracts";
 import {
@@ -29,12 +32,17 @@ import type {
 } from "@sbp/database";
 import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
 import type { Hono } from "hono";
+import { buildSiteCandidate } from "../../site-build";
 import {
+  activeStudioComponents,
   applySharedSectionWrites,
   collectAffectedPages,
+  loadStudioRestrictedContext,
   planSharedSections,
   resolveSharedTree,
   sharedSectionContentMap,
+  studioRestrictedCounts,
+  validateStudioRestrictedTree,
 } from "../../studio";
 import {
   type ApiDependencies,
@@ -120,6 +128,10 @@ function resolvedBindingMessage(issues: readonly DesignIssueRecord[]): string {
     0,
     480,
   );
+}
+
+function restrictedIssueMessage(issue: DesignIssueRecord): string {
+  return `${issue.code} at node ${issue.nodeId ?? "unknown"}: ${issue.message}`.slice(0, 480);
 }
 
 function designIssueKey(issue: DesignIssueRecord): string {
@@ -395,6 +407,114 @@ export function registerStudioRoutes(app: Hono, deps?: Partial<ApiDependencies>)
     }
   });
 
+  app.get("/studio/components", async (c) => {
+    if (!deps?.getRuntime)
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "studio.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const context = await loadStudioRestrictedContext(tx);
+        return { kind: "ok" as const, components: activeStudioComponents(context) };
+      });
+      if (result.kind === "forbidden") {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to edit designs.");
+      }
+      return c.json(
+        studioDeveloperComponentListResponseSchema.parse({ components: result.components }),
+        200,
+      );
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
+  app.post("/designs/:id/preview", async (c) => {
+    if (!deps?.getRuntime)
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    const body = await readValidatedJson(
+      c,
+      designPreviewRequestSchema,
+      "Provide an optional revisionId to preview.",
+    );
+    if (!body.ok) return body.response;
+    try {
+      const runtime = await deps.getRuntime();
+      const session = await sessionForRequest(c, runtime);
+      if (session instanceof Response) return session;
+      const designId = c.req.param("id");
+      const result = await runtime.database.transaction(async (tx) => {
+        const snapshot = await tx.policy.getSnapshot();
+        const decision = evaluatePolicy(snapshot, {
+          userId: session.user.id,
+          ability: "studio.edit",
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) return { kind: "forbidden" as const };
+        const design = await tx.studio.getDesign(designId);
+        if (!design) return { kind: "design_missing" as const };
+        const targetRevisionId = body.data.revisionId ?? design.headRevisionId;
+        if (!targetRevisionId) return { kind: "revision_missing" as const };
+        const revision = await tx.studio.getRevision(targetRevisionId);
+        if (!revision || revision.designId !== design.id) {
+          return { kind: "revision_missing" as const };
+        }
+        const candidate = await buildSiteCandidate(tx, {
+          revisionIds: [revision.id],
+          liveManifest: null,
+          allowUnreleased: true,
+        });
+        if (!candidate.ok) {
+          return {
+            kind: "ok" as const,
+            preview: {
+              valid: false,
+              page: null,
+              assets: [],
+              dependencies: [],
+              failureCode: candidate.failure.code,
+              message: candidate.failure.message,
+            },
+          };
+        }
+        const page =
+          candidate.manifest.pages.find((entry) => entry.designRevisionId === revision.id) ?? null;
+        return {
+          kind: "ok" as const,
+          preview: {
+            valid: page !== null,
+            page,
+            assets: candidate.manifest.assets,
+            dependencies: candidate.manifest.dependencies,
+            failureCode: page ? null : "path_unresolved",
+            message: page ? null : "Preview page could not be resolved.",
+          },
+        };
+      });
+      if (result.kind === "forbidden") {
+        return sendError(c, 403, "FORBIDDEN", "You do not have access to edit designs.");
+      }
+      if (result.kind === "design_missing") {
+        return sendError(c, 404, "DESIGN_NOT_FOUND", "That design does not exist.");
+      }
+      if (result.kind === "revision_missing") {
+        return sendError(c, 404, "REVISION_NOT_FOUND", "That design revision does not exist.");
+      }
+      c.header("Cache-Control", "no-store");
+      return c.json(sitePreviewResponseSchema.parse(result.preview), 200);
+    } catch {
+      return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
+    }
+  });
+
   app.post("/designs/:id/revisions", async (c) => {
     if (!deps?.getRuntime)
       return sendError(c, 500, "INTERNAL_ERROR", "The request could not be completed.");
@@ -461,22 +581,32 @@ export function registerStudioRoutes(app: Hono, deps?: Partial<ApiDependencies>)
               fields.get(sourceKey),
             );
             const bindingIssues = bindingIssueRecords(bindingValidation.issues);
+            const restrictedContext = await loadStudioRestrictedContext(tx);
+            const restrictedIssues = validateStudioRestrictedTree(expandedTree, restrictedContext);
             const sharedInvolved = plan.sharedKeys.length > 0;
             const sharedWrites = plan.writes.length > 0;
             const planErrors = plan.issues.filter((issue) => issue.severity === "error");
             if (
               (bindingIssues.length > 0 && sharedInvolved) ||
-              (sharedWrites && (bindingIssues.length > 0 || planErrors.length > 0))
+              (restrictedIssues.length > 0 && sharedInvolved) ||
+              (sharedWrites &&
+                (bindingIssues.length > 0 || restrictedIssues.length > 0 || planErrors.length > 0))
             ) {
               return {
                 kind: "invalid" as const,
                 message:
                   bindingIssues.length > 0
                     ? resolvedBindingMessage(bindingIssues)
-                    : resolvedBindingMessage(planErrors),
+                    : restrictedIssues.length > 0
+                      ? restrictedIssueMessage(restrictedIssues[0] as DesignIssueRecord)
+                      : resolvedBindingMessage(planErrors),
               };
             }
-            const issues: DesignIssueRecord[] = [...bindingIssues, ...plan.issues];
+            const issues: DesignIssueRecord[] = [
+              ...bindingIssues,
+              ...restrictedIssues,
+              ...plan.issues,
+            ];
             const appliedWrites = await applySharedSectionWrites(tx, plan.writes, {
               userId: session.user.id,
               at,
@@ -520,6 +650,7 @@ export function registerStudioRoutes(app: Hono, deps?: Partial<ApiDependencies>)
               for (const child of node.children) countNodes(child);
             };
             countNodes(expandedTree.root);
+            const restrictedCounts = studioRestrictedCounts(expandedTree);
             const affectedPages = await collectAffectedPages(tx, {
               sharedKeys: plan.sharedKeys,
               currentDesign: design,
@@ -543,6 +674,9 @@ export function registerStudioRoutes(app: Hono, deps?: Partial<ApiDependencies>)
                 repeatNodeCount: bindingValidation.repeatNodeIds.length,
                 sharedSectionCount: plan.sharedKeys.length,
                 affectedPageCount: affectedPages.length,
+                componentCount: restrictedCounts.componentCount,
+                scopedCssCount: restrictedCounts.scopedCssCount,
+                scriptSlotCount: restrictedCounts.scriptSlotCount,
                 status: revision.status,
               },
               trace: traceId,
@@ -682,6 +816,10 @@ export function registerStudioRoutes(app: Hono, deps?: Partial<ApiDependencies>)
           fields.get(sourceKey),
         );
         for (const issue of bindingIssueRecords(resolvedBindings.issues)) addIssue(issue);
+        const restrictedContext = await loadStudioRestrictedContext(tx);
+        for (const issue of validateStudioRestrictedTree(resolvedExistingTree, restrictedContext)) {
+          addIssue(issue);
+        }
         const blockingIssues = [...issueMap.values()].filter((issue) => issue.severity === "error");
         if (blockingIssues.length > 0) {
           return { kind: "blocked" as const, issues: blockingIssues };

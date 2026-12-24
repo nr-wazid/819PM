@@ -1,0 +1,25 @@
+PASS M02.C-auth sqlite: studio.edit gates component registry and preview; trusted M60.C extension components are listed and editor shell stays isolated
+PASS M02.C-script sqlite: M62 approval lifecycle produced script_slot_unapproved/disabled issues and blocked release; approved+enabled script slot saved clean
+PASS M02.C-shared sqlite: invalid restricted node inside shared section rejected atomically; unknown component draft carried issue, blocked release and failed preview
+PASS M02.C-structure sqlite: invalid scoped CSS, restricted props, component children, duplicate slots and slot bindings rejected 400 without head/revision/outbox side effects
+PASS M02.C-render sqlite: preview matched live render model; draft preview changed while live stayed frozen; M62 consent/privileged gates suppressed scripts; editor shell stayed isolated
+PASS M02.C-candidate sqlite: disabling or unapproving a previously released M62 script made preview and site release fail restricted_content_invalid while live generation stayed 2; restoring approval/enable restored preview
+PASS M02.C-hostile sqlite: hostile node IDs with newline/braces/<style>/<script> save, preview and publish with escaped scoped selectors and no CSS or HTML breakout
+PASS M02.C-issues sqlite: API saves reported script_slot_missing, component_untrusted, component_disabled and component_ambiguous; foreign/missing revision preview returned 404 REVISION_NOT_FOUND
+PASS M02.C-audit sqlite: restricted tree and frozen manifest persisted, design outbox stream contiguous, audit stored only counts with redaction
+PASS M02.C-restart sqlite: component/CSS/script-slot tree, hostile escaped render match and script isolation survived restart
+PASS M02.C-cms-render sqlite: CMS publication recomputed scoped CSS and component descriptors from the projected repeater/bound template tree with bound props and no stale template node IDs
+PASS M02.C-cms-guards sqlite: restricted prop bindings rejected at Studio/template save; disabled/unapproved M62 scripts and disabled extension components blocked CMS publication without changing live, then succeeded after restore
+PASS M02.C-auth postgres: studio.edit gates component registry and preview; trusted M60.C extension components are listed and editor shell stays isolated
+PASS M02.C-script postgres: M62 approval lifecycle produced script_slot_unapproved/disabled issues and blocked release; approved+enabled script slot saved clean
+PASS M02.C-shared postgres: invalid restricted node inside shared section rejected atomically; unknown component draft carried issue, blocked release and failed preview
+PASS M02.C-structure postgres: invalid scoped CSS, restricted props, component children, duplicate slots and slot bindings rejected 400 without head/revision/outbox side effects
+PASS M02.C-render postgres: preview matched live render model; draft preview changed while live stayed frozen; M62 consent/privileged gates suppressed scripts; editor shell stayed isolated
+PASS M02.C-candidate postgres: disabling or unapproving a previously released M62 script made preview and site release fail restricted_content_invalid while live generation stayed 2; restoring approval/enable restored preview
+PASS M02.C-hostile postgres: hostile node IDs with newline/braces/<style>/<script> save, preview and publish with escaped scoped selectors and no CSS or HTML breakout
+PASS M02.C-issues postgres: API saves reported script_slot_missing, component_untrusted, component_disabled and component_ambiguous; foreign/missing revision preview returned 404 REVISION_NOT_FOUND
+PASS M02.C-audit postgres: restricted tree and frozen manifest persisted, design outbox stream contiguous, audit stored only counts with redaction
+PASS M02.C-restart postgres: component/CSS/script-slot tree, hostile escaped render match and script isolation survived restart
+PASS M02.C-cms-render postgres: CMS publication recomputed scoped CSS and component descriptors from the projected repeater/bound template tree with bound props and no stale template node IDs
+PASS M02.C-cms-guards postgres: restricted prop bindings rejected at Studio/template save; disabled/unapproved M62 scripts and disabled extension components blocked CMS publication without changing live, then succeeded after restore
+M02.C checks passed
