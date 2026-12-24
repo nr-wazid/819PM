@@ -23,10 +23,10 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Severity: M2 (functional/UI)
 - Root cause: `presetDefaultCollectionSchema` in `packages/contracts/src/index.ts` and the `CmsField.type` union in `apps/web/app/admin/cms/page.tsx` still allow only the original four field types (`text`, `number`, `boolean`, `select`) after M03.B added `rich_text`, `media`, `repeater`, `relation`, `computed`, numeric bounds and ability policies.
 - Scope: presets contracts, admin CMS UI, related tests/docs.
-- Correction: pending (Gen-2 increment/fix; use shared contracts/schema owner, extend UI controls + tests).
-- Verification: pending gate run.
+- Correction: addressed by M02.B (`1a1b0d5`): `presetDefaultCollectionSchema` now uses shared `cmsFieldInputSchema` and admin CMS imports `CmsField` from `@sbp/contracts`; verifier checks preset contract. Confirm no residual duplicate unions at next audit.
+- Verification: contracts tests + M02.B gate; audit sweep pending.
 - Prevention: adding field types requires searching for every duplicated type union (`grep` field type names across contracts/core/database/UI) and deriving UI/contracts from one owner.
-- Status: OPEN.
+- Status: mitigated (M02.B shared schema/type; audit confirmation pending).
 
 ### G1-03 · Dead placeholder-subject block in engagement service
 - Category: execution / context
@@ -43,10 +43,10 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Severity: M1
 - Root cause: `packages/core/src/privacy-mask.ts` `redact()` has identical branches (`if (alwaysOmit || key === "omit") return "[redacted]"; return "[redacted]";`), and a `display` mask always yields `"[redacted]"` even in omit/alwaysOmit modes where the comment promises omission from exports/search.
 - Scope: privacy masking, exports, search projections.
-- Correction: pending (remove dead helper; decide/encode intended display omission semantics with tests).
-- Verification: pending privacy-mask tests/verifier run.
+- Correction: fixed by M07.B (`ba19e5a`): display mask omits in omit/alwaysOmit modes (`""`; API contact serialization uses safe `Omitted contact`), redact uses `[redacted]`; dead no-op `redact()` helper removed; unit + API/search tests.
+- Verification: verifier M07.B independent API/search checks confirmed redact `[redacted]`, search display omission, unmask restoration; fresh gate PASS.
 - Prevention: tests must assert mode-specific behavior; no dead branches.
-- Status: OPEN.
+- Status: closed (M07.B verified).
 
 ### G1-05 · HTTP monolith still holds most routes
 - Category: efficiency / regression risk
@@ -54,7 +54,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Root cause: `apps/web/src/http/app.ts` remains ~40.8k lines (~22% of the codebase) with biome overrides while only 12 domains were extracted to `apps/web/src/http/routes/`.
 - Scope: HTTP layer, reviewability, lint exemptions.
 - Correction (Gen-2): new routes/features must live in focused route/service modules; extract one legacy domain at milestone boundaries with verifier regression proof.
-- Verification: pending milestone extraction (audit tracks file size/route count).
+- Verification: pending milestone extraction (audit tracks file size/route count). Note: M07.B extracted search routes to `apps/web/src/http/routes/search.ts` (monolith debt still open).
 - Prevention: builder prompt and audit check monolith growth; no new code added to `app.ts` except minimal registration.
 - Status: OPEN (partial mitigation in place).
 
@@ -386,3 +386,17 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 ### M02.C final verifier notes (M0/non-blocking)
 - `specs/testing/evidence/M02C.md:23` groups comment/unbalanced-parenthesis CSS under API 400/no-side-effect assertion; verifier exercises only unscoped/url CSS at API level (comment/unbalanced are unit-tested). Independent HTTP probe confirmed 400 `invalid_scoped_css` and unchanged head; attribution imprecise.
 - Residual gaps: no executable extension/client runtime or HTML renderer (`escapeStudioAttributeValue` unit-tested only); untrusted/disabled extension states fixture-seeded (M60.C has no API); no browser/Playwright/keyboard/accessibility proof; overrides prop gap above; independent/protected CI open.
+
+## M07.B final verifier notes
+
+### G2-27 · M07.B non-blocking verifier notes (M1)
+- Severity: M1 (non-blocking)
+- Category: verification / evidence precision / UX / hardening
+- Evidence precision: `scripts/m07b-verify.ts` / `M07B.md` hidden-offering fixture has 3 matches with default limit 10, so "backfilled" PASS wording is not exercised by that fixture; "unmask restored display" is only status-checked there. Both outcomes independently confirmed (limit=1 stale drop + cursor page 2; unmask restoring title). Narrow evidence wording or add assertions next touch.
+- Deep links: `packages/core/src/search.ts:161` and `apps/web/app/catalog/page.tsx:73` service search paths omit the `service` query param the catalog page reads; `apps/web/app/admin/documents/page.tsx` does not consume `?checklist=`. Result links reach the right page/list but do not select the specific item.
+- Docs: `docs/operations/search.md:22` says display masks redact `[redacted]` in redact mode, but search passes `alwaysOmit: true` and omits display in redact mode; API redaction/omit and search omission are actual verified behavior. Correct wording next touch.
+- Hardening: `apps/web/src/http/routes/search.ts:93` sets `Cache-Control: private, no-store` only for `scope=portal`; staff search responses carrying contact/document snippets lack explicit private/no-store header. No observed leak.
+- Status: OPEN (non-blocking follow-ups).
+
+### M07.B residual gaps (declared)
+- Browser/Playwright/axe/keyboard/viewport proof; M07.C external providers/opt-in zero-result counts; localized catalog service titles; portal search over public pages/services/orders/invoices; multi-branch services index first visible active location only; upload/review and merge document rows rely on query-time live revalidation rather than per-version refresh jobs; concurrent reindex/metric race not stress-tested; foreign-installation isolation not independently exercised; m07a not selected by gate.
