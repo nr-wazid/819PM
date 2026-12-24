@@ -1,5 +1,19 @@
 import { formatHoursMinutes, parseHoursTime } from "./business-hours";
 
+export type CatalogPriceDisplayMode = "fixed" | "starting" | "free" | "quote";
+
+export function formatPriceDisplay(
+  pricing: CatalogPriceDisplayMode,
+  amount: number | null,
+  currency: string | null,
+): string {
+  if (pricing === "quote") return "Quote";
+  if (pricing === "free") return "Free";
+  if (amount === null || currency === null) return "Unavailable";
+  const formatted = `${currency} ${(amount / 100).toFixed(2)}`;
+  return pricing === "starting" ? `From ${formatted}` : formatted;
+}
+
 export interface CatalogAvailabilitySlot {
   readonly start: string;
   readonly end: string;

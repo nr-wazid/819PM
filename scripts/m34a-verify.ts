@@ -1002,11 +1002,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       Number(dbState[0]?.quotes) === 2 &&
         Number(dbState[0]?.revisions) === 5 &&
         Number(dbState[0]?.decisions) === 2 &&
-        Number(dbState[0]?.schema_level) === 85,
+        Number(dbState[0]?.schema_level) === 86,
       `quote DB invariants mismatch: ${JSON.stringify(dbState)}`,
     );
     pass(
-      `M34.A-5 ${dialect}: DB rows (2 quotes, 5 revisions, 2 decisions), audit/outbox counts and schema level 85 verified`,
+      `M34.A-5 ${dialect}: DB rows (2 quotes, 5 revisions, 2 decisions), audit/outbox counts and schema level 86 verified`,
     );
   } finally {
     await server.stop();

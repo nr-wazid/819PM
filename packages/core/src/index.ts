@@ -38,6 +38,8 @@ export {
   buildCatalogAvailabilitySlots,
   type CatalogAvailabilityInterval,
   type CatalogAvailabilitySlot,
+  type CatalogPriceDisplayMode,
+  formatPriceDisplay,
 } from "./catalog";
 export { type Clock, fixedClock, systemClock } from "./clock";
 export {
@@ -219,15 +221,25 @@ export {
   zonedDateTimeToUtc,
 } from "./schedule";
 export {
+  buildDocumentSearchProjection,
   buildPublicSearchProjection,
   buildSearchSnippet,
+  buildServiceSearchProjection,
   buildStaffSearchProjection,
+  type DocumentSearchProjectionInput,
+  type DocumentSearchVersionMeta,
+  documentSearchPath,
+  documentSearchSubject,
   matchedSearchTerms,
   SEARCH_STAFF_DESTINATIONS,
+  type SearchAudience,
   type SearchProjectionSource,
   type SearchStaffDestination,
   type SearchTreeDocument,
+  type ServiceSearchProjectionInput,
   scoreSearchProjection,
+  serviceSearchPath,
+  serviceSearchSubject,
   studioRootTitle,
   studioTreeSearchText,
   tokenizeSearchQuery,

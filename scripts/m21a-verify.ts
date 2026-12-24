@@ -1020,9 +1020,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 85, "schema 85 mismatch");
+    check(Number(schemaRow[0]?.schema_level) === 86, "schema 86 mismatch");
     pass(
-      `M21.A-3 ${dialect}: worker abandonment emitted one funnel.abandoned outbox event, completed journey skipped abandonment, late confirmation corrected abandoned journey, optional step skipped, reports showed denominator/drop-off/conversion/privacy coverage and schema 85 verified`,
+      `M21.A-3 ${dialect}: worker abandonment emitted one funnel.abandoned outbox event, completed journey skipped abandonment, late confirmation corrected abandoned journey, optional step skipped, reports showed denominator/drop-off/conversion/privacy coverage and schema 86 verified`,
     );
   } finally {
     await server.stop();

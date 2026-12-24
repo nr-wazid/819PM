@@ -4166,7 +4166,7 @@ export const seoPreviewsResponseSchema = z
   .strict();
 export type SeoPreviewsResponse = z.infer<typeof seoPreviewsResponseSchema>;
 
-export const searchScopeSchema = z.enum(["public", "staff"]);
+export const searchScopeSchema = z.enum(["public", "staff", "portal"]);
 export type SearchScope = z.infer<typeof searchScopeSchema>;
 
 export const searchItemSchema = z
@@ -4186,7 +4186,7 @@ export const searchAlternativeSchema = z
   .object({
     label: z.string().min(1).max(200),
     path: z.string().min(1).max(500),
-    kind: z.enum(["page", "destination", "contact"]),
+    kind: z.enum(["page", "destination", "contact", "service", "document"]),
   })
   .strict();
 
@@ -4201,20 +4201,20 @@ export const searchResponseSchema = z
 export type SearchResponse = z.infer<typeof searchResponseSchema>;
 
 export const searchReindexRequestSchema = z
-  .object({ audience: z.enum(["public", "staff", "all"]).optional() })
+  .object({ audience: z.enum(["public", "staff", "portal", "all"]).optional() })
   .strict();
 
 export const searchReindexResponseSchema = z
   .object({
     jobId: z.string().min(1),
-    audience: z.enum(["public", "staff", "all"]),
+    audience: z.enum(["public", "staff", "portal", "all"]),
     queued: z.literal(true),
   })
   .strict();
 
 export const searchRefreshRequestSchema = z
   .object({
-    audience: z.enum(["public", "staff"]).optional(),
+    audience: z.enum(["public", "staff", "portal"]).optional(),
     subject: z.string().min(1).max(160),
     locale: localeTagSchema,
   })

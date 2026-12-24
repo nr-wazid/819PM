@@ -62,4 +62,30 @@ describe("M51.C field masks", () => {
     expect(text).toContain("+15551234567");
     expect(text).toContain("gold");
   });
+
+  it("omits display for omit/export modes and redacts only for redact mode (G1-04)", () => {
+    const omitted = applyContactFieldMasks(
+      contact,
+      channels,
+      [{ fieldKey: "display", mode: "omit" }],
+      { alwaysOmit: true },
+    );
+    expect(omitted.contact.display).toBe("");
+    expect(omitted.contact.fields.email).toBe("ada@example.test");
+    expect(omitted.maskedFields).toEqual(["contact:display"]);
+
+    const exportRedact = applyContactFieldMasks(
+      contact,
+      channels,
+      [{ fieldKey: "display", mode: "redact" }],
+      { alwaysOmit: true },
+    );
+    expect(exportRedact.contact.display).toBe("");
+
+    const redacted = applyContactFieldMasks(contact, channels, [
+      { fieldKey: "display", mode: "redact" },
+    ]);
+    expect(redacted.contact.display).toBe("[redacted]");
+    expect(redacted.contact.fields.email).toBe("ada@example.test");
+  });
 });

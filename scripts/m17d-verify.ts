@@ -731,11 +731,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "SELECT schema_level FROM installation LIMIT 1",
     );
     check(
-      finalList.embeds[0]?.revokedAt !== null && Number(schemaRow[0]?.schema_level) === 85,
-      `embed revoke list or schema 85 mismatch: ${JSON.stringify({ finalList, schemaRow })}`,
+      finalList.embeds[0]?.revokedAt !== null && Number(schemaRow[0]?.schema_level) === 86,
+      `embed revoke list or schema 86 mismatch: ${JSON.stringify({ finalList, schemaRow })}`,
     );
     pass(
-      `M17.D-3 ${dialect}: revoked embed blocked new holds and availability without extra rows/audits; revoke replay idempotent; existing embedded hold still confirmed into a booking; schema 85 verified`,
+      `M17.D-3 ${dialect}: revoked embed blocked new holds and availability without extra rows/audits; revoke replay idempotent; existing embedded hold still confirmed into a booking; schema 86 verified`,
     );
   } finally {
     await server.stop();

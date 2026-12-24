@@ -70,17 +70,24 @@ export default function PublicCatalogPage() {
   const loadCatalog = useCallback(async (targetLocationId: string) => {
     if (!targetLocationId) return;
     setError("");
+    const query = new URLSearchParams(window.location.search);
+    const locale = query.get("locale") ?? "en";
+    const requestedService = query.get("service") ?? "";
     try {
       const response = await fetch(
-        `/api/v1/public/catalog?location=${encodeURIComponent(targetLocationId)}&locale=en`,
+        `/api/v1/public/catalog?location=${encodeURIComponent(targetLocationId)}&locale=${encodeURIComponent(locale)}`,
       );
       if (!response.ok) {
         setError("Catalog is unavailable for that branch.");
         setCatalog(null);
         return;
       }
-      setCatalog((await response.json()) as PublicCatalog);
-      setSelectedServiceId("");
+      const loaded = (await response.json()) as PublicCatalog;
+      setCatalog(loaded);
+      const hasRequestedService = loaded.categories.some((category) =>
+        category.items.some((item) => item.serviceId === requestedService),
+      );
+      setSelectedServiceId(hasRequestedService ? requestedService : "");
       setExtraQuantities({});
       setAvailability(null);
       setAvailabilityError("");
@@ -131,7 +138,9 @@ export default function PublicCatalogPage() {
         };
         const active = data.locations ?? [];
         setLocations(active);
-        const first = active[0]?.id ?? "";
+        const requestedLocation = new URLSearchParams(window.location.search).get("location");
+        const first =
+          active.find((location) => location.id === requestedLocation)?.id ?? active[0]?.id ?? "";
         setLocationId(first);
         if (first) await loadCatalog(first);
       } catch {

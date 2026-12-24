@@ -1951,7 +1951,7 @@ export interface TemplateImportResultRecord {
   readonly createdAt: number;
 }
 
-export type SearchAudience = "public" | "staff";
+export type SearchAudience = "public" | "staff" | "portal";
 
 export interface SearchIndexStateRecord {
   readonly audience: SearchAudience;

@@ -1,11 +1,17 @@
 import { siteManifestSchema } from "@sbp/contracts";
+import { buildPublicSearchProjection } from "@sbp/core";
 import {
-  buildPublicSearchProjection,
-  buildStaffSearchProjection,
-  contactSearchProjection,
-  SEARCH_STAFF_DESTINATIONS,
-} from "@sbp/core";
-import type { ClaimedJob, DatabaseHandle, SearchAudience } from "@sbp/database";
+  type ClaimedJob,
+  type DatabaseHandle,
+  listContactSearchRows,
+  listDocumentSearchRows,
+  listServiceSearchRows,
+  listStaffDestinationRows,
+  loadContactSearchRow,
+  loadDocumentSearchRow,
+  loadStaffDestinationSearchRow,
+  type SearchAudience,
+} from "@sbp/database";
 import type { Logger } from "pino";
 import type { WorkerMode } from "./runtime";
 
@@ -53,63 +59,65 @@ async function emitIndexedEvent(
 
 async function readPublicRows(tx: TransactionContext): Promise<SearchIndexRowInput[]> {
   const live = await tx.site.getLive();
-  if (!live.releaseId) return [];
-  const release = await tx.site.getRelease(live.releaseId);
-  if (!release || release.state !== "active") return [];
-  const raw = await tx.site.getReleaseManifest(live.releaseId);
-  if (!raw) return [];
-  const parsed = siteManifestSchema.safeParse(raw);
-  if (!parsed.success) return [];
-  const manifest = parsed.data;
   const rows: SearchIndexRowInput[] = [];
-  for (const page of manifest.pages) {
-    if (page.access !== "public") continue;
-    const route = manifest.routes.find(
-      (entry) => entry.locale === page.locale && entry.path === page.path && entry.kind === "page",
-    );
-    if (!route) continue;
-    const projection = buildPublicSearchProjection({
-      pageKey: page.pageKey,
-      locale: page.locale,
-      path: page.path,
-      tree: page.tree,
-    });
-    rows.push({
-      subject: projection.subject,
-      locale: projection.locale,
-      projection: { ...projection },
-    });
+  if (live.releaseId) {
+    const release = await tx.site.getRelease(live.releaseId);
+    const raw =
+      release && release.state === "active"
+        ? await tx.site.getReleaseManifest(live.releaseId)
+        : null;
+    const parsed = raw ? siteManifestSchema.safeParse(raw) : null;
+    if (parsed?.success) {
+      const manifest = parsed.data;
+      for (const page of manifest.pages) {
+        if (page.access !== "public") continue;
+        const route = manifest.routes.find(
+          (entry) =>
+            entry.locale === page.locale && entry.path === page.path && entry.kind === "page",
+        );
+        if (!route) continue;
+        const projection = buildPublicSearchProjection({
+          pageKey: page.pageKey,
+          locale: page.locale,
+          path: page.path,
+          tree: page.tree,
+        });
+        rows.push({
+          subject: projection.subject,
+          locale: projection.locale,
+          projection: { ...projection },
+        });
+      }
+    }
   }
+  rows.push(...(await listServiceSearchRows(tx)));
   rows.sort((a, b) => `${a.locale}:${a.subject}`.localeCompare(`${b.locale}:${b.subject}`));
   return rows;
 }
 
 async function readStaffRows(tx: TransactionContext): Promise<SearchIndexRowInput[]> {
-  const locales = await tx.localization.listLocales();
-  const rows: SearchIndexRowInput[] = [];
-  for (const locale of locales) {
-    for (const destination of SEARCH_STAFF_DESTINATIONS) {
-      const projection = buildStaffSearchProjection(destination, locale.tag);
-      rows.push({
-        subject: projection.subject,
-        locale: projection.locale,
-        projection: { ...projection },
-      });
-    }
-  }
-  for (const contact of await tx.crm.listContacts()) {
-    if (contact.state === "merged") continue;
-    const channels = await tx.crm.listChannels(contact.id);
-    for (const locale of locales) {
-      rows.push({
-        subject: `contact:${contact.id}`,
-        locale: locale.tag,
-        projection: contactSearchProjection({ contact, channels, locale: locale.tag }),
-      });
-    }
-  }
+  const rows: SearchIndexRowInput[] = [
+    ...(await listStaffDestinationRows(tx)),
+    ...(await listContactSearchRows(tx)),
+    ...(await listDocumentSearchRows(tx, "staff")),
+  ];
   rows.sort((a, b) => `${a.locale}:${a.subject}`.localeCompare(`${b.locale}:${b.subject}`));
   return rows;
+}
+
+async function readPortalRows(tx: TransactionContext): Promise<SearchIndexRowInput[]> {
+  const rows: SearchIndexRowInput[] = [...(await listDocumentSearchRows(tx, "portal"))];
+  rows.sort((a, b) => `${a.locale}:${a.subject}`.localeCompare(`${b.locale}:${b.subject}`));
+  return rows;
+}
+
+function rowsForAudience(
+  tx: TransactionContext,
+  audience: SearchAudience,
+): Promise<SearchIndexRowInput[]> {
+  if (audience === "public") return readPublicRows(tx);
+  if (audience === "portal") return readPortalRows(tx);
+  return readStaffRows(tx);
 }
 
 export async function processSearchReindexJob(input: {
@@ -122,10 +130,16 @@ export async function processSearchReindexJob(input: {
 }): Promise<SearchJobStatus> {
   const payload = input.claimed.job.payload;
   const audienceRaw = payload.audience === undefined ? "all" : payload.audience;
-  if (audienceRaw !== "public" && audienceRaw !== "staff" && audienceRaw !== "all") {
-    throw new Error("search.reindex job requires audience public, staff or all");
+  if (
+    audienceRaw !== "public" &&
+    audienceRaw !== "staff" &&
+    audienceRaw !== "portal" &&
+    audienceRaw !== "all"
+  ) {
+    throw new Error("search.reindex job requires audience public, staff, portal or all");
   }
-  const audiences: SearchAudience[] = audienceRaw === "all" ? ["public", "staff"] : [audienceRaw];
+  const audiences: SearchAudience[] =
+    audienceRaw === "all" ? ["public", "staff", "portal"] : [audienceRaw];
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -149,7 +163,7 @@ export async function processSearchReindexJob(input: {
     for (const audience of audiences) {
       const state = await tx.search.getIndexState(audience);
       const generation = state.activeGeneration + 1;
-      const rows = audience === "public" ? await readPublicRows(tx) : await readStaffRows(tx);
+      const rows = await rowsForAudience(tx, audience);
       await tx.search.replaceGeneration({
         audience,
         generation,
@@ -221,8 +235,8 @@ export async function processSearchUpdateJob(input: {
   const audience = payload.audience;
   const subject = typeof payload.subject === "string" ? payload.subject : "";
   const locale = typeof payload.locale === "string" ? payload.locale : "";
-  if (audience !== "public" && audience !== "staff") {
-    throw new Error("search.update job requires public or staff audience");
+  if (audience !== "public" && audience !== "staff" && audience !== "portal") {
+    throw new Error("search.update job requires public, staff or portal audience");
   }
   if (subject.length === 0 || locale.length === 0) {
     throw new Error("search.update job requires subject and locale");
@@ -256,18 +270,37 @@ export async function processSearchUpdateJob(input: {
       const rows = await readPublicRows(tx);
       projection =
         rows.find((row) => row.subject === subject && row.locale === locale)?.projection ?? null;
-    } else {
-      const destination = SEARCH_STAFF_DESTINATIONS.find((entry) => entry.id === subject);
-      const locales = await tx.localization.listLocales();
-      if (destination && locales.some((entry) => entry.tag === locale)) {
-        projection = { ...buildStaffSearchProjection(destination, locale) };
-      } else if (subject.startsWith("contact:") && locales.some((entry) => entry.tag === locale)) {
-        const contact = await tx.crm.getContact(subject.slice("contact:".length));
-        if (contact && contact.state !== "merged") {
-          const channels = await tx.crm.listChannels(contact.id);
-          projection = contactSearchProjection({ contact, channels, locale });
-        }
+    } else if (audience === "staff") {
+      if (subject.startsWith("contact:")) {
+        projection =
+          (
+            await loadContactSearchRow(tx, {
+              contactId: subject.slice("contact:".length),
+              locale,
+            })
+          )?.projection ?? null;
+      } else if (subject.startsWith("document:")) {
+        projection =
+          (
+            await loadDocumentSearchRow(tx, {
+              itemId: subject.slice("document:".length),
+              locale,
+              channel: "staff",
+            })
+          )?.projection ?? null;
+      } else {
+        projection =
+          (await loadStaffDestinationSearchRow(tx, { subject, locale }))?.projection ?? null;
       }
+    } else if (subject.startsWith("document:")) {
+      projection =
+        (
+          await loadDocumentSearchRow(tx, {
+            itemId: subject.slice("document:".length),
+            locale,
+            channel: "portal",
+          })
+        )?.projection ?? null;
     }
     let action: "upsert" | "remove";
     if (projection) {

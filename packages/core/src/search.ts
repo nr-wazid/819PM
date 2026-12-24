@@ -1,4 +1,6 @@
-export type SearchAudience = "public" | "staff";
+import { type CatalogPriceDisplayMode, formatPriceDisplay } from "./catalog";
+
+export type SearchAudience = "public" | "staff" | "portal";
 
 export interface SearchStaffDestination {
   readonly id: string;
@@ -130,8 +132,123 @@ export interface SearchProjectionSource {
   readonly path: string;
   readonly title: string;
   readonly body: string;
-  readonly kind: "page" | "destination";
+  readonly kind: "page" | "destination" | "service" | "document";
   readonly ability?: string;
+}
+
+export interface ServiceSearchProjectionInput {
+  readonly serviceId: string;
+  readonly title: string;
+  readonly kind: string;
+  readonly pricing: CatalogPriceDisplayMode;
+  readonly active: boolean;
+  readonly bookable: boolean;
+  readonly durationMin: number | null;
+  readonly categoryName: string | null;
+  readonly locationId: string;
+  readonly locationName: string;
+  readonly amount: number | null;
+  readonly currency: string;
+  readonly visible: boolean;
+  readonly locale: string;
+}
+
+export function serviceSearchSubject(serviceId: string): string {
+  return `service:${serviceId}`;
+}
+
+export function serviceSearchPath(locationId: string, locale: string): string {
+  return `/catalog?location=${encodeURIComponent(locationId)}&locale=${encodeURIComponent(locale)}`;
+}
+
+export function buildServiceSearchProjection(
+  input: ServiceSearchProjectionInput,
+): Record<string, unknown> {
+  const priceDisplay = formatPriceDisplay(input.pricing, input.amount, input.currency);
+  return {
+    kind: "service",
+    resourceType: "service",
+    resourceId: input.serviceId,
+    subject: serviceSearchSubject(input.serviceId),
+    locale: input.locale,
+    path: serviceSearchPath(input.locationId, input.locale),
+    title: input.title,
+    body: [
+      input.kind.replaceAll("_", " "),
+      input.pricing,
+      priceDisplay,
+      input.categoryName ?? "",
+      input.locationName,
+      input.bookable && input.durationMin !== null ? `${input.durationMin} min` : "",
+    ]
+      .filter((entry) => entry.length > 0)
+      .join(" "),
+    locationId: input.locationId,
+    active: input.active,
+    visible: input.visible,
+  };
+}
+
+export interface DocumentSearchVersionMeta {
+  readonly number: number;
+  readonly filename: string;
+  readonly state: string;
+}
+
+export interface DocumentSearchProjectionInput {
+  readonly itemId: string;
+  readonly checklistId: string;
+  readonly contactId: string;
+  readonly label: string;
+  readonly required: boolean;
+  readonly itemState: string;
+  readonly checklistState: string;
+  readonly versions: readonly DocumentSearchVersionMeta[];
+  readonly locale: string;
+  readonly channel: "staff" | "portal";
+}
+
+export function documentSearchSubject(itemId: string): string {
+  return `document:${itemId}`;
+}
+
+export function documentSearchPath(checklistId: string, channel: "staff" | "portal"): string {
+  return channel === "portal"
+    ? "/portal/documents"
+    : `/admin/documents?checklist=${encodeURIComponent(checklistId)}`;
+}
+
+export function buildDocumentSearchProjection(
+  input: DocumentSearchProjectionInput,
+): Record<string, unknown> {
+  const title = input.label.trim().length > 0 ? input.label.trim() : "Document request";
+  const body = [
+    "document request",
+    input.required ? "required" : "optional",
+    input.itemState,
+    input.checklistState,
+    ...input.versions.map(
+      (version) => `version ${version.number} ${version.filename} ${version.state}`,
+    ),
+  ].join(" ");
+  return {
+    kind: "document",
+    resourceType: "document",
+    resourceId: input.itemId,
+    itemId: input.itemId,
+    checklistId: input.checklistId,
+    contactId: input.contactId,
+    subject: documentSearchSubject(input.itemId),
+    locale: input.locale,
+    path: documentSearchPath(input.checklistId, input.channel),
+    title,
+    body,
+    required: input.required,
+    itemState: input.itemState,
+    checklistState: input.checklistState,
+    versionCount: input.versions.length,
+    channel: input.channel,
+  };
 }
 
 export interface SearchTreeDocument {

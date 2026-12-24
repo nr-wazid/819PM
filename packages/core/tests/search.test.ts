@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDocumentSearchProjection,
   buildPublicSearchProjection,
   buildSearchSnippet,
+  buildServiceSearchProjection,
   buildStaffSearchProjection,
+  documentSearchPath,
+  documentSearchSubject,
   matchedSearchTerms,
   SEARCH_STAFF_DESTINATIONS,
   scoreSearchProjection,
+  serviceSearchPath,
+  serviceSearchSubject,
   studioRootTitle,
   studioTreeSearchText,
   tokenizeSearchQuery,
@@ -65,5 +71,82 @@ describe("search projection rules", () => {
     const staffRow = buildStaffSearchProjection(cms!, "en");
     expect(staffRow.ability).toBe("cms.write");
     expect(staffRow.path).toBe("/admin/cms");
+  });
+  it("builds service projections with safe links and price display without inferring zero", () => {
+    const service = buildServiceSearchProjection({
+      serviceId: "svc-1",
+      title: "Seasonal Cut",
+      kind: "service",
+      pricing: "starting",
+      active: true,
+      bookable: true,
+      durationMin: 45,
+      categoryName: "Hair",
+      locationId: "loc-1",
+      locationName: "Downtown",
+      amount: 4500,
+      currency: "USD",
+      visible: true,
+      locale: "fr",
+    });
+    expect(service.subject).toBe("service:svc-1");
+    expect(service.subject).toBe(serviceSearchSubject("svc-1"));
+    expect(service.path).toBe("/catalog?location=loc-1&locale=fr");
+    expect(service.path).toBe(serviceSearchPath("loc-1", "fr"));
+    expect(service.title).toBe("Seasonal Cut");
+    expect(String(service.body)).toContain("From USD 45.00");
+    expect(String(service.body)).toContain("Downtown");
+    const quote = buildServiceSearchProjection({
+      serviceId: "svc-2",
+      title: "Consultation",
+      kind: "service",
+      pricing: "quote",
+      active: true,
+      bookable: false,
+      durationMin: null,
+      categoryName: null,
+      locationId: "loc-1",
+      locationName: "Downtown",
+      amount: null,
+      currency: "USD",
+      visible: true,
+      locale: "en",
+    });
+    expect(String(quote.body)).toContain("Quote");
+    expect(String(quote.body)).not.toContain("USD 0.00");
+  });
+  it("builds document metadata projections distinct for staff and portal", () => {
+    const staffDoc = buildDocumentSearchProjection({
+      itemId: "item-1",
+      checklistId: "check-1",
+      contactId: "contact-1",
+      label: "Passport copy",
+      required: true,
+      itemState: "requested",
+      checklistState: "open",
+      versions: [{ number: 1, filename: "passport-scan.pdf", state: "ready_for_review" }],
+      locale: "en",
+      channel: "staff",
+    });
+    expect(staffDoc.subject).toBe(documentSearchSubject("item-1"));
+    expect(staffDoc.path).toBe("/admin/documents?checklist=check-1");
+    expect(staffDoc.path).toBe(documentSearchPath("check-1", "staff"));
+    expect(String(staffDoc.body)).toContain("passport-scan.pdf");
+    expect(JSON.stringify(staffDoc)).not.toContain("digest");
+    const portalDoc = buildDocumentSearchProjection({
+      itemId: "item-1",
+      checklistId: "check-1",
+      contactId: "contact-1",
+      label: "Passport copy",
+      required: true,
+      itemState: "requested",
+      checklistState: "open",
+      versions: [],
+      locale: "fr",
+      channel: "portal",
+    });
+    expect(portalDoc.path).toBe("/portal/documents");
+    expect(portalDoc.channel).toBe("portal");
+    expect(portalDoc.contactId).toBe("contact-1");
   });
 });

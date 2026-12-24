@@ -13,7 +13,12 @@ import {
   catalogPublicResponseSchema,
   catalogServiceDetailResponseSchema,
 } from "@sbp/contracts";
-import { buildCatalogAvailabilitySlots, effectiveHoursForDate, parseCalendarDate } from "@sbp/core";
+import {
+  buildCatalogAvailabilitySlots,
+  effectiveHoursForDate,
+  formatPriceDisplay,
+  parseCalendarDate,
+} from "@sbp/core";
 import type {
   CatalogPackageLineRecord,
   CatalogServiceRecord,
@@ -167,18 +172,6 @@ export function detectPackageCycle(
   };
   if (!dfs(proposed.itemServiceId)) return null;
   return [proposed.packageServiceId, ...path];
-}
-
-export function formatPriceDisplay(
-  pricing: CatalogService["pricing"],
-  amount: number | null,
-  currency: string | null,
-): string {
-  if (pricing === "quote") return "Quote";
-  if (pricing === "free") return "Free";
-  if (amount === null || currency === null) return "Unavailable";
-  const formatted = `${currency} ${(amount / 100).toFixed(2)}`;
-  return pricing === "starting" ? `From ${formatted}` : formatted;
 }
 
 export async function buildPublicCatalog(

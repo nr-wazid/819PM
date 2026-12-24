@@ -1006,7 +1006,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.receipts) === 4 &&
         Number(dbState[0]?.credits) === 2 &&
         Number(dbState[0]?.issued_events) === 5 &&
-        Number(dbState[0]?.schema_level) === 85 &&
+        Number(dbState[0]?.schema_level) === 86 &&
         Number(dbState[0]?.stored_overdue) === 0 &&
         storedSeller?.name === businessName &&
         actionCounts.get("invoice.created") === 6 &&
@@ -1028,7 +1028,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M37.A-5 ${dialect}: 6 invoices, 4 applications/receipts, 2 credits, 5 issued events and sequential INV/RCT/CRD numbers persisted at schema level 85; overdue stayed derived, seller snapshots stayed frozen and audit actions had no provider secret or email`,
+      `M37.A-5 ${dialect}: 6 invoices, 4 applications/receipts, 2 credits, 5 issued events and sequential INV/RCT/CRD numbers persisted at schema level 86; overdue stayed derived, seller snapshots stayed frozen and audit actions had no provider secret or email`,
     );
   } finally {
     await server.stop();

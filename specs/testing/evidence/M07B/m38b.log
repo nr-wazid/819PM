@@ -1,0 +1,7 @@
+PASS M38.B-1 sqlite: deadline reminder scheduling was idempotent with one job; cancellation was idempotent; the worker sent the due reminder once (state sent/sentAt, staff business.document_due alert, audit) while the cancelled future reminder stayed silent
+PASS M38.B-2 sqlite: cross-contact scoped download sharing stayed hidden before grant, listed and downloaded after grant, returned 403 DOCUMENT_GRANT_REVOKED on the next read after revocation, and returned 403 DOCUMENT_GRANT_EXPIRED after expiry
+PASS M38.B-3 sqlite: 1 checklist/item/version, 2 scoped grants, 2 reminders and 2 portal downloads persisted at schema 86 with audit redaction; revoked grant stayed revoked across subsequent reads
+PASS M38.B-1 postgres: deadline reminder scheduling was idempotent with one job; cancellation was idempotent; the worker sent the due reminder once (state sent/sentAt, staff business.document_due alert, audit) while the cancelled future reminder stayed silent
+PASS M38.B-2 postgres: cross-contact scoped download sharing stayed hidden before grant, listed and downloaded after grant, returned 403 DOCUMENT_GRANT_REVOKED on the next read after revocation, and returned 403 DOCUMENT_GRANT_EXPIRED after expiry
+PASS M38.B-3 postgres: 1 checklist/item/version, 2 scoped grants, 2 reminders and 2 portal downloads persisted at schema 86 with audit redaction; revoked grant stayed revoked across subsequent reads
+M38.B checks passed

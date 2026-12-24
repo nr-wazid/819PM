@@ -14,13 +14,21 @@ import {
   scoreSearchProjection,
   tokenizeSearchQuery,
 } from "@sbp/core";
-import type { SearchAudience, UnitOfWorkContext } from "@sbp/database";
+import {
+  loadDocumentSearchRow,
+  loadServiceSearchRow,
+  type SearchAudience,
+  type UnitOfWorkContext,
+} from "@sbp/database";
 import {
   actorHasAbility,
   evaluatePolicy,
   OWNER_BOOTSTRAP_SCOPE_KEY,
+  type PolicySnapshot,
   resolveActiveFieldMasks,
 } from "@sbp/permissions";
+import { resolveCrmAccess } from "./crm";
+import { canAccessChecklist } from "./documents/common";
 
 export function searchTermKey(query: string): string {
   const normalized = query.trim().toLowerCase().replace(/\s+/g, " ");
@@ -54,11 +62,16 @@ interface CandidateProjection {
   readonly path: string;
   readonly title: string;
   readonly body: string;
-  readonly kind: "page" | "destination" | "contact";
+  readonly kind: "page" | "destination" | "contact" | "service" | "document";
 }
 
 interface RankedCandidate extends CandidateProjection {
   readonly score: number;
+}
+
+function projectionString(projection: Record<string, unknown>, key: string): string {
+  const value = projection[key];
+  return typeof value === "string" ? value : "";
 }
 
 export async function runAuthorizedSearch(
@@ -71,6 +84,7 @@ export async function runAuthorizedSearch(
     readonly offset: number;
     readonly limit: number;
     readonly now: number;
+    readonly portalContactIds?: readonly string[];
   },
 ): Promise<SearchResponse> {
   const state = await tx.search.getIndexState(input.scope);
@@ -104,102 +118,177 @@ export async function runAuthorizedSearch(
       }
     }
   }
-  const policySnapshot = input.scope === "staff" ? await tx.policy.getSnapshot() : null;
+  const policySnapshot: PolicySnapshot | null =
+    input.scope === "staff" ? await tx.policy.getSnapshot() : null;
+  const crmAccess =
+    input.scope === "staff" && policySnapshot && input.userId
+      ? resolveCrmAccess(policySnapshot, input.userId)
+      : null;
   const destinationsById = new Map(
     SEARCH_STAFF_DESTINATIONS.map((destination) => [destination.id, destination]),
   );
+  const portalContactIds = new Set(input.portalContactIds ?? []);
   const tokens = tokenizeSearchQuery(input.query);
   const authorized: CandidateProjection[] = [];
   const ranked: RankedCandidate[] = [];
+
   for (const row of rows) {
     if (row.audience !== input.scope) continue;
     const projection = row.projection;
-    const rawTitle = projection.title;
-    const rawBody = projection.body;
-    const rawPath = projection.path;
-    const isContactProjection = projection.resourceType === "contact";
-    if (
-      typeof rawTitle !== "string" ||
-      rawTitle.length === 0 ||
-      (!isContactProjection && typeof rawBody !== "string") ||
-      typeof rawPath !== "string" ||
-      rawPath.length === 0
-    ) {
-      continue;
-    }
-    let title: string = rawTitle;
-    let body: string = typeof rawBody === "string" ? rawBody : "";
-    let path: string = rawPath;
-    let kind: CandidateProjection["kind"] = "page";
+    const resourceType = projectionString(projection, "resourceType");
+    let title: string;
+    let body: string;
+    let path: string;
+    let kind: CandidateProjection["kind"];
+
     if (input.scope === "public") {
-      if (!liveManifest || !liveActive) continue;
-      const page = liveManifest.pages.find(
-        (entry) => entry.pageKey === row.subject && entry.locale === row.locale,
-      );
-      if (!page || page.access !== "public" || page.path !== path) continue;
-      const route = liveManifest.routes.find(
-        (entry) => entry.locale === row.locale && entry.path === page.path && entry.kind === "page",
-      );
-      if (!route) continue;
-    } else if (projection.resourceType === "contact") {
+      if (resourceType === "service" || row.subject.startsWith("service:")) {
+        const serviceId = row.subject.startsWith("service:")
+          ? row.subject.slice("service:".length)
+          : projectionString(projection, "resourceId");
+        if (serviceId.length === 0) continue;
+        const live = await loadServiceSearchRow(tx, { serviceId, locale: row.locale });
+        if (!live || live.subject !== row.subject) continue;
+        title = projectionString(live.projection, "title");
+        body = projectionString(live.projection, "body");
+        path = projectionString(live.projection, "path");
+        if (title.length === 0 || path.length === 0) continue;
+        kind = "service";
+      } else {
+        const rawTitle = projection.title;
+        const rawBody = projection.body;
+        const rawPath = projection.path;
+        if (
+          typeof rawTitle !== "string" ||
+          rawTitle.length === 0 ||
+          typeof rawBody !== "string" ||
+          typeof rawPath !== "string" ||
+          rawPath.length === 0
+        ) {
+          continue;
+        }
+        if (!liveManifest || !liveActive) continue;
+        const page = liveManifest.pages.find(
+          (entry) => entry.pageKey === row.subject && entry.locale === row.locale,
+        );
+        if (!page || page.access !== "public" || page.path !== rawPath) continue;
+        const route = liveManifest.routes.find(
+          (entry) =>
+            entry.locale === row.locale && entry.path === page.path && entry.kind === "page",
+        );
+        if (!route) continue;
+        title = rawTitle;
+        body = rawBody;
+        path = rawPath;
+        kind = "page";
+      }
+    } else if (input.scope === "staff") {
       if (!policySnapshot || !input.userId) continue;
-      const allowed =
-        actorHasAbility(policySnapshot, input.userId, "contacts.read") ||
-        actorHasAbility(policySnapshot, input.userId, "crm.manage");
-      if (!allowed) continue;
-      const contactId = row.subject.startsWith("contact:")
-        ? row.subject.slice("contact:".length)
-        : String(projection.resourceId ?? "");
-      if (contactId.length === 0) continue;
-      const display =
-        typeof projection.display === "string" && projection.display.length > 0
-          ? projection.display
-          : title;
-      const rawFields =
-        projection.fields !== null &&
-        typeof projection.fields === "object" &&
-        !Array.isArray(projection.fields)
-          ? (projection.fields as Record<string, unknown>)
-          : {};
-      const rawChannels = Array.isArray(projection.channels)
-        ? projection.channels
-            .filter((entry): entry is Record<string, unknown> => {
-              if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return false;
-              const record = entry as Record<string, unknown>;
-              return typeof record.kind === "string" && typeof record.normalized === "string";
-            })
-            .map((entry) => ({
-              kind: String(entry.kind),
-              normalized: String(entry.normalized),
-              verifiedAt: typeof entry.verifiedAt === "number" ? entry.verifiedAt : null,
-            }))
-        : [];
-      const masks = resolveActiveFieldMasks(policySnapshot, { userId: input.userId })
-        .filter((mask) => mask.resourceType === "contact")
-        .map((mask) => ({ fieldKey: mask.fieldKey, mode: mask.mode }));
-      const masked = applyContactFieldMasks({ display, fields: rawFields }, rawChannels, masks, {
-        alwaysOmit: true,
-      });
-      title = masked.contact.display.length > 0 ? masked.contact.display : "Contact";
-      body = contactSearchText({
-        title,
-        fields: masked.contact.fields,
-        channels: masked.channels,
-      });
-      path = `/admin/crm?contact=${encodeURIComponent(contactId)}`;
-      kind = "contact";
+      if (resourceType === "contact" || row.subject.startsWith("contact:")) {
+        const contactId = row.subject.startsWith("contact:")
+          ? row.subject.slice("contact:".length)
+          : projectionString(projection, "resourceId");
+        if (contactId.length === 0 || !crmAccess) continue;
+        const contact = await tx.crm.getContact(contactId);
+        if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) continue;
+        if (!crmAccess.hasAny || !crmAccess.canAccessContact(contact)) continue;
+        const channels = await tx.crm.listChannels(contact.id);
+        const masks = resolveActiveFieldMasks(policySnapshot, { userId: input.userId })
+          .filter((mask) => mask.resourceType === "contact")
+          .map((mask) => ({ fieldKey: mask.fieldKey, mode: mask.mode }));
+        const masked = applyContactFieldMasks(
+          { display: contact.display, fields: contact.fields },
+          channels.map((channel) => ({
+            kind: channel.kind,
+            normalized: channel.normalized,
+            verifiedAt: channel.verifiedAt,
+          })),
+          masks,
+          { alwaysOmit: true },
+        );
+        title = masked.contact.display.length > 0 ? masked.contact.display : "Contact";
+        body = contactSearchText({
+          title,
+          fields: masked.contact.fields,
+          channels: masked.channels,
+        });
+        path = `/admin/crm?contact=${encodeURIComponent(contact.id)}`;
+        kind = "contact";
+      } else if (resourceType === "document" || row.subject.startsWith("document:")) {
+        if (!actorHasAbility(policySnapshot, input.userId, "documents.review")) continue;
+        const itemId = row.subject.startsWith("document:")
+          ? row.subject.slice("document:".length)
+          : projectionString(projection, "itemId");
+        if (itemId.length === 0) continue;
+        const live = await loadDocumentSearchRow(tx, {
+          itemId,
+          locale: row.locale,
+          channel: "staff",
+        });
+        if (!live || live.subject !== row.subject) continue;
+        const checklistId = projectionString(live.projection, "checklistId");
+        const checklist = await tx.documents.getChecklist(checklistId);
+        if (!checklist) continue;
+        const contact = await tx.crm.getContact(checklist.contactId);
+        if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) continue;
+        if (!canAccessChecklist(policySnapshot, input.userId, checklist, contact)) continue;
+        title = projectionString(live.projection, "title");
+        body = projectionString(live.projection, "body");
+        path = projectionString(live.projection, "path");
+        if (title.length === 0 || path.length === 0) continue;
+        kind = "document";
+      } else {
+        const rawTitle = projection.title;
+        const rawBody = projection.body;
+        const rawPath = projection.path;
+        if (
+          typeof rawTitle !== "string" ||
+          rawTitle.length === 0 ||
+          typeof rawBody !== "string" ||
+          typeof rawPath !== "string" ||
+          rawPath.length === 0
+        ) {
+          continue;
+        }
+        const destination = destinationsById.get(row.subject);
+        if (!destination || destination.path !== rawPath) continue;
+        const decision = evaluatePolicy(policySnapshot, {
+          userId: input.userId,
+          ability: destination.ability,
+          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+        });
+        if (!decision.allowed) continue;
+        title = rawTitle;
+        body = rawBody;
+        path = rawPath;
+        kind = "destination";
+      }
     } else {
-      const destination = destinationsById.get(row.subject);
-      if (!destination || destination.path !== path) continue;
-      if (!policySnapshot || !input.userId) continue;
-      const decision = evaluatePolicy(policySnapshot, {
-        userId: input.userId,
-        ability: destination.ability,
-        scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
+      if (!input.userId || portalContactIds.size === 0) continue;
+      if (resourceType !== "document" && !row.subject.startsWith("document:")) continue;
+      const itemId = row.subject.startsWith("document:")
+        ? row.subject.slice("document:".length)
+        : projectionString(projection, "itemId");
+      if (itemId.length === 0) continue;
+      const live = await loadDocumentSearchRow(tx, {
+        itemId,
+        locale: row.locale,
+        channel: "portal",
       });
-      if (!decision.allowed) continue;
-      kind = "destination";
+      if (!live || live.subject !== row.subject) continue;
+      const checklistId = projectionString(live.projection, "checklistId");
+      const checklist = await tx.documents.getChecklist(checklistId);
+      if (!checklist) continue;
+      if (!portalContactIds.has(checklist.contactId)) continue;
+      const contact = await tx.crm.getContact(checklist.contactId);
+      if (!contact || contact.state === "merged" || contact.mergedIntoId !== null) continue;
+      title = projectionString(live.projection, "title");
+      body = projectionString(live.projection, "body");
+      path = projectionString(live.projection, "path");
+      if (title.length === 0 || path !== "/portal/documents") continue;
+      kind = "document";
     }
+
     const candidate: CandidateProjection = {
       subject: row.subject,
       locale: row.locale,
@@ -212,6 +301,7 @@ export async function runAuthorizedSearch(
     const score = scoreSearchProjection(tokens, { title, body });
     if (score > 0) ranked.push({ ...candidate, score });
   }
+
   ranked.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     const subject = a.subject.localeCompare(b.subject);

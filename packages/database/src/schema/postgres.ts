@@ -2087,12 +2087,15 @@ export const recoveryGate = pgTable(
 export const searchIndexState = pgTable(
   "search_index_state",
   {
-    audience: text("audience").$type<"public" | "staff">().primaryKey(),
+    audience: text("audience").$type<"public" | "staff" | "portal">().primaryKey(),
     activeGeneration: integer("active_generation").notNull().default(0),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   () => [
-    check("search_index_state_audience_check", sql.raw("audience in ('public', 'staff')")),
+    check(
+      "search_index_state_audience_check",
+      sql.raw("audience in ('public', 'staff', 'portal')"),
+    ),
     check("search_index_state_generation_check", sql.raw("active_generation >= 0")),
   ],
 );
@@ -2100,7 +2103,7 @@ export const searchIndexState = pgTable(
 export const searchRow = pgTable(
   "search_row",
   {
-    audience: text("audience").$type<"public" | "staff">().notNull(),
+    audience: text("audience").$type<"public" | "staff" | "portal">().notNull(),
     subject: text("subject").notNull(),
     locale: text("locale").notNull(),
     generation: integer("generation").notNull(),
@@ -2114,7 +2117,7 @@ export const searchRow = pgTable(
       table.generation,
       table.locale,
     ),
-    check("search_row_audience_check", sql.raw("audience in ('public', 'staff')")),
+    check("search_row_audience_check", sql.raw("audience in ('public', 'staff', 'portal')")),
     check("search_row_generation_check", sql.raw("generation > 0")),
   ],
 );
@@ -2124,14 +2127,14 @@ export const searchMetric = pgTable(
   {
     day: text("day").notNull(),
     termKey: text("term_key").notNull(),
-    scope: text("scope").$type<"public" | "staff">().notNull(),
+    scope: text("scope").$type<"public" | "staff" | "portal">().notNull(),
     results: integer("results").notNull().default(0),
     clicks: integer("clicks").notNull().default(0),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.day, table.termKey, table.scope] }),
-    check("search_metric_scope_check", sql.raw("scope in ('public', 'staff')")),
+    check("search_metric_scope_check", sql.raw("scope in ('public', 'staff', 'portal')")),
     check("search_metric_results_check", sql.raw("results >= 0")),
     check("search_metric_clicks_check", sql.raw("clicks >= 0")),
   ],

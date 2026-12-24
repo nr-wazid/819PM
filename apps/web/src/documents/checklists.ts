@@ -2,6 +2,7 @@ import { documentVersionDeliveryAllowed, normalizeDocumentAllowedTypes } from "@
 import type { UnitOfWorkContext } from "@sbp/database";
 import { canAccessOwnedResource, type PolicySnapshot } from "@sbp/permissions";
 import { resolveCrmAccess } from "../crm";
+import { enqueueDocumentSearchRefresh } from "../search-hooks";
 import {
   buildDocumentChecklistView,
   canAccessChecklist,
@@ -76,8 +77,9 @@ export async function createDocumentChecklist(
     dueAt: input.dueAt ?? null,
     at,
   });
+  const createdItemIds: string[] = [];
   for (const [position, item] of normalized.entries()) {
-    await tx.documents.createItem({
+    const createdItem = await tx.documents.createItem({
       checklistId: checklist.id,
       label: item.label,
       required: item.required,
@@ -85,7 +87,13 @@ export async function createDocumentChecklist(
       position,
       at,
     });
+    createdItemIds.push(createdItem.id);
   }
+  await enqueueDocumentSearchRefresh(tx, {
+    itemIds: createdItemIds,
+    at,
+    trace: traceId,
+  });
   await tx.audit.append({
     actorKey: `user:${actorUserId}`,
     action: "document.checklist_created",

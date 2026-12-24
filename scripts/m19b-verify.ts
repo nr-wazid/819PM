@@ -1003,14 +1003,14 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "SELECT state, COUNT(*) AS count FROM portal_profile_correction GROUP BY state ORDER BY state",
     );
     check(
-      Number(schemaRow[0]?.schema_level) === 85 &&
+      Number(schemaRow[0]?.schema_level) === 86 &&
         correctionStates.some((row) => row.state === "cancelled" && Number(row.count) === 1) &&
         correctionStates.some((row) => row.state === "applied" && Number(row.count) === 1) &&
         correctionStates.some((row) => row.state === "expired" && Number(row.count) === 1),
-      `schema 85 or correction states mismatch: ${JSON.stringify(correctionStates)}`,
+      `schema 86 or correction states mismatch: ${JSON.stringify(correctionStates)}`,
     );
     pass(
-      `M19.B-4 ${dialect}: expired correction rejected without applying; passwordless magic link to the verified corrected email signed in the same customer and opened their itinerary; schema 85 verified`,
+      `M19.B-4 ${dialect}: expired correction rejected without applying; passwordless magic link to the verified corrected email signed in the same customer and opened their itinerary; schema 86 verified`,
     );
   } finally {
     await server.stop();

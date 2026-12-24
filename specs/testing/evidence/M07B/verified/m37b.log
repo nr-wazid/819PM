@@ -1,0 +1,9 @@
+PASS M37.B-1 sqlite: a 10000 paid invoice refunded 3000 returned to balance 3000/net 7000; a matching linked 3000 credit note CN-000001 cleared the balance to 0/credited, duplicate crediting was rejected and portal showed the correction history with no phantom debt
+PASS M37.B-2 sqlite: signed adjustments +1000 then -2000 moved balance 5000→6000→4000 with ADJ-000001/2, source replay stayed idempotent, conflicting sourceKey and over-reduction were rejected
+PASS M37.B-3 sqlite: reminder scheduling was idempotent with one linked job; cancellation was idempotent; the worker sent the due reminder once (state sent/sentAt, staff business.invoice_due alert, completed job), cancelled reminder stayed silent and paid invoices rejected reminders
+PASS M37.B-4 sqlite: 3 invoices, 1 application/receipt, 1 refund-backed credit note, 1 billing refund, 2 adjustments and 2 reminders persisted at schema 86 with audit redaction and portal correction history
+PASS M37.B-1 postgres: a 10000 paid invoice refunded 3000 returned to balance 3000/net 7000; a matching linked 3000 credit note CN-000001 cleared the balance to 0/credited, duplicate crediting was rejected and portal showed the correction history with no phantom debt
+PASS M37.B-2 postgres: signed adjustments +1000 then -2000 moved balance 5000→6000→4000 with ADJ-000001/2, source replay stayed idempotent, conflicting sourceKey and over-reduction were rejected
+PASS M37.B-3 postgres: reminder scheduling was idempotent with one linked job; cancellation was idempotent; the worker sent the due reminder once (state sent/sentAt, staff business.invoice_due alert, completed job), cancelled reminder stayed silent and paid invoices rejected reminders
+PASS M37.B-4 postgres: 3 invoices, 1 application/receipt, 1 refund-backed credit note, 1 billing refund, 2 adjustments and 2 reminders persisted at schema 86 with audit redaction and portal correction history
+M37.B checks passed

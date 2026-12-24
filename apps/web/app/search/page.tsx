@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 
 interface SearchItem {
   subject: string;
-  audience: "public" | "staff";
+  audience: "public" | "staff" | "portal";
   locale: string;
   path: string;
   title: string;
@@ -15,7 +15,7 @@ interface SearchItem {
 interface SearchAlternative {
   label: string;
   path: string;
-  kind: "page" | "destination";
+  kind: "page" | "destination" | "contact" | "service" | "document";
 }
 
 interface SearchResult {
@@ -54,7 +54,7 @@ function HighlightedText({ text, terms }: { text: string; terms: readonly string
 export default function SearchPage() {
   const [queryText, setQueryText] = useState("");
   const [locale, setLocale] = useState("en");
-  const [scope, setScope] = useState<"public" | "staff">("public");
+  const [scope, setScope] = useState<"public" | "staff" | "portal">("public");
   const [result, setResult] = useState<SearchResult | null>(null);
   const [submittedTerms, setSubmittedTerms] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -120,12 +120,14 @@ export default function SearchPage() {
     <>
       <h1>Search</h1>
       <p>
-        Scoped filters, highlighted accessible snippets and zero-result alternatives.{" "}
-        <a href="/">Back to home</a> · <a href="/account">Account</a>
+        Scoped filters, highlighted accessible snippets and zero-result alternatives for published
+        pages and visible services (public), scoped contacts and permitted document metadata
+        (staff), or only your own permitted document metadata (portal). <a href="/">Back to home</a>{" "}
+        · <a href="/account">Account</a> · <a href="/portal/documents">Portal documents</a>
       </p>
       <p>
         Edits and publications are indexed in the background; recently published changes may take a
-        moment to appear in search results.
+        moment to appear in search results. Portal search never expands into staff records.
       </p>
 
       <form
@@ -152,10 +154,14 @@ export default function SearchPage() {
         <select
           id="search-scope"
           value={scope}
-          onChange={(event) => setScope(event.target.value === "staff" ? "staff" : "public")}
+          onChange={(event) => {
+            const value = event.target.value;
+            setScope(value === "staff" ? "staff" : value === "portal" ? "portal" : "public");
+          }}
         >
-          <option value="public">Public published pages</option>
-          <option value="staff">Staff administration destinations</option>
+          <option value="public">Public published pages and services</option>
+          <option value="staff">Staff destinations, scoped contacts and documents</option>
+          <option value="portal">Portal documents (my permitted records only)</option>
         </select>{" "}
         <button type="submit" disabled={busy}>
           Search

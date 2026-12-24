@@ -42,15 +42,10 @@ export function applyContactFieldMasks<
   const maskedFields = new Set<string>();
   const alwaysOmit = options.alwaysOmit === true;
 
-  const redact = (key: string): string => {
-    if (alwaysOmit || key === "omit") return "[redacted]";
-    return "[redacted]";
-  };
-
   for (const mask of masks) {
     const fieldKey = mask.fieldKey;
     if (fieldKey === "display") {
-      display = redact(mask.mode);
+      display = alwaysOmit || mask.mode === "omit" ? "" : "[redacted]";
       maskedFields.add("contact:display");
       continue;
     }

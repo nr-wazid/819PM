@@ -20,6 +20,18 @@ export {
 } from "./privacy-erasure";
 export { postgresAuthSchema } from "./schema/postgres";
 export { sqliteAuthSchema } from "./schema/sqlite";
+export {
+  type DocumentSearchChannel,
+  listContactSearchRows,
+  listDocumentSearchRows,
+  listServiceSearchRows,
+  listStaffDestinationRows,
+  loadContactSearchRow,
+  loadDocumentSearchRow,
+  loadServiceSearchRow,
+  loadStaffDestinationSearchRow,
+  type SearchProjectionRow,
+} from "./search-projections";
 export type { SqliteDatabaseHandle } from "./sqlite";
 export type {
   ApiCredentialRecord,

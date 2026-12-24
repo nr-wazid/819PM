@@ -8,6 +8,9 @@ import {
   liveResponseSchema,
   presetDefaultCollectionSchema,
   readyResponseSchema,
+  searchReindexRequestSchema,
+  searchResponseSchema,
+  searchScopeSchema,
   studioRenderModelSchema,
 } from "../src/index";
 
@@ -153,5 +156,33 @@ describe("M02.C restricted render contracts", () => {
     ).toBe(false);
     expect(designPreviewRequestSchema.parse({}).revisionId).toBeUndefined();
     expect(designPreviewRequestSchema.safeParse({ revisionId: "r1" }).success).toBe(true);
+  });
+});
+
+describe("M07.B search scope contracts", () => {
+  it("accepts portal scope and service/document alternatives while rejecting unknown scopes", () => {
+    expect(searchScopeSchema.parse("portal")).toBe("portal");
+    expect(searchScopeSchema.safeParse("other").success).toBe(false);
+    expect(searchReindexRequestSchema.parse({ audience: "portal" }).audience).toBe("portal");
+    const response = searchResponseSchema.parse({
+      items: [
+        {
+          subject: "service:svc-1",
+          audience: "public",
+          locale: "en",
+          path: "/catalog?location=loc-1&locale=en",
+          title: "Seasonal Cut",
+          snippet: "service fixed USD 45.00",
+          matchedTerms: ["seasonal"],
+        },
+      ],
+      next: null,
+      suggestions: [],
+      alternatives: [
+        { label: "Seasonal Cut", path: "/catalog?location=loc-1&locale=en", kind: "service" },
+        { label: "Passport copy", path: "/portal/documents", kind: "document" },
+      ],
+    });
+    expect(response.alternatives.map((entry) => entry.kind)).toEqual(["service", "document"]);
   });
 });

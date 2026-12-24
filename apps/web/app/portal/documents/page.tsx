@@ -74,6 +74,17 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
   return fallback;
 }
 
+interface PortalSearchResult {
+  items: Array<{
+    subject: string;
+    audience: string;
+    locale: string;
+    path: string;
+    title: string;
+    snippet: string;
+  }>;
+}
+
 export default function PortalDocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [checklists, setChecklists] = useState<PortalChecklist[]>([]);
@@ -84,6 +95,41 @@ export default function PortalDocumentsPage() {
   const [signingVersion, setSigningVersion] = useState("");
   const [files, setFiles] = useState<Record<string, File | null>>({});
   const [signStatements, setSignStatements] = useState<Record<string, string>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchLocale, setSearchLocale] = useState("en");
+  const [searchResults, setSearchResults] = useState<PortalSearchResult | null>(null);
+  const [searchError, setSearchError] = useState("");
+  const [searchBusy, setSearchBusy] = useState(false);
+
+  async function runPortalSearch() {
+    if (searchQuery.trim().length === 0) {
+      setSearchError("Enter a search term for your documents.");
+      return;
+    }
+    setSearchBusy(true);
+    setSearchError("");
+    try {
+      const params = new URLSearchParams({
+        q: searchQuery.trim(),
+        locale: searchLocale.trim() || "en",
+        scope: "portal",
+        limit: "10",
+      });
+      const response = await fetch(`/api/v1/search?${params.toString()}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        setSearchError(await errorMessage(response, "Your documents could not be searched."));
+        return;
+      }
+      setSearchResults((await response.json()) as PortalSearchResult);
+    } catch {
+      setSearchError("Your documents could not be searched. Retry keeps your sign-in.");
+    } finally {
+      setSearchBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     const response = await fetch("/api/v1/portal/documents", {
@@ -197,10 +243,65 @@ export default function PortalDocumentsPage() {
     }
   }
 
+  const portalSearchSection = (
+    <section aria-labelledby="portal-document-search-heading">
+      <h2 id="portal-document-search-heading">Search your documents</h2>
+      <p>
+        Portal search only returns metadata for your linked contact&apos;s own document checklist.
+        It never expands into staff destinations, other contacts or internal staff records.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void runPortalSearch();
+        }}
+      >
+        <label htmlFor="portal-search-query">Document term</label>
+        <input
+          id="portal-search-query"
+          type="search"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+        />
+        <label htmlFor="portal-search-locale">Locale</label>
+        <input
+          id="portal-search-locale"
+          value={searchLocale}
+          onChange={(event) => setSearchLocale(event.target.value)}
+        />
+        <button type="submit" disabled={searchBusy}>
+          {searchBusy ? "Searching…" : "Search documents"}
+        </button>
+      </form>
+      {searchError ? (
+        <p className="error" role="alert">
+          {searchError}
+        </p>
+      ) : null}
+      {searchResults ? (
+        <div role="status">
+          {searchResults.items.length === 0 ? (
+            <p>No document metadata matches that search.</p>
+          ) : (
+            <ul>
+              {searchResults.items.map((item) => (
+                <li key={`${item.subject}-${item.locale}`}>
+                  <a href={item.path}>{item.title}</a>
+                  <p>{item.snippet}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+
   if (loading) {
     return (
       <>
         <h1>Document checklist</h1>
+        {portalSearchSection}
         <p role="status">Loading your documents…</p>
       </>
     );
@@ -216,6 +317,7 @@ export default function PortalDocumentsPage() {
       <p>
         <a href="/portal">Back to portal</a> · <a href="/">Home</a>
       </p>
+      {portalSearchSection}
       {error ? (
         <p className="error" role="alert">
           {error}

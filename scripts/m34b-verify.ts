@@ -1211,9 +1211,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 85, "schema level 85 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 86, "schema level 86 not recorded");
     pass(
-      `M34.B-3 ${dialect}: configurable approval requirements required accepted evidence for document_evidence and customer M38.C signature evidence for signed_document_evidence, allowed a template-requirement override of none, and persisted frozen snapshots/qualifications/private PDFs/audit/outbox at schema 85`,
+      `M34.B-3 ${dialect}: configurable approval requirements required accepted evidence for document_evidence and customer M38.C signature evidence for signed_document_evidence, allowed a template-requirement override of none, and persisted frozen snapshots/qualifications/private PDFs/audit/outbox at schema 86`,
     );
   } finally {
     await server.stop();

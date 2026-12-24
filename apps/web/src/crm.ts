@@ -17,6 +17,7 @@ import type {
 } from "@sbp/database";
 import { canAccessOwnedResource, evaluatePolicy, type PolicySnapshot } from "@sbp/permissions";
 import { enqueueBusinessAlert } from "./business-alerts";
+import { enqueueStaffContactSearchRefresh } from "./search-hooks";
 
 export interface NormalizedCrmChannel {
   readonly kind: CrmChannelKind;
@@ -164,7 +165,7 @@ export type CrmIntakeOutcome =
     }
   | { readonly ok: false; readonly message: string };
 
-export async function processCrmIntake(
+async function processCrmIntakeInternal(
   tx: UnitOfWorkContext,
   input: {
     request: CrmIntakeRequest;
@@ -533,6 +534,21 @@ export async function processCrmIntake(
   };
 }
 
+export async function processCrmIntake(
+  tx: UnitOfWorkContext,
+  input: Parameters<typeof processCrmIntakeInternal>[1],
+): Promise<CrmIntakeOutcome> {
+  const outcome = await processCrmIntakeInternal(tx, input);
+  if (outcome.ok) {
+    await enqueueStaffContactSearchRefresh(tx, {
+      contactId: outcome.contact.id,
+      at: input.at,
+      trace: input.traceId,
+    });
+  }
+  return outcome;
+}
+
 export type CrmMergeOutcome =
   | { readonly status: "missing" }
   | { readonly status: "conflict"; readonly message: string }
@@ -756,6 +772,16 @@ export async function mergeCrmContacts(
     },
     availableAt: input.at,
   });
+  await enqueueStaffContactSearchRefresh(tx, {
+    contactId: canonical.id,
+    at: input.at,
+    trace: input.traceId,
+  });
+  await enqueueStaffContactSearchRefresh(tx, {
+    contactId: source.id,
+    at: input.at,
+    trace: input.traceId,
+  });
   return {
     status: "ok",
     mergeId: merge.id,
@@ -896,6 +922,16 @@ export async function reverseCrmMerge(
       sourceId: source.id,
     },
     availableAt: input.at,
+  });
+  await enqueueStaffContactSearchRefresh(tx, {
+    contactId: canonical.id,
+    at: input.at,
+    trace: input.traceId,
+  });
+  await enqueueStaffContactSearchRefresh(tx, {
+    contactId: source.id,
+    at: input.at,
+    trace: input.traceId,
   });
   return {
     status: "ok",

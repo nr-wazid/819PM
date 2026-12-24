@@ -54,6 +54,7 @@
 
 - `/admin/crm` (linked from `/` and `/account`) provides contact search, enquiry recording with source key, contact timeline/channels/leads, team/private notes, merge/reverse controls, pipeline list, stage create/edit/delete, lead stage/assignment controls, scoring-rule management, dynamic segment create/delete/member preview and open duplicate review dismissal with explicit empty/error/status states.
 - Audit changes record ids, counts, states and safe configuration keys only; names, channel values, note text, segment/rule labels and activity summaries never enter audit rows.
+- Search (M07.B): staff search indexes non-merged contacts and rechecks live CRM ownership scope (`resolveCrmAccess.canAccessContact`) and contact field/channel/display masks on every query; contact/lead assignment, intake and merge/reverse mutations enqueue `search.update` refreshes, and removed scope or merged contacts are dropped before titles/snippets/suggestions/counts. See `docs/operations/search.md`.
 - **Open:** M16.C (multi-channel import/export, tags, custom fields, bulk preview and per-row outcomes), merge diff preview UI, tags/filters and form-module webhook triggers, rich browser/Playwright interaction evidence, independent verifier/protected CI and remaining P1 B/C/P2–P8 increments.
 
 **Verification:** `bun run verify:m16a` and `bun run verify:m16b` run local production-build SQLite + PostgreSQL 19.0 checks; see `specs/testing/evidence/M16A.md` and `specs/testing/evidence/M16B.md`.
