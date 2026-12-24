@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   apiErrorResponseSchema,
   apiVersionResponseSchema,
+  designDetailResponseSchema,
+  designIssueSchema,
   liveResponseSchema,
+  presetDefaultCollectionSchema,
   readyResponseSchema,
 } from "../src/index";
 
@@ -52,5 +55,60 @@ describe("K01-2 typed error contract", () => {
         stack: "leak",
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("M02.B shared contracts", () => {
+  it("derives preset default collection fields from the shared CMS field schema", () => {
+    const parsed = presetDefaultCollectionSchema.parse({
+      key: "treatments",
+      fields: [
+        { key: "title", label: "Title", type: "text", required: true, unique: false },
+        { key: "description", type: "rich_text" },
+        {
+          key: "items",
+          type: "repeater",
+          subfields: [
+            { key: "name", type: "text", required: true },
+            { key: "price", type: "number", min: 0 },
+          ],
+        },
+      ],
+    });
+    expect(parsed.fields.map((field) => field.type)).toEqual(["text", "rich_text", "repeater"]);
+    expect(
+      presetDefaultCollectionSchema.safeParse({
+        key: "broken",
+        fields: [{ key: "items", type: "repeater" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("carries subfield issues and affected pages on design responses", () => {
+    const issue = designIssueSchema.parse({
+      code: "missing_subfield",
+      severity: "error",
+      nodeId: "item-title",
+      fieldId: "f_items",
+      sourceKey: "treatments",
+      subfield: "name",
+      message: "Missing subfield name",
+    });
+    expect(issue.subfield).toBe("name");
+    const detail = designDetailResponseSchema.parse({
+      design: {
+        id: "d1",
+        pageKey: "home",
+        locale: "en",
+        headRevisionId: null,
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      headRevision: null,
+      revisions: [],
+      affectedPages: [{ designId: "d1", pageKey: "home", locale: "en", sharedKeys: ["promo"] }],
+    });
+    expect(detail.affectedPages[0]?.sharedKeys).toEqual(["promo"]);
   });
 });

@@ -164,16 +164,6 @@ import {
   departmentResponseSchema,
   departmentSchema,
   departmentUpdateRequestSchema,
-  designCreateRequestSchema,
-  designDetailResponseSchema,
-  designIssueSchema,
-  designListResponseSchema,
-  designReleaseResponseSchema,
-  designResponseSchema,
-  designRevisionCreateRequestSchema,
-  designRevisionCreateResponseSchema,
-  designRevisionSchema,
-  designSchema,
   developerClientCreateRequestSchema,
   developerClientListResponseSchema,
   developerClientResponseSchema,
@@ -542,7 +532,6 @@ import {
 } from "@sbp/contracts";
 import {
   adaptMenuTree,
-  adaptStudioTree,
   addCalendarDays,
   applyContactFieldMasks,
   bookingWithinBusinessHours,
@@ -616,7 +605,6 @@ import {
   validateMenuTree,
   validateShortLinkTarget,
   validateShortLinkUtm,
-  validateStudioTree,
   verifySitePassword,
 } from "@sbp/core";
 import {
@@ -641,9 +629,6 @@ import {
   type CrmChannelRecord,
   type CrmContactRecord,
   type DepartmentRecord,
-  type DesignIssueRecord,
-  type DesignRecord,
-  type DesignRevisionRecord,
   type DeveloperClientRecord,
   type EngagementPlacementState,
   type FieldMaskRecord,
@@ -711,6 +696,7 @@ import { registerPaymentRoutes } from "./routes/payments";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerQuoteRoutes } from "./routes/quotes";
 import { registerReferralRoutes } from "./routes/referrals";
+import { registerStudioRoutes } from "./routes/studio";
 import { registerTaskRoutes } from "./routes/tasks";
 
 export { API_BASE_PATH, TRACE_HEADER } from "./core";
@@ -941,6 +927,26 @@ import {
   validateTemplatePayload,
   versionToContract,
 } from "../templates";
+
+function fieldBoundMessage(fieldId: string, consumers: readonly string[]): string {
+  const prefix = `Field ${fieldId} is bound to consumers: `;
+  const suffix = ".";
+  const max = 500 - prefix.length - suffix.length;
+  let joined = "";
+  let included = 0;
+  for (const consumer of consumers) {
+    const next = included === 0 ? consumer : `${joined}, ${consumer}`;
+    if (next.length > max) break;
+    joined = next;
+    included += 1;
+  }
+  const remaining = consumers.length - included;
+  if (remaining > 0) {
+    const tail = ` (+${remaining} more)`;
+    joined = `${joined.slice(0, Math.max(0, max - tail.length))}${tail}`;
+  }
+  return `${prefix}${joined}${suffix}`.slice(0, 500);
+}
 
 function bookingEmbedBody(embed: BookingEmbedRecord) {
   return {
@@ -1423,46 +1429,6 @@ function cmsFieldRecordInput(field: CmsSchemaFieldRecord) {
     ...(field.min !== undefined ? { min: field.min } : {}),
     ...(field.max !== undefined ? { max: field.max } : {}),
   };
-}
-
-function designIssueBody(issue: DesignIssueRecord) {
-  return designIssueSchema.parse({
-    code: issue.code,
-    severity: issue.severity,
-    nodeId: issue.nodeId,
-    fieldId: issue.fieldId,
-    sourceKey: issue.sourceKey,
-    message: issue.message,
-  });
-}
-
-function designBody(record: DesignRecord) {
-  return designSchema.parse({
-    id: record.id,
-    pageKey: record.pageKey,
-    locale: record.locale,
-    headRevisionId: record.headRevisionId,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    revision: record.revision,
-  });
-}
-
-function designRevisionBody(record: DesignRevisionRecord) {
-  return designRevisionSchema.parse({
-    id: record.id,
-    designId: record.designId,
-    baseRevisionId: record.baseRevisionId,
-    schemaVersion: record.schemaVersion,
-    tree: record.tree,
-    authorUserId: record.authorUserId,
-    issues: record.issues.map(designIssueBody),
-    status: record.status,
-    releasedAt: record.releasedAt,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    revision: record.revision,
-  });
 }
 
 function menuBody(record: MenuRecord) {
@@ -14919,7 +14885,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       if (result.kind === "field_bound") {
         const { traceId: errorTrace, body } = errorBody(
           "FIELD_BOUND",
-          `Field ${result.outcome.fieldId} is bound to consumers: ${result.outcome.consumers.join(", ")}.`,
+          fieldBoundMessage(result.outcome.fieldId, result.outcome.consumers),
           false,
         );
         c.header(TRACE_HEADER, errorTrace);
@@ -15164,7 +15130,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       if (result.kind === "field_bound") {
         const { traceId: errorTrace, body } = errorBody(
           "FIELD_BOUND",
-          `Field ${result.fieldId} is bound to consumers: ${result.consumers.join(", ")}.`,
+          fieldBoundMessage(result.fieldId, result.consumers),
           false,
         );
         c.header(TRACE_HEADER, errorTrace);
@@ -16232,7 +16198,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         const projectedTree = projectCmsTemplateTree(
           template.page.tree as unknown as Record<string, unknown>,
-          { collectionKey, data: projectedData },
+          { collectionKey, data: projectedData, fields: schema.fields },
         );
         const page = concreteCmsPage({
           templatePage: template.page,
@@ -17279,609 +17245,6 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           entry: cmsEntryBody(result.entry),
           headRevision: result.headRevision,
           revisions: result.revisions,
-        }),
-        200,
-      );
-    } catch {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.post("/designs", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Request body must be valid JSON.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const parsed = designCreateRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Check pageKey and optional locale.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "studio.edit",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
-        const locales = await tx.localization.listLocales();
-        const defaultLocale = locales.find((locale) => locale.isDefault) ?? locales[0] ?? null;
-        if (!defaultLocale) return { kind: "locale_missing" as const };
-        const localeTag = parsed.data.locale ?? defaultLocale.tag;
-        const localeConfig = locales.find((locale) => locale.tag === localeTag);
-        if (!localeConfig) return { kind: "locale_missing" as const };
-        if (!localeConfig.enabled) return { kind: "locale_disabled" as const };
-        const result = await tx.studio.getOrCreateDesign({
-          pageKey: parsed.data.pageKey,
-          locale: localeTag,
-          at,
-        });
-        if (result.created) {
-          await tx.audit.append({
-            actorKey: `user:${session.user.id}`,
-            action: "design.created",
-            targetKey: `design:${result.design.id}`,
-            outcome: "success",
-            change: {
-              designId: result.design.id,
-              pageKey: result.design.pageKey,
-              locale: result.design.locale,
-            },
-            trace: traceId,
-            at,
-          });
-        }
-        return { kind: "ok" as const, design: result.design, created: result.created };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to edit designs.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "locale_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "LOCALE_NOT_FOUND",
-          "That locale does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "locale_disabled") {
-        const { traceId: errorTrace, body } = errorBody(
-          "LOCALE_DISABLED",
-          "That locale is disabled.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 409);
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        designResponseSchema.parse({ design: designBody(result.design) }),
-        result.created ? 201 : 200,
-      );
-    } catch {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.get("/designs", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "studio.edit",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
-        const designs = await tx.studio.listDesigns();
-        return { kind: "ok" as const, designs };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to edit designs.",
-          false,
-        );
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 403);
-      }
-      return c.json(
-        designListResponseSchema.parse({ designs: result.designs.map(designBody) }),
-        200,
-      );
-    } catch {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.get("/designs/:id", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const designId = c.req.param("id");
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "studio.edit",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
-        const design = await tx.studio.getDesign(designId);
-        if (!design) return { kind: "missing" as const };
-        const revisions = await tx.studio.listRevisions(designId);
-        const head = revisions.find((revision) => revision.id === design.headRevisionId) ?? null;
-        return {
-          kind: "ok" as const,
-          design,
-          head,
-          revisions,
-        };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to edit designs.",
-          false,
-        );
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 403);
-      }
-      if (result.kind === "missing") {
-        const { traceId, body } = errorBody(
-          "DESIGN_NOT_FOUND",
-          "That design does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 404);
-      }
-      return c.json(
-        designDetailResponseSchema.parse({
-          design: designBody(result.design),
-          headRevision: result.head ? designRevisionBody(result.head) : null,
-          revisions: result.revisions.map(designRevisionBody),
-        }),
-        200,
-      );
-    } catch {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.post("/designs/:id/revisions", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    let payload: unknown;
-    try {
-      payload = await c.req.json();
-    } catch {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Request body must be valid JSON.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const parsed = designRevisionCreateRequestSchema.safeParse(payload);
-    if (!parsed.success) {
-      const { traceId, body } = errorBody(
-        "INVALID_REQUEST",
-        "Provide base revision and design tree.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const adapted = adaptStudioTree(parsed.data.tree);
-    if (!adapted.ok) {
-      const { traceId, body } = errorBody("INVALID_REQUEST", adapted.message, false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    const treeValidation = validateStudioTree(adapted.tree);
-    if (!treeValidation.ok) {
-      const first = treeValidation.issues[0];
-      const message = first
-        ? `${first.code} at ${first.path}${first.nodeId ? ` (node ${first.nodeId})` : ""}: ${first.message}`
-        : "Design tree failed validation.";
-      const { traceId, body } = errorBody("INVALID_REQUEST", message, false);
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 400);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const designId = c.req.param("id");
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      const base = parsed.data.base ?? null;
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "studio.edit",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
-        const design = await tx.studio.getDesign(designId);
-        if (!design) return { kind: "design_missing" as const };
-        const issues: DesignIssueRecord[] = [];
-        const bindings: Array<{
-          nodeId: string;
-          prop: string;
-          fieldId: string;
-          sourceKey: string;
-        }> = [];
-        const fieldCache = new Map<string, Set<string> | null>();
-        let nodeCount = 0;
-        const walk = async (node: typeof adapted.tree.root): Promise<void> => {
-          nodeCount += 1;
-          for (const binding of node.bindings ?? []) {
-            let fieldIds = fieldCache.get(binding.sourceKey);
-            if (fieldIds === undefined) {
-              const loaded = await tx.cms.getCollection(binding.sourceKey);
-              const active = loaded?.[1] ?? null;
-              fieldIds = active ? new Set(active.fields.map((field) => field.id)) : null;
-              fieldCache.set(binding.sourceKey, fieldIds);
-            }
-            if (!fieldIds || !fieldIds.has(binding.fieldId)) {
-              issues.push({
-                code: "missing_field",
-                severity: "error",
-                nodeId: node.id,
-                fieldId: binding.fieldId,
-                sourceKey: binding.sourceKey,
-                message: `Field ${binding.fieldId} in ${binding.sourceKey} is missing on node ${node.id}.`,
-              });
-            } else {
-              bindings.push({
-                nodeId: node.id,
-                prop: binding.prop,
-                fieldId: binding.fieldId,
-                sourceKey: binding.sourceKey,
-              });
-            }
-          }
-          for (const child of node.children) await walk(child);
-        };
-        await walk(adapted.tree.root);
-        const outcome = await tx.studio.createRevision({
-          designId,
-          baseRevisionId: base,
-          schemaVersion: adapted.tree.schemaVersion,
-          tree: adapted.tree as unknown as Record<string, unknown>,
-          authorUserId: session.user.id,
-          issues,
-          bindings,
-          at,
-        });
-        if (outcome.status === "design_missing") return { kind: "design_missing" as const };
-        if (outcome.status === "conflict") {
-          return {
-            kind: "conflict" as const,
-            currentHeadRevisionId: outcome.currentHeadRevisionId,
-          };
-        }
-        const revision = outcome.revision;
-        await tx.audit.append({
-          actorKey: `user:${session.user.id}`,
-          action: "design.saved",
-          targetKey: `design:${designId}`,
-          outcome: "success",
-          change: {
-            designId,
-            revisionId: revision.id,
-            baseRevisionId: base,
-            schemaVersion: revision.schemaVersion,
-            nodeCount,
-            issueCount: issues.length,
-            bindingCount: bindings.length,
-            status: revision.status,
-          },
-          trace: traceId,
-          at,
-        });
-        const streamSequence = await tx.outbox.nextStreamSequence("design", designId);
-        await tx.outbox.append({
-          aggregateType: "design",
-          aggregateId: designId,
-          streamSequence,
-          eventType: "design.saved",
-          eventVersion: 1,
-          occurredAt: at,
-          trace: traceId,
-          payload: { designId, revisionId: revision.id },
-          availableAt: at,
-        });
-        return {
-          kind: "ok" as const,
-          revisionId: revision.id,
-          issues: revision.issues,
-        };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to edit designs.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "design_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "DESIGN_NOT_FOUND",
-          "That design does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "conflict") {
-        const { traceId: errorTrace, body } = errorBody(
-          "REVISION_CONFLICT",
-          `Design head is ${result.currentHeadRevisionId ?? "none"}; reload and rebase before saving.`,
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 409);
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        designRevisionCreateResponseSchema.parse({
-          revisionId: result.revisionId,
-          issues: result.issues.map(designIssueBody),
-        }),
-        201,
-      );
-    } catch {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-  });
-
-  app.post("/designs/:id/revisions/:revisionId/release", async (c) => {
-    if (!deps?.getRuntime) {
-      const { traceId, body } = errorBody(
-        "INTERNAL_ERROR",
-        "The request could not be completed.",
-        false,
-      );
-      c.header(TRACE_HEADER, traceId);
-      return c.json(body, 500);
-    }
-    try {
-      const runtime = await deps.getRuntime();
-      const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
-      if (!session) {
-        const { traceId, body } = errorBody("UNAUTHENTICATED", "Sign in to continue.", false);
-        c.header(TRACE_HEADER, traceId);
-        return c.json(body, 401);
-      }
-      const designId = c.req.param("id");
-      const revisionId = c.req.param("revisionId");
-      const at = runtime.clock.nowMs();
-      const traceId = requestTraceId(c);
-      const result = await runtime.database.transaction(async (tx) => {
-        const snapshot = await tx.policy.getSnapshot();
-        const decision = evaluatePolicy(snapshot, {
-          userId: session.user.id,
-          ability: "studio.edit",
-          scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
-        });
-        if (!decision.allowed) return { kind: "forbidden" as const };
-        const existing = await tx.studio.getRevision(revisionId);
-        const outcome = await tx.studio.releaseRevision({
-          designId,
-          revisionId,
-          at,
-        });
-        if (outcome.status === "design_missing") return { kind: "design_missing" as const };
-        if (outcome.status === "revision_missing") return { kind: "revision_missing" as const };
-        if (outcome.status === "not_head") {
-          return { kind: "not_head" as const, headRevisionId: outcome.headRevisionId };
-        }
-        if (outcome.status === "blocked") {
-          return { kind: "blocked" as const, issues: outcome.issues };
-        }
-        if (existing?.status !== "released") {
-          await tx.audit.append({
-            actorKey: `user:${session.user.id}`,
-            action: "design.released",
-            targetKey: `design:${designId}`,
-            outcome: "success",
-            change: {
-              designId,
-              revisionId,
-              issueCount: outcome.revision.issues.length,
-              status: outcome.revision.status,
-            },
-            trace: traceId,
-            at,
-          });
-          const streamSequence = await tx.outbox.nextStreamSequence("design", designId);
-          await tx.outbox.append({
-            aggregateType: "design",
-            aggregateId: designId,
-            streamSequence,
-            eventType: "design.released",
-            eventVersion: 1,
-            occurredAt: at,
-            trace: traceId,
-            payload: { designId, revisionId },
-            availableAt: at,
-          });
-        }
-        return { kind: "ok" as const, revision: outcome.revision };
-      });
-      if (result.kind === "forbidden") {
-        const { traceId: errorTrace, body } = errorBody(
-          "FORBIDDEN",
-          "You do not have access to edit designs.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 403);
-      }
-      if (result.kind === "design_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "DESIGN_NOT_FOUND",
-          "That design does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "revision_missing") {
-        const { traceId: errorTrace, body } = errorBody(
-          "REVISION_NOT_FOUND",
-          "That design revision does not exist.",
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 404);
-      }
-      if (result.kind === "not_head") {
-        const { traceId: errorTrace, body } = errorBody(
-          "REVISION_CONFLICT",
-          `Only the current head revision can be released; head is ${result.headRevisionId ?? "none"}.`,
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 409);
-      }
-      if (result.kind === "blocked") {
-        const details = result.issues
-          .map(
-            (issue) =>
-              `node ${issue.nodeId ?? "unknown"} field ${issue.fieldId ?? "unknown"} in ${issue.sourceKey ?? "unknown"} (${issue.code})`,
-          )
-          .join("; ");
-        const { traceId: errorTrace, body } = errorBody(
-          "DESIGN_ISSUES_BLOCK_RELEASE",
-          `Release blocked by issues: ${details}.`,
-          false,
-        );
-        c.header(TRACE_HEADER, errorTrace);
-        return c.json(body, 409);
-      }
-      c.header(TRACE_HEADER, traceId);
-      return c.json(
-        designReleaseResponseSchema.parse({
-          revision: designRevisionBody(result.revision),
         }),
         200,
       );
@@ -41005,6 +40368,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerLoyaltyRoutes(app, deps);
   registerReferralRoutes(app, deps);
   registerMembershipRoutes(app, deps);
+  registerStudioRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

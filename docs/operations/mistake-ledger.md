@@ -134,3 +134,174 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Asset batch create/retry rely on schema constraints and route size pre-check rather than calling `evaluateUploadPolicy` directly; content PUT/worker/finalize enforce policy. Noted for central-rule consistency.
 - Precommit warns `Existing verifier modified` when a newly added verifier is staged as `A`; benign false positive.
 
+### G2-03 · M02.B stale shared-section edit silently overwrote newer canonical content
+- Category: requirement / reasoning / regression
+- Severity: M3
+- Root cause: `apps/web/src/studio.ts:186-206` `planSharedSections` compares base shared content to submitted content instead of detecting canonical divergence since the design base; `updateSharedSection` has no revision guard. Independent production-server run: design B loaded shared title "Base"; A saved "A Edit" (canonical rev 2); B stale save submitted "B Stale Edit" + body and returned 201 with no issues, canonical rev 3 overwritten, A's edit lost, no SHARED_SECTION_CONFLICT.
+- Scope: shared sections in Studio M02.B (revision save, `updateSharedSection`, conflict reporting).
+- Correction: pending builder root-cause fix (compare against canonical since base, report SHARED_SECTION_CONFLICT, guard shared update with expected revision; add stale-edit regression check where stale editor changes content).
+- Verification: awaiting fresh verifier PASS on the repaired workspace (builder gate PASS; prior verifier tests passed on new regression paths).
+- Prevention: optimistic concurrency must guard canonical current state, not submitted-vs-base; stale-edit tests must change content.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-04 · M02.B evidence overclaimed preview/affected-pages/SSR checks
+- Category: verification / confidence / omission
+- Severity: M1
+- Root cause: `specs/testing/evidence/M02B.md:11` claims site-preview, `affectedPages` ordering/content after each save and SSR-control assertions that `scripts/m02b-verify.ts` does not perform; changed `apps/web/src/site-build.ts` shared resolution and `apps/web/src/cms-publication.ts` repeater projection have no integration verifier test (only core unit coverage).
+- Scope: M02.B evidence markdown, `scripts/m02b-verify.ts`.
+- Correction: partially addressed; verifier still found precision overclaims at `M02B.md:25-26` (see G2-08).
+- Verification: pending fresh evidence check.
+- Prevention: every evidence PASS claim must map to an executed assertion/command in fresh logs.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-05 · M02.B unused exported helpers (M0)
+- `apps/web/src/studio.ts:66` `resolveSharedDesignTree` and `packages/core/src/studio.ts:866` `isStudioSharedSectionReference` exported but unused; clean up or use in fix.
+- Update: removed in repair (`apps/web/src/studio.ts`, `packages/core/src/studio.ts`); awaiting fresh verifier PASS. Status: fixed pending verification.
+
+### G2-06 · M02.B nested repeater renders one phantom card when repeater data is missing/empty
+- Category: requirement / regression / execution
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `packages/core/src/studio.ts:986-1013` with `packages/core/src/cms.ts:62-66` and `apps/web/src/cms-publication.ts:94-107`: an optional repeater omitted or `[]` stores no field data (`validateCmsValues` drops empty arrays), so `projectStudioBindings` cannot detect the repeat binding and renders one `repeat-card` with template fallback props.
+- Scope: M02.B nested repeating-list projection into public rendering/CMS entries.
+- Evidence: independent SQLite real M03 create/publish/public API run: `/spa/missing` and `/spa/empty` returned 200 with `cards=1`, `fallback-name|fallback-desc` instead of zero cards.
+- Correction: pending builder root-cause fix + real-API verifier tests for missing/empty/populated repeaters.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: projection must distinguish absent/empty repeater values from single-object bindings; test the full create/publish/public path for empty/missing collections.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-07 · M02.B concurrent first-time shared-section creation returns 500 instead of conflict
+- Category: execution / recovery
+- Severity: M1
+- Root cause: `apps/web/src/studio.ts:241-247`, `packages/database/src/studio-ops.ts:292-301`, `apps/web/src/http/routes/studio.ts:568-570`: concurrent first-time creation of the same new shared key from two designs hits an unhandled unique constraint → one 201, one 500 `INTERNAL_ERROR`.
+- Scope: shared-section creation route/ops.
+- Correction: pending builder fix (translate unique constraint race to 409 `SHARED_SECTION_CONFLICT`, loser rolled back) + parallel test.
+- Verification: pending fresh gate.
+- Prevention: concurrency races on unique keys must be handled explicitly and tested in parallel.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-08 · M02.B evidence precision overclaims after repair (M1)
+- Category: verification / confidence
+- Severity: M1
+- Root cause: `specs/testing/evidence/M02B.md:25-26` claims unknown-token/missing-base-layout rejection through HTTP 400/head-unchanged but only core unit `validateStudioTree` asserts it; outbox sequence/trace claim covers only first stream sequence and release payload, not every save. Ledger G2-03/G2-04/G2-05 statuses stale OPEN for fixes present (steward updates statuses).
+- Scope: M02.B evidence markdown, tests, ledger status upkeep.
+- Correction: pending builder fix (add HTTP-level assertions or narrow claims to exact checks executed); steward updates ledger statuses after PASS.
+- Verification: pending fresh evidence check.
+- Prevention: evidence lines must cite the concrete executed assertion; steward closes ledger items only with verification evidence.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-09 · M02.B invalid CMS bindings persist in shared sections and bypass release validation
+- Category: requirement / execution / scope
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/http/routes/studio.ts:404-461` + `apps/web/src/studio.ts:159-229`: CMS binding validation and `design_binding` records are computed from the unresolved submitted `adapted.tree`; `planSharedSections`/`applySharedSectionWrites` persist shared canonical content even when binding errors exist; `expandedValidation` re-runs only structural `validateStudioTree`, not `validateStudioCmsBindings`.
+- Scope: Studio save/release validation for shared sections and CMS bindings; `design_binding` persistence.
+- Evidence: independent real-HTTP/SQLite run — design C saved new shared section with child binding `subfield:"missing"` → 201 with `missing_subfield` issue but canonical `badpromo` row created; design D saved reference-only `badpromo` → 201 `issues:[]`, resolved head contained `{subfield:"missing"}`, `POST .../release` returned 200 released. Violates M02 rule "Validate … bindings … server-side", M02-3 "missing field … blocks release", and docs/operations/studio.md:16.
+- Correction: pending builder root-cause fix — validate resolved tree bindings before persisting shared canonical content/revisions, block invalid saves/rollback, re-run binding validation on release, persist `design_binding` rows from resolved tree.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: validation/persistence/release checks must all derive from the same resolved tree and shared validator; never persist canonical side effects when validation issues exist.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-10 · M02.B shared-reference revisions persist zero design_binding rows
+- Category: omission / requirement
+- Severity: M1
+- Root cause: `apps/web/src/http/routes/studio.ts:454-460,495-499`: revisions referencing a shared section persist zero `design_binding` rows and audit `bindingCount:0`/`subfieldBindingCount:0` although resolved revision tree contains bindings (design B reference-only `promo` tree has card repeat + 2 subfield bindings; `SELECT * FROM design_binding WHERE revision_id=?` = 0).
+- Scope: `Binding(revision,node,fieldId,sourceKey)` records and audit counts for shared references.
+- Correction: pending builder fix alongside G2-09 (derive bindings from resolved tree).
+- Verification: pending fresh gate.
+- Prevention: owned records must be derived after resolution and asserted directly in verifier.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-11 · M02.B evidence precision overclaims repeated (G2-08 repetition)
+- Category: verification / confidence / repetition
+- Severity: M1 (repetition)
+- Root cause: `specs/testing/evidence/M02B.md:11,26` still overclaim vs executed assertions: restart checks only `card-items` id/props/overrides/canonical revision/affectedPages, not binding rows/props; "all design.saved outbox rows" verified only design A's aggregate; "nested sharedKey (400)" only unit-tested not HTTP; save responses have no tree so cannot preserve desktop props/layout claims. `docs/operations/studio.md:16` also contradicted observed canonical persistence of invalid bindings.
+- Scope: M02.B evidence/doc claims.
+- Correction: pending builder narrowing/adding exact assertions; docs claim corrected as part of G2-09.
+- Verification: pending fresh evidence check.
+- Prevention (repeat): builder must enumerate each evidence claim against the exact verifier assertion/log before reporting; steward requires claim-to-assertion check.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-12 · M02.B concurrent same-design saves overwrite head on PostgreSQL
+- Category: requirement / regression / concurrency
+- Severity: M3 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/http/routes/studio.ts:433-440,493-518` + `packages/database/src/studio-ops.ts:201-231`: concurrent saves to the same design both pass the non-atomic head check and unconditionally overwrite `design.head_revision_id`.
+- Evidence: independent PostgreSQL run 5/5 iterations — one request editing a shared section and one editing a sibling section from the same base both returned 201; head ended on one revision while the other 201 revision was stored but orphaned, so a successful save's edit disappeared on reload. Violates "Never overwrite a competing head" / M02-2.
+- Scope: design head update concurrency in all dialect(s).
+- Correction: pending builder root-cause fix (row lock `FOR UPDATE` or conditional head update with rollback/conflict; loser must receive conflict with no orphan revision/outbox).
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: optimistic head updates must be atomic CAS/lock and tested with parallel same-design saves in both dialects.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-13 · M02.B clearing a shared section silently no-ops
+- Category: requirement / intent
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/studio.ts:162-174`: clearing an existing shared section to empty props/children is treated as reference-only; save returns 201 `issues:[]`, canonical content/revision stay unchanged, GET resolves old content.
+- Evidence: independent SQLite run — canonical stayed revision 2, title remained "Shared Updated" despite empty edit.
+- Scope: Studio shared-section update/reference discrimination.
+- Correction: pending builder fix (explicitly distinguish clear-content update from reference-only; persist cleared canonical with conflict guard or reject explicitly; add test).
+- Verification: pending fresh gate.
+- Prevention: absence of content is only a reference when explicitly marked; test empty-props/children edits.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-14 · M02.B CMS bound-field deletion guard ignores design bindings
+- Category: omission / regression
+- Severity: M1
+- Root cause: `packages/database/src/cms-ops.ts:459-472`: CMS bound-field deletion guard checks only `cms_field_binding`, not `design_binding` or `design_shared_section`; removing `items` field actively bound by shared design returned 200 (later release re-validation still blocks).
+- Scope: CMS field deletion/reference guard.
+- Correction: pending builder fix (include design binding/shared-section references in guard; add test).
+- Verification: pending fresh gate.
+- Prevention: hard-reference deletion guards must cover every referencing table.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-15 · M02.B evidence cites unbacked extra verify-selected run (M1, evidence repetition)
+- Category: verification / confidence / repetition
+- Severity: M1
+- Root cause: `specs/testing/evidence/M02B.md:11` cites extra `verify-selected` m02a/m03d/m45a/m46a/m01a 5/5 run with no log artifact under `specs/testing/evidence/M02B/` and not selected by fresh gate.
+- Scope: M02.B evidence markdown/artifacts.
+- Correction: pending builder fix (store log artifact or remove the unbacked claim).
+- Verification: pending fresh evidence check.
+- Prevention: every cited verification claim must have a stored log/artifact or be removed; repeat of G2-08/G2-11.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-16 · M02.B stale UI reference marker silently clears shared section on next save
+- Category: requirement / intent / regression
+- Severity: M3 (blocking, verifier FAIL)
+- Root cause: `apps/web/app/admin/studio/page.tsx:220,358,461,506` + `apps/web/src/studio.ts:163-169`: UI save calls `loadDesign(id, false)`, leaving local tree stale after a reference-only shared-section save; next save sends the still-empty marker with the new head, which server treats as explicit clear-content and wipes canonical shared content for all pages.
+- Evidence: independent production-server run SQLite and PostgreSQL — A creates `ui-promo` "Promo Full" rev1; B saves empty reference 201, head resolves "Promo Full" rev1; B then saves sibling-only edit with base=new head and unchanged local empty marker → 201, canonical `ui-promo` advances to rev2 with empty props/0 children; A/B GET resolve empty.
+- Scope: Studio shared-section reference vs clear semantics (server + admin UI save flow).
+- Correction: pending builder root-cause fix — marker-less empty node must stay a reference (never implicit clear); explicit clear requires unambiguous intent/current sharedRevision; UI must refresh resolved tree/sharedRevision after save; add normal UI-sequence regression test preserving canonical content.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: never infer destructive update from absence of fields; test sequential saves after reference-only saves on both dialects and UI flow.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-17 · M02.B identical-content concurrent shared updates bypass conflict contract
+- Category: requirement / concurrency / repetition
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `packages/database/src/studio-ops.ts:354-370` + `apps/web/src/studio.ts:202`: equality short-circuit ignores stale `sharedRevision`; `updateSharedSection` accepts a lost UPDATE when re-read revision=expected+1 and content matches.
+- Evidence: designs C/D at canonical rev1 concurrently submit same new title → both 201 (canonical advances once) instead of 201+409 `SHARED_SECTION_CONFLICT`; different-content control returns 201/409. Also `M02B.md` checks row and `docs/operations/studio.md` claim "Any advanced canonical revision returns 409" is overbroad until fixed.
+- Scope: shared-section optimistic concurrency (both dialects), docs/evidence claims.
+- Correction: pending builder fix — any canonical revision advanced since expected `sharedRevision` returns conflict regardless of content equality; conditional UPDATE must match expected revision and return conflict on zero-row, no re-read acceptance; align docs/evidence.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: concurrency conflict contract must not be content-dependent; test identical and differing content stale edits.
+- Status: fixed and verified in fresh gate (pending final commit).
+
+### G2-18 · M02.B relation-multiple array field treated as repeater, dropping bound node
+- Category: regression / requirement / execution
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `packages/core/src/studio.ts:993-1001` + `apps/web/src/cms-publication.ts:94-108`: `projectStudioBindings` classifies any binding whose data value is an array as a repeater (`isRepeaterField(binding.fieldId) || Array.isArray(options.data[binding.fieldId])`), even when `repeaterFieldIds` is provided and excludes it. A valid M03.B relation-multiple field (array of entry IDs) bound to a template node returns `[]` from repeat expansion (string items skipped as non-records), deleting the bound node and subtree from published pages.
+- Evidence: independent real-HTTP SQLite run — collection `articles` with relation-multiple `related`, template node `related-node` bound to it; save 201 no issues, publish 201 (2 bindings), public page 200 contained only `title-node`; `related-node` absent. Old `projectCmsTemplateTree` rendered it with array prop.
+- Scope: Studio repeater projection / CMS publication for array-valued non-repeater fields.
+- Correction: pending builder fix — when `repeaterFieldIds` is provided, classify repeater solely by explicit repeater field IDs; single-render array-valued non-repeater bindings as before. Add real-API regression test (save/publish/public) for relation-multiple bound node.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: never infer field multiplicity from runtime value shape when schema metadata exists; regression-test non-repeater array fields (relation-multiple).
+- Status: OPEN.
+
+### G2-19 · M02.B evidence scope overclaims contracts layout/responsive handling
+- Category: verification / factual
+- Severity: M1
+- Root cause: `specs/testing/evidence/M02B.md:9` says contracts cover "layout/responsive tree handling"; contracts only add `subfield`, `affectedPages`, shared-section list, error code, and preset schema; layout/responsive rules live in `@sbp/core`.
+- Scope: M02.B evidence scope line.
+- Correction: pending builder fix (narrow evidence wording to actual contract additions).
+- Verification: pending fresh evidence check.
+- Prevention: scope descriptions must list exact files/owners.
+- Status: OPEN.
+

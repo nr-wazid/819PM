@@ -198,13 +198,9 @@ export async function planCmsSchemaMigration(
   }
   const proposedFields = normalizeProposedFields(inputs);
   const proposedIds = new Set(proposedFields.map((field) => field.id));
-  const bindings = await tx.cms.listBindings(collectionKey);
   for (const existing of active.fields) {
     if (proposedIds.has(existing.id)) continue;
-    const consumers = bindings
-      .filter((binding) => binding.fieldId === existing.id)
-      .map((binding) => binding.consumer)
-      .sort();
+    const consumers = await tx.cms.listFieldConsumers(collectionKey, existing.id);
     if (consumers.length > 0) {
       return {
         status: "field_bound",

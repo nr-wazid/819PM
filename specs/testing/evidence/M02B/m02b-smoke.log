@@ -1,0 +1,9 @@
+PASS K01-1 production version contract {apiMajor:1}
+PASS K01-1 probes on the single web port
+PASS K01-2 typed JSON 404 with matching trace id
+PASS K01-2 startup failure (missing APP_URL)
+PASS K01-2 startup failure (malformed APP_URL)
+PASS K01-2 startup failure (malformed PORT)
+PASS K01-2 startup error omits supplied values
+K01 smoke checks passed
+$ bun scripts/k01-smoke.ts

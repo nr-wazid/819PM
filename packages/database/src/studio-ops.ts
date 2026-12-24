@@ -8,6 +8,7 @@ import type {
   DesignReleaseOutcome,
   DesignRevisionCreateOutcome,
   DesignRevisionRecord,
+  DesignSharedSectionRecord,
 } from "./types";
 
 export interface StudioSession {
@@ -57,6 +58,7 @@ function mapIssue(raw: unknown): DesignIssueRecord | null {
     nodeId: typeof value.nodeId === "string" ? value.nodeId : null,
     fieldId: typeof value.fieldId === "string" ? value.fieldId : null,
     sourceKey: typeof value.sourceKey === "string" ? value.sourceKey : null,
+    subfield: typeof value.subfield === "string" ? value.subfield : null,
     message: value.message,
   };
 }
@@ -88,13 +90,25 @@ function mapBinding(row: Record<string, unknown>): DesignBindingRecord {
     prop: String(row.prop),
     fieldId: String(row.field_id),
     sourceKey: String(row.source_key),
+    subfield: nullableString(row.subfield),
     createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function mapSharedSection(row: Record<string, unknown>): DesignSharedSectionRecord {
+  return {
+    key: String(row.key),
+    content: toJson<Record<string, unknown>>(row.content),
+    revision: toNumber(row.revision, "revision"),
+    updatedByUserId: String(row.updated_by_user_id),
+    createdAt: toNumber(row.created_at, "created_at"),
+    updatedAt: toNumber(row.updated_at, "updated_at"),
   };
 }
 
 const DESIGN_COLUMNS = sql`id, page_key, locale, head_revision_id, created_at, updated_at, revision`;
 const REVISION_COLUMNS = sql`id, design_id, base_revision_id, schema_version, tree, author_user_id, issues, status, released_at, created_at, updated_at, revision`;
-const BINDING_COLUMNS = sql`id, revision_id, node_id, prop, field_id, source_key, created_at`;
+const BINDING_COLUMNS = sql`id, revision_id, node_id, prop, field_id, source_key, subfield, created_at`;
+const SHARED_SECTION_COLUMNS = sql`key, content, revision, updated_by_user_id, created_at, updated_at`;
 
 export function createStudioOperations(dialect: DatabaseDialect, session: StudioSession) {
   const getDesign = async (id: string): Promise<DesignRecord | null> => {
@@ -146,6 +160,17 @@ export function createStudioOperations(dialect: DatabaseDialect, session: Studio
       `);
       return rows.map(mapRevision);
     },
+    async listHeadRevisions(): Promise<readonly DesignRevisionRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT r.id, r.design_id, r.base_revision_id, r.schema_version, r.tree,
+               r.author_user_id, r.issues, r.status, r.released_at, r.created_at,
+               r.updated_at, r.revision
+        FROM design d
+        JOIN design_revision r ON r.id = d.head_revision_id
+        ORDER BY d.created_at ASC, d.id ASC
+      `);
+      return rows.map(mapRevision);
+    },
     async createRevision(input: {
       designId: string;
       baseRevisionId: string | null;
@@ -158,6 +183,7 @@ export function createStudioOperations(dialect: DatabaseDialect, session: Studio
         readonly prop: string;
         readonly fieldId: string;
         readonly sourceKey: string;
+        readonly subfield?: string | null;
       }[];
       at: number;
     }): Promise<DesignRevisionCreateOutcome> {
@@ -180,18 +206,38 @@ export function createStudioOperations(dialect: DatabaseDialect, session: Studio
       for (const binding of input.bindings) {
         await session.run(sql`
           INSERT INTO design_binding (
-            id, revision_id, node_id, prop, field_id, source_key, created_at
+            id, revision_id, node_id, prop, field_id, source_key, subfield, created_at
           ) VALUES (
             ${newId()}, ${revisionId}, ${binding.nodeId}, ${binding.prop}, ${binding.fieldId},
-            ${binding.sourceKey}, ${input.at}
+            ${binding.sourceKey}, ${binding.subfield ?? null}, ${input.at}
           )
         `);
       }
+      const baseMatches =
+        input.baseRevisionId === null
+          ? sql`head_revision_id IS NULL`
+          : dialect === "postgres"
+            ? sql`head_revision_id = ${input.baseRevisionId}`
+            : sql`head_revision_id IS ${input.baseRevisionId}`;
       await session.run(sql`
         UPDATE design
         SET head_revision_id = ${revisionId}, updated_at = ${input.at}, revision = revision + 1
-        WHERE id = ${input.designId}
+        WHERE id = ${input.designId} AND ${baseMatches}
       `);
+      const updatedDesign = await getDesign(input.designId);
+      if (!updatedDesign) {
+        await session.run(sql`DELETE FROM design_binding WHERE revision_id = ${revisionId}`);
+        await session.run(sql`DELETE FROM design_revision WHERE id = ${revisionId}`);
+        return { status: "design_missing" };
+      }
+      if (updatedDesign.headRevisionId !== revisionId) {
+        await session.run(sql`DELETE FROM design_binding WHERE revision_id = ${revisionId}`);
+        await session.run(sql`DELETE FROM design_revision WHERE id = ${revisionId}`);
+        return {
+          status: "conflict",
+          currentHeadRevisionId: updatedDesign.headRevisionId,
+        };
+      }
       const revision = await getRevision(revisionId);
       if (!revision) throw new Error("Design revision insert failed");
       return { status: "ok", revision };
@@ -230,6 +276,79 @@ export function createStudioOperations(dialect: DatabaseDialect, session: Studio
         ORDER BY node_id ASC, prop ASC
       `);
       return rows.map(mapBinding);
+    },
+    async getSharedSection(key: string): Promise<DesignSharedSectionRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SHARED_SECTION_COLUMNS} FROM design_shared_section
+        WHERE key = ${key} LIMIT 1
+      `);
+      return rows[0] ? mapSharedSection(rows[0]) : null;
+    },
+    async listSharedSections(): Promise<readonly DesignSharedSectionRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SHARED_SECTION_COLUMNS} FROM design_shared_section
+        ORDER BY key ASC
+      `);
+      return rows.map(mapSharedSection);
+    },
+    async createSharedSection(input: {
+      key: string;
+      content: Record<string, unknown>;
+      userId: string;
+      at: number;
+    }): Promise<DesignSharedSectionRecord | null> {
+      const inserted =
+        dialect === "postgres"
+          ? await session.all<Record<string, unknown>>(sql`
+              INSERT INTO design_shared_section (
+                key, content, revision, updated_by_user_id, created_at, updated_at
+              ) VALUES (
+                ${input.key}, ${jsonValue(dialect, input.content)}, 1, ${input.userId},
+                ${input.at}, ${input.at}
+              )
+              ON CONFLICT ("key") DO NOTHING
+              RETURNING key
+            `)
+          : await session.all<Record<string, unknown>>(sql`
+              INSERT OR IGNORE INTO design_shared_section (
+                key, content, revision, updated_by_user_id, created_at, updated_at
+              ) VALUES (
+                ${input.key}, ${jsonValue(dialect, input.content)}, 1, ${input.userId},
+                ${input.at}, ${input.at}
+              )
+              RETURNING key
+            `);
+      if (!inserted[0]) return null;
+      const created = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SHARED_SECTION_COLUMNS} FROM design_shared_section
+        WHERE key = ${input.key} LIMIT 1
+      `);
+      if (!created[0]) throw new Error("Design shared section insert lost its row");
+      return mapSharedSection(created[0]);
+    },
+    async updateSharedSection(input: {
+      key: string;
+      content: Record<string, unknown>;
+      userId: string;
+      at: number;
+      expectedRevision: number;
+    }): Promise<DesignSharedSectionRecord | null> {
+      const updated = await session.all<Record<string, unknown>>(sql`
+        UPDATE design_shared_section
+        SET content = ${jsonValue(dialect, input.content)},
+            revision = revision + 1,
+            updated_by_user_id = ${input.userId},
+            updated_at = ${input.at}
+        WHERE key = ${input.key} AND revision = ${input.expectedRevision}
+        RETURNING key
+      `);
+      if (!updated[0]) return null;
+      const row = await session.all<Record<string, unknown>>(sql`
+        SELECT ${SHARED_SECTION_COLUMNS} FROM design_shared_section
+        WHERE key = ${input.key} LIMIT 1
+      `);
+      if (!row[0]) throw new Error("Design shared section update lost its row");
+      return mapSharedSection(row[0]);
     },
   };
 }

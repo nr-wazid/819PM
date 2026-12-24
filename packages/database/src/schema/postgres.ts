@@ -2555,6 +2555,7 @@ export const designBinding = pgTable(
     prop: text("prop").notNull(),
     fieldId: text("field_id").notNull(),
     sourceKey: text("source_key").notNull(),
+    subfield: text("subfield"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
@@ -2564,6 +2565,19 @@ export const designBinding = pgTable(
       table.prop,
     ),
   ],
+);
+
+export const designSharedSection = pgTable(
+  "design_shared_section",
+  {
+    key: text("key").primaryKey(),
+    content: jsonb("content").$type<Record<string, unknown>>().notNull(),
+    revision: integer("revision").notNull().default(1),
+    updatedByUserId: text("updated_by_user_id").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  () => [check("design_shared_section_revision_check", sql.raw("revision > 0"))],
 );
 
 export const cmsCollection = pgTable(
@@ -3980,6 +3994,7 @@ export const postgresSchema = {
   design,
   designRevision,
   designBinding,
+  designSharedSection,
   menu,
   menuRevision,
   menuTarget,

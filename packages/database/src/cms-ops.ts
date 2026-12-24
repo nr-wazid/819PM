@@ -193,6 +193,30 @@ function mapRelation(row: Record<string, unknown>): CmsRelationRecord {
   };
 }
 
+function sharedSectionReferencesField(
+  value: unknown,
+  collectionKey: string,
+  fieldId: string,
+): boolean {
+  if (Array.isArray(value)) {
+    return value.some((entry) => sharedSectionReferencesField(entry, collectionKey, fieldId));
+  }
+  if (value === null || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.bindings)) {
+    for (const rawBinding of record.bindings) {
+      if (rawBinding === null || typeof rawBinding !== "object" || Array.isArray(rawBinding)) {
+        continue;
+      }
+      const binding = rawBinding as Record<string, unknown>;
+      if (binding.sourceKey === collectionKey && binding.fieldId === fieldId) return true;
+    }
+  }
+  return Object.values(record).some((entry) =>
+    sharedSectionReferencesField(entry, collectionKey, fieldId),
+  );
+}
+
 function normalizeSubfields(
   inputs: NonNullable<CmsFieldInputRecord["subfields"]>,
 ): CmsSchemaSubfieldRecord[] {
@@ -361,6 +385,42 @@ export function createCmsOperations(
     `);
     return rows.map(mapPublicationBinding);
   };
+  const listFieldConsumersFor = async (
+    collectionKey: string,
+    fieldId: string,
+  ): Promise<readonly string[]> => {
+    const consumers = new Set<string>();
+    const bindings = await session.all<Record<string, unknown>>(sql`
+      SELECT ${BINDING_COLUMNS} FROM cms_field_binding
+      WHERE collection_key = ${collectionKey} AND field_id = ${fieldId}
+    `);
+    for (const row of bindings) consumers.add(String(row.consumer));
+    const designBindings = await session.all<Record<string, unknown>>(sql`
+      SELECT DISTINCT revision_id FROM design_binding
+      WHERE source_key = ${collectionKey} AND field_id = ${fieldId}
+      ORDER BY revision_id ASC
+    `);
+    for (const row of designBindings) {
+      consumers.add(`studio_revision:${String(row.revision_id)}`);
+    }
+    const publicationBindings = await session.all<Record<string, unknown>>(sql`
+      SELECT DISTINCT publication_id FROM cms_publication_binding
+      WHERE source_key = ${collectionKey} AND field_id = ${fieldId}
+      ORDER BY publication_id ASC
+    `);
+    for (const row of publicationBindings) {
+      consumers.add(`cms_publication:${String(row.publication_id)}`);
+    }
+    const sharedSections = await session.all<Record<string, unknown>>(sql`
+      SELECT key, content FROM design_shared_section ORDER BY key ASC
+    `);
+    for (const row of sharedSections) {
+      if (sharedSectionReferencesField(toJson<unknown>(row.content), collectionKey, fieldId)) {
+        consumers.add(`shared_section:${String(row.key)}`);
+      }
+    }
+    return [...consumers].sort();
+  };
   const clearPublicationRow = async (
     publication: CmsPublicationRecord,
     state: "expired" | "removed",
@@ -458,16 +518,12 @@ export function createCmsOperations(
       const nextIds = new Set(nextFields.map((field) => field.id));
       for (const existing of active.fields) {
         if (nextIds.has(existing.id)) continue;
-        const bindings = await session.all<Record<string, unknown>>(sql`
-          SELECT ${BINDING_COLUMNS} FROM cms_field_binding
-          WHERE collection_key = ${input.collectionKey} AND field_id = ${existing.id}
-          ORDER BY consumer ASC
-        `);
-        if (bindings.length > 0) {
+        const consumers = await listFieldConsumersFor(input.collectionKey, existing.id);
+        if (consumers.length > 0) {
           return {
             status: "field_bound",
             fieldId: existing.id,
-            consumers: bindings.map((row) => String(row.consumer)),
+            consumers,
           };
         }
       }
@@ -709,6 +765,7 @@ export function createCmsOperations(
       `);
       return rows.map(mapBinding);
     },
+    listFieldConsumers: listFieldConsumersFor,
     async createEntryStub(input: {
       id: string;
       collectionKey: string;

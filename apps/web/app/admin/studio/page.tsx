@@ -18,6 +18,7 @@ interface DesignIssue {
   nodeId: string | null;
   fieldId: string | null;
   sourceKey: string | null;
+  subfield: string | null;
   message: string;
 }
 
@@ -34,10 +35,25 @@ interface DesignRevision {
   createdAt: number;
 }
 
+interface StudioAffectedPage {
+  designId: string;
+  pageKey: string;
+  locale: string;
+  sharedKeys: string[];
+}
+
+interface StudioSharedSection {
+  key: string;
+  content: Record<string, unknown>;
+  revision: number;
+  updatedAt: number;
+}
+
 interface DesignDetail {
   design: Design;
   headRevision: DesignRevision | null;
   revisions: DesignRevision[];
+  affectedPages: StudioAffectedPage[];
 }
 
 function initialTree(): StudioTree {
@@ -112,7 +128,11 @@ function OutlineNode({
           aria-pressed={selectedId === node.id}
         >
           {node.id} · {node.type}
+          {node.sharedKey ? ` · shared ${node.sharedKey}` : ""}
           {node.overrides?.mobile ? " · mobile override" : ""}
+          {node.bindings && node.bindings.length > 0
+            ? ` · ${node.bindings.length} binding${node.bindings.length === 1 ? "" : "s"}`
+            : ""}
         </button>{" "}
         <button type="button" className="secondary" onClick={() => onMove(node.id, "up")}>
           Move up
@@ -149,8 +169,13 @@ export default function StudioAdminPage() {
   const [history, setHistory] = useState<StudioHistory>(() => new StudioHistory(initialTree()));
   const [selectedNodeId, setSelectedNodeId] = useState("root");
   const [issues, setIssues] = useState<DesignIssue[]>([]);
+  const [affectedPages, setAffectedPages] = useState<StudioAffectedPage[]>([]);
+  const [sharedSections, setSharedSections] = useState<StudioSharedSection[]>([]);
   const [propsJson, setPropsJson] = useState('{\n  "title": "Home"\n}');
+  const [layoutJson, setLayoutJson] = useState("{}");
   const [overrideJson, setOverrideJson] = useState("{}");
+  const [overrideLayoutJson, setOverrideLayoutJson] = useState("{}");
+  const [sharedKey, setSharedKey] = useState("");
   const [bindingsJson, setBindingsJson] = useState("[]");
   const [dirty, setDirty] = useState(false);
   const [newDesign, setNewDesign] = useState({ pageKey: "home", locale: "en" });
@@ -161,8 +186,23 @@ export default function StudioAdminPage() {
   const syncInspector = useCallback((currentTree: StudioTree, nodeId: string) => {
     const node = findNode(currentTree, nodeId);
     setPropsJson(JSON.stringify(node?.props ?? {}, null, 2));
+    setLayoutJson(JSON.stringify(node?.layout ?? {}, null, 2));
     setOverrideJson(JSON.stringify(node?.overrides?.mobile?.props ?? {}, null, 2));
+    setOverrideLayoutJson(JSON.stringify(node?.overrides?.mobile?.layout ?? {}, null, 2));
+    setSharedKey(node?.sharedKey ?? "");
     setBindingsJson(JSON.stringify(node?.bindings ?? [], null, 2));
+  }, []);
+
+  const loadSharedSections = useCallback(async () => {
+    const response = await fetch("/api/v1/studio/shared-sections", {
+      credentials: "same-origin",
+    });
+    if (!response.ok) {
+      setSharedSections([]);
+      return;
+    }
+    const data = (await response.json()) as { sharedSections: StudioSharedSection[] };
+    setSharedSections(data.sharedSections);
   }, []);
 
   const loadDesign = useCallback(
@@ -176,6 +216,7 @@ export default function StudioAdminPage() {
       }
       const data = (await response.json()) as DesignDetail;
       setDetail(data);
+      setAffectedPages(data.affectedPages ?? []);
       if (resetEditor) {
         const nextTree = data.headRevision?.tree
           ? cloneTree(data.headRevision.tree)
@@ -221,6 +262,7 @@ export default function StudioAdminPage() {
         }
         setEmail(session.user.email ?? "");
         await loadDesigns();
+        await loadSharedSections();
       } catch {
         setError("Studio could not be loaded. Check the connection and reload.");
       } finally {
@@ -228,7 +270,7 @@ export default function StudioAdminPage() {
       }
     }
     void load();
-  }, [loadDesigns]);
+  }, [loadDesigns, loadSharedSections]);
 
   function applyHistoryMove(nodeId: string, direction: "up" | "down") {
     if (!history.move(nodeId, direction)) return;
@@ -263,41 +305,77 @@ export default function StudioAdminPage() {
 
   function applyInspector() {
     let props: Record<string, unknown>;
+    let layout: Record<string, unknown>;
     let overrideProps: Record<string, unknown>;
+    let overrideLayout: Record<string, unknown>;
     let bindings: StudioNode["bindings"];
     try {
       props = JSON.parse(propsJson) as Record<string, unknown>;
+      layout = JSON.parse(layoutJson) as Record<string, unknown>;
       overrideProps = JSON.parse(overrideJson) as Record<string, unknown>;
+      overrideLayout = JSON.parse(overrideLayoutJson) as Record<string, unknown>;
       bindings = JSON.parse(bindingsJson) as StudioNode["bindings"];
-      if (typeof props !== "object" || props === null || Array.isArray(props)) {
-        throw new Error("props must be object");
-      }
-      if (
-        typeof overrideProps !== "object" ||
-        overrideProps === null ||
-        Array.isArray(overrideProps)
-      ) {
-        throw new Error("override must be object");
+      for (const candidate of [props, layout, overrideProps, overrideLayout]) {
+        if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+          throw new Error("json must be object");
+        }
       }
       if (!Array.isArray(bindings)) throw new Error("bindings must be array");
     } catch {
       setError(
-        "Inspector props, mobile override and bindings must be valid JSON of the right shape.",
+        "Inspector props, layout, mobile overrides and bindings must be valid JSON of the right shape.",
       );
       return;
     }
-    const next = updateNode(tree, selectedNodeId, (node) => ({
-      ...node,
-      props,
-      ...(Object.keys(overrideProps).length > 0
-        ? { overrides: { ...(node.overrides ?? {}), mobile: { props: overrideProps } } }
-        : { overrides: undefined }),
-      ...(bindings.length > 0 ? { bindings } : { bindings: undefined }),
-    }));
+    const sharedKeyValue = sharedKey.trim();
+    const next = updateNode(tree, selectedNodeId, (node) => {
+      const nextOverrides: Record<string, NonNullable<StudioNode["overrides"]>[string]> = {
+        ...(node.overrides ?? {}),
+      };
+      if (Object.keys(overrideProps).length > 0 || Object.keys(overrideLayout).length > 0) {
+        nextOverrides.mobile = {
+          props: overrideProps,
+          ...(Object.keys(overrideLayout).length > 0 ? { layout: overrideLayout } : {}),
+        };
+      } else {
+        delete nextOverrides.mobile;
+      }
+      return {
+        ...node,
+        props,
+        ...(Object.keys(layout).length > 0 ? { layout } : { layout: undefined }),
+        ...(sharedKeyValue.length > 0 ? { sharedKey: sharedKeyValue } : { sharedKey: undefined }),
+        overrides: Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
+        bindings: bindings.length > 0 ? bindings : undefined,
+      };
+    });
     history.update(next);
     setTree(history.current());
     setDirty(true);
     setMessage(`Updated node ${selectedNodeId}.`);
+  }
+
+  function insertSharedSection(keyValue: string) {
+    const id = `shared-${keyValue}-${Date.now()}`;
+    const next = updateNode(tree, tree.root.id, (root) => ({
+      ...root,
+      children: [
+        ...root.children,
+        {
+          id,
+          type: "section",
+          sharedKey: keyValue,
+          props: {},
+          children: [],
+        },
+      ],
+    }));
+    history.update(next);
+    setTree(history.current());
+    setSelectedNodeId(id);
+    syncInspector(history.current(), id);
+    setDirty(true);
+    setMessage(`Inserted shared section reference ${keyValue}. Save to apply it to this page.`);
   }
 
   function addSection() {
@@ -391,7 +469,10 @@ export default function StudioAdminPage() {
         },
       );
       if (response.status === 409) {
-        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        const body = (await response.json().catch(() => null)) as {
+          code?: string;
+          message?: string;
+        } | null;
         setError(
           `${body?.message ?? "Revision conflict."} Your local tree is preserved; reload the head to rebase.`,
         );
@@ -402,15 +483,27 @@ export default function StudioAdminPage() {
         setError(body?.message ?? "Revision could not be saved.");
         return;
       }
-      const saved = (await response.json()) as { revisionId: string; issues: DesignIssue[] };
+      const saved = (await response.json()) as {
+        revisionId: string;
+        issues: DesignIssue[];
+        affectedPages: StudioAffectedPage[];
+      };
       setIssues(saved.issues);
+      setAffectedPages(saved.affectedPages);
       setDirty(false);
+      const affectedSummary =
+        saved.affectedPages.length > 0
+          ? ` Affected pages: ${saved.affectedPages
+              .map((page) => `${page.pageKey} (${page.locale})`)
+              .join(", ")}.`
+          : "";
       setMessage(
         saved.issues.length > 0
-          ? `Saved draft ${saved.revisionId} with ${saved.issues.length} issue(s); release is blocked until fixed.`
-          : `Saved revision ${saved.revisionId}.`,
+          ? `Saved draft ${saved.revisionId} with ${saved.issues.length} issue(s); release is blocked until fixed.${affectedSummary}`
+          : `Saved revision ${saved.revisionId}.${affectedSummary}`,
       );
-      await loadDesign(detail.design.id, false);
+      await loadSharedSections();
+      await loadDesign(detail.design.id, true);
     } catch {
       setError("Revision could not be saved. Check the connection and try again.");
     } finally {
@@ -539,6 +632,37 @@ export default function StudioAdminPage() {
         </div>
       </section>
 
+      <section aria-labelledby="shared-sections-heading">
+        <h2 id="shared-sections-heading">Shared sections</h2>
+        <p>
+          Shared sections are linked by key across pages. Insert a reference here, save, then edit
+          the section on any page; affected pages lists every design whose head references it.
+        </p>
+        {sharedSections.length === 0 ? (
+          <p>No shared sections have been saved yet.</p>
+        ) : (
+          <ul className="session-list">
+            {sharedSections.map((section) => (
+              <li key={section.key}>
+                <strong>{section.key}</strong> · revision {section.revision}
+                {detail ? (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => insertSharedSection(section.key)}
+                    >
+                      Insert shared section reference
+                    </button>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {detail && selectedId ? (
         <section aria-labelledby="editor-heading">
           <h2 id="editor-heading">
@@ -588,14 +712,37 @@ export default function StudioAdminPage() {
               <h3>Revision issues</h3>
               <ul>
                 {issues.map((issue) => (
-                  <li key={`${issue.code}-${issue.nodeId ?? "none"}-${issue.fieldId ?? "none"}`}>
+                  <li
+                    key={`${issue.code}-${issue.nodeId ?? "none"}-${issue.fieldId ?? "none"}-${issue.subfield ?? "none"}`}
+                  >
                     <strong>{issue.severity}</strong> {issue.code} · node {issue.nodeId ?? "none"} ·
-                    field {issue.fieldId ?? "none"} in {issue.sourceKey ?? "none"}: {issue.message}
+                    field {issue.fieldId ?? "none"}
+                    {issue.subfield ? ` · subfield ${issue.subfield}` : ""} in{" "}
+                    {issue.sourceKey ?? "none"}: {issue.message}
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
+
+          <section aria-labelledby="affected-pages-heading">
+            <h3 id="affected-pages-heading">Affected pages</h3>
+            <p>Saving a shared section shows every page that references it in its current head.</p>
+            {affectedPages.length === 0 ? (
+              <p>No saved head references a shared section yet.</p>
+            ) : (
+              <ul className="session-list">
+                {affectedPages.map((page) => (
+                  <li key={page.designId}>
+                    <strong>{page.pageKey}</strong> ({page.locale}) ·{" "}
+                    {page.sharedKeys.length > 0
+                      ? `shared: ${page.sharedKeys.join(", ")}`
+                      : "owned page"}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <h3>Outline</h3>
           <ul>
@@ -619,12 +766,48 @@ export default function StudioAdminPage() {
             />
           </div>
           <div>
+            <label htmlFor="studio-layout">Base layout JSON</label>
+            <textarea
+              id="studio-layout"
+              rows={3}
+              value={layoutJson}
+              onChange={(event) => setLayoutJson(event.target.value)}
+            />
+            <p>
+              Layout tokens: direction (row/column), columns (1–12), gap (none/sm/md/lg), visible
+              (true/false). Section nodes may also carry a shared section key.
+            </p>
+          </div>
+          <div>
             <label htmlFor="studio-override">Mobile override props JSON</label>
             <textarea
               id="studio-override"
               rows={4}
               value={overrideJson}
               onChange={(event) => setOverrideJson(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="studio-override-layout">Mobile layout override JSON</label>
+            <textarea
+              id="studio-override-layout"
+              rows={3}
+              value={overrideLayoutJson}
+              onChange={(event) => setOverrideLayoutJson(event.target.value)}
+            />
+            <p>
+              Mobile overrides merge over the base tokens at render time; the desktop base props and
+              layout remain unchanged.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="studio-shared-key">Shared section key</label>
+            <input
+              id="studio-shared-key"
+              type="text"
+              value={sharedKey}
+              placeholder="promo"
+              onChange={(event) => setSharedKey(event.target.value)}
             />
           </div>
           <div>
@@ -635,6 +818,11 @@ export default function StudioAdminPage() {
               value={bindingsJson}
               onChange={(event) => setBindingsJson(event.target.value)}
             />
+            <p>
+              Bind a repeating list by binding a card/cart prop to a repeater field id, then bind
+              its child props with the same field id plus a subfield key, for example{" "}
+              {`{"prop":"text","fieldId":"…","sourceKey":"treatments","subfield":"name"}`}.
+            </p>
           </div>
           <button type="button" onClick={applyInspector}>
             Apply inspector

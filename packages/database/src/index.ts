@@ -123,6 +123,7 @@ export type {
   DesignReleaseOutcome,
   DesignRevisionCreateOutcome,
   DesignRevisionRecord,
+  DesignSharedSectionRecord,
   DeveloperClientRecord,
   DeveloperIdempotencyRecord,
   DeveloperTraceRefRecord,

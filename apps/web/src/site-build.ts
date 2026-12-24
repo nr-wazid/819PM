@@ -15,6 +15,7 @@ import {
 } from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
 import { buildBrandPublicSnapshot } from "./brand-public";
+import { resolveSharedTree, sharedSectionContentMap } from "./studio";
 
 export interface SiteCandidateFailure {
   readonly code: string;
@@ -67,6 +68,13 @@ export async function buildSiteCandidate(
   let menus: SiteManifestMenu[] = live ? [...live.menus] : [];
   let assets: SiteManifestAsset[] = live ? [...live.assets] : [];
   const dependencies: SiteManifestDependency[] = live ? [...live.dependencies] : [];
+  let sharedSections: Awaited<ReturnType<typeof sharedSectionContentMap>> | null = null;
+  const loadSharedSections = async () => {
+    if (!sharedSections) {
+      sharedSections = await sharedSectionContentMap(tx);
+    }
+    return sharedSections;
+  };
 
   let failure: SiteCandidateFailure | null = null;
   const addDependency = (sourceKey: string, consumer: string) => {
@@ -145,7 +153,9 @@ export async function buildSiteCandidate(
       addDependency(`design_revision:${designRevision.id}`, consumer);
       addDependency(`layout:${pageConfig.layoutKey}`, consumer);
       addDependency(`local_path:${design.locale}:${path}`, consumer);
-      const assetVersionIds = collectSiteAssetVersionIds(designRevision.tree);
+      const { sections, revisions } = await loadSharedSections();
+      const resolvedTree = resolveSharedTree(designRevision.tree, sections, revisions);
+      const assetVersionIds = collectSiteAssetVersionIds(resolvedTree);
       const pageAssets: SiteManifestAsset[] = [];
       for (const assetVersionId of assetVersionIds) {
         const version = await tx.media.getVersion(assetVersionId);
@@ -220,7 +230,7 @@ export async function buildSiteCandidate(
         layoutKey: pageConfig.layoutKey,
         layouts,
         passwordHash: pageConfig.passwordHash ?? null,
-        tree: designRevision.tree as SiteManifestPage["tree"],
+        tree: resolvedTree as SiteManifestPage["tree"],
       });
       continue;
     }

@@ -885,7 +885,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       `M43.A ${dialect}: expired short links show explicit 410/status, expiry extension restores redirects and missing links stay 404`,
     );
 
-    // DB/audit/outbox invariants, redaction and schema level 84.
+    // DB/audit/outbox invariants, redaction and schema level 85.
     const totals = await inspector.query<{
       links: number | string;
       qrs: number | string;
@@ -937,9 +937,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 84, "schema level 84 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 85, "schema level 85 not recorded");
     pass(
-      `M43.A ${dialect}: links/QRs/touches/audit/outbox counts, redaction and schema 84 verified`,
+      `M43.A ${dialect}: links/QRs/touches/audit/outbox counts, redaction and schema 85 verified`,
     );
 
     await server.stop();

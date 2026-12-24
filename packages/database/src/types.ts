@@ -2255,6 +2255,7 @@ export interface DesignIssueRecord {
   readonly nodeId: string | null;
   readonly fieldId: string | null;
   readonly sourceKey: string | null;
+  readonly subfield: string | null;
   readonly message: string;
 }
 
@@ -2280,7 +2281,17 @@ export interface DesignBindingRecord {
   readonly prop: string;
   readonly fieldId: string;
   readonly sourceKey: string;
+  readonly subfield: string | null;
   readonly createdAt: number;
+}
+
+export interface DesignSharedSectionRecord {
+  readonly key: string;
+  readonly content: Record<string, unknown>;
+  readonly revision: number;
+  readonly updatedByUserId: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
 }
 
 export type DesignRevisionCreateOutcome =
@@ -4118,6 +4129,7 @@ export interface UnitOfWorkContext {
     listDesigns(): Promise<readonly DesignRecord[]>;
     getRevision(id: string): Promise<DesignRevisionRecord | null>;
     listRevisions(designId: string): Promise<readonly DesignRevisionRecord[]>;
+    listHeadRevisions(): Promise<readonly DesignRevisionRecord[]>;
     createRevision(input: {
       designId: string;
       baseRevisionId: string | null;
@@ -4130,6 +4142,7 @@ export interface UnitOfWorkContext {
         readonly prop: string;
         readonly fieldId: string;
         readonly sourceKey: string;
+        readonly subfield?: string | null;
       }[];
       at: number;
     }): Promise<DesignRevisionCreateOutcome>;
@@ -4139,6 +4152,21 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<DesignReleaseOutcome>;
     listBindings(revisionId: string): Promise<readonly DesignBindingRecord[]>;
+    getSharedSection(key: string): Promise<DesignSharedSectionRecord | null>;
+    listSharedSections(): Promise<readonly DesignSharedSectionRecord[]>;
+    createSharedSection(input: {
+      key: string;
+      content: Record<string, unknown>;
+      userId: string;
+      at: number;
+    }): Promise<DesignSharedSectionRecord | null>;
+    updateSharedSection(input: {
+      key: string;
+      content: Record<string, unknown>;
+      userId: string;
+      at: number;
+      expectedRevision: number;
+    }): Promise<DesignSharedSectionRecord | null>;
   };
   readonly cms: {
     listCollections(): Promise<readonly CmsCollectionRecord[]>;
@@ -4203,6 +4231,7 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<CmsBindingCreateOutcome>;
     listBindings(collectionKey: string): Promise<readonly CmsBindingRecord[]>;
+    listFieldConsumers(collectionKey: string, fieldId: string): Promise<readonly string[]>;
     createEntryStub(input: {
       id: string;
       collectionKey: string;

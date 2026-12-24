@@ -5,7 +5,13 @@ import type {
   SiteManifestMenu,
   SiteManifestPage,
 } from "@sbp/contracts";
-import { isDynamicSitePath, type SiteRouteInput, validateSiteRoutes } from "@sbp/core";
+import {
+  adaptStudioTree,
+  isDynamicSitePath,
+  projectStudioBindings,
+  type SiteRouteInput,
+  validateSiteRoutes,
+} from "@sbp/core";
 import type { SiteReleaseRecord, UnitOfWorkContext } from "@sbp/database";
 import { recordReleaseAssetUsages } from "./media-usage";
 import { evaluateSetupCompletion } from "./setup";
@@ -87,49 +93,25 @@ export async function loadCmsTemplate(
 
 export function projectCmsTemplateTree(
   tree: Record<string, unknown>,
-  input: { collectionKey: string; data: Readonly<Record<string, unknown>> },
+  input: {
+    collectionKey: string;
+    data: Readonly<Record<string, unknown>>;
+    fields?: readonly { readonly id: string; readonly type: string }[];
+  },
 ): Record<string, unknown> {
-  const resolved = JSON.parse(JSON.stringify(tree)) as unknown;
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const entry of value) visit(entry);
-      return;
-    }
-    if (value === null || typeof value !== "object") return;
-    const node = value as Record<string, unknown>;
-    const bindings = node.bindings;
-    const props = node.props;
-    if (
-      Array.isArray(bindings) &&
-      props !== null &&
-      typeof props === "object" &&
-      !Array.isArray(props)
-    ) {
-      const targetProps = props as Record<string, unknown>;
-      for (const rawBinding of bindings) {
-        if (rawBinding === null || typeof rawBinding !== "object" || Array.isArray(rawBinding)) {
-          continue;
-        }
-        const binding = rawBinding as Record<string, unknown>;
-        if (
-          binding.sourceKey !== input.collectionKey ||
-          typeof binding.fieldId !== "string" ||
-          typeof binding.prop !== "string"
-        ) {
-          continue;
-        }
-        const valueForKey = input.data[binding.fieldId];
-        if (valueForKey !== undefined && valueForKey !== null) {
-          targetProps[binding.prop] = valueForKey;
-        }
-      }
-    }
-    for (const entry of Object.values(node)) {
-      if (entry !== null && typeof entry === "object") visit(entry);
-    }
-  };
-  visit(resolved);
-  return resolved as Record<string, unknown>;
+  const adapted = adaptStudioTree(tree);
+  if (!adapted.ok) {
+    throw new Error(`CMS template tree is invalid: ${adapted.message}`);
+  }
+  const repeaterFieldIds = input.fields
+    ? new Set(input.fields.filter((field) => field.type === "repeater").map((field) => field.id))
+    : undefined;
+  const projected = projectStudioBindings(adapted.tree, {
+    sourceKey: input.collectionKey,
+    data: input.data,
+    ...(repeaterFieldIds ? { repeaterFieldIds } : {}),
+  });
+  return projected as unknown as Record<string, unknown>;
 }
 
 export function collectCmsTemplateBindings(

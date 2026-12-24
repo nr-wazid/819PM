@@ -1,16 +1,7 @@
 "use client";
 
+import type { CmsField } from "@sbp/contracts";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-
-interface CmsField {
-  id: string;
-  key: string;
-  label: string;
-  type: "text" | "number" | "boolean" | "select";
-  required: boolean;
-  unique: boolean;
-  options?: string[];
-}
 
 interface CmsSchema {
   id: string;
@@ -417,12 +408,30 @@ export default function CmsAdminPage() {
     const values: Record<string, unknown> = {};
     for (const field of selected.activeSchema.fields) {
       const raw = entryValues[field.key];
+      if (field.type === "computed") continue;
       if (field.type === "boolean") {
         values[field.key] = Boolean(raw);
       } else if (field.type === "number") {
         if (typeof raw === "string" && raw.trim().length > 0) values[field.key] = Number(raw);
+      } else if (field.type === "repeater") {
+        if (typeof raw === "string" && raw.trim().length > 0) {
+          try {
+            values[field.key] = JSON.parse(raw);
+          } catch {
+            setError(`Field ${field.label} must be a valid JSON array for repeater items.`);
+            setBusy(false);
+            return;
+          }
+        }
+      } else if (field.type === "relation" && field.multiple) {
+        if (typeof raw === "string" && raw.trim().length > 0) {
+          values[field.key] = raw
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter((entry) => entry.length > 0);
+        }
       } else if (typeof raw === "string" && raw.length > 0) {
-        values[field.key] = raw;
+        values[field.key] = field.type === "media" ? raw.trim() : raw;
       }
     }
     try {
@@ -826,7 +835,9 @@ export default function CmsAdminPage() {
                   {field.required ? " *" : ""}
                   {field.unique ? " (unique)" : ""}
                 </label>
-                {field.type === "boolean" ? (
+                {field.type === "computed" ? (
+                  <p>Computed values are derived on read from the formula.</p>
+                ) : field.type === "boolean" ? (
                   <input
                     id={`entry-${field.key}`}
                     type="checkbox"
@@ -856,10 +867,44 @@ export default function CmsAdminPage() {
                       </option>
                     ))}
                   </select>
+                ) : field.type === "repeater" ? (
+                  <textarea
+                    id={`entry-${field.key}`}
+                    rows={3}
+                    placeholder='[{"name":"Example","price":10}]'
+                    value={String(entryValues[field.key] ?? "")}
+                    onChange={(event) =>
+                      setEntryValues((current) => ({
+                        ...current,
+                        [field.key]: event.target.value,
+                      }))
+                    }
+                  />
+                ) : field.type === "rich_text" ? (
+                  <textarea
+                    id={`entry-${field.key}`}
+                    rows={3}
+                    value={String(entryValues[field.key] ?? "")}
+                    onChange={(event) =>
+                      setEntryValues((current) => ({
+                        ...current,
+                        [field.key]: event.target.value,
+                      }))
+                    }
+                  />
                 ) : (
                   <input
                     id={`entry-${field.key}`}
                     type={field.type === "number" ? "number" : "text"}
+                    placeholder={
+                      field.type === "media"
+                        ? "Asset version ID"
+                        : field.type === "relation"
+                          ? field.multiple
+                            ? "Entry IDs separated by commas"
+                            : "Related entry ID"
+                          : undefined
+                    }
                     value={String(entryValues[field.key] ?? "")}
                     onChange={(event) =>
                       setEntryValues((current) => ({
@@ -869,6 +914,14 @@ export default function CmsAdminPage() {
                     }
                   />
                 )}
+                {field.subfields && field.subfields.length > 0 ? (
+                  <p>
+                    Repeater subfields:{" "}
+                    {field.subfields
+                      .map((subfield) => `${subfield.key} (${subfield.type})`)
+                      .join(", ")}
+                  </p>
+                ) : null}
               </div>
             ))}
             <button type="submit" disabled={busy}>

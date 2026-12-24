@@ -885,7 +885,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         !outboxText.includes("Delivery Proposal") &&
         !outboxText.includes("Balance due on delivery") &&
         !outboxText.includes(customerA.email) &&
-        Number(schemaRow[0]?.schema_level) === 84,
+        Number(schemaRow[0]?.schema_level) === 85,
       `M34.C persistence/audit mismatch: ${JSON.stringify({
         finalOrders,
         finalAgreement,
@@ -898,7 +898,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M34.C-3 ${dialect}: one accepted-quote order, one completed Kickoff milestone, three facts (two public), seven history entries, two quote decisions, exact audit/outbox counts and redaction persisted at schema 84`,
+      `M34.C-3 ${dialect}: one accepted-quote order, one completed Kickoff milestone, three facts (two public), seven history entries, two quote decisions, exact audit/outbox counts and redaction persisted at schema 85`,
     );
   } finally {
     await server.stop();

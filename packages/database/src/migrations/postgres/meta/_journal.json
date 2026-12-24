@@ -589,6 +589,13 @@
       "when": 1798064001000,
       "tag": "0083_quote_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798065001000,
+      "tag": "0084_studio_sharing",
+      "breakpoints": true
     }
   ]
 }

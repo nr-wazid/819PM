@@ -2578,6 +2578,7 @@ export const designBinding = sqliteTable(
     prop: text("prop").notNull(),
     fieldId: text("field_id").notNull(),
     sourceKey: text("source_key").notNull(),
+    subfield: text("subfield"),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
@@ -2587,6 +2588,19 @@ export const designBinding = sqliteTable(
       table.prop,
     ),
   ],
+);
+
+export const designSharedSection = sqliteTable(
+  "design_shared_section",
+  {
+    key: text("key").primaryKey(),
+    content: text("content", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+    revision: integer("revision").notNull().default(1),
+    updatedByUserId: text("updated_by_user_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  () => [check("design_shared_section_revision_check", sql.raw("revision > 0"))],
 );
 
 export const cmsCollection = sqliteTable(
@@ -4014,6 +4028,7 @@ export const sqliteSchema = {
   design,
   designRevision,
   designBinding,
+  designSharedSection,
   menu,
   menuRevision,
   menuTarget,

@@ -53,6 +53,7 @@
     "verify:m44a": "bun scripts/m44a-verify.ts",
     "verify:m03a": "bun scripts/m03a-verify.ts",
     "verify:m02a": "bun scripts/m02a-verify.ts",
+    "verify:m02b": "bun scripts/m02b-verify.ts",
     "verify:m05a": "bun scripts/m05a-verify.ts",
     "verify:m01a": "bun scripts/m01a-verify.ts",
     "verify:m62a": "bun scripts/m62a-verify.ts",

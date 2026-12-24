@@ -889,7 +889,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.consumptions) === 3 &&
         Number(dbState[0]?.redeemed_events) === 2 &&
         Number(dbState[0]?.active_programs) === 1 &&
-        Number(dbState[0]?.schema_level) === 84 &&
+        Number(dbState[0]?.schema_level) === 85 &&
         actionCounts.get("loyalty.program_created") === 2 &&
         actionCounts.get("loyalty.program_activated") === 2 &&
         actionCounts.get("loyalty.reward_created") === 1 &&
@@ -907,7 +907,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M30.A-6 ${dialect}: 2 programs, 1 reward, 6 immutable points entries, 3 lot-consumption rows and 2 reward.redeemed events persisted at schema 84 with one active program and no customer email in audit`,
+      `M30.A-6 ${dialect}: 2 programs, 1 reward, 6 immutable points entries, 3 lot-consumption rows and 2 reward.redeemed events persisted at schema 85 with one active program and no customer email in audit`,
     );
   } finally {
     await server.stop();

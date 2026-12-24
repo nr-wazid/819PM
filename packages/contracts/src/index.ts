@@ -157,6 +157,7 @@ export const apiErrorCodeSchema = z.enum([
   "FIELD_TYPE_CHANGE_REQUIRES_MIGRATION",
   "DESIGN_NOT_FOUND",
   "REVISION_CONFLICT",
+  "SHARED_SECTION_CONFLICT",
   "DESIGN_ISSUES_BLOCK_RELEASE",
   "MENU_NOT_FOUND",
   "MENU_UNRESOLVED_TARGETS",
@@ -3078,10 +3079,36 @@ export const designIssueSchema = z
     nodeId: z.string().min(1).nullable(),
     fieldId: z.string().min(1).nullable(),
     sourceKey: z.string().min(1).nullable(),
+    subfield: z.string().min(1).nullable(),
     message: z.string().min(1),
   })
   .strict();
 export type DesignIssue = z.infer<typeof designIssueSchema>;
+
+export const studioAffectedPageSchema = z
+  .object({
+    designId: z.string().min(1),
+    pageKey: z.string().min(1),
+    locale: localeTagSchema,
+    sharedKeys: z.array(z.string().min(1)),
+  })
+  .strict();
+export type StudioAffectedPage = z.infer<typeof studioAffectedPageSchema>;
+
+export const studioSharedSectionSchema = z
+  .object({
+    key: z.string().min(1),
+    content: z.record(z.string(), z.unknown()),
+    revision: z.number().int().positive(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type StudioSharedSection = z.infer<typeof studioSharedSectionSchema>;
+
+export const studioSharedSectionListResponseSchema = z
+  .object({ sharedSections: z.array(studioSharedSectionSchema) })
+  .strict();
+export type StudioSharedSectionListResponse = z.infer<typeof studioSharedSectionListResponseSchema>;
 
 export const designCreateRequestSchema = z
   .object({
@@ -3137,6 +3164,7 @@ export const designDetailResponseSchema = z
     design: designSchema,
     headRevision: designRevisionSchema.nullable(),
     revisions: z.array(designRevisionSchema),
+    affectedPages: z.array(studioAffectedPageSchema),
   })
   .strict();
 export type DesignDetailResponse = z.infer<typeof designDetailResponseSchema>;
@@ -3153,6 +3181,7 @@ export const designRevisionCreateResponseSchema = z
   .object({
     revisionId: z.string().min(1),
     issues: z.array(designIssueSchema),
+    affectedPages: z.array(studioAffectedPageSchema),
   })
   .strict();
 export type DesignRevisionCreateResponse = z.infer<typeof designRevisionCreateResponseSchema>;
@@ -4380,21 +4409,7 @@ export const presetPageDefinitionSchema = z
 export const presetDefaultCollectionSchema = z
   .object({
     key: z.string().min(1).max(80),
-    fields: z
-      .array(
-        z
-          .object({
-            key: z.string().min(1).max(120),
-            label: z.string().min(1).max(160).optional(),
-            type: z.enum(["text", "number", "boolean", "select"]),
-            required: z.boolean().optional(),
-            unique: z.boolean().optional(),
-            options: z.array(z.string().min(1).max(120)).optional(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(50),
+    fields: z.array(cmsFieldInputSchema).min(1).max(50),
   })
   .strict();
 
