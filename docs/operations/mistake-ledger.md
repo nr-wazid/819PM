@@ -480,7 +480,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — preserve frozen policy fee/pricing mode/terms on move/reschedule (only change time/resource/location as allowed); quote bookings stay non-chargeable through pricing-mode changes; add real API regressions for catalog price edit then move (staff + portal) and quote→fixed switch.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: all booking mutations must carry forward immutable agreed terms; test move after price/mode changes.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed 5905f0f).
 
 ### G2-36 · M14.C docs/evidence inaccuracies (M1/M0)
 - Category: verification / factual
@@ -490,4 +490,13 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix alongside G2-35.
 - Verification: pending fresh gate/evidence check.
 - Prevention: evidence mappings and docs must match exact fixtures/behavior; dedupe assertions.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed 5905f0f).
+
+### G2-37 · M14.C final verifier non-blocking notes (M1/M0)
+- Category: concurrency / verification precision
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `apps/web/src/payments/service.ts:33,42` + PG probe: concurrent same-`sourceKey` POST /payments returned 201 + 500 INTERNAL_ERROR (one payment + one attempt persisted; sequential replay 200 same id/checkoutUrl null). Pre-existing untouched path; repeat of G2-07 unique-constraint race class.
+- [M1] Hold path (M17.A, untouched): concurrent identical `Idempotency-Key` holds on PostgreSQL returned 201 + 409 BOOKING_SLOT_UNAVAILABLE instead of replay (one hold + 2 allocations, no duplicate rows); SQLite 200/201 same hold. Pre-existing concurrency edge.
+- [M0] `M14C.md:23` assertion-wording precision notes (nested policy/duration assertion detail; filtered audit/outbox counts); independent probes confirmed behavior.
+- Residual declared: package pricing rollups in booking checkout; website section binding notifications beyond `offering.changed` outbox/search/live availability; manual quote-only booking→M34 conversion; browser/Playwright/accessibility proof; portal move availability derives slots from live catalog hours/duration; protected CI.
+- Status: OPEN (non-blocking follow-ups).
