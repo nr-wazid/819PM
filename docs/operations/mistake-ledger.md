@@ -142,7 +142,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder root-cause fix (compare against canonical since base, report SHARED_SECTION_CONFLICT, guard shared update with expected revision; add stale-edit regression check where stale editor changes content).
 - Verification: awaiting fresh verifier PASS on the repaired workspace (builder gate PASS; prior verifier tests passed on new regression paths).
 - Prevention: optimistic concurrency must guard canonical current state, not submitted-vs-base; stale-edit tests must change content.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-04 · M02.B evidence overclaimed preview/affected-pages/SSR checks
 - Category: verification / confidence / omission
@@ -152,7 +152,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: partially addressed; verifier still found precision overclaims at `M02B.md:25-26` (see G2-08).
 - Verification: pending fresh evidence check.
 - Prevention: every evidence PASS claim must map to an executed assertion/command in fresh logs.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-05 · M02.B unused exported helpers (M0)
 - `apps/web/src/studio.ts:66` `resolveSharedDesignTree` and `packages/core/src/studio.ts:866` `isStudioSharedSectionReference` exported but unused; clean up or use in fix.
@@ -167,7 +167,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder root-cause fix + real-API verifier tests for missing/empty/populated repeaters.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: projection must distinguish absent/empty repeater values from single-object bindings; test the full create/publish/public path for empty/missing collections.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-07 · M02.B concurrent first-time shared-section creation returns 500 instead of conflict
 - Category: execution / recovery
@@ -177,7 +177,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (translate unique constraint race to 409 `SHARED_SECTION_CONFLICT`, loser rolled back) + parallel test.
 - Verification: pending fresh gate.
 - Prevention: concurrency races on unique keys must be handled explicitly and tested in parallel.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-08 · M02.B evidence precision overclaims after repair (M1)
 - Category: verification / confidence
@@ -187,7 +187,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (add HTTP-level assertions or narrow claims to exact checks executed); steward updates ledger statuses after PASS.
 - Verification: pending fresh evidence check.
 - Prevention: evidence lines must cite the concrete executed assertion; steward closes ledger items only with verification evidence.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-09 · M02.B invalid CMS bindings persist in shared sections and bypass release validation
 - Category: requirement / execution / scope
@@ -198,7 +198,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder root-cause fix — validate resolved tree bindings before persisting shared canonical content/revisions, block invalid saves/rollback, re-run binding validation on release, persist `design_binding` rows from resolved tree.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: validation/persistence/release checks must all derive from the same resolved tree and shared validator; never persist canonical side effects when validation issues exist.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-10 · M02.B shared-reference revisions persist zero design_binding rows
 - Category: omission / requirement
@@ -208,7 +208,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix alongside G2-09 (derive bindings from resolved tree).
 - Verification: pending fresh gate.
 - Prevention: owned records must be derived after resolution and asserted directly in verifier.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-11 · M02.B evidence precision overclaims repeated (G2-08 repetition)
 - Category: verification / confidence / repetition
@@ -218,7 +218,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder narrowing/adding exact assertions; docs claim corrected as part of G2-09.
 - Verification: pending fresh evidence check.
 - Prevention (repeat): builder must enumerate each evidence claim against the exact verifier assertion/log before reporting; steward requires claim-to-assertion check.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-12 · M02.B concurrent same-design saves overwrite head on PostgreSQL
 - Category: requirement / regression / concurrency
@@ -229,7 +229,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder root-cause fix (row lock `FOR UPDATE` or conditional head update with rollback/conflict; loser must receive conflict with no orphan revision/outbox).
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: optimistic head updates must be atomic CAS/lock and tested with parallel same-design saves in both dialects.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-13 · M02.B clearing a shared section silently no-ops
 - Category: requirement / intent
@@ -240,7 +240,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (explicitly distinguish clear-content update from reference-only; persist cleared canonical with conflict guard or reject explicitly; add test).
 - Verification: pending fresh gate.
 - Prevention: absence of content is only a reference when explicitly marked; test empty-props/children edits.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-14 · M02.B CMS bound-field deletion guard ignores design bindings
 - Category: omission / regression
@@ -250,7 +250,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (include design binding/shared-section references in guard; add test).
 - Verification: pending fresh gate.
 - Prevention: hard-reference deletion guards must cover every referencing table.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-15 · M02.B evidence cites unbacked extra verify-selected run (M1, evidence repetition)
 - Category: verification / confidence / repetition
@@ -260,7 +260,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (store log artifact or remove the unbacked claim).
 - Verification: pending fresh evidence check.
 - Prevention: every cited verification claim must have a stored log/artifact or be removed; repeat of G2-08/G2-11.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-16 · M02.B stale UI reference marker silently clears shared section on next save
 - Category: requirement / intent / regression
@@ -271,7 +271,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder root-cause fix — marker-less empty node must stay a reference (never implicit clear); explicit clear requires unambiguous intent/current sharedRevision; UI must refresh resolved tree/sharedRevision after save; add normal UI-sequence regression test preserving canonical content.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: never infer destructive update from absence of fields; test sequential saves after reference-only saves on both dialects and UI flow.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-17 · M02.B identical-content concurrent shared updates bypass conflict contract
 - Category: requirement / concurrency / repetition
@@ -282,7 +282,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — any canonical revision advanced since expected `sharedRevision` returns conflict regardless of content equality; conditional UPDATE must match expected revision and return conflict on zero-row, no re-read acceptance; align docs/evidence.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: concurrency conflict contract must not be content-dependent; test identical and differing content stale edits.
-- Status: fixed and verified in fresh gate (pending final commit).
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-18 · M02.B relation-multiple array field treated as repeater, dropping bound node
 - Category: regression / requirement / execution
@@ -293,7 +293,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — when `repeaterFieldIds` is provided, classify repeater solely by explicit repeater field IDs; single-render array-valued non-repeater bindings as before. Add real-API regression test (save/publish/public) for relation-multiple bound node.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: never infer field multiplicity from runtime value shape when schema metadata exists; regression-test non-repeater array fields (relation-multiple).
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
 
 ### G2-19 · M02.B evidence scope overclaims contracts layout/responsive handling
 - Category: verification / factual
@@ -303,5 +303,19 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (narrow evidence wording to actual contract additions).
 - Verification: pending fresh evidence check.
 - Prevention: scope descriptions must list exact files/owners.
+- Status: closed (verified in fresh gate; committed 1a1b0d5).
+
+
+### G2-20 · M02.B root page node repeater binding accepted but mis-projected (M1)
+- Category: omission / edge case
+- Severity: M1 (non-blocking, verifier PASS)
+- Root cause: `packages/core/src/studio.ts:1040-1068` `projectStudioBindings` accepts a repeater binding on the root page node (`validateStudioCmsBindings` reports no issues) but returns the raw template root once for omitted/empty data and only the first clone (`root:0`) for N>=2 items, dropping other items. Narrow edge outside M02.B nested-list outcome.
+- Scope: Studio root-node repeater binding validation/projection.
+- Correction: pending follow-up (reject root-node repeater bindings with a binding issue or implement multi-root projection).
+- Verification: pending follow-up verifier.
+- Prevention: binding constraints must match projection capability; test root-node bindings.
 - Status: OPEN.
 
+### M02.B final verifier residual notes (M0/non-blocking)
+- Ledger G2-18/G2-19 statuses were updated after commit in the bookkeeping commit; no product impact.
+- Residual open gaps: browser/Playwright/keyboard/accessibility/mobile viewport proof; nested repeaters >1 level and nested shared sections rejected by design; shared edits resolve on read/next M01 release build, not frozen live releases; M45.B linked template refresh and protected CI remain separate.
