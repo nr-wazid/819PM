@@ -330,7 +330,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder root-cause fix (robust CSS string escaping for all dangerous chars incl newline/control/`<`/`>`/quotes/backslash, or strict safe ID validation; HTML `<style>` context safety; preserve legitimate existing IDs such as `card-repeat:0`).
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: never interpolate arbitrary IDs into CSS/HTML; escape by context and test hostile IDs through save/preview/public render.
-- Status: fixed and verified in fresh checks (pending final commit).
+- Status: closed (verified in fresh gate; committed with M02.C).
 
 ### G2-22 · M02.C scoped CSS value allowlist accepts comment delimiters
 - Category: security / input validation
@@ -340,7 +340,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (reject/strip comment delimiters and other token-breaking sequences; test).
 - Verification: pending fresh gate.
 - Prevention: allowlist must exclude comment/semicolon/brace/control tokens; fuzz CSS inputs in unit tests.
-- Status: fixed and verified in fresh checks (pending final commit).
+- Status: closed (verified in fresh gate; committed with M02.C).
 
 ### G2-23 · M02.C missing API-level verifier assertions and evidence overclaims
 - Category: verification / omission
@@ -350,7 +350,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (add real API assertions and align evidence/gaps precisely).
 - Verification: pending fresh evidence check.
 - Prevention: every work-packet claim must map to executed API-level assertion or explicit declared gap.
-- Status: fixed and verified in fresh checks (pending final commit).
+- Status: closed (verified in fresh gate; committed with M02.C).
 
 ### G2-24 · M02.C published CMS pages from Studio templates bypass validation and render recompute
 - Category: requirement / security / scope / regression
@@ -361,7 +361,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — CMS publication must recompute resolved render model from projected tree and run the same resolved-tree Studio/CMS restricted validation (reject restricted prop bindings at save/publish; block or fail closed). Add real HTTP save/release/publish/public tests both dialects.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: every publication consumer must derive render/validation from one shared resolved-tree pipeline, never spread stale render; test cross-module Studio→CMS publication.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed with M02.C).
 
 ### G2-25 · M02.C scoped CSS value allowlist accepts unbalanced parentheses
 - Category: input validation / execution
@@ -371,4 +371,18 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix (validate balanced parentheses/quotes/functions; reject unbalanced; add unit tests).
 - Verification: pending fresh gate.
 - Prevention: CSS value grammar must be fully balanced; test unbalanced function inputs.
+- Status: closed (verified in fresh gate; committed with M02.C).
+
+### G2-26 · M02.C responsive component overrides bypass restricted prop validation (M1)
+- Category: security / omission
+- Severity: M1 (non-blocking, verifier PASS)
+- Root cause: `packages/core/src/studio.ts:681-759,1394-1423` `validateRestrictedProps` applies only to base `node.props`; responsive `overrides.*.props` on `component` nodes bypass nested restricted-key rejection and the 8,000-byte/6-depth/2,000-char bounds. Independent SQLite HTTP probe: save 201 zero issues, release and publish active, `/public/site/page` tree exposed `overrides.mobile.props.config.dangerouslySetInnerHTML` plus 5,000-char override string (render model uses base props only).
+- Scope: Studio component override validation.
+- Correction: pending follow-up (validate overrides props with same restricted/bounds rules; add tests).
+- Verification: pending follow-up verifier.
+- Prevention: validation must cover every payload path (base and responsive overrides) through one shared validator.
 - Status: OPEN.
+
+### M02.C final verifier notes (M0/non-blocking)
+- `specs/testing/evidence/M02C.md:23` groups comment/unbalanced-parenthesis CSS under API 400/no-side-effect assertion; verifier exercises only unscoped/url CSS at API level (comment/unbalanced are unit-tested). Independent HTTP probe confirmed 400 `invalid_scoped_css` and unchanged head; attribution imprecise.
+- Residual gaps: no executable extension/client runtime or HTML renderer (`escapeStudioAttributeValue` unit-tested only); untrusted/disabled extension states fixture-seeded (M60.C has no API); no browser/Playwright/keyboard/accessibility proof; overrides prop gap above; independent/protected CI open.
