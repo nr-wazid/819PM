@@ -1012,7 +1012,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.consumed) === 2 &&
         Number(dbState[0]?.released) === 1 &&
         Number(dbState[0]?.renewed_events) === 2 &&
-        Number(dbState[0]?.schema_level) === 86 &&
+        Number(dbState[0]?.schema_level) === 87 &&
         actionCounts.get("membership_plan.created") === 1 &&
         actionCounts.get("membership.activated") === 2 &&
         actionCounts.get("membership.usage_reserved") === 8 &&
@@ -1027,7 +1027,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M32.A-4 ${dialect}: 1 plan version, 2 memberships, 2 periods, 8 usages (5 reserved, 2 consumed, 1 released) and 2 membership.renewed events persisted at schema 86; portal lists stayed contact-scoped and audit carried no customer emails`,
+      `M32.A-4 ${dialect}: 1 plan version, 2 memberships, 2 periods, 8 usages (5 reserved, 2 consumed, 1 released) and 2 membership.renewed events persisted at schema 87; portal lists stayed contact-scoped and audit carried no customer emails`,
     );
   } finally {
     await server.stop();

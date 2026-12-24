@@ -936,7 +936,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(finalCounts[0]?.signatures) === 2 &&
         Number(finalCounts[0]?.reviewed) === 2 &&
         Number(finalCounts[0]?.scanned) === 3 &&
-        Number(finalCounts[0]?.schema_level) === 86,
+        Number(finalCounts[0]?.schema_level) === 87,
       `M38.C persistence/evidence mismatch: ${JSON.stringify({
         signatureRows,
         signedAudits,
@@ -945,7 +945,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M38.C-3 ${dialect}: 2 signatures persisted on distinct versions (3 versions total) with matching digests, signer/time/evidence, redacted signed audit/outbox (stream sequence 1 each), reviewed/scanned counts, and schema level 86`,
+      `M38.C-3 ${dialect}: 2 signatures persisted on distinct versions (3 versions total) with matching digests, signer/time/evidence, redacted signed audit/outbox (stream sequence 1 each), reviewed/scanned counts, and schema level 87`,
     );
   } finally {
     if (regulatedServer) await regulatedServer.stop();

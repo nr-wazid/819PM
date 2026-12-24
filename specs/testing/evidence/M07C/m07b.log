@@ -1,0 +1,13 @@
+PASS M07.B-services sqlite: active services indexed across locales with price display, hidden offering excluded, stale service hit dropped and backfilled before worker refresh, schema 87
+PASS M07.B-contacts sqlite: assigned-scope contact search, field/channel/display masks, merged stale drop and reassignment isolation verified
+PASS M07.B-documents sqlite: staff document metadata search restricted by documents.review and checklist access, filename indexed without bytes/digest
+PASS M07.B-portal sqlite: portal scope returned only the linked contact's own document metadata, never staff destinations/contacts/admin or another customer's records
+PASS M07.B-replay sqlite: all-audience rebuild, replay idempotency, hashed portal metrics/click, redacted audit and search.indexed events verified
+PASS M07.B-restart sqlite: restart preserved service/contact/document/portal results and metrics; revoked portal link failed closed without title/count leaks and UI isolation copy verified
+PASS M07.B-services postgres: active services indexed across locales with price display, hidden offering excluded, stale service hit dropped and backfilled before worker refresh, schema 87
+PASS M07.B-contacts postgres: assigned-scope contact search, field/channel/display masks, merged stale drop and reassignment isolation verified
+PASS M07.B-documents postgres: staff document metadata search restricted by documents.review and checklist access, filename indexed without bytes/digest
+PASS M07.B-portal postgres: portal scope returned only the linked contact's own document metadata, never staff destinations/contacts/admin or another customer's records
+PASS M07.B-replay postgres: all-audience rebuild, replay idempotency, hashed portal metrics/click, redacted audit and search.indexed events verified
+PASS M07.B-restart postgres: restart preserved service/contact/document/portal results and metrics; revoked portal link failed closed without title/count leaks and UI isolation copy verified
+M07.B checks passed

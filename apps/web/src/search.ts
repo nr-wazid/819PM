@@ -11,7 +11,9 @@ import {
   contactSearchText,
   matchedSearchTerms,
   SEARCH_STAFF_DESTINATIONS,
+  type SearchProviderClient,
   scoreSearchProjection,
+  searchProviderNamespace,
   tokenizeSearchQuery,
 } from "@sbp/core";
 import {
@@ -85,6 +87,7 @@ export async function runAuthorizedSearch(
     readonly limit: number;
     readonly now: number;
     readonly portalContactIds?: readonly string[];
+    readonly provider?: SearchProviderClient | null;
   },
 ): Promise<SearchResponse> {
   const state = await tx.search.getIndexState(input.scope);
@@ -129,6 +132,27 @@ export async function runAuthorizedSearch(
   );
   const portalContactIds = new Set(input.portalContactIds ?? []);
   const tokens = tokenizeSearchQuery(input.query);
+  let providerSubjects: Set<string> | null = null;
+  if (input.provider) {
+    if (state.activeGeneration > 0) {
+      const installation = await tx.installations.getSingleton();
+      if (!installation) throw new Error("Installation is missing");
+      const candidates = await input.provider.findCandidates({
+        namespace: searchProviderNamespace(installation.id),
+        audience: input.scope,
+        generation: state.activeGeneration,
+        locale: input.locale,
+        query: input.query,
+      });
+      providerSubjects = new Set(
+        candidates
+          .filter((candidate) => candidate.locale === input.locale)
+          .map((candidate) => candidate.subject),
+      );
+    } else {
+      providerSubjects = new Set();
+    }
+  }
   const authorized: CandidateProjection[] = [];
   const ranked: RankedCandidate[] = [];
 
@@ -299,7 +323,9 @@ export async function runAuthorizedSearch(
     };
     authorized.push(candidate);
     const score = scoreSearchProjection(tokens, { title, body });
-    if (score > 0) ranked.push({ ...candidate, score });
+    if (score > 0 && (providerSubjects === null || providerSubjects.has(candidate.subject))) {
+      ranked.push({ ...candidate, score });
+    }
   }
 
   ranked.sort((a, b) => {

@@ -129,6 +129,11 @@ export default function SearchPage() {
         Edits and publications are indexed in the background; recently published changes may take a
         moment to appear in search results. Portal search never expands into staff records.
       </p>
+      <p>
+        Zero-result searches are counted only when you opt in to analytics in{" "}
+        <a href="/preferences">privacy preferences</a>. Those counts keep no search terms, and
+        withdrawing opt-in stops counting immediately.
+      </p>
 
       <form
         onSubmit={(event) => {

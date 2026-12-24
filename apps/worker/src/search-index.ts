@@ -1,5 +1,11 @@
 import { siteManifestSchema } from "@sbp/contracts";
-import { buildPublicSearchProjection } from "@sbp/core";
+import {
+  buildPublicSearchProjection,
+  createSearchProviderClient,
+  SearchProviderError,
+  type SearchProviderSettings,
+  searchProviderNamespace,
+} from "@sbp/core";
 import {
   type ClaimedJob,
   type DatabaseHandle,
@@ -127,6 +133,8 @@ export async function processSearchReindexJob(input: {
   readonly mode: WorkerMode;
   readonly now: number;
   readonly logger: Logger;
+  readonly searchProvider?: SearchProviderSettings;
+  readonly betterAuthSecret?: string;
 }): Promise<SearchJobStatus> {
   const payload = input.claimed.job.payload;
   const audienceRaw = payload.audience === undefined ? "all" : payload.audience;
@@ -140,7 +148,16 @@ export async function processSearchReindexJob(input: {
   }
   const audiences: SearchAudience[] =
     audienceRaw === "all" ? ["public", "staff", "portal"] : [audienceRaw];
-  return input.database.transaction(async (tx) => {
+  const providerClient =
+    input.searchProvider && input.searchProvider.kind !== "native"
+      ? createSearchProviderClient(input.searchProvider, input.betterAuthSecret ?? "")
+      : null;
+  const cleanup: Array<{
+    readonly namespace: string;
+    readonly audience: SearchAudience;
+    readonly keepGeneration: number;
+  }> = [];
+  const status = await input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
       fence: input.claimed.job.fence,
@@ -160,16 +177,29 @@ export async function processSearchReindexJob(input: {
       );
       return "lease_lost" as const;
     }
+    const installation = providerClient ? await tx.installations.getSingleton() : null;
+    const namespace = providerClient ? searchProviderNamespace(installation?.id ?? "") : "";
     for (const audience of audiences) {
       const state = await tx.search.getIndexState(audience);
       const generation = state.activeGeneration + 1;
       const rows = await rowsForAudience(tx, audience);
+      if (providerClient) {
+        await providerClient.syncGeneration({
+          namespace,
+          audience,
+          generation,
+          rows,
+        });
+      }
       await tx.search.replaceGeneration({
         audience,
         generation,
         rows,
         at: input.now,
       });
+      if (providerClient) {
+        cleanup.push({ namespace, audience, keepGeneration: generation });
+      }
       for (const row of rows) {
         await emitIndexedEvent(tx, {
           audience,
@@ -190,6 +220,7 @@ export async function processSearchReindexJob(input: {
           generation,
           previousGeneration: state.activeGeneration,
           rowCount: rows.length,
+          provider: providerClient?.kind ?? "native",
           mode: input.mode,
         },
         trace: locked.trace,
@@ -214,6 +245,7 @@ export async function processSearchReindexJob(input: {
         trace: locked.trace,
         jobId: locked.id,
         audiences,
+        provider: providerClient?.kind ?? "native",
         workerId: input.workerId,
         mode: input.mode,
       },
@@ -221,6 +253,28 @@ export async function processSearchReindexJob(input: {
     );
     return "completed" as const;
   });
+  if (status === "completed" && providerClient) {
+    for (const entry of cleanup) {
+      try {
+        await providerClient.pruneGenerations(entry);
+      } catch (error) {
+        input.logger.warn(
+          {
+            event: "search.provider_prune_failed",
+            trace: input.claimed.job.trace,
+            jobId: input.claimed.job.id,
+            audience: entry.audience,
+            keepGeneration: entry.keepGeneration,
+            workerId: input.workerId,
+            mode: input.mode,
+            errorCode: error instanceof SearchProviderError ? error.code : "unknown",
+          },
+          "search provider old generation cleanup failed",
+        );
+      }
+    }
+  }
+  return status;
 }
 
 export async function processSearchUpdateJob(input: {
@@ -230,6 +284,8 @@ export async function processSearchUpdateJob(input: {
   readonly mode: WorkerMode;
   readonly now: number;
   readonly logger: Logger;
+  readonly searchProvider?: SearchProviderSettings;
+  readonly betterAuthSecret?: string;
 }): Promise<SearchJobStatus> {
   const payload = input.claimed.job.payload;
   const audience = payload.audience;
@@ -241,6 +297,10 @@ export async function processSearchUpdateJob(input: {
   if (subject.length === 0 || locale.length === 0) {
     throw new Error("search.update job requires subject and locale");
   }
+  const providerClient =
+    input.searchProvider && input.searchProvider.kind !== "native"
+      ? createSearchProviderClient(input.searchProvider, input.betterAuthSecret ?? "")
+      : null;
   return input.database.transaction(async (tx) => {
     const locked = await tx.jobs.lockLeased({
       jobId: input.claimed.job.id,
@@ -265,6 +325,8 @@ export async function processSearchUpdateJob(input: {
       audience,
       at: input.now,
     });
+    const installation = providerClient ? await tx.installations.getSingleton() : null;
+    const namespace = providerClient ? searchProviderNamespace(installation?.id ?? "") : "";
     let projection: Record<string, unknown> | null = null;
     if (audience === "public") {
       const rows = await readPublicRows(tx);
@@ -313,9 +375,22 @@ export async function processSearchUpdateJob(input: {
         at: input.now,
       });
       action = "upsert";
+      if (providerClient) {
+        await providerClient.upsertRow({
+          namespace,
+          audience,
+          generation,
+          subject,
+          locale,
+          projection,
+        });
+      }
     } else {
       await tx.search.deleteRow({ audience, subject, locale, generation });
       action = "remove";
+      if (providerClient) {
+        await providerClient.deleteRow({ namespace, audience, generation, subject, locale });
+      }
     }
     await emitIndexedEvent(tx, {
       audience,
@@ -334,6 +409,7 @@ export async function processSearchUpdateJob(input: {
         audience,
         generation,
         action,
+        provider: providerClient?.kind ?? "native",
         mode: input.mode,
       },
       trace: locked.trace,

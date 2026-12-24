@@ -157,8 +157,11 @@ export function serviceSearchSubject(serviceId: string): string {
   return `service:${serviceId}`;
 }
 
-export function serviceSearchPath(locationId: string, locale: string): string {
-  return `/catalog?location=${encodeURIComponent(locationId)}&locale=${encodeURIComponent(locale)}`;
+export function serviceSearchPath(locationId: string, locale: string, serviceId?: string): string {
+  const base = `/catalog?location=${encodeURIComponent(locationId)}&locale=${encodeURIComponent(locale)}`;
+  return serviceId !== undefined && serviceId.length > 0
+    ? `${base}&service=${encodeURIComponent(serviceId)}`
+    : base;
 }
 
 export function buildServiceSearchProjection(
@@ -171,7 +174,7 @@ export function buildServiceSearchProjection(
     resourceId: input.serviceId,
     subject: serviceSearchSubject(input.serviceId),
     locale: input.locale,
-    path: serviceSearchPath(input.locationId, input.locale),
+    path: serviceSearchPath(input.locationId, input.locale, input.serviceId),
     title: input.title,
     body: [
       input.kind.replaceAll("_", " "),

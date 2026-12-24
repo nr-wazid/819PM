@@ -183,6 +183,18 @@ export function createSearchOperations(dialect: DatabaseDialect, session: Search
       }
       return count;
     },
+    async incrementZeroResult(input: {
+      day: string;
+      scope: SearchAudience;
+      at: number;
+    }): Promise<void> {
+      await session.run(sql`
+        INSERT INTO search_zero_result (day, scope, count, updated_at)
+        VALUES (${input.day}, ${input.scope}, 1, ${input.at})
+        ON CONFLICT (day, scope)
+        DO UPDATE SET count = search_zero_result.count + 1, updated_at = excluded.updated_at
+      `);
+    },
     async incrementMetric(input: {
       day: string;
       termKey: string;

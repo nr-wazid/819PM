@@ -3841,6 +3841,7 @@ export interface UnitOfWorkContext {
       clicksDelta: number;
       at: number;
     }): Promise<void>;
+    incrementZeroResult(input: { day: string; scope: SearchAudience; at: number }): Promise<void>;
   };
   readonly seo: {
     getMeta(subject: string, locale: string): Promise<SeoMetaRecord | null>;

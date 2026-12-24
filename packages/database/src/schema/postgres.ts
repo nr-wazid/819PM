@@ -2140,6 +2140,21 @@ export const searchMetric = pgTable(
   ],
 );
 
+export const searchZeroResult = pgTable(
+  "search_zero_result",
+  {
+    day: text("day").notNull(),
+    scope: text("scope").$type<"public" | "staff" | "portal">().notNull(),
+    count: integer("count").notNull().default(0),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.day, table.scope] }),
+    check("search_zero_result_scope_check", sql.raw("scope in ('public', 'staff', 'portal')")),
+    check("search_zero_result_count_check", sql.raw("count >= 0")),
+  ],
+);
+
 export const template = pgTable(
   "template",
   {
@@ -4091,6 +4106,7 @@ export const postgresSchema = {
   recoveryGate,
   searchRow,
   searchMetric,
+  searchZeroResult,
   seoMeta,
   seoScan,
   sitePolicy,

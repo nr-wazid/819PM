@@ -61,6 +61,7 @@
     "verify:m06a": "bun scripts/m06a-verify.ts",
     "verify:m07a": "bun scripts/m07a-verify.ts",
     "verify:m07b": "bun scripts/m07b-verify.ts",
+    "verify:m07c": "bun scripts/m07c-verify.ts",
     "verify:m45a": "bun scripts/m45a-verify.ts",
     "verify:m46a": "bun scripts/m46a-verify.ts",
     "verify:m47a": "bun scripts/m47a-verify.ts",

@@ -9,10 +9,11 @@ import {
   searchResponseSchema,
   searchScopeSchema,
 } from "@sbp/contracts";
-import { newId } from "@sbp/core";
+import { createSearchProviderClient, newId, SearchProviderError } from "@sbp/core";
 import { evaluatePolicy, OWNER_BOOTSTRAP_SCOPE_KEY } from "@sbp/permissions";
 import type { Hono } from "hono";
 import { PortalError, requirePortalAbility, requirePortalLinks } from "../../portal";
+import { readPrivacySubjectCookie } from "../../privacy-subject";
 import { decodeSearchCursor, runAuthorizedSearch, searchDayKey, searchTermKey } from "../../search";
 import {
   type ApiDependencies,
@@ -98,7 +99,12 @@ export function registerSearchRoutes(app: Hono, deps?: Partial<ApiDependencies>)
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 401);
       }
-      if (scope === "portal") c.header("Cache-Control", "private, no-store");
+      if (scope === "staff" || scope === "portal") {
+        c.header("Cache-Control", "private, no-store");
+      }
+      const privacySubject = session
+        ? `user:${session.user.id}`
+        : readPrivacySubjectCookie(c.req.raw.headers, runtime.config.betterAuthSecret);
       const now = runtime.clock.nowMs();
       const traceId = requestTraceId(c);
       let result:
@@ -106,6 +112,10 @@ export function registerSearchRoutes(app: Hono, deps?: Partial<ApiDependencies>)
         | { readonly kind: "forbidden" }
         | { readonly kind: "invalid_locale" };
       try {
+        const provider = createSearchProviderClient(
+          runtime.config.searchProvider,
+          runtime.config.betterAuthSecret,
+        );
         result = await runtime.database.transaction(async (tx) => {
           let portalContactIds: string[] | undefined;
           if (scope === "portal" && session) {
@@ -140,19 +150,44 @@ export function registerSearchRoutes(app: Hono, deps?: Partial<ApiDependencies>)
             limit,
             now,
             ...(portalContactIds !== undefined ? { portalContactIds } : {}),
+            provider,
           });
-          await tx.search.incrementMetric({
-            day: searchDayKey(now),
-            termKey: searchTermKey(queryText),
-            scope,
-            resultsDelta: response.items.length,
-            clicksDelta: 0,
-            at: now,
-          });
+          if (response.items.length > 0) {
+            await tx.search.incrementMetric({
+              day: searchDayKey(now),
+              termKey: searchTermKey(queryText),
+              scope,
+              resultsDelta: response.items.length,
+              clicksDelta: 0,
+              at: now,
+            });
+          } else if (offset === 0 && privacySubject) {
+            const decision = await tx.privacy.getDecision({
+              subject: privacySubject,
+              purpose: "analytics",
+              channel: "web",
+            });
+            if (decision.effective === "granted") {
+              await tx.search.incrementZeroResult({
+                day: searchDayKey(now),
+                scope,
+                at: now,
+              });
+            }
+          }
           return { kind: "ok" as const, response };
         });
       } catch (error) {
         if (error instanceof PortalError) return sendKnownError(c, traceId, error);
+        if (error instanceof SearchProviderError) {
+          const { traceId: errorTrace, body } = errorBody(
+            "SEARCH_PROVIDER_UNAVAILABLE",
+            "Search provider is unavailable.",
+            error.retryable,
+          );
+          c.header(TRACE_HEADER, errorTrace);
+          return c.json(body, 502);
+        }
         throw error;
       }
       if (result.kind === "forbidden") {

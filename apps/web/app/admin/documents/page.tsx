@@ -84,6 +84,7 @@ function dateTimeValue(value: number | null): string {
 export default function DocumentsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [checklists, setChecklists] = useState<DocumentChecklist[]>([]);
+  const [focusedChecklistId, setFocusedChecklistId] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -289,6 +290,22 @@ export default function DocumentsAdminPage() {
     );
   }
 
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("checklist");
+    if (requested && requested.trim().length > 0) setFocusedChecklistId(requested.trim());
+  }, []);
+
+  const focusedChecklist =
+    focusedChecklistId.length > 0
+      ? (checklists.find((checklist) => checklist.id === focusedChecklistId) ?? null)
+      : null;
+  const visibleChecklists =
+    focusedChecklistId.length > 0 ? (focusedChecklist ? [focusedChecklist] : []) : checklists;
+  function showAllChecklists() {
+    setFocusedChecklistId("");
+    window.history.replaceState(null, "", "/admin/documents");
+  }
+
   if (loading) {
     return (
       <>
@@ -362,8 +379,23 @@ export default function DocumentsAdminPage() {
       </section>
       <section aria-labelledby="document-list-heading">
         <h2 id="document-list-heading">Checklists</h2>
+        {focusedChecklistId.length > 0 ? (
+          <div role="status">
+            {focusedChecklist ? (
+              <p>
+                Showing the checklist linked from your search or reference ({focusedChecklist.id}).
+                Contact {focusedChecklist.contactId}.
+              </p>
+            ) : (
+              <p>The linked checklist was not found in your permitted checklists.</p>
+            )}
+            <button type="button" className="secondary" onClick={showAllChecklists}>
+              Show all checklists
+            </button>
+          </div>
+        ) : null}
         {checklists.length === 0 ? <p>No document checklists yet.</p> : null}
-        {checklists.map((checklist) => (
+        {visibleChecklists.map((checklist) => (
           <article key={checklist.id} aria-label={`Checklist for ${checklist.contactDisplay}`}>
             <h3>
               {checklist.contactDisplay} · {checklist.state}

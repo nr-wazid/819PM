@@ -1,0 +1,13 @@
+PASS M53.C policy sqlite: shared upload policy rejected disallowed, oversized and mismatched M04 uploads before selectable rows or public URLs
+PASS M53.C M04 sqlite: quarantined and processing media had no public listing, URL or staff preview through outage/retry until inspection produced clean outputs
+PASS M53.C M04 sqlite: clean public/restricted media served verified bytes and quarantined blob/variant tampering removed public URL and preview access
+PASS M53.C M38 sqlite: disallowed, oversized, unsafe-name and mismatched document uploads created no versions, jobs or audit URLs
+PASS M53.C M38 sqlite: quarantined document had no preview, public URL, download, share or signature and scanner outage kept it pending
+PASS M53.C M38 sqlite: clean document reads required clean state plus staff access or active portal grant, tampering blocked reads and replacement restarted quarantine; DB/audit/outbox/schema 87 verified
+PASS M53.C policy postgres: shared upload policy rejected disallowed, oversized and mismatched M04 uploads before selectable rows or public URLs
+PASS M53.C M04 postgres: quarantined and processing media had no public listing, URL or staff preview through outage/retry until inspection produced clean outputs
+PASS M53.C M04 postgres: clean public/restricted media served verified bytes and quarantined blob/variant tampering removed public URL and preview access
+PASS M53.C M38 postgres: disallowed, oversized, unsafe-name and mismatched document uploads created no versions, jobs or audit URLs
+PASS M53.C M38 postgres: quarantined document had no preview, public URL, download, share or signature and scanner outage kept it pending
+PASS M53.C M38 postgres: clean document reads required clean state plus staff access or active portal grant, tampering blocked reads and replacement restarted quarantine; DB/audit/outbox/schema 87 verified
+M53.C checks passed

@@ -91,8 +91,8 @@ describe("search projection rules", () => {
     });
     expect(service.subject).toBe("service:svc-1");
     expect(service.subject).toBe(serviceSearchSubject("svc-1"));
-    expect(service.path).toBe("/catalog?location=loc-1&locale=fr");
-    expect(service.path).toBe(serviceSearchPath("loc-1", "fr"));
+    expect(service.path).toBe("/catalog?location=loc-1&locale=fr&service=svc-1");
+    expect(service.path).toBe(serviceSearchPath("loc-1", "fr", "svc-1"));
     expect(service.title).toBe("Seasonal Cut");
     expect(String(service.body)).toContain("From USD 45.00");
     expect(String(service.body)).toContain("Downtown");

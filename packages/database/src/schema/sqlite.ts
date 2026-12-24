@@ -2163,6 +2163,21 @@ export const searchMetric = sqliteTable(
   ],
 );
 
+export const searchZeroResult = sqliteTable(
+  "search_zero_result",
+  {
+    day: text("day").notNull(),
+    scope: text("scope").$type<"public" | "staff" | "portal">().notNull(),
+    count: integer("count").notNull().default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.day, table.scope] }),
+    check("search_zero_result_scope_check", sql.raw("scope in ('public', 'staff', 'portal')")),
+    check("search_zero_result_count_check", sql.raw("count >= 0")),
+  ],
+);
+
 export const template = sqliteTable(
   "template",
   {
@@ -4125,6 +4140,7 @@ export const sqliteSchema = {
   recoveryGate,
   searchRow,
   searchMetric,
+  searchZeroResult,
   seoMeta,
   seoScan,
   sitePolicy,

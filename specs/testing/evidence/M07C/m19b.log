@@ -1,0 +1,9 @@
+PASS M19.B-1 sqlite: passwordless sign-in page present; Mailpit magic link signed in the portal customer once and opened only their appointment; reused link failed
+PASS M19.B-2 sqlite: profile view/pending state verified; emailed token went to the new address; unconfirmed correction left contact/auth/channels/link untouched and outsider C could not claim, verify or access the visit
+PASS M19.B-3 sqlite: new correction superseded pending; verification applied display/email/phone, replaced verified channels and updated auth email; token reuse/channel conflict failed; audit redacted and profile event emitted
+PASS M19.B-4 sqlite: expired correction rejected without applying; passwordless magic link to the verified corrected email signed in the same customer and opened their itinerary; schema 87 verified
+PASS M19.B-1 postgres: passwordless sign-in page present; Mailpit magic link signed in the portal customer once and opened only their appointment; reused link failed
+PASS M19.B-2 postgres: profile view/pending state verified; emailed token went to the new address; unconfirmed correction left contact/auth/channels/link untouched and outsider C could not claim, verify or access the visit
+PASS M19.B-3 postgres: new correction superseded pending; verification applied display/email/phone, replaced verified channels and updated auth email; token reuse/channel conflict failed; audit redacted and profile event emitted
+PASS M19.B-4 postgres: expired correction rejected without applying; passwordless magic link to the verified corrected email signed in the same customer and opened their itinerary; schema 87 verified
+M19.B checks passed

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { parseSearchProviderSettings } from "@sbp/core";
 import { type DatabaseHandle, openPostgresDatabase } from "@sbp/database";
 import { openSqliteDatabase } from "@sbp/database/sqlite";
 import { createWorkerLogger } from "./logger";
@@ -68,6 +69,20 @@ function open(options: CliOptions): DatabaseHandle {
 
 try {
   const options = parseOptions(process.argv.slice(2));
+  const searchProviderParsed = parseSearchProviderSettings(process.env);
+  if (searchProviderParsed.errors.length > 0) {
+    throw new Error(
+      `Search provider configuration invalid: ${searchProviderParsed.errors.join(" ")}`,
+    );
+  }
+  if (
+    searchProviderParsed.settings.kind !== "native" &&
+    (process.env.BETTER_AUTH_SECRET ?? "").length < 32
+  ) {
+    throw new Error(
+      "External search provider requires BETTER_AUTH_SECRET with at least 32 characters.",
+    );
+  }
   const logger = createWorkerLogger();
   const database = open(options);
   const storage = storageFromEnv(process.env);
@@ -94,6 +109,7 @@ try {
           ? { betterAuthSecret: process.env.BETTER_AUTH_SECRET }
           : {}),
         ...(process.env.APP_URL ? { appUrl: process.env.APP_URL } : {}),
+        searchProvider: searchProviderParsed.settings,
         logger,
       });
       logger.info(

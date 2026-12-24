@@ -684,11 +684,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       Number(guideRows[0]?.count) === 6 &&
         Number(futureV2[0]?.count) === 1 &&
         futureV2[0]?.release_range === ">=2.0.0" &&
-        Number(schemaRow[0]?.schema_level) === 86,
+        Number(schemaRow[0]?.schema_level) === 87,
       `versioned guide schema rows mismatch: ${JSON.stringify({ guideRows, futureV2, schemaRow })}`,
     );
     pass(
-      `M61.B-3 ${dialect}: renamed control action resolved null with route_not_found audit while guide steps remained advanceable, release-gated v2 row persisted and schema 86 verified`,
+      `M61.B-3 ${dialect}: renamed control action resolved null with route_not_found audit while guide steps remained advanceable, release-gated v2 row persisted and schema 87 verified`,
     );
   } finally {
     await server.stop();

@@ -32,6 +32,16 @@ function readCookie(headers: Headers, name: string): string | null {
   return null;
 }
 
+export function readPrivacySubjectCookie(headers: Headers, secret: string): string | null {
+  const raw = readCookie(headers, PRIVACY_COOKIE);
+  if (!raw) return null;
+  try {
+    return verifyPrivacySubject(secret, decodeURIComponent(raw));
+  } catch {
+    return null;
+  }
+}
+
 export async function readPrivacySubject(
   runtime: AppRuntime,
   headers: Headers,
@@ -40,14 +50,8 @@ export async function readPrivacySubject(
   if (session) {
     return { subject: `user:${session.user.id}`, source: "session" };
   }
-  const raw = readCookie(headers, PRIVACY_COOKIE);
-  if (!raw) return null;
-  try {
-    const subject = verifyPrivacySubject(runtime.config.betterAuthSecret, decodeURIComponent(raw));
-    if (subject) return { subject, source: "preference_cookie" };
-  } catch {
-    // invalid cookie is ignored without creating a new subject
-  }
+  const subject = readPrivacySubjectCookie(headers, runtime.config.betterAuthSecret);
+  if (subject) return { subject, source: "preference_cookie" };
   return null;
 }
 

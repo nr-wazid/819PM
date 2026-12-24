@@ -1,3 +1,4 @@
+import { parseSearchProviderSettings, type SearchProviderSettings } from "@sbp/core";
 import { z } from "zod";
 
 export type DatabaseDialect = "sqlite" | "postgres";
@@ -36,6 +37,7 @@ export interface AppConfig {
   readonly storageSecretAccessKey: string;
   readonly storageBucket: string;
   readonly mediaMaxUploadBytes: number;
+  readonly searchProvider: SearchProviderSettings;
 }
 
 export class ConfigError extends Error {
@@ -312,6 +314,8 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
   const smtpHost = env.SMTP_HOST && env.SMTP_HOST.trim().length > 0 ? env.SMTP_HOST : "localhost";
   const smtpFrom =
     env.SMTP_FROM && env.SMTP_FROM.trim().length > 0 ? env.SMTP_FROM : "no-reply@localhost.test";
+  const searchProviderParsed = parseSearchProviderSettings(env);
+  issues.push(...searchProviderParsed.errors);
 
   let dbDialect: DatabaseDialect = "sqlite";
   if (env.DB_DIALECT !== undefined) {
@@ -385,5 +389,6 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     storageSecretAccessKey,
     storageBucket,
     mediaMaxUploadBytes,
+    searchProvider: searchProviderParsed.settings,
   };
 }

@@ -1,4 +1,9 @@
-import { type Clock, type ObjectStorage, systemClock } from "@sbp/core";
+import {
+  type Clock,
+  type ObjectStorage,
+  type SearchProviderSettings,
+  systemClock,
+} from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle, JobRecord } from "@sbp/database";
 import { canAccessOwnedResource, evaluatePolicy } from "@sbp/permissions";
 import type { Logger } from "pino";
@@ -27,6 +32,7 @@ export interface WorkerRunOptions {
   readonly storage?: ObjectStorage;
   readonly documentScannerUnavailable?: boolean;
   readonly appUrl?: string;
+  readonly searchProvider?: SearchProviderSettings;
 }
 
 export interface WorkerJobResult {
@@ -1662,6 +1668,8 @@ export async function runDueJobsOnce(
                 workerId: options.workerId,
                 mode: options.mode,
                 now: clock.nowMs(),
+                ...(options.searchProvider ? { searchProvider: options.searchProvider } : {}),
+                ...(options.betterAuthSecret ? { betterAuthSecret: options.betterAuthSecret } : {}),
                 logger: options.logger,
               })
             : await processSearchUpdateJob({
@@ -1670,6 +1678,8 @@ export async function runDueJobsOnce(
                 workerId: options.workerId,
                 mode: options.mode,
                 now: clock.nowMs(),
+                ...(options.searchProvider ? { searchProvider: options.searchProvider } : {}),
+                ...(options.betterAuthSecret ? { betterAuthSecret: options.betterAuthSecret } : {}),
                 logger: options.logger,
               });
       } catch (error) {

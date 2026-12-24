@@ -1,0 +1,11 @@
+PASS M37.A-1 sqlite: issued 10000, applied 3000 then 7000; balance moved 10000 -> 7000 -> 0 with two immutable receipts; issue and partial replay changed no numbers, receipt counts or balances
+PASS M37.A-2 sqlite: cross-currency movement application was rejected with INVOICE_CURRENCY_MISMATCH and an unpaid issued invoice voided explicitly and idempotently
+PASS M37.A-3 sqlite: a 5000 movement against a 4000 invoice recorded a 1000 overpayment and one receipt; numbered credits reduced the balance explicitly to 0 in credited state
+PASS M37.A-4 sqlite: paid/overdue/credited/draft states and filters resolved correctly; linked portal customers saw only their four non-draft/non-void invoices and private receipts while another linked customer saw none and got 404 on direct access
+PASS M37.A-5 sqlite: 6 invoices, 4 applications/receipts, 2 credits, 5 issued events and sequential INV/RCT/CRD numbers persisted at schema level 87; overdue stayed derived, seller snapshots stayed frozen and audit actions had no provider secret or email
+PASS M37.A-1 postgres: issued 10000, applied 3000 then 7000; balance moved 10000 -> 7000 -> 0 with two immutable receipts; issue and partial replay changed no numbers, receipt counts or balances
+PASS M37.A-2 postgres: cross-currency movement application was rejected with INVOICE_CURRENCY_MISMATCH and an unpaid issued invoice voided explicitly and idempotently
+PASS M37.A-3 postgres: a 5000 movement against a 4000 invoice recorded a 1000 overpayment and one receipt; numbered credits reduced the balance explicitly to 0 in credited state
+PASS M37.A-4 postgres: paid/overdue/credited/draft states and filters resolved correctly; linked portal customers saw only their four non-draft/non-void invoices and private receipts while another linked customer saw none and got 404 on direct access
+PASS M37.A-5 postgres: 6 invoices, 4 applications/receipts, 2 credits, 5 issued events and sequential INV/RCT/CRD numbers persisted at schema level 87; overdue stayed derived, seller snapshots stayed frozen and audit actions had no provider secret or email
+M37.A checks passed

@@ -250,6 +250,10 @@ export default function PortalDocumentsPage() {
         Portal search only returns metadata for your linked contact&apos;s own document checklist.
         It never expands into staff destinations, other contacts or internal staff records.
       </p>
+      <p>
+        Zero-result searches are counted only when you opt in to analytics in{" "}
+        <a href="/preferences">privacy preferences</a>, without storing your search terms.
+      </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
