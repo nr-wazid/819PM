@@ -3,11 +3,11 @@
 
 
  Test Files  50 passed (50)
-      Tests  215 passed (215)
-   Start at  21:07:25
-   Duration  3.36s (import 65%, transform 17%, tests 14%, worker 3%)
+      Tests  225 passed (225)
+   Start at  22:53:18
+   Duration  3.76s (import 68%, transform 15%, tests 14%, worker 3%)
 
-    Isolate  50 workers spawned · ~219ms startup each (spawn + environment, per file)
-             at least ~511ms faster with isolate: false — reuses workers across files instead of one per file
+    Isolate  50 workers spawned · ~239ms startup each (spawn + environment, per file)
+             at least ~558ms faster with isolate: false — reuses workers across files instead of one per file
 
 $ vitest run

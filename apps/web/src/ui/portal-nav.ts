@@ -12,6 +12,7 @@ export const PORTAL_NAV_ITEMS: readonly PortalNavItem[] = [
   { label: "Memberships", href: "/portal/memberships" },
   { label: "Referrals", href: "/referrals" },
   { label: "Book appointment", href: "/book" },
+  { label: "Help", href: "/portal/help" },
 ];
 
 export const PORTAL_UTILITY_ITEMS: readonly PortalNavItem[] = [

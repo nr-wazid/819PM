@@ -1,16 +1,16 @@
 ▲ Next.js 16.5.3 (Turbopack)
-✓ Running next.config.ts took 71ms
+✓ Running next.config.ts took 65ms
 
   Creating an optimized production build ...
-✓ Compiled successfully in 290ms
+✓ Compiled successfully in 339ms
   Running TypeScript ...
-  Finished TypeScript in 3.2s ...
+  Finished TypeScript in 2.7s ...
   Collecting page data using 15 workers ...
-  Generating static pages using 15 workers (0/76) ...
-  Generating static pages using 15 workers (19/76) 
-  Generating static pages using 15 workers (38/76) 
-  Generating static pages using 15 workers (57/76) 
-✓ Generating static pages using 15 workers (76/76) in 617ms
+  Generating static pages using 15 workers (0/78) ...
+  Generating static pages using 15 workers (19/78) 
+  Generating static pages using 15 workers (38/78) 
+  Generating static pages using 15 workers (58/78) 
+✓ Generating static pages using 15 workers (78/78) in 1087ms
   Finalizing page optimization ...
 
 Route (app)
@@ -18,6 +18,7 @@ Route (app)
 ├ ○ /_not-found
 ├ ○ /account
 ├ ○ /account/mfa
+├ ○ /admin
 ├ ○ /admin/backups
 ├ ○ /admin/bookings
 ├ ○ /admin/brand
@@ -72,6 +73,7 @@ Route (app)
 ├ ○ /engagement
 ├ ƒ /forms/[key]
 ├ ○ /gift-cards
+├ ○ /icon.svg
 ├ ƒ /live
 ├ ○ /localized
 ├ ○ /maintenance
@@ -91,7 +93,7 @@ Route (app)
 ├ ƒ /ready
 ├ ○ /referrals
 ├ ○ /reset-password
-├ ○ /search
+├ ƒ /search
 ├ ○ /setup
 ├ ○ /sign-in
 ├ ○ /staff

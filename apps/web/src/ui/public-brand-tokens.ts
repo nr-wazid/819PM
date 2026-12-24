@@ -1,3 +1,11 @@
+import type { BrandPreviewResponse } from "@sbp/contracts";
+import {
+  contrastRatio,
+  DEFAULT_FONT_FALLBACK,
+  GENERIC_FONT_FAMILIES,
+  resolveBrandTokens,
+} from "@sbp/core/brand";
+
 export interface PublicBrandFont {
   readonly family: string;
   readonly weight: number;
@@ -17,36 +25,24 @@ export interface PublicBrandTokens {
   readonly fonts: readonly PublicBrandFont[];
 }
 
-export interface PublicBrandPreviewLike {
-  readonly revision: {
-    readonly resolvedTokens: Record<string, unknown>;
-    readonly components: {
-      readonly button: { readonly background: string; readonly color: string };
-      readonly body: {
-        readonly background: string;
-        readonly color: string;
-        readonly font: string | null;
-      };
-      readonly heading: { readonly color: string; readonly font: string | null };
-    };
-  };
-  readonly fonts: ReadonlyArray<{
-    readonly id: string;
-    readonly family: string;
-    readonly weight: number;
-  }>;
+export type PublicBrandPreviewLike = Pick<BrandPreviewResponse, "revision" | "fonts">;
+
+const fallbackResolution = resolveBrandTokens({ tokens: {} });
+if (!fallbackResolution.ok) {
+  throw new Error("Default brand token resolution failed.");
 }
+const FALLBACK_COMPONENTS = fallbackResolution.components;
 
 export const FALLBACK_PUBLIC_BRAND: PublicBrandTokens = {
-  background: "#ffffff",
-  text: "#111111",
-  accent: "#2563eb",
-  onAccent: "#ffffff",
-  buttonBackground: "#2563eb",
-  buttonColor: "#ffffff",
-  bodyFont: "sans-serif",
-  headingFont: "sans-serif",
-  headingColor: "#111111",
+  background: FALLBACK_COMPONENTS.body.background,
+  text: FALLBACK_COMPONENTS.body.color,
+  accent: FALLBACK_COMPONENTS.button.background,
+  onAccent: FALLBACK_COMPONENTS.button.color,
+  buttonBackground: FALLBACK_COMPONENTS.button.background,
+  buttonColor: FALLBACK_COMPONENTS.button.color,
+  bodyFont: FALLBACK_COMPONENTS.body.font ?? DEFAULT_FONT_FALLBACK,
+  headingFont: FALLBACK_COMPONENTS.heading.font ?? DEFAULT_FONT_FALLBACK,
+  headingColor: FALLBACK_COMPONENTS.heading.color,
   fonts: [],
 };
 
@@ -60,10 +56,14 @@ function readTokenString(tokens: Record<string, unknown>, key: string): string |
   return null;
 }
 
+function isValidHexColor(value: string): boolean {
+  return contrastRatio(value, "#000000") !== null;
+}
+
 function safeColor(value: string | undefined, fallback: string): string {
-  return typeof value === "string" && /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/.test(value.trim())
-    ? value.trim()
-    : fallback;
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  return isValidHexColor(trimmed) ? trimmed : fallback;
 }
 
 export function brandTokensFromPreview(preview: PublicBrandPreviewLike): PublicBrandTokens {
@@ -98,33 +98,20 @@ export function brandTokensFromPreview(preview: PublicBrandPreviewLike): PublicB
 }
 
 export function isDarkHexColor(hex: string): boolean {
-  const raw = hex.replace("#", "");
-  const expanded =
-    raw.length === 3
-      ? raw
-          .split("")
-          .map((part) => part + part)
-          .join("")
-      : raw;
-  if (expanded.length !== 6) return false;
-  const channels = [0, 2, 4].map(
-    (offset) => Number.parseInt(expanded.slice(offset, offset + 2), 16) / 255,
-  );
-  const linear = channels.map((value) =>
-    value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
-  );
-  const luminance =
-    0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
-  return luminance < 0.4;
+  const trimmed = hex.trim();
+  const againstWhite = contrastRatio(trimmed, "#ffffff");
+  const againstBlack = contrastRatio(trimmed, "#000000");
+  if (againstWhite === null || againstBlack === null) return false;
+  return againstWhite > againstBlack;
 }
 
-const GENERIC_FONT_FAMILIES = new Set(["system-ui", "sans-serif", "serif", "monospace"]);
+const genericFontFamilies = new Set<string>(GENERIC_FONT_FAMILIES);
 
 export function fontStack(family: string | null, fallback: string): string {
   if (!family) return fallback;
   const cleaned = family.replace(/["\\\r\n<>;{}]/g, "").trim();
   if (cleaned.length === 0) return fallback;
-  if (GENERIC_FONT_FAMILIES.has(cleaned.toLowerCase())) return cleaned;
+  if (genericFontFamilies.has(cleaned.toLowerCase())) return cleaned;
   return `"${cleaned}", ${fallback}`;
 }
 
@@ -156,8 +143,8 @@ export function publicBrandStyle(tokens: PublicBrandTokens): Record<string, stri
     "--sidebar-border": mix(22),
     "--sidebar-accent": mix(12),
     "--sidebar-accent-foreground": foreground,
-    "--font-operational-sans": fontStack(tokens.bodyFont, "sans-serif"),
-    "--public-heading-font": fontStack(tokens.headingFont, "sans-serif"),
+    "--font-operational-sans": fontStack(tokens.bodyFont, DEFAULT_FONT_FALLBACK),
+    "--public-heading-font": fontStack(tokens.headingFont, DEFAULT_FONT_FALLBACK),
     "--public-heading-color": tokens.headingColor,
     "--public-button-bg": tokens.buttonBackground,
     "--public-button-color": tokens.buttonColor,

@@ -664,3 +664,46 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `UI1.md` 8→9 label correction and unit 50/215 sync reviewed as factual/non-weakening (required extra verifier gate reruns to bind fingerprint).
 - Residual gaps: public-site chrome/navigation future M01/UI.3; remaining legacy pages `/account/mfa` and other admin families for UI.3; Storybook, automated axe/200% zoom/screen-reader, Playwright/axe in deterministic gate open; independent/protected CI.
 - Status: OPEN (non-blocking follow-ups).
+
+### G2-52 · MILESTONE_10 audit: UI.2 structured editor M2 regressions
+- Category: functional / UI / execution
+- Severity: M2 (blocking, audit FAIL)
+- Root cause 1: `apps/web/app/admin/studio/inspector-editors.tsx:146-182,211-217` `PropertyEditor` renders string props unquoted (`:159`) and re-parses every row with `JSON.parse` on edit (`:170-178`); saved props `{"code":"123","enabled":"true"}` become `{"code":123,"enabled":true}` on add/edit, and Apply saves coerced values for base+mobile override props (`page.tsx:1170,1211`). Browser check only added property, not value round-trip.
+- Root cause 2: `apps/web/app/admin/cms/fields-builder.tsx:104-142` new fields have no stable client `id`; `<li>` key uses editable key/type/label (`:142`), remounting row every keystroke and dropping focus when typing Key/Label.
+- Root cause 3: `apps/web/app/admin/cms/fields-builder.tsx:202-217` select-options input splits on comma/filters empty segments on every change; typing `Red,` yields `["Red"]`, removing comma immediately so multiple options can't be typed (paste only).
+- Scope: UI.2 CMS/Studio structured editors.
+- Correction: pending builder fix — preserve exact string/number/boolean types in PropertyEditor round-trip with focused tests; stable React keys for CMS field rows; raw comma-separated options input parsed on blur/commit (preserve trailing commas) with tests/browser checks; update evidence.
+- Verification: pending fresh gate + verifier PASS + re-audit MILESTONE_10.
+- Prevention: structured editor round-trip tests for each value type and focus-while-typing; never JSON.parse user string cells into mixed types; never key rows by editable text.
+- Status: OPEN.
+
+### G2-53 · MILESTONE_10 audit: UI.2 nav/help/search/evidence non-blocking notes
+- Category: navigation / privacy / verification precision
+- Severity: M1
+- [M1] `apps/web/src/ui/nav.ts:194-225` + `app-shell.tsx:40-66`: prefix matching marks `/admin` active on all `/admin/*`; `/admin/business` is both Services link (`nav.ts:111`) and Settings href (`:178`) → 3 `aria-current="page"` links, active section Services instead of Settings.
+- [M1] `apps/web/src/ui/portal-nav.ts:6-21` / `portal-shell.tsx`: portal nav has no help destination despite specs requiring private navigation+help.
+- [M1] `app-shell.tsx:201-213,266-280` + `search/page.tsx:10-12`: shell desktop/drawer search always submits `GET /search?q=...` without scope → staff term written to URL before scope choice; `UI2.md:27,31` claims staff/portal terms stripped (fixed on /search form, not shell search).
+- [M1] `apps/web/src/ui/public-brand-tokens.ts:20-38,63-121` duplicates core brand colour validation/luminance and manual preview shape vs shared `BrandPreviewResponse`.
+- [M1] Evidence: `UI1.md:21,53` cites `UI1/ui1-unit.log` as 50/215 but that file has 49/206; 50/215 is in `UI1/verified/ui1-unit.log`; UI.2 changed `/search` without `/search` screenshot; `UI2.md:30,32` says 114 captures while screenshots/ has 117 PNGs (114+3 extras).
+- Correction: pending builder fix where feasible alongside G2-52; update evidence honestly.
+- Verification: pending re-audit MILESTONE_10.
+- Status: OPEN.
+
+### G2-54 · UI.2 shell search repeated staff submit no-op and portal scope/query leak
+- Category: functional / privacy / UI
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause 1: `apps/web/src/ui/app-shell.tsx:161-177`, `apps/web/app/search/search-client.tsx:110,175-211`, `apps/web/src/ui/search-handoff.ts:10-20`: staff shell search only works on first mount of `/search`; on `/search?scope=staff` submitting second term calls `router.push` to same URL, no new API request, input/results stay old; pending term later consumed on navigation `/admin`→`/search`, unexpectedly showing "SecondSecret".
+- Root cause 2: `search-handoff.ts:21-29`, `app-shell.tsx:161-177`: on `/search?scope=portal`, `shellSearchScope("/search","portal")` returns "public", so header search falls through to native GET; observed `/search?q=PortalSecretTerm`, scope public, `/api/v1/search?...&scope=public` — portal query written to URL/history and portal scope lost.
+- Scope: UI.2 shell search handoff/listeners for staff and portal.
+- Correction: pending builder fix — intercept staff AND portal shell search in-memory (never q in URL) preserving scope; handle repeated same-URL submissions by reliably triggering a fresh request (event/store/version) and consuming/clearing pending term exactly once; add browser checks for repeated staff submits and portal-scope submit/no URL term.
+- Verification: pending fresh gate + verifier PASS + MILESTONE_10 re-audit.
+- Prevention: test repeated actions on same route and sensitive-query URL absence across every shell surface.
+- Status: OPEN.
+
+### G2-55 · UI.2 portal mobile quick links omit aria-current (M1) and stale verified ui1.log (M0)
+- Category: accessibility / evidence hygiene
+- Severity: M1
+- Root cause: `apps/web/src/ui/portal-shell.tsx:256-338` mobile portal quick links set `aria-current` only for Overview/Help; Documents/Quotes/Invoices/Orders/Memberships/Book lack current indication on mobile (desktop PortalNavigation sets it). Stale `specs/testing/evidence/UI2/verified/ui1.log` 75-route artifact remains in verified dir; UI2.md cites current 76-route `UI2/ui1.log` correctly.
+- Correction: pending builder fix — compute `aria-current` for all portal nav items in mobile quick links; remove/refresh stale verified log by fresh gate run.
+- Verification: pending fresh gate/verifier.
+- Status: OPEN.

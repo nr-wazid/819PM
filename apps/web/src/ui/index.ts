@@ -39,6 +39,7 @@ export { Input } from "./input";
 export { LinkButton, type LinkButtonProps } from "./link-button";
 export { NativeSelect } from "./native-select";
 export {
+  findActiveHref,
   findActiveSection,
   isActiveHref,
   NAV_SECTION_LABELS,

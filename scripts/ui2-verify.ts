@@ -105,6 +105,7 @@ const PORTAL_PAGES: ReadonlyArray<readonly [string, readonly string[]]> = [
       "/portal/invoices",
       "/portal/memberships",
       "/referrals",
+      "/portal/help",
     ],
   ],
   [
@@ -115,6 +116,7 @@ const PORTAL_PAGES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["/portal/orders", ["Service progress", "Loading service orders…"]],
   ["/portal/invoices", ["Invoices and receipts", "Loading your invoices…"]],
   ["/portal/memberships", ["Membership visits", "Loading your memberships…"]],
+  ["/portal/help", ["Help and support", "Common tasks", "Contact the business"]],
 ];
 
 const PORTAL_FORBIDDEN_MARKERS = [
@@ -130,7 +132,10 @@ const KIT_FILES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["native-select.tsx", ["export function NativeSelect", 'data-slot="native-select"', "h-11"]],
   ["checkbox.tsx", ["export function Checkbox", 'data-slot="checkbox"']],
   ["advanced-json.tsx", ["export function AdvancedJson", "Advanced JSON", "<details"]],
-  ["portal-nav.ts", ["export const PORTAL_NAV_ITEMS", "isActivePortalHref"]],
+  [
+    "portal-nav.ts",
+    ["export const PORTAL_NAV_ITEMS", "isActivePortalHref", '"/portal/help"', 'label: "Help"'],
+  ],
   [
     "portal-shell.tsx",
     [
@@ -160,6 +165,12 @@ const KIT_FILES: ReadonlyArray<readonly [string, readonly string[]]> = [
     ],
   ],
   ["search-url.ts", ["buildSearchUrl", 'scope === "public"']],
+  ["search-handoff.ts", ["shellSearchScope", "setPendingShellSearch", "takePendingShellSearch"]],
+  [
+    "property-editor-model.ts",
+    ["propertiesFromValue", "serializeProperties", "convertPropertyRowType", "coercePropertyValue"],
+  ],
+  ["cms-field-options.ts", ["parseCommaSeparatedOptions", "formatCommaSeparatedOptions"]],
 ];
 
 const PAGE_KIT_EXPECTATIONS: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -176,7 +187,17 @@ const PAGE_KIT_EXPECTATIONS: ReadonlyArray<readonly [string, readonly string[]]>
     "app/admin/cms/page.tsx",
     ["PageHeader", "Card", "Field", "Table", "FieldsBuilder", "RepeaterInput"],
   ],
-  ["app/admin/cms/fields-builder.tsx", ["AdvancedJson", "RepeaterInput", "FieldsBuilder"]],
+  [
+    "app/admin/cms/fields-builder.tsx",
+    [
+      "AdvancedJson",
+      "RepeaterInput",
+      "FieldsBuilder",
+      "rowKeysRef",
+      "optionDrafts",
+      "parseCommaSeparatedOptions",
+    ],
+  ],
   ["app/admin/catalog/page.tsx", ["PageHeader", "Card", "Field", "NativeSelect", "Checkbox"]],
   ["app/admin/brand/page.tsx", ["PageHeader", "Card", "Field", "Checkbox", "Badge"]],
   ["app/admin/roles/page.tsx", ["PageHeader", "Card", "Field", "Textarea", "NativeSelect"]],
@@ -193,10 +214,13 @@ const PAGE_KIT_EXPECTATIONS: ReadonlyArray<readonly [string, readonly string[]]>
       "export function LayoutEditor",
       "export function PropertyEditor",
       "export function BindingsEditor",
+      "property-editor-model",
+      "convertPropertyRowType",
     ],
   ],
   ["app/admin/studio/help-panel.tsx", ["Button", "Field", "Card", "Open help panel"]],
   ["app/search/search-client.tsx", ["PageHeader", "Card", "Field", "Input", "NativeSelect"]],
+  ["app/portal/help/page.tsx", ["PageHeader", "Card", "Help and support"]],
 ];
 
 const PUBLIC_PAGE_FILES = [
@@ -213,6 +237,7 @@ const PORTAL_PAGE_FILES = [
   "app/portal/orders/page.tsx",
   "app/portal/invoices/page.tsx",
   "app/portal/memberships/page.tsx",
+  "app/portal/help/page.tsx",
 ];
 
 function check(condition: unknown, message: string): asserts condition {
@@ -277,15 +302,29 @@ function staticChecks(): void {
   check(
     cmsBuilder.includes("AdvancedJson") &&
       cmsBuilder.includes("FieldsBuilder") &&
-      cmsBuilder.includes("RepeaterInput"),
-    "CMS fields builder must keep structured fields with collapsed Advanced JSON",
+      cmsBuilder.includes("RepeaterInput") &&
+      cmsBuilder.includes("key={rowKey}") &&
+      cmsBuilder.includes("optionDrafts") &&
+      cmsBuilder.includes("onBlur"),
+    "CMS fields builder must keep structured fields with stable row keys, raw option editing and collapsed Advanced JSON",
   );
   const studioEditors = readText(join(APP_DIR, "app/admin/studio/inspector-editors.tsx"));
   check(
     studioEditors.includes('label="Direction"') &&
       studioEditors.includes("BindingRow") &&
-      studioEditors.includes("PropertyRow"),
-    "Studio inspector must provide structured layout/property/binding editors",
+      studioEditors.includes("PropertyRow") &&
+      studioEditors.includes("property-editor-model") &&
+      studioEditors.includes("convertPropertyRowType"),
+    "Studio inspector must provide typed structured layout/property/binding editors",
+  );
+  const propertyModel = readText(join(UI_DIR, "property-editor-model.ts"));
+  check(
+    propertyModel.includes(
+      'PropertyValueType = "string" | "number" | "boolean" | "null" | "json"',
+    ) &&
+      propertyModel.includes('if (type === "string") return text;') &&
+      propertyModel.includes("return JSON.stringify(object, null, 2)"),
+    "Property model must preserve string values without JSON coercion",
   );
   pass(
     "ui2: core pages use shared kit, public pages use brand scope, portal pages use kit, CMS/Studio structured editors present",
@@ -301,7 +340,7 @@ function staticChecks(): void {
     "busyRef.current = false",
     "setBusy(false)",
     "requestSeq.current += 1",
-    'initialScope !== "public"',
+    'effectiveScope !== "public"',
     'updateSearchUrl("", initialLocale, initialScope)',
   ]) {
     check(
@@ -330,8 +369,48 @@ function staticChecks(): void {
   ]) {
     check(searchPageSource.includes(id), `search page lacks UI.1-compatible control ${id}`);
   }
+  const appShellSource = readText(join(UI_DIR, "app-shell.tsx"));
+  for (const snippet of [
+    'action="/search"',
+    'method="get"',
+    'name="q"',
+    "shellSearchScope",
+    "setPendingShellSearch",
+    "handleSearchSubmit",
+    "router.push",
+  ]) {
+    check(
+      appShellSource.includes(snippet),
+      `app shell lacks shell-search handoff wiring: ${snippet}`,
+    );
+  }
+  check(
+    appShellSource.includes("fallbackSearchScope") &&
+      appShellSource.includes("Search staff workspace"),
+    "app shell must signal staff search scope",
+  );
+  const handoffSource = readText(join(UI_DIR, "search-handoff.ts"));
+  check(
+    handoffSource.includes('pathname === "/admin"') &&
+      handoffSource.includes('pathname.startsWith("/admin/")') &&
+      handoffSource.includes('pathname === "/account"') &&
+      handoffSource.includes('pathname === "/portal"') &&
+      handoffSource.includes('currentScope === "portal"') &&
+      handoffSource.includes("subscribeShellSearch") &&
+      handoffSource.includes("setPendingShellSearch") &&
+      handoffSource.includes("takePendingShellSearch") &&
+      handoffSource.includes("listeners.size > 0"),
+    "shell search handoff must route staff/portal searches securely with subscribed listener delivery",
+  );
+  check(
+    searchClient.includes("takePendingShellSearch") &&
+      searchClient.includes("subscribeShellSearch") &&
+      searchClient.includes("applyShellSearch") &&
+      searchClient.includes("pendingHandoff"),
+    "search client must consume one-shot and subscribed shell query handoffs",
+  );
   pass(
-    "ui2: search uses submitted state, clears pending busy state, and redacts staff/portal query terms from URLs",
+    "ui2: search uses submitted state, clears pending busy state, redacts staff/portal query terms, and hands off staff shell searches without URL terms",
   );
 
   // 4. Portal shell isolation and root shell switch.
@@ -349,6 +428,31 @@ function staticChecks(): void {
     );
   }
   check(!portalShell.includes('"/admin'), "portal shell must not link to admin routes");
+  const portalNav = readText(join(UI_DIR, "portal-nav.ts"));
+  check(
+    portalNav.includes('label: "Help", href: "/portal/help"'),
+    "portal nav lacks customer Help destination",
+  );
+  check(
+    portalShell.includes("PORTAL_QUICK_HREFS") &&
+      portalShell.includes("isActivePortalHref(pathname, item.href)") &&
+      portalShell.includes('aria-current={active ? "page" : undefined}'),
+    "portal mobile quick links must compute current-page state like desktop navigation",
+  );
+  const portalHelp = readText(join(APP_DIR, "app/portal/help/page.tsx"));
+  check(
+    portalHelp.includes("Help and support") &&
+      !portalHelp.includes("/admin") &&
+      !/\bstaff\b/i.test(portalHelp),
+    "portal help page must be customer-facing without staff terminology or admin links",
+  );
+  const navSource = readText(join(UI_DIR, "nav.ts"));
+  check(
+    navSource.includes("findActiveHref") &&
+      navSource.includes("pathname === basePath") &&
+      navSource.includes("if (!exact) exact"),
+    "nav active matching must resolve a single exact owner before nested prefixes",
+  );
   const rootShell = readText(join(UI_DIR, "root-shell.tsx"));
   check(
     rootShell.includes("isPortalPath") && rootShell.includes("<PortalShell"),
@@ -357,7 +461,7 @@ function staticChecks(): void {
   const layout = readText(join(APP_DIR, "app/layout.tsx"));
   check(layout.includes("AppShellRouter"), "layout must use AppShellRouter");
   pass(
-    "ui2: portal shell has private navigation, no staff markers/admin links, and root shell routes /portal/* to it",
+    "ui2: portal shell has private navigation with Help, no staff markers/admin links, and root shell routes /portal/* to it",
   );
 
   // 5. Typography restoration, public brand scope CSS, no brand token aliases, no restricted assets.
@@ -375,6 +479,16 @@ function staticChecks(): void {
   check(
     !css.includes("--brand-") && !css.includes("brand-primary"),
     "operational CSS must not alias brand tokens",
+  );
+  const brandTokens = readText(join(UI_DIR, "public-brand-tokens.ts"));
+  check(
+    brandTokens.includes('from "@sbp/core/brand"') &&
+      brandTokens.includes('from "@sbp/contracts"') &&
+      brandTokens.includes("BrandPreviewResponse") &&
+      brandTokens.includes("contrastRatio") &&
+      !brandTokens.includes("relativeLuminance") &&
+      !brandTokens.includes("0.2126"),
+    "public brand tokens must use shared contract/core brand owners",
   );
   for (const file of [
     "public-brand.tsx",
@@ -773,6 +887,36 @@ async function runDialect(dialect: "sqlite" | "postgres"): Promise<void> {
       );
     }
     pass(`ui2:${dialect}: public pages render inside page-scope brand token wrapper`);
+
+    const activeExpectations: ReadonlyArray<readonly [string, string, string]> = [
+      ["/admin", "/admin", "overview"],
+      ["/admin/business", "/admin/business", "settings"],
+      ["/admin/cms", "/admin/cms", "website"],
+      ["/admin/jobs", "/admin/jobs", "automation"],
+      ["/admin/templates", "/admin/templates", "communications"],
+      ["/notices", "/notices", "overview"],
+    ];
+    for (const [route, expectedHref, expectedSection] of activeExpectations) {
+      const existing = corePages.find((entry) => entry.route === route);
+      const page = existing
+        ? { status: 200, text: existing.text }
+        : await fetchPage(server.baseUrl, route);
+      check(page.status === 200, `${route} status ${page.status}`);
+      const currentLinks = [...page.text.matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)]
+        .map((match) => /href="([^"]+)"/.exec(match[0])?.[1] ?? "")
+        .filter((href) => href.length > 0);
+      check(
+        currentLinks.length === 1 && currentLinks[0] === expectedHref,
+        `${route} active links mismatch: ${JSON.stringify(currentLinks)}`,
+      );
+      check(
+        page.text.includes(`data-nav-section="${expectedSection}" data-active="true"`),
+        `${route} active section is not ${expectedSection}`,
+      );
+    }
+    pass(
+      `ui2:${dialect}: navigation active ownership resolves one aria-current destination and one active section per route`,
+    );
 
     const signIn = corePages.find((entry) => entry.route === "/sign-in")?.text.toLowerCase() ?? "";
     check(signIn.includes('type="email"'), "sign-in page lacks email input");

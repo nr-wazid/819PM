@@ -1,122 +1,26 @@
 {
   "role": "verifier",
   "incrementId": "UI.1",
-  "timestamp": "2026-12-24T15:07:00.019Z",
-  "head": "5e8383a65de5793ffa8d334350be849fc8581be8",
-  "fingerprint": "7c684d3d90f8c84851e685ba603ecb84fc0cfaf4a920aaf3df05c5614bae9346",
+  "timestamp": "2026-12-24T16:52:54.790Z",
+  "head": "38f530db0a52570cd4f4f950bfc204d3c53b7af8",
+  "fingerprint": "5e96f4ee8d88172ce2e66dcaf8ec41552b7e446b4efa90c2663f529b52bacac5",
   "verdict": "PASS",
   "failures": [],
   "warnings": [
-    "Existing verifier modified (requires verifier scrutiny): scripts/ui1-verify.ts"
+    "Existing verifier modified (requires verifier scrutiny): scripts/ui2-verify.ts"
   ],
   "changedFiles": [
     {
       "status": "M",
-      "path": "apps/web/app/account/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/brand/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/business/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/catalog/page.tsx"
-    },
-    {
-      "status": "A",
       "path": "apps/web/app/admin/cms/fields-builder.tsx"
     },
     {
       "status": "M",
-      "path": "apps/web/app/admin/cms/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/health/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/help/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/media/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/roles/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/admin/studio/help-panel.tsx"
-    },
-    {
-      "status": "A",
       "path": "apps/web/app/admin/studio/inspector-editors.tsx"
     },
     {
-      "status": "M",
-      "path": "apps/web/app/admin/studio/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/book/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/brand/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/business/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/catalog/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/globals.css"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/layout.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/portal/documents/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/portal/invoices/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/portal/memberships/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/portal/orders/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/portal/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/portal/quotes/page.tsx"
+      "status": "??",
+      "path": "apps/web/app/portal/help/page.tsx"
     },
     {
       "status": "M",
@@ -124,47 +28,11 @@
     },
     {
       "status": "M",
-      "path": "apps/web/app/setup/page.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/app/sign-in/page.tsx"
-    },
-    {
-      "status": "A",
-      "path": "apps/web/src/ui/advanced-json.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/alert.tsx"
-    },
-    {
-      "status": "M",
       "path": "apps/web/src/ui/app-shell.tsx"
     },
     {
-      "status": "M",
-      "path": "apps/web/src/ui/button.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/card.tsx"
-    },
-    {
-      "status": "A",
-      "path": "apps/web/src/ui/checkbox.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/dialog.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/empty-state.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/field.tsx"
+      "status": "??",
+      "path": "apps/web/src/ui/cms-field-options.ts"
     },
     {
       "status": "M",
@@ -172,58 +40,30 @@
     },
     {
       "status": "M",
-      "path": "apps/web/src/ui/link-button.tsx"
-    },
-    {
-      "status": "A",
-      "path": "apps/web/src/ui/native-select.tsx"
+      "path": "apps/web/src/ui/nav.ts"
     },
     {
       "status": "M",
-      "path": "apps/web/src/ui/page-header.tsx"
-    },
-    {
-      "status": "A",
       "path": "apps/web/src/ui/portal-nav.ts"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "apps/web/src/ui/portal-shell.tsx"
     },
     {
-      "status": "A",
+      "status": "??",
+      "path": "apps/web/src/ui/property-editor-model.ts"
+    },
+    {
+      "status": "M",
       "path": "apps/web/src/ui/public-brand-tokens.ts"
     },
     {
-      "status": "A",
-      "path": "apps/web/src/ui/public-brand.tsx"
-    },
-    {
-      "status": "A",
-      "path": "apps/web/src/ui/root-shell.tsx"
-    },
-    {
-      "status": "A",
-      "path": "apps/web/src/ui/search-url.ts"
+      "status": "??",
+      "path": "apps/web/src/ui/search-handoff.ts"
     },
     {
       "status": "M",
-      "path": "apps/web/src/ui/section-directory.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/stat.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/status-message.tsx"
-    },
-    {
-      "status": "M",
-      "path": "apps/web/src/ui/toast.tsx"
-    },
-    {
-      "status": "A",
       "path": "apps/web/tests/ui2-ui.test.ts"
     },
     {
@@ -232,22 +72,74 @@
     },
     {
       "status": "M",
+      "path": "docs/operations/mistake-ledger.md"
+    },
+    {
+      "status": "M",
       "path": "docs/operations/revisit-notes.md"
     },
     {
       "status": "M",
-      "path": "package.json"
+      "path": "packages/core/package.json"
     },
     {
       "status": "M",
-      "path": "scripts/ui1-verify.ts"
-    },
-    {
-      "status": "A",
       "path": "scripts/ui2-verify.ts"
     },
     {
-      "status": "MM",
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/latest.json"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/build.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/k02.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/lint.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m02c.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m46a.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m57.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m57b.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/schema-level.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/sweep-result.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/ui1.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/ui2.log"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/unit.log"
+    },
+    {
+      "status": "M",
       "path": "specs/testing/evidence/UI1.md"
     },
     {
@@ -260,576 +152,421 @@
     },
     {
       "status": "M",
-      "path": "specs/testing/evidence/UI1/verified/ui1-schema-level.log"
+      "path": "specs/testing/evidence/UI1/verified/ui1-unit.log"
     },
     {
       "status": "M",
-      "path": "specs/testing/evidence/UI1/verified/ui1-unit.log"
+      "path": "specs/testing/evidence/UI1/verified/ui1.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui2.log"
     },
     {
       "status": "M",
       "path": "specs/testing/evidence/UI1/verify-result.json"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2.md"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/browser-report.json"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/gate-result.json"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/account-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/account-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/account-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/account-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-768x1024-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-768x1024-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-brand-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-brand-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-brand-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-brand-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-business-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-business-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-business-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-business-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-cms-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-cms-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-cms-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-cms-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-health-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-health-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-health-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-health-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-help-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-help-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-help-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-help-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-media-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-media-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-media-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-media-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-roles-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-roles-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-roles-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-roles-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-studio-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-studio-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-studio-768x1024-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/admin-studio-768x1024-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/book-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/book-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/book-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/book-390x844-light.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/book-768x1024-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/book-768x1024-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/brand-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/brand-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/brand-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/brand-390x844-light.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/brand-768x1024-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/brand-768x1024-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/business-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/business-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/business-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/business-390x844-light.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/business-768x1024-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/business-768x1024-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/catalog-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/catalog-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/catalog-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/catalog-390x844-light.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/catalog-768x1024-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/catalog-768x1024-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/home-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/home-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/home-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/home-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/home-768x1024-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/home-768x1024-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-390x844-drawer-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-768x1024-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-768x1024-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-documents-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-documents-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-documents-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-documents-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-help-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-help-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-help-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-help-390x844-light.png"
+    },
+    {
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-orders-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-orders-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-orders-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-orders-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-1440x900-light.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-390x844-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-390x844-light.png"
     },
     {
-      "status": "A",
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/search-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/search-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/search-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/search-390x844-light.png"
+    },
+    {
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/setup-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/setup-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/setup-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/setup-390x844-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/sign-in-1440x900-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/sign-in-1440x900-light.png"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/sign-in-390x844-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/sign-in-390x844-light-error.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/sign-in-390x844-light.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/sign-in-768x1024-dark.png"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/screenshots/sign-in-768x1024-light.png"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/screenshots/staff-390x844-drawer-dark.png"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/ui1.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/ui2-build.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/ui2-lint.log"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/ui2-schema-level.log"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/ui2-smoke.log"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/ui2-typecheck.log"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/ui2-unit.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/ui2.log"
     },
     {
-      "status": "A",
+      "status": "D",
       "path": "specs/testing/evidence/UI2/verified/ui1.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/verified/ui2-build.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/verified/ui2-lint.log"
     },
     {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/verified/ui2-schema-level.log"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/verified/ui2-smoke.log"
-    },
-    {
-      "status": "A",
-      "path": "specs/testing/evidence/UI2/verified/ui2-typecheck.log"
-    },
-    {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/verified/ui2-unit.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/verified/ui2.log"
     },
     {
-      "status": "A",
+      "status": "M",
       "path": "specs/testing/evidence/UI2/verify-result.json"
+    },
+    {
+      "status": "M",
+      "path": "tsconfig.json"
+    },
+    {
+      "status": "M",
+      "path": "vitest.config.ts"
     }
   ],
   "schemaBumpOnlyVerifiers": [],
   "modifiedExistingVerifiers": [
-    "scripts/ui1-verify.ts"
+    "scripts/ui2-verify.ts"
   ],
   "protectedOk": true,
   "selectedVerifiers": [
     {
       "name": "ui1",
       "reasons": [
-        "existing verifier modified (must pass)",
         "slice verifier"
+      ]
+    },
+    {
+      "name": "ui2",
+      "reasons": [
+        "existing verifier modified (must pass)"
       ]
     }
   ],
@@ -839,16 +576,16 @@
       "name": "lint",
       "command": "bun run lint",
       "exitCode": 0,
-      "durationMs": 1015,
+      "durationMs": 1148,
       "log": "specs/testing/evidence/UI1/verified/ui1-lint.log",
-      "sha256": "0f56bfaa3bcd9d02c60118661361057cace176306dc7bb71096e229bb60685ef",
+      "sha256": "1b2aeb400e736cb87c85aa5c257128f2ec1647a18550c1131c306689122de53c",
       "passLines": 0
     },
     {
       "name": "typecheck",
       "command": "bun run typecheck",
       "exitCode": 0,
-      "durationMs": 3052,
+      "durationMs": 3133,
       "log": "specs/testing/evidence/UI1/verified/ui1-typecheck.log",
       "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
       "passLines": 0
@@ -857,25 +594,25 @@
       "name": "unit",
       "command": "bun run test",
       "exitCode": 0,
-      "durationMs": 3959,
+      "durationMs": 4485,
       "log": "specs/testing/evidence/UI1/verified/ui1-unit.log",
-      "sha256": "f04fc71f19b2f29264e8118757dbcfd3879c6da5a1b47fc27a9930f46d491df3",
+      "sha256": "8d35dbb642dc599ad0005c383614b434ca966125d08b3de1e9f4a504402e55ba",
       "passLines": 0
     },
     {
       "name": "build",
       "command": "bun run build",
       "exitCode": 0,
-      "durationMs": 6639,
+      "durationMs": 6575,
       "log": "specs/testing/evidence/UI1/verified/ui1-build.log",
-      "sha256": "e755813444345e4d1aba6ea38f0ec9bb6e8ca58396f40902a3dd08ea4c1e30fb",
+      "sha256": "b881af80285a7aa08023fc89ef7bb45a16fb343937c88e6178e923b98965fe0d",
       "passLines": 0
     },
     {
       "name": "smoke",
       "command": "bun run smoke",
       "exitCode": 0,
-      "durationMs": 2166,
+      "durationMs": 2123,
       "log": "specs/testing/evidence/UI1/verified/ui1-smoke.log",
       "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
       "passLines": 7
@@ -884,7 +621,7 @@
       "name": "schema-level",
       "command": "bun scripts/gate/bump-schema.ts --check",
       "exitCode": 0,
-      "durationMs": 39,
+      "durationMs": 40,
       "log": "specs/testing/evidence/UI1/verified/ui1-schema-level.log",
       "sha256": "71a8d310c41182bd9073ebef40d8a6aa995c7fe5fc1f687c5d6626a341510ee0",
       "passLines": 0
@@ -893,10 +630,19 @@
       "name": "verify:ui1",
       "command": "bun scripts/ui1-verify.ts",
       "exitCode": 0,
-      "durationMs": 4604,
+      "durationMs": 4743,
       "log": "specs/testing/evidence/UI1/verified/ui1.log",
-      "sha256": "85607f8a049bbc381f99e74105f2d685fb5b3c873744ea0c1944cc394e63afa5",
+      "sha256": "5de5a6a09aa69a7b580c634e932e440f6c871e39bd03c0860c9a4563bc9c7c17",
       "passLines": 22
+    },
+    {
+      "name": "verify:ui2",
+      "command": "bun scripts/ui2-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6067,
+      "log": "specs/testing/evidence/UI1/verified/ui2.log",
+      "sha256": "cd4843c6485671286d25904d8d664ea11a9ef106516dccaa7d9e8e87a82fcfe7",
+      "passLines": 27
     }
   ],
   "notes": {

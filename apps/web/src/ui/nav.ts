@@ -71,7 +71,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { label: "Search", href: "/search" },
       { label: "Localization and translations", href: "/admin/localization" },
       { label: "Localized content", href: "/localized" },
-      { label: "Template library", href: "/admin/templates" },
       { label: "Brand preview", href: "/brand" },
       { label: "Maintenance status", href: "/maintenance" },
     ],
@@ -108,7 +107,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { label: "Public catalog", href: "/catalog" },
       { label: "Resources and roster", href: "/admin/resources" },
       { label: "Memberships", href: "/admin/memberships" },
-      { label: "Business profile and hours", href: "/admin/business" },
     ],
   },
   {
@@ -143,7 +141,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     label: "Communications",
     href: "/admin/templates",
     summary: "Shared templates, notifications and delivery records.",
-    links: [{ label: "Notifications", href: "/notices" }],
+    links: [],
   },
   {
     id: "sales",
@@ -182,7 +180,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { label: "Industry presets", href: "/admin/presets" },
       { label: "Roles and access", href: "/admin/roles" },
       { label: "Modules", href: "/admin/modules" },
-      { label: "Background jobs", href: "/admin/jobs" },
       { label: "System health", href: "/admin/health" },
       { label: "Backup and recovery", href: "/admin/backups" },
       { label: "Security alerts", href: "/admin/security" },
@@ -198,30 +195,45 @@ function pathOf(href: string): string {
   return index >= 0 ? href.slice(0, index) : href;
 }
 
-function matchesPath(pathname: string, href: string): boolean {
-  if (href.includes("#")) return false;
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+function matchesPath(pathname: string, basePath: string): boolean {
+  if (basePath === "/") return pathname === "/";
+  return pathname === basePath || pathname.startsWith(`${basePath}/`);
 }
 
-export function findActiveSection(pathname: string): NavSection | null {
-  let best: { section: NavSection; length: number } | null = null;
+function findActiveMatch(pathname: string): { section: NavSection; href: string } | null {
+  let exact: { section: NavSection; href: string } | null = null;
+  let best: { section: NavSection; href: string; length: number } | null = null;
   for (const section of NAV_SECTIONS) {
     const candidates = [section.href, ...section.links.map((link) => link.href)].filter(
       (href) => !href.includes("#"),
     );
     for (const href of candidates) {
-      if (!matchesPath(pathname, href)) continue;
-      const length = pathOf(href).length;
-      if (!best || length > best.length) best = { section, length };
+      const basePath = pathOf(href);
+      if (!matchesPath(pathname, basePath)) continue;
+      if (pathname === basePath) {
+        if (!exact) exact = { section, href: basePath };
+        continue;
+      }
+      if (!best || basePath.length > best.length) {
+        best = { section, href: basePath, length: basePath.length };
+      }
     }
   }
-  return best?.section ?? null;
+  return exact ?? (best ? { section: best.section, href: best.href } : null);
+}
+
+export function findActiveSection(pathname: string): NavSection | null {
+  return findActiveMatch(pathname)?.section ?? null;
+}
+
+/** Returns the single winning destination for the current path. */
+export function findActiveHref(pathname: string): string | null {
+  return findActiveMatch(pathname)?.href ?? null;
 }
 
 export function isActiveHref(pathname: string, href: string): boolean {
   if (href.includes("#")) return false;
-  return matchesPath(pathname, href);
+  return findActiveHref(pathname) === pathOf(href);
 }
 
 export function isNavSectionId(value: string): value is NavSectionId {

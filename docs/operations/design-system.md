@@ -36,8 +36,8 @@ Contrast checks are enforced by `scripts/ui1-verify.ts` for 26 text and UI pairs
 - Form primitives: `Input`, `Textarea`, Radix `Select` (`Select`, `SelectTrigger`, `SelectContent`, `SelectItem`, `SelectGroup`, `SelectLabel`, `SelectSeparator`, `SelectValue`), and `Field` with label/hint inline-error ids (`aria-describedby`, `aria-invalid`, `role="alert"`, required marker, optional label).
 - Layout and data: `Card` family, `PageHeader`, `Table` family (scroll-contained table with caption support), `Badge`, `Alert`, `EmptyState`, `Stat`, `Skeleton`, `SectionDirectory`.
 - Feedback and overlays: Radix `Dialog` family (overlay/content/title/description/close, center or left side sheet), Radix `Tabs` family, `StatusMessage` and `Toast` with `aria-live` (`assertive` for warning/error, `polite` otherwise).
-- Shell: `AppShell`, `AppShellRouter`, `PortalShell`, `PORTAL_NAV_ITEMS`, `PORTAL_UTILITY_ITEMS`, `isActivePortalHref`, plus `NAV_SECTIONS`, `NAV_SECTION_LABELS`, `findActiveSection`, `isActiveHref`, `SECTION_ICONS`.
-- Added by UI.2: `NativeSelect` (styled native select for form/URL contracts), `Checkbox`, `AdvancedJson` (collapsed developer disclosure), `PublicBrandScope` and pure `public-brand-tokens` helpers (page-scope published brand tokens; operational `:root` tokens stay independent), `buildSearchUrl` (public queries stay in the URL; staff/portal queries never do). Base typography (headings, paragraphs, lists) is restored in `globals.css` after Tailwind preflight, while kit components opt out of base margins explicitly.
+- Shell: `AppShell`, `AppShellRouter`, `PortalShell`, `PORTAL_NAV_ITEMS` (includes customer `Help` → `/portal/help`), `PORTAL_UTILITY_ITEMS`, `isActivePortalHref`, plus `NAV_SECTIONS`, `NAV_SECTION_LABELS`, `findActiveSection`, `findActiveHref`, `isActiveHref`, `SECTION_ICONS`.
+- Added by UI.2: `NativeSelect` (styled native select for form/URL contracts), `Checkbox`, `AdvancedJson` (collapsed developer disclosure), `PublicBrandScope` and pure `public-brand-tokens` helpers (using `BrandPreviewResponse` and shared core brand contrast/default helpers; page-scope published brand tokens while operational `:root` tokens stay independent), `buildSearchUrl` (public queries stay in the URL; staff/portal queries never do), `shellSearchScope`/in-memory shell-search handoff (staff admin/account shell searches route to `/search?scope=staff` without writing the term into the URL; public shell searches keep shareable GET URLs), and typed property/CMS option editors (`property-editor-model`, `cms-field-options`) that preserve JSON value types and raw comma-separated option text while editing. Base typography (headings, paragraphs, lists) is restored in `globals.css` after Tailwind preflight, while kit components opt out of base margins explicitly.
 
 Keyboard focus uses a global `:focus-visible` outline (`2px solid var(--ring)`, `2px` offset) in addition to component `focus-visible` utilities. Reduced motion is enforced by an unlayered `@media (prefers-reduced-motion: reduce)` rule so it wins over layered utilities without `!important`, and interactive components include `motion-reduce:` utilities.
 
@@ -48,19 +48,19 @@ Keyboard focus uses a global `:focus-visible` outline (`2px solid var(--ring)`, 
 | Section | Primary route | Additional destinations |
 | --- | --- | --- |
 | Overview | `/admin` | `/account`, `/admin/tasks`, `/admin/setup`, `/notices`, `/admin/help` |
-| Website | `/admin/site` | `/admin/cms`, `/admin/studio`, `/admin/media`, `/media`, `/admin/navigation`, `/admin/seo`, `/search`, `/admin/localization`, `/localized`, `/admin/templates`, `/brand`, `/maintenance` |
+| Website | `/admin/site` | `/admin/cms`, `/admin/studio`, `/admin/media`, `/media`, `/admin/navigation`, `/admin/seo`, `/search`, `/admin/localization`, `/localized`, `/brand`, `/maintenance` |
 | Engagement | `/admin/engagement` | `/admin/forms`, `/admin/interactive`, `/admin/experiments`, `/engagement` |
 | Customers | `/admin/crm` | `/admin/portal`, `/portal`, `/admin/documents` |
-| Services | `/admin/catalog` | `/catalog`, `/admin/resources`, `/admin/memberships`, `/admin/business` |
+| Services | `/admin/catalog` | `/catalog`, `/admin/resources`, `/admin/memberships` |
 | Appointments | `/admin/bookings` | `/admin/queue`, `/queue`, `/waitlist`, `/check-in`, `/staff`, `/book` |
 | Marketing | `/admin/offers` | `/offers`, `/admin/funnels`, `/admin/loyalty`, `/admin/referrals`, `/admin/links` |
-| Communications | `/admin/templates` | `/notices` |
+| Communications | `/admin/templates` | — |
 | Sales & payments | `/admin/orders` | `/admin/quotes`, `/admin/payments`, `/admin/invoices`, `/admin/gift-cards`, `/gift-cards` |
 | Automation | `/admin/jobs` | — |
 | Analytics | `/admin#analytics` | Honest unavailable state on `/admin#analytics`; operational diagnostics link `/admin/health` |
-| Settings | `/admin/business` | `/admin/brand`, `/admin/presets`, `/admin/roles`, `/admin/modules`, `/admin/jobs`, `/admin/health`, `/admin/backups`, `/admin/security`, `/admin/developer`, `/preferences`, `/cookies` |
+| Settings | `/admin/business` | `/admin/brand`, `/admin/presets`, `/admin/roles`, `/admin/modules`, `/admin/health`, `/admin/backups`, `/admin/security`, `/admin/developer`, `/preferences`, `/cookies` |
 
-Every destination is an existing page. `/admin` is a new operational overview showing quick links, measured navigation coverage (`Stat`), and all 12 sections; the Analytics row uses `EmptyState` because outcomes reporting (M41/M42) is not implemented in this build rather than showing placeholder data. Existing admin/portal/public pages remain on their previous markup until UI.2/UI.3 migrate them; legacy base styles were updated to use the semantic tokens so they remain legible in light and dark.
+Every destination is an existing page and each destination is owned by a single section (duplicate destinations were removed; `findActiveHref` resolves exact matches before nested prefixes so one destination is `aria-current="page"` and `/admin/business` belongs to Settings, not Overview/Services). `/admin` is an operational overview showing quick links, measured navigation coverage (`Stat`), and all 12 sections; the Analytics row uses `EmptyState` because outcomes reporting (M41/M42) is not implemented in this build rather than showing placeholder data. `/portal/help` provides the customer portal help/support destination from `PORTAL_NAV_ITEMS`. Existing admin/portal/public pages not listed in UI.2 remain on their previous markup until UI.3; legacy base styles use semantic tokens so they remain legible in light and dark.
 
 ## Dependency provenance
 

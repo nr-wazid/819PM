@@ -2,8 +2,8 @@
 
 import { Bell, CircleQuestionMark, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from "react";
 import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./dialog";
@@ -11,6 +11,7 @@ import { IconButton } from "./icon-button";
 import { Input } from "./input";
 import { findActiveSection, isActiveHref, NAV_SECTIONS } from "./nav";
 import { SECTION_ICONS } from "./nav-icons";
+import { setPendingShellSearch, shellSearchScope } from "./search-handoff";
 import { nextTheme, normalizeTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
 
 interface NavigationTreeProps {
@@ -113,7 +114,9 @@ export interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname() ?? "/";
+  const router = useRouter();
   const activeSection = findActiveSection(pathname);
+  const fallbackSearchScope = shellSearchScope(pathname);
   const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
   const mobileOpen = mobileOpenPath === pathname;
   const setMobileOpen = useCallback(
@@ -154,6 +157,32 @@ export function AppShell({ children }: AppShellProps) {
       return next;
     });
   }, []);
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>, closeDrawer: boolean): void {
+    const scope =
+      pathname === "/search" && typeof window !== "undefined"
+        ? shellSearchScope(pathname, new URLSearchParams(window.location.search).get("scope"))
+        : shellSearchScope(pathname);
+    if (scope === "public") {
+      // Public shell searches keep the shareable GET /search?q= behavior.
+      return;
+    }
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const query = String(formData.get("q") ?? "").trim();
+    if (query.length > 0) {
+      setPendingShellSearch({ query, locale: "en", scope });
+    }
+    if (closeDrawer) setMobileOpen(false);
+    const target = `/search?scope=${scope}`;
+    if (pathname === "/search") {
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", target);
+      }
+      return;
+    }
+    router.push(target);
+  }
 
   const iconLinkClass = buttonVariants({ variant: "ghost", size: "icon" });
   const ThemeIcon = theme === "dark" ? Sun : Moon;
@@ -199,12 +228,22 @@ export function AppShell({ children }: AppShellProps) {
               </div>
               <div className="flex-1 space-y-4 overflow-y-auto p-3">
                 <search aria-label="Search workspace and website" className="m-0 block">
-                  <form action="/search" method="get" className="m-0 flex items-center gap-2">
+                  <form
+                    action="/search"
+                    method="get"
+                    className="m-0 flex items-center gap-2"
+                    onSubmit={(event) => handleSearchSubmit(event, true)}
+                  >
+                    {fallbackSearchScope === "staff" ? (
+                      <input type="hidden" name="scope" value="staff" />
+                    ) : null}
                     <Input
                       name="q"
                       type="search"
                       aria-label="Search workspace and website"
-                      placeholder="Search"
+                      placeholder={
+                        fallbackSearchScope === "staff" ? "Search staff workspace" : "Search"
+                      }
                       autoComplete="off"
                     />
                     <Button type="submit" variant="outline" className="shrink-0">
@@ -264,12 +303,20 @@ export function AppShell({ children }: AppShellProps) {
           <div className="flex-1 lg:hidden" />
 
           <search aria-label="Search workspace and website" className="hidden md:block">
-            <form action="/search" method="get" className="m-0 flex items-center gap-1.5">
+            <form
+              action="/search"
+              method="get"
+              className="m-0 flex items-center gap-1.5"
+              onSubmit={(event) => handleSearchSubmit(event, false)}
+            >
+              {fallbackSearchScope === "staff" ? (
+                <input type="hidden" name="scope" value="staff" />
+              ) : null}
               <Input
                 name="q"
                 type="search"
                 aria-label="Search workspace and website"
-                placeholder="Search"
+                placeholder={fallbackSearchScope === "staff" ? "Search staff workspace" : "Search"}
                 autoComplete="off"
                 className="h-11 w-36 lg:w-52"
               />

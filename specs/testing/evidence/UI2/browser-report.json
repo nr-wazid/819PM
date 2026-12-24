@@ -22,8 +22,12 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Service Business Platform",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -50,8 +54,12 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Sign in",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -78,13 +86,53 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "First-time setup",
         "h1Weight": "600",
         "h1Size": "28px",
         "publicBrand": null,
         "labels": 0
+      }
+    },
+    {
+      "page": "search",
+      "path": "/search",
+      "viewport": "1440x900",
+      "theme": "light",
+      "file": "search-1440x900-light.png",
+      "metrics": {
+        "url": "/search",
+        "title": "Service Business Platform",
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "shell": "operational",
+        "navSections": 12,
+        "primaryNavLinks": 64,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/search"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
+        "h1": "Search",
+        "h1Weight": "600",
+        "h1Size": "28px",
+        "publicBrand": null,
+        "labels": 3
       }
     },
     {
@@ -106,8 +154,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/account"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Account and devices",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -134,8 +190,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Workspace overview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -162,8 +226,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/business"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Business profile and hours",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -190,8 +262,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/cms"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "CMS collections",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -218,8 +298,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Service catalog",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -246,8 +334,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/brand"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand management",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -274,8 +370,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/roles"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Roles and access",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -302,8 +406,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/health"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "System health",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -330,8 +442,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/help"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Help center",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -358,8 +478,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/media"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Media library",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -386,8 +514,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/studio"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Studio designs",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -414,8 +550,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Catalog",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -449,8 +593,12 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Business profile",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -484,8 +632,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/brand"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand preview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -519,8 +675,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/book"
+        ],
+        "activeSections": [
+          "appointments"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Book an appointment",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -554,8 +718,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal"
+        ],
         "h1": "Customer portal",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -582,8 +754,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/documents"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/documents"
+        ],
         "h1": "Document checklist",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -610,8 +790,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/quotes"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/quotes"
+        ],
         "h1": "Quote approvals",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -638,8 +826,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/orders"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/orders"
+        ],
         "h1": "Service progress",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -666,8 +862,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/invoices"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/invoices"
+        ],
         "h1": "Invoices and receipts",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -694,9 +898,53 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/memberships"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/memberships"
+        ],
         "h1": "Membership visits",
+        "h1Weight": "600",
+        "h1Size": "28px",
+        "publicBrand": null,
+        "labels": 0
+      }
+    },
+    {
+      "page": "portal-help",
+      "path": "/portal/help",
+      "viewport": "1440x900",
+      "theme": "light",
+      "file": "portal-help-1440x900-light.png",
+      "metrics": {
+        "url": "/portal/help",
+        "title": "Service Business Platform",
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "shell": "portal",
+        "navSections": 0,
+        "primaryNavLinks": 9,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/help"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/help"
+        ],
+        "h1": "Help and support",
         "h1Weight": "600",
         "h1Size": "28px",
         "publicBrand": null,
@@ -722,8 +970,12 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Service Business Platform",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -750,8 +1002,12 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Sign in",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -778,13 +1034,53 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "First-time setup",
         "h1Weight": "600",
         "h1Size": "28px",
         "publicBrand": null,
         "labels": 0
+      }
+    },
+    {
+      "page": "search",
+      "path": "/search",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "file": "search-1440x900-dark.png",
+      "metrics": {
+        "url": "/search",
+        "title": "Service Business Platform",
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "shell": "operational",
+        "navSections": 12,
+        "primaryNavLinks": 64,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/search"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
+        "h1": "Search",
+        "h1Weight": "600",
+        "h1Size": "28px",
+        "publicBrand": null,
+        "labels": 3
       }
     },
     {
@@ -806,8 +1102,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/account"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Account and devices",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -834,8 +1138,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Workspace overview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -862,8 +1174,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/business"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Business profile and hours",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -890,8 +1210,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/cms"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "CMS collections",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -918,8 +1246,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Service catalog",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -946,8 +1282,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/brand"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand management",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -974,8 +1318,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/roles"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Roles and access",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1002,8 +1354,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/health"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "System health",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1030,8 +1390,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/help"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Help center",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1058,8 +1426,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/media"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Media library",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1086,8 +1462,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/studio"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Studio designs",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1114,8 +1498,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Catalog",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1149,8 +1541,12 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Business profile",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1184,8 +1580,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/brand"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand preview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1219,8 +1623,16 @@
         "innerWidth": 1440,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/book"
+        ],
+        "activeSections": [
+          "appointments"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Book an appointment",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1254,8 +1666,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal"
+        ],
         "h1": "Customer portal",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1282,8 +1702,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/documents"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/documents"
+        ],
         "h1": "Document checklist",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1310,8 +1738,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/quotes"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/quotes"
+        ],
         "h1": "Quote approvals",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1338,8 +1774,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/orders"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/orders"
+        ],
         "h1": "Service progress",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1366,8 +1810,16 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/invoices"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/invoices"
+        ],
         "h1": "Invoices and receipts",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1394,9 +1846,53 @@
         "innerWidth": 1440,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/memberships"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/memberships"
+        ],
         "h1": "Membership visits",
+        "h1Weight": "600",
+        "h1Size": "28px",
+        "publicBrand": null,
+        "labels": 0
+      }
+    },
+    {
+      "page": "portal-help",
+      "path": "/portal/help",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "file": "portal-help-1440x900-dark.png",
+      "metrics": {
+        "url": "/portal/help",
+        "title": "Service Business Platform",
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "shell": "portal",
+        "navSections": 0,
+        "primaryNavLinks": 9,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/help"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/help"
+        ],
+        "h1": "Help and support",
         "h1Weight": "600",
         "h1Size": "28px",
         "publicBrand": null,
@@ -1422,8 +1918,12 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Service Business Platform",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1450,8 +1950,12 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Sign in",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1478,8 +1982,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Workspace overview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1506,8 +2018,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/studio"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Studio designs",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1534,8 +2054,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Catalog",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1569,8 +2097,12 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Business profile",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1604,8 +2136,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/brand"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand preview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1639,8 +2179,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/book"
+        ],
+        "activeSections": [
+          "appointments"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Book an appointment",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1674,8 +2222,16 @@
         "innerWidth": 768,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal"
+        ],
         "h1": "Customer portal",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1702,8 +2258,12 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Service Business Platform",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1730,8 +2290,12 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Sign in",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1758,8 +2322,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Workspace overview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1786,8 +2358,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/studio"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Studio designs",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1814,8 +2394,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Catalog",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1849,8 +2437,12 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Business profile",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1884,8 +2476,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/brand"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand preview",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1919,8 +2519,16 @@
         "innerWidth": 768,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/book"
+        ],
+        "activeSections": [
+          "appointments"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Book an appointment",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1954,8 +2562,16 @@
         "innerWidth": 768,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal"
+        ],
         "h1": "Customer portal",
         "h1Weight": "600",
         "h1Size": "28px",
@@ -1982,8 +2598,12 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Service Business Platform",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2010,8 +2630,12 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Sign in",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2038,13 +2662,53 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "First-time setup",
         "h1Weight": "600",
         "h1Size": "24px",
         "publicBrand": null,
         "labels": 0
+      }
+    },
+    {
+      "page": "search",
+      "path": "/search",
+      "viewport": "390x844",
+      "theme": "light",
+      "file": "search-390x844-light.png",
+      "metrics": {
+        "url": "/search",
+        "title": "Service Business Platform",
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "shell": "operational",
+        "navSections": 12,
+        "primaryNavLinks": 64,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/search"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
+        "h1": "Search",
+        "h1Weight": "600",
+        "h1Size": "24px",
+        "publicBrand": null,
+        "labels": 3
       }
     },
     {
@@ -2066,8 +2730,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/account"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Account and devices",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2094,8 +2766,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Workspace overview",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2122,8 +2802,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/business"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Business profile and hours",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2150,8 +2838,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/cms"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "CMS collections",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2178,8 +2874,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Service catalog",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2206,8 +2910,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/brand"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand management",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2234,8 +2946,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/roles"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Roles and access",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2262,8 +2982,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/health"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "System health",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2290,8 +3018,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/help"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Help center",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2318,8 +3054,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/media"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Media library",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2346,8 +3090,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/studio"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Studio designs",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2374,8 +3126,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Catalog",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2409,8 +3169,12 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Business profile",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2444,8 +3208,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/brand"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand preview",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2479,8 +3251,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/book"
+        ],
+        "activeSections": [
+          "appointments"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Book an appointment",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2514,8 +3294,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal"
+        ],
         "h1": "Customer portal",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2542,8 +3330,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/documents"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/documents"
+        ],
         "h1": "Document checklist",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2570,8 +3366,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/quotes"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/quotes"
+        ],
         "h1": "Quote approvals",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2598,8 +3402,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/orders"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/orders"
+        ],
         "h1": "Service progress",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2626,8 +3438,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/invoices"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/invoices"
+        ],
         "h1": "Invoices and receipts",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2654,9 +3474,53 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/memberships"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/memberships"
+        ],
         "h1": "Membership visits",
+        "h1Weight": "600",
+        "h1Size": "24px",
+        "publicBrand": null,
+        "labels": 0
+      }
+    },
+    {
+      "page": "portal-help",
+      "path": "/portal/help",
+      "viewport": "390x844",
+      "theme": "light",
+      "file": "portal-help-390x844-light.png",
+      "metrics": {
+        "url": "/portal/help",
+        "title": "Service Business Platform",
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "shell": "portal",
+        "navSections": 0,
+        "primaryNavLinks": 9,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/help"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/help"
+        ],
+        "h1": "Help and support",
         "h1Weight": "600",
         "h1Size": "24px",
         "publicBrand": null,
@@ -2682,8 +3546,12 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Service Business Platform",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2710,8 +3578,12 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Sign in",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2738,13 +3610,53 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "First-time setup",
         "h1Weight": "600",
         "h1Size": "24px",
         "publicBrand": null,
         "labels": 0
+      }
+    },
+    {
+      "page": "search",
+      "path": "/search",
+      "viewport": "390x844",
+      "theme": "dark",
+      "file": "search-390x844-dark.png",
+      "metrics": {
+        "url": "/search",
+        "title": "Service Business Platform",
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "shell": "operational",
+        "navSections": 12,
+        "primaryNavLinks": 64,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/search"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
+        "h1": "Search",
+        "h1Weight": "600",
+        "h1Size": "24px",
+        "publicBrand": null,
+        "labels": 3
       }
     },
     {
@@ -2766,8 +3678,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/account"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Account and devices",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2794,8 +3714,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Workspace overview",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2822,8 +3750,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/business"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Business profile and hours",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2850,8 +3786,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/cms"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "CMS collections",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2878,8 +3822,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Service catalog",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2906,8 +3858,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/brand"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand management",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2934,8 +3894,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/roles"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Roles and access",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2962,8 +3930,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/health"
+        ],
+        "activeSections": [
+          "settings"
+        ],
+        "quickActiveHrefs": [],
         "h1": "System health",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -2990,8 +3966,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/help"
+        ],
+        "activeSections": [
+          "overview"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Help center",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3018,8 +4002,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/media"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Media library",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3046,8 +4038,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/admin/studio"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Studio designs",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3074,8 +4074,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/catalog"
+        ],
+        "activeSections": [
+          "services"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Catalog",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3109,8 +4117,12 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [],
+        "activeSections": [],
+        "quickActiveHrefs": [],
         "h1": "Business profile",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3144,8 +4156,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/brand"
+        ],
+        "activeSections": [
+          "website"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Brand preview",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3179,8 +4199,16 @@
         "innerWidth": 390,
         "shell": "operational",
         "navSections": 12,
-        "primaryNavLinks": 68,
+        "primaryNavLinks": 64,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 0,
+        "activeLinks": [
+          "/book"
+        ],
+        "activeSections": [
+          "appointments"
+        ],
+        "quickActiveHrefs": [],
         "h1": "Book an appointment",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3214,8 +4242,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal"
+        ],
         "h1": "Customer portal",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3242,8 +4278,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/documents"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/documents"
+        ],
         "h1": "Document checklist",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3270,8 +4314,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/quotes"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/quotes"
+        ],
         "h1": "Quote approvals",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3298,8 +4350,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/orders"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/orders"
+        ],
         "h1": "Service progress",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3326,8 +4386,16 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/invoices"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/invoices"
+        ],
         "h1": "Invoices and receipts",
         "h1Weight": "600",
         "h1Size": "24px",
@@ -3354,9 +4422,53 @@
         "innerWidth": 390,
         "shell": "portal",
         "navSections": 0,
-        "primaryNavLinks": 8,
+        "primaryNavLinks": 9,
         "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/memberships"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/memberships"
+        ],
         "h1": "Membership visits",
+        "h1Weight": "600",
+        "h1Size": "24px",
+        "publicBrand": null,
+        "labels": 0
+      }
+    },
+    {
+      "page": "portal-help",
+      "path": "/portal/help",
+      "viewport": "390x844",
+      "theme": "dark",
+      "file": "portal-help-390x844-dark.png",
+      "metrics": {
+        "url": "/portal/help",
+        "title": "Service Business Platform",
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "shell": "portal",
+        "navSections": 0,
+        "primaryNavLinks": 9,
+        "portalAdminLinks": 0,
+        "portalHelpLinks": 2,
+        "activeLinks": [
+          "/portal/help"
+        ],
+        "activeSections": [],
+        "quickActiveHrefs": [
+          "/portal/help"
+        ],
+        "h1": "Help and support",
         "h1Weight": "600",
         "h1Size": "24px",
         "publicBrand": null,
@@ -3457,6 +4569,36 @@
     },
     {
       "ok": true,
+      "label": "search:1440x900:light shell",
+      "detail": "operational"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:light theme",
+      "detail": "{\"themeClass\":\"light\",\"dataTheme\":\"light\"}"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:light horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:light h1",
+      "detail": "Search"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:light h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:light 12 nav sections",
+      "detail": "12"
+    },
+    {
+      "ok": true,
       "label": "account:1440x900:light shell",
       "detail": "operational"
     },
@@ -3544,6 +4686,11 @@
       "ok": true,
       "label": "admin-business:1440x900:light 12 nav sections",
       "detail": "12"
+    },
+    {
+      "ok": true,
+      "label": "admin-business:1440x900:light single owner-aware active nav",
+      "detail": "{\"activeLinks\":[\"/admin/business\"],\"activeSections\":[\"settings\"]}"
     },
     {
       "ok": true,
@@ -4033,7 +5180,17 @@
     {
       "ok": true,
       "label": "portal:1440x900:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal\"],\"activeLinks\":[\"/portal\"],\"path\":\"/portal\"}"
     },
     {
       "ok": true,
@@ -4073,7 +5230,17 @@
     {
       "ok": true,
       "label": "portal-documents:1440x900:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/documents\"],\"activeLinks\":[\"/portal/documents\"],\"path\":\"/portal/documents\"}"
     },
     {
       "ok": true,
@@ -4113,7 +5280,17 @@
     {
       "ok": true,
       "label": "portal-quotes:1440x900:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/quotes\"],\"activeLinks\":[\"/portal/quotes\"],\"path\":\"/portal/quotes\"}"
     },
     {
       "ok": true,
@@ -4153,7 +5330,17 @@
     {
       "ok": true,
       "label": "portal-orders:1440x900:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/orders\"],\"activeLinks\":[\"/portal/orders\"],\"path\":\"/portal/orders\"}"
     },
     {
       "ok": true,
@@ -4193,7 +5380,17 @@
     {
       "ok": true,
       "label": "portal-invoices:1440x900:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/invoices\"],\"activeLinks\":[\"/portal/invoices\"],\"path\":\"/portal/invoices\"}"
     },
     {
       "ok": true,
@@ -4233,7 +5430,67 @@
     {
       "ok": true,
       "label": "portal-memberships:1440x900:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/memberships\"],\"activeLinks\":[\"/portal/memberships\"],\"path\":\"/portal/memberships\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light shell",
+      "detail": "portal"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light theme",
+      "detail": "{\"themeClass\":\"light\",\"dataTheme\":\"light\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light h1",
+      "detail": "Help and support"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light no staff nav sections",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light no admin links",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light portal nav links",
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/help\"],\"activeLinks\":[\"/portal/help\"],\"path\":\"/portal/help\"}"
     },
     {
       "ok": true,
@@ -4327,6 +5584,36 @@
     },
     {
       "ok": true,
+      "label": "search:1440x900:dark shell",
+      "detail": "operational"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:dark theme",
+      "detail": "{\"themeClass\":\"dark\",\"dataTheme\":\"dark\"}"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:dark horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:dark h1",
+      "detail": "Search"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:dark h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "search:1440x900:dark 12 nav sections",
+      "detail": "12"
+    },
+    {
+      "ok": true,
       "label": "account:1440x900:dark shell",
       "detail": "operational"
     },
@@ -4414,6 +5701,11 @@
       "ok": true,
       "label": "admin-business:1440x900:dark 12 nav sections",
       "detail": "12"
+    },
+    {
+      "ok": true,
+      "label": "admin-business:1440x900:dark single owner-aware active nav",
+      "detail": "{\"activeLinks\":[\"/admin/business\"],\"activeSections\":[\"settings\"]}"
     },
     {
       "ok": true,
@@ -4903,7 +6195,17 @@
     {
       "ok": true,
       "label": "portal:1440x900:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal\"],\"activeLinks\":[\"/portal\"],\"path\":\"/portal\"}"
     },
     {
       "ok": true,
@@ -4943,7 +6245,17 @@
     {
       "ok": true,
       "label": "portal-documents:1440x900:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/documents\"],\"activeLinks\":[\"/portal/documents\"],\"path\":\"/portal/documents\"}"
     },
     {
       "ok": true,
@@ -4983,7 +6295,17 @@
     {
       "ok": true,
       "label": "portal-quotes:1440x900:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/quotes\"],\"activeLinks\":[\"/portal/quotes\"],\"path\":\"/portal/quotes\"}"
     },
     {
       "ok": true,
@@ -5023,7 +6345,17 @@
     {
       "ok": true,
       "label": "portal-orders:1440x900:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/orders\"],\"activeLinks\":[\"/portal/orders\"],\"path\":\"/portal/orders\"}"
     },
     {
       "ok": true,
@@ -5063,7 +6395,17 @@
     {
       "ok": true,
       "label": "portal-invoices:1440x900:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/invoices\"],\"activeLinks\":[\"/portal/invoices\"],\"path\":\"/portal/invoices\"}"
     },
     {
       "ok": true,
@@ -5103,7 +6445,67 @@
     {
       "ok": true,
       "label": "portal-memberships:1440x900:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/memberships\"],\"activeLinks\":[\"/portal/memberships\"],\"path\":\"/portal/memberships\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark shell",
+      "detail": "portal"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark theme",
+      "detail": "{\"themeClass\":\"dark\",\"dataTheme\":\"dark\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark h1",
+      "detail": "Help and support"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark no staff nav sections",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark no admin links",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark portal nav links",
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:1440x900:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/help\"],\"activeLinks\":[\"/portal/help\"],\"path\":\"/portal/help\"}"
     },
     {
       "ok": true,
@@ -5473,7 +6875,17 @@
     {
       "ok": true,
       "label": "portal:768x1024:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal:768x1024:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal:768x1024:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal\"],\"activeLinks\":[\"/portal\"],\"path\":\"/portal\"}"
     },
     {
       "ok": true,
@@ -5843,7 +7255,17 @@
     {
       "ok": true,
       "label": "portal:768x1024:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal:768x1024:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal:768x1024:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal\"],\"activeLinks\":[\"/portal\"],\"path\":\"/portal\"}"
     },
     {
       "ok": true,
@@ -5937,6 +7359,36 @@
     },
     {
       "ok": true,
+      "label": "search:390x844:light shell",
+      "detail": "operational"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:light theme",
+      "detail": "{\"themeClass\":\"light\",\"dataTheme\":\"light\"}"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:light horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:light h1",
+      "detail": "Search"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:light h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:light 12 nav sections",
+      "detail": "12"
+    },
+    {
+      "ok": true,
       "label": "account:390x844:light shell",
       "detail": "operational"
     },
@@ -6024,6 +7476,11 @@
       "ok": true,
       "label": "admin-business:390x844:light 12 nav sections",
       "detail": "12"
+    },
+    {
+      "ok": true,
+      "label": "admin-business:390x844:light single owner-aware active nav",
+      "detail": "{\"activeLinks\":[\"/admin/business\"],\"activeSections\":[\"settings\"]}"
     },
     {
       "ok": true,
@@ -6513,7 +7970,17 @@
     {
       "ok": true,
       "label": "portal:390x844:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal\"],\"activeLinks\":[\"/portal\"],\"path\":\"/portal\"}"
     },
     {
       "ok": true,
@@ -6553,7 +8020,17 @@
     {
       "ok": true,
       "label": "portal-documents:390x844:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/documents\"],\"activeLinks\":[\"/portal/documents\"],\"path\":\"/portal/documents\"}"
     },
     {
       "ok": true,
@@ -6593,7 +8070,17 @@
     {
       "ok": true,
       "label": "portal-quotes:390x844:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/quotes\"],\"activeLinks\":[\"/portal/quotes\"],\"path\":\"/portal/quotes\"}"
     },
     {
       "ok": true,
@@ -6633,7 +8120,17 @@
     {
       "ok": true,
       "label": "portal-orders:390x844:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/orders\"],\"activeLinks\":[\"/portal/orders\"],\"path\":\"/portal/orders\"}"
     },
     {
       "ok": true,
@@ -6673,7 +8170,17 @@
     {
       "ok": true,
       "label": "portal-invoices:390x844:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/invoices\"],\"activeLinks\":[\"/portal/invoices\"],\"path\":\"/portal/invoices\"}"
     },
     {
       "ok": true,
@@ -6713,7 +8220,67 @@
     {
       "ok": true,
       "label": "portal-memberships:390x844:light portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/memberships\"],\"activeLinks\":[\"/portal/memberships\"],\"path\":\"/portal/memberships\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light shell",
+      "detail": "portal"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light theme",
+      "detail": "{\"themeClass\":\"light\",\"dataTheme\":\"light\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light h1",
+      "detail": "Help and support"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light no staff nav sections",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light no admin links",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light portal nav links",
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:light portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/help\"],\"activeLinks\":[\"/portal/help\"],\"path\":\"/portal/help\"}"
     },
     {
       "ok": true,
@@ -6807,6 +8374,36 @@
     },
     {
       "ok": true,
+      "label": "search:390x844:dark shell",
+      "detail": "operational"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:dark theme",
+      "detail": "{\"themeClass\":\"dark\",\"dataTheme\":\"dark\"}"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:dark horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:dark h1",
+      "detail": "Search"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:dark h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "search:390x844:dark 12 nav sections",
+      "detail": "12"
+    },
+    {
+      "ok": true,
       "label": "account:390x844:dark shell",
       "detail": "operational"
     },
@@ -6894,6 +8491,11 @@
       "ok": true,
       "label": "admin-business:390x844:dark 12 nav sections",
       "detail": "12"
+    },
+    {
+      "ok": true,
+      "label": "admin-business:390x844:dark single owner-aware active nav",
+      "detail": "{\"activeLinks\":[\"/admin/business\"],\"activeSections\":[\"settings\"]}"
     },
     {
       "ok": true,
@@ -7383,7 +8985,17 @@
     {
       "ok": true,
       "label": "portal:390x844:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal\"],\"activeLinks\":[\"/portal\"],\"path\":\"/portal\"}"
     },
     {
       "ok": true,
@@ -7423,7 +9035,17 @@
     {
       "ok": true,
       "label": "portal-documents:390x844:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-documents:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/documents\"],\"activeLinks\":[\"/portal/documents\"],\"path\":\"/portal/documents\"}"
     },
     {
       "ok": true,
@@ -7463,7 +9085,17 @@
     {
       "ok": true,
       "label": "portal-quotes:390x844:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-quotes:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/quotes\"],\"activeLinks\":[\"/portal/quotes\"],\"path\":\"/portal/quotes\"}"
     },
     {
       "ok": true,
@@ -7503,7 +9135,17 @@
     {
       "ok": true,
       "label": "portal-orders:390x844:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-orders:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/orders\"],\"activeLinks\":[\"/portal/orders\"],\"path\":\"/portal/orders\"}"
     },
     {
       "ok": true,
@@ -7543,7 +9185,17 @@
     {
       "ok": true,
       "label": "portal-invoices:390x844:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-invoices:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/invoices\"],\"activeLinks\":[\"/portal/invoices\"],\"path\":\"/portal/invoices\"}"
     },
     {
       "ok": true,
@@ -7583,7 +9235,67 @@
     {
       "ok": true,
       "label": "portal-memberships:390x844:dark portal nav links",
-      "detail": "8"
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-memberships:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/memberships\"],\"activeLinks\":[\"/portal/memberships\"],\"path\":\"/portal/memberships\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark shell",
+      "detail": "portal"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark theme",
+      "detail": "{\"themeClass\":\"dark\",\"dataTheme\":\"dark\"}"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark h1",
+      "detail": "Help and support"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark h1 weight",
+      "detail": "600"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark no staff nav sections",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark no admin links",
+      "detail": "0"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark portal nav links",
+      "detail": "9"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark portal help link",
+      "detail": "2"
+    },
+    {
+      "ok": true,
+      "label": "portal-help:390x844:dark portal quick/desktop active aria-current",
+      "detail": "{\"quickActiveHrefs\":[\"/portal/help\"],\"activeLinks\":[\"/portal/help\"],\"path\":\"/portal/help\"}"
     },
     {
       "ok": true,
@@ -7598,6 +9310,11 @@
     {
       "ok": true,
       "label": "320:setup no horizontal overflow",
+      "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
+    },
+    {
+      "ok": true,
+      "label": "320:search no horizontal overflow",
       "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
     },
     {
@@ -7707,6 +9424,11 @@
     },
     {
       "ok": true,
+      "label": "320:portal-help no horizontal overflow",
+      "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
+    },
+    {
+      "ok": true,
       "label": "keyboard:/ first Tab shows focus outline",
       "detail": "{\"tag\":\"A\",\"text\":\"Skip to main content\",\"outlineStyle\":\"solid\",\"outlineWidth\":\"2px\",\"outlineColor\":\"rgb(11, 107, 87)\"}"
     },
@@ -7812,13 +9534,58 @@
     },
     {
       "ok": true,
-      "label": "cms: structured schema field builder edits fields with Advanced JSON collapsed",
-      "detail": "{\"beforeFields\":3,\"afterFields\":4,\"advancedClosed\":true}"
+      "label": "cms: typing key/label preserves row focus and stable rows",
+      "detail": "{\"beforeFields\":3,\"afterFields\":4,\"keyFocus\":{\"tag\":\"INPUT\",\"value\":\"hero_title\",\"focusedIsKey\":true},\"labelFocus\":{\"value\":\"Featured title\",\"focusedIsLabel\":true},\"advancedClosed\":true}"
+    },
+    {
+      "ok": true,
+      "label": "cms: options input accepts typed commas and multiple options",
+      "detail": "{\"commaValue\":\"Red,\",\"typedValue\":\"Red, Blue, Green\",\"blurredValue\":\"Red, Blue, Green\",\"options\":[\"Red\",\"Blue\",\"Green\"]}"
     },
     {
       "ok": true,
       "label": "studio: structured layout/property inspector edits props with Advanced JSON collapsed",
       "detail": "{\"propsClosed\":true,\"propCount\":2}"
+    },
+    {
+      "ok": true,
+      "label": "studio: editing string props keeps base and override value types",
+      "detail": "{\"title\":\"123\",\"titleType\":\"string\",\"overrideCode\":\"007\",\"overrideCodeType\":\"string\"}"
+    },
+    {
+      "ok": true,
+      "label": "shell search repeat: first staff submission searches and updates results",
+      "detail": "{\"url\":\"/search?scope=staff\",\"input\":\"FirstStaffTerm\",\"requested\":\"?q=FirstStaffTerm&locale=en&scope=staff&limit=10\"}"
+    },
+    {
+      "ok": true,
+      "label": "shell search repeat: second staff submission on same URL runs a fresh search",
+      "detail": "{\"url\":\"/search?scope=staff\",\"input\":\"SecondStaffTerm\",\"requested\":\"?q=SecondStaffTerm&locale=en&scope=staff&limit=10\"}"
+    },
+    {
+      "ok": true,
+      "label": "shell search repeat: no stale pending term is consumed after later navigation",
+      "detail": "{\"url\":\"/search?scope=staff\",\"input\":\"\",\"hasResults\":false}"
+    },
+    {
+      "ok": true,
+      "label": "shell search portal scope: term never enters URL/history and stays portal scope",
+      "detail": "{\"path\":\"/search?scope=portal\",\"input\":\"PortalSecretTerm\",\"scope\":\"portal\",\"requested\":\"?q=PortalSecretTerm&locale=en&scope=portal&limit=10\",\"navigationRequests\":[\"http://127.0.0.1:4102/search?scope=portal\"]}"
+    },
+    {
+      "ok": true,
+      "label": "shell search (desktop, admin): staff term handed off without URL query",
+      "detail": "{\"url\":\"/search?scope=staff\",\"requested\":\"?q=SecretAdminTerm&locale=en&scope=staff&limit=10\",\"status\":200}"
+    },
+    {
+      "ok": true,
+      "label": "shell search (mobile drawer, admin): staff term handed off without URL query",
+      "detail": "{\"url\":\"/search?scope=staff\",\"requested\":\"?q=DrawerSecretTerm&locale=en&scope=staff&limit=10\",\"dialogs\":0}"
+    },
+    {
+      "ok": true,
+      "label": "shell search (public): keeps shareable q URL and public scope",
+      "detail": "{\"url\":\"/search?q=Welcome\",\"input\":\"Welcome\",\"scope\":\"public\"}"
     }
   ],
   "consoleErrors": [],

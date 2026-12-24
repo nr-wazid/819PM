@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  CalendarDays,
   CalendarPlus,
+  CircleQuestionMark,
   ClipboardList,
   FileText,
   House,
@@ -19,13 +19,24 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { buttonVariants } from "./button";
 import { cn } from "./cn";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./dialog";
 import { IconButton } from "./icon-button";
 import { isActivePortalHref, PORTAL_NAV_ITEMS, PORTAL_UTILITY_ITEMS } from "./portal-nav";
 import { nextTheme, normalizeTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
+
+const PORTAL_QUICK_HREFS = new Set([
+  "/portal",
+  "/portal/documents",
+  "/portal/quotes",
+  "/portal/orders",
+  "/portal/invoices",
+  "/portal/memberships",
+  "/book",
+  "/portal/help",
+]);
 
 const PORTAL_ICONS: Record<string, typeof House> = {
   "/portal": LayoutDashboard,
@@ -36,6 +47,7 @@ const PORTAL_ICONS: Record<string, typeof House> = {
   "/portal/memberships": Ticket,
   "/referrals": Share2,
   "/book": CalendarPlus,
+  "/portal/help": CircleQuestionMark,
   "/": House,
   "/account": UserRound,
   "/sign-in": LogIn,
@@ -93,6 +105,18 @@ export function PortalShell({ children }: PortalShellProps) {
     [pathname],
   );
   const [theme, setTheme] = useState<Theme>("light");
+  const quickNavRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const nav = quickNavRef.current;
+    if (!nav) return;
+    const active =
+      Array.from(nav.querySelectorAll<HTMLElement>('a[aria-current="page"]')).find(
+        (link) => link.getAttribute("href") === pathname,
+      ) ?? null;
+    if (!active) return;
+    nav.scrollLeft = Math.max(0, active.offsetLeft - nav.offsetLeft - 12);
+  }, [pathname]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -252,57 +276,31 @@ export function PortalShell({ children }: PortalShellProps) {
           </div>
         </div>
         <div className="border-t border-border px-3 py-1 lg:hidden">
-          <nav aria-label="Portal quick links" className="flex items-center gap-2 overflow-x-auto">
-            <Link
-              href="/portal"
-              aria-current={pathname === "/portal" ? "page" : undefined}
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <LayoutDashboard aria-hidden="true" className="size-4" />
-              Overview
-            </Link>
-            <Link
-              href="/portal/documents"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <FileText aria-hidden="true" className="size-4" />
-              Documents
-            </Link>
-            <Link
-              href="/portal/quotes"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <ClipboardList aria-hidden="true" className="size-4" />
-              Quotes
-            </Link>
-            <Link
-              href="/portal/invoices"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <ReceiptText aria-hidden="true" className="size-4" />
-              Invoices
-            </Link>
-            <Link
-              href="/portal/orders"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <PackageCheck aria-hidden="true" className="size-4" />
-              Orders
-            </Link>
-            <Link
-              href="/portal/memberships"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <Ticket aria-hidden="true" className="size-4" />
-              Memberships
-            </Link>
-            <Link
-              href="/book"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              <CalendarDays aria-hidden="true" className="size-4" />
-              Book
-            </Link>
+          <nav
+            ref={quickNavRef}
+            aria-label="Portal quick links"
+            className="flex items-center gap-2 overflow-x-auto"
+          >
+            {PORTAL_NAV_ITEMS.filter((item) => PORTAL_QUICK_HREFS.has(item.href)).map((item) => {
+              const Icon = PORTAL_ICONS[item.href] ?? House;
+              const active = isActivePortalHref(pathname, item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    active
+                      ? "bg-primary text-primary-foreground"
+                      : "text-foreground hover:bg-muted",
+                  )}
+                >
+                  <Icon aria-hidden="true" className="size-4" />
+                  {item.label}
+                </Link>
+              );
+            })}
           </nav>
         </div>
       </header>

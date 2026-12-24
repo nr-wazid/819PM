@@ -12,6 +12,11 @@ import { Field } from "@/ui/field";
 import { Input } from "@/ui/input";
 import { NativeSelect } from "@/ui/native-select";
 import { PageHeader } from "@/ui/page-header";
+import {
+  type PendingShellSearch,
+  subscribeShellSearch,
+  takePendingShellSearch,
+} from "@/ui/search-handoff";
 import { buildSearchUrl } from "@/ui/search-url";
 
 interface SearchItem {
@@ -105,86 +110,138 @@ export function SearchClient({ initialQuery, initialLocale, initialScope }: Sear
     scope: initialScope,
   });
   const [submittedTerms, setSubmittedTerms] = useState<string[]>([]);
+  const [pendingHandoff] = useState<PendingShellSearch | null>(() => takePendingShellSearch());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const requestSeq = useRef(0);
   const appliedInitial = useRef<string | null>(null);
 
-  const executeSearch = useCallback(async (request: SearchRequest) => {
-    const query = request.query.trim();
-    const normalizedLocale = request.locale.trim() || "en";
-    if (query.length === 0) {
-      setError("Enter a search term.");
-      return;
-    }
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    setError("");
-    const seq = ++requestSeq.current;
-    if (!request.append) {
-      setSubmitted({ query, locale: normalizedLocale, scope: request.scope });
-    }
-    try {
-      const params = new URLSearchParams({
-        q: query,
-        locale: normalizedLocale,
-        scope: request.scope,
-        limit: "10",
-      });
-      if (request.cursor) params.set("cursor", request.cursor);
-      const response = await fetch(`/api/v1/search?${params.toString()}`, {
-        credentials: "same-origin",
-      });
-      if (seq !== requestSeq.current) return;
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { message?: string } | null;
-        setError(body?.message ?? "Search could not be completed.");
+  const executeSearch = useCallback(
+    async (request: SearchRequest, options?: { readonly supersede?: boolean }) => {
+      const query = request.query.trim();
+      const normalizedLocale = request.locale.trim() || "en";
+      if (query.length === 0) {
+        setError("Enter a search term.");
         return;
       }
-      const data = (await response.json()) as SearchResult;
-      if (seq !== requestSeq.current) return;
-      const terms = query
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}]+/u)
-        .filter((term) => term.length > 0);
-      setSubmittedTerms(terms);
-      if (request.append) {
-        setResult((current) =>
-          current ? { ...data, items: [...current.items, ...data.items] } : data,
-        );
-      } else {
-        setResult(data);
+      if (busyRef.current && !options?.supersede) return;
+      busyRef.current = true;
+      setBusy(true);
+      setError("");
+      const seq = ++requestSeq.current;
+      if (!request.append) {
+        setSubmitted({ query, locale: normalizedLocale, scope: request.scope });
       }
-    } catch {
-      if (seq === requestSeq.current) {
-        setError("Search could not be completed. Check the connection and try again.");
+      try {
+        const params = new URLSearchParams({
+          q: query,
+          locale: normalizedLocale,
+          scope: request.scope,
+          limit: "10",
+        });
+        if (request.cursor) params.set("cursor", request.cursor);
+        const response = await fetch(`/api/v1/search?${params.toString()}`, {
+          credentials: "same-origin",
+        });
+        if (seq !== requestSeq.current) return;
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as { message?: string } | null;
+          setError(body?.message ?? "Search could not be completed.");
+          return;
+        }
+        const data = (await response.json()) as SearchResult;
+        if (seq !== requestSeq.current) return;
+        const terms = query
+          .toLowerCase()
+          .split(/[^\p{L}\p{N}]+/u)
+          .filter((term) => term.length > 0);
+        setSubmittedTerms(terms);
+        if (request.append) {
+          setResult((current) =>
+            current ? { ...data, items: [...current.items, ...data.items] } : data,
+          );
+        } else {
+          setResult(data);
+        }
+      } catch {
+        if (seq === requestSeq.current) {
+          setError("Search could not be completed. Check the connection and try again.");
+        }
+      } finally {
+        if (seq === requestSeq.current) {
+          busyRef.current = false;
+          setBusy(false);
+        }
       }
-    } finally {
-      if (seq === requestSeq.current) {
+    },
+    [],
+  );
+
+  const applyShellSearch = useCallback(
+    (pending: PendingShellSearch) => {
+      const query = pending.query.trim();
+      setQueryText(pending.query);
+      setLocale(pending.locale);
+      setScope(pending.scope);
+      setError("");
+      if (pending.scope !== "public") {
+        updateSearchUrl("", pending.locale, pending.scope);
+      }
+      if (query.length === 0) {
+        requestSeq.current += 1;
         busyRef.current = false;
         setBusy(false);
+        setResult(null);
+        setSubmitted({
+          query: "",
+          locale: pending.locale.trim() || "en",
+          scope: pending.scope,
+        });
+        setSubmittedTerms([]);
+        return;
       }
-    }
-  }, []);
+      void executeSearch(
+        { query, locale: pending.locale, scope: pending.scope },
+        { supersede: true },
+      );
+    },
+    [executeSearch],
+  );
+
+  useEffect(() => subscribeShellSearch(applyShellSearch), [applyShellSearch]);
 
   useEffect(() => {
-    const initialKey = JSON.stringify([initialQuery, initialLocale, initialScope]);
+    const hasInitialQuery = initialQuery.trim().length > 0;
+    const effectiveQuery = hasInitialQuery ? initialQuery : (pendingHandoff?.query ?? "");
+    const effectiveLocale = hasInitialQuery
+      ? initialLocale
+      : (pendingHandoff?.locale ?? initialLocale);
+    const effectiveScope = hasInitialQuery ? initialScope : (pendingHandoff?.scope ?? initialScope);
+    const initialKey = JSON.stringify([
+      effectiveQuery,
+      effectiveLocale,
+      effectiveScope,
+      pendingHandoff !== null,
+    ]);
     if (appliedInitial.current === initialKey) return;
     appliedInitial.current = initialKey;
-    setQueryText(initialQuery);
-    setLocale(initialLocale);
-    setScope(initialScope);
-    if (initialScope !== "public" && initialQuery.trim().length > 0) {
+    setQueryText(effectiveQuery);
+    setLocale(effectiveLocale);
+    setScope(effectiveScope);
+    if (effectiveScope !== "public" && effectiveQuery.trim().length > 0) {
       // Private/staff queries stay out of the address bar and history after hydration.
-      updateSearchUrl("", initialLocale, initialScope);
+      if (pendingHandoff) {
+        updateSearchUrl("", effectiveLocale, effectiveScope);
+      } else {
+        updateSearchUrl("", initialLocale, initialScope);
+      }
     }
-    if (initialQuery.trim().length > 0) {
+    if (effectiveQuery.trim().length > 0) {
       void executeSearch({
-        query: initialQuery,
-        locale: initialLocale,
-        scope: initialScope,
+        query: effectiveQuery,
+        locale: effectiveLocale,
+        scope: effectiveScope,
       });
     } else {
       requestSeq.current += 1;
@@ -194,7 +251,7 @@ export function SearchClient({ initialQuery, initialLocale, initialScope }: Sear
       setSubmittedTerms([]);
       setError("");
     }
-  }, [initialQuery, initialLocale, initialScope, executeSearch]);
+  }, [initialQuery, initialLocale, initialScope, pendingHandoff, executeSearch]);
 
   function submitSearch() {
     if (queryText.trim().length === 0) {
@@ -273,7 +330,7 @@ export function SearchClient({ initialQuery, initialLocale, initialScope }: Sear
         </CardHeader>
         <CardContent>
           <form
-            className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_9rem_16rem] lg:items-end"
+            className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_8rem_16rem] lg:items-start"
             aria-busy={busy}
             onSubmit={(event) => {
               event.preventDefault();
@@ -310,7 +367,7 @@ export function SearchClient({ initialQuery, initialLocale, initialScope }: Sear
                 <option value="portal">Portal documents (my permitted records only)</option>
               </NativeSelect>
             </Field>
-            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-1 lg:justify-end">
+            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-3">
               <Button type="submit" disabled={busy}>
                 <SearchIcon aria-hidden="true" className="size-4" />
                 {busy ? "Searching…" : "Search"}

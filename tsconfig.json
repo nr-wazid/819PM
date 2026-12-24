@@ -18,6 +18,7 @@
     "paths": {
       "@sbp/contracts": ["./packages/contracts/src/index.ts"],
       "@sbp/core": ["./packages/core/src/index.ts"],
+      "@sbp/core/brand": ["./packages/core/src/brand.ts"],
       "@sbp/database": ["./packages/database/src/index.ts"],
       "@sbp/permissions": ["./packages/permissions/src/index.ts"],
       "@/*": ["./apps/web/src/*"],

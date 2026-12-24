@@ -7,18 +7,15 @@ import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
 import { Input } from "@/ui/input";
 import { NativeSelect } from "@/ui/native-select";
-
-function parseObject(value: string): { object: Record<string, unknown> | null; error: string } {
-  try {
-    const parsed = JSON.parse(value);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { object: null, error: "Value must be a JSON object." };
-    }
-    return { object: parsed as Record<string, unknown>, error: "" };
-  } catch {
-    return { object: null, error: "Value is not valid JSON." };
-  }
-}
+import {
+  convertPropertyRowType,
+  createPropertyRowId,
+  type PropertyRow,
+  type PropertyValueType,
+  parseJsonObject,
+  propertiesFromValue,
+  serializeProperties,
+} from "@/ui/property-editor-model";
 
 export interface LayoutEditorProps {
   readonly idPrefix: string;
@@ -29,7 +26,7 @@ export interface LayoutEditorProps {
 
 /** Structured editor for Studio layout tokens (direction, columns, gap, visible). */
 export function LayoutEditor({ idPrefix, value, onChange, hint }: LayoutEditorProps) {
-  const { object, error } = parseObject(value);
+  const { object, error } = parseJsonObject(value);
   const layout = object ?? {};
 
   function update(key: string, raw: string) {
@@ -129,58 +126,6 @@ export function LayoutEditor({ idPrefix, value, onChange, hint }: LayoutEditorPr
   );
 }
 
-let rowIdCounter = 1;
-
-function createRowId(prefix: string): string {
-  const id = `${prefix}-${rowIdCounter}`;
-  rowIdCounter += 1;
-  return id;
-}
-
-interface PropertyRow {
-  readonly id: string;
-  readonly key: string;
-  readonly valueText: string;
-}
-
-function propertiesFromValue(
-  value: string,
-  idPrefix: string,
-): {
-  rows: PropertyRow[];
-  error: string;
-} {
-  const { object, error } = parseObject(value);
-  if (!object) return { rows: [], error };
-  return {
-    rows: Object.entries(object).map(([key, entryValue]) => ({
-      id: createRowId(idPrefix),
-      key,
-      valueText: typeof entryValue === "string" ? entryValue : JSON.stringify(entryValue),
-    })),
-    error: "",
-  };
-}
-
-function serializeProperties(rows: readonly PropertyRow[]): string {
-  const object: Record<string, unknown> = {};
-  for (const row of rows) {
-    const key = row.key.trim();
-    if (key.length === 0) continue;
-    const text = row.valueText.trim();
-    if (text.length === 0) {
-      object[key] = "";
-      continue;
-    }
-    try {
-      object[key] = JSON.parse(text);
-    } catch {
-      object[key] = row.valueText;
-    }
-  }
-  return JSON.stringify(object, null, 2);
-}
-
 export interface PropertyEditorProps {
   readonly idPrefix: string;
   readonly value: string;
@@ -188,7 +133,15 @@ export interface PropertyEditorProps {
   readonly itemLabel?: string;
 }
 
-/** Structured key/value rows for component props with JSON-typed values. */
+const PROPERTY_TYPE_OPTIONS: ReadonlyArray<readonly [PropertyValueType, string]> = [
+  ["string", "Text"],
+  ["number", "Number"],
+  ["boolean", "Boolean"],
+  ["json", "JSON"],
+  ["null", "Null"],
+];
+
+/** Structured key/value rows for component props with exact JSON value types preserved. */
 export function PropertyEditor({
   idPrefix,
   value,
@@ -231,7 +184,7 @@ export function PropertyEditor({
           {rows.map((row, index) => (
             <li
               key={row.id}
-              className="grid gap-2 rounded-lg border border-border bg-background/40 p-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] sm:items-end"
+              className="grid gap-2 rounded-lg border border-border bg-background/40 p-3 sm:grid-cols-[minmax(0,10rem)_7.5rem_minmax(0,1fr)_auto] sm:items-end"
             >
               <div className="grid gap-1.5 text-sm">
                 <span className="font-medium">
@@ -251,21 +204,69 @@ export function PropertyEditor({
                 />
               </div>
               <div className="grid gap-1.5 text-sm">
+                <span className="font-medium">Type</span>
+                <NativeSelect
+                  aria-label={`${itemLabel} ${index + 1} type`}
+                  value={row.valueType}
+                  onChange={(event) => {
+                    const nextType = event.target.value as PropertyValueType;
+                    commit(
+                      rows.map((entry, rowIndex) =>
+                        rowIndex === index ? convertPropertyRowType(entry, nextType) : entry,
+                      ),
+                    );
+                  }}
+                >
+                  {PROPERTY_TYPE_OPTIONS.map(([type, label]) => (
+                    <option key={type} value={type}>
+                      {label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="grid gap-1.5 text-sm">
                 <span className="font-medium">
                   {itemLabel.charAt(0).toUpperCase()}
                   {itemLabel.slice(1)} {index + 1} value
                 </span>
-                <Input
-                  aria-label={`${itemLabel} ${index + 1} value`}
-                  value={row.valueText}
-                  onChange={(event) =>
-                    commit(
-                      rows.map((entry, rowIndex) =>
-                        rowIndex === index ? { ...entry, valueText: event.target.value } : entry,
-                      ),
-                    )
-                  }
-                />
+                {row.valueType === "boolean" ? (
+                  <NativeSelect
+                    aria-label={`${itemLabel} ${index + 1} value`}
+                    value={row.valueText === "true" ? "true" : "false"}
+                    onChange={(event) =>
+                      commit(
+                        rows.map((entry, rowIndex) =>
+                          rowIndex === index ? { ...entry, valueText: event.target.value } : entry,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="true">true</option>
+                    <option value="false">false</option>
+                  </NativeSelect>
+                ) : row.valueType === "null" ? (
+                  <Input
+                    aria-label={`${itemLabel} ${index + 1} value`}
+                    value="null"
+                    disabled
+                    readOnly
+                  />
+                ) : (
+                  <Input
+                    aria-label={`${itemLabel} ${index + 1} value`}
+                    type={row.valueType === "number" ? "number" : "text"}
+                    step={row.valueType === "number" ? "any" : undefined}
+                    value={row.valueText}
+                    placeholder={row.valueType === "json" ? '["a"] or {"a":1}' : undefined}
+                    onChange={(event) =>
+                      commit(
+                        rows.map((entry, rowIndex) =>
+                          rowIndex === index ? { ...entry, valueText: event.target.value } : entry,
+                        ),
+                      )
+                    }
+                  />
+                )}
               </div>
               <Button
                 type="button"
@@ -282,12 +283,23 @@ export function PropertyEditor({
         </ul>
       )}
       <p className="my-0 text-xs text-muted-foreground">
-        Values accept JSON numbers, booleans, arrays and objects; plain text is stored as a string.
+        Text values stay plain strings; choose Number, Boolean, JSON or Null explicitly to change a
+        value&apos;s type.
       </p>
       <Button
         type="button"
         variant="outline"
-        onClick={() => commit([...rows, { id: createRowId(idPrefix), key: "", valueText: "" }])}
+        onClick={() =>
+          commit([
+            ...rows,
+            {
+              id: createPropertyRowId(idPrefix),
+              key: "",
+              valueType: "string",
+              valueText: "",
+            },
+          ])
+        }
       >
         <Plus aria-hidden="true" className="size-4" />
         Add {itemLabel}
@@ -317,7 +329,7 @@ function bindingsFromValue(value: string, idPrefix: string): { rows: BindingRow[
       }
       const record = item as Record<string, unknown>;
       rows.push({
-        id: createRowId(`${idPrefix}-binding`),
+        id: createPropertyRowId(`${idPrefix}-binding`),
         prop: typeof record.prop === "string" ? record.prop : "",
         fieldId: typeof record.fieldId === "string" ? record.fieldId : "",
         sourceKey: typeof record.sourceKey === "string" ? record.sourceKey : "",
@@ -452,7 +464,7 @@ export function BindingsEditor({ idPrefix, value, onChange }: BindingsEditorProp
           commit([
             ...rows,
             {
-              id: createRowId(`${idPrefix}-binding`),
+              id: createPropertyRowId(`${idPrefix}-binding`),
               prop: "",
               fieldId: "",
               sourceKey: "",

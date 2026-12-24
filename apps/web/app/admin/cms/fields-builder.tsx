@@ -2,11 +2,12 @@
 
 import type { CmsSubfield } from "@sbp/contracts";
 import { Plus, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdvancedJson } from "@/ui/advanced-json";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
+import { formatCommaSeparatedOptions, parseCommaSeparatedOptions } from "@/ui/cms-field-options";
 import { Field } from "@/ui/field";
 import { Input } from "@/ui/input";
 import { NativeSelect } from "@/ui/native-select";
@@ -89,34 +90,65 @@ export function FieldsBuilder({
   addLabel = "Add field",
 }: FieldsBuilderProps) {
   const { fields, error } = parseFieldList(json);
+  const rowKeysRef = useRef<string[]>([]);
+  const rowKeyCounter = useRef(1);
+  const lastEmitted = useRef(json);
+  const [optionDrafts, setOptionDrafts] = useState<Record<string, string>>({});
+
+  while (rowKeysRef.current.length < fields.length) {
+    rowKeysRef.current.push(`row-${rowKeyCounter.current}`);
+    rowKeyCounter.current += 1;
+  }
+  if (rowKeysRef.current.length > fields.length) {
+    rowKeysRef.current = rowKeysRef.current.slice(0, fields.length);
+  }
+
+  useEffect(() => {
+    if (json === lastEmitted.current) return;
+    lastEmitted.current = json;
+    setOptionDrafts({});
+  }, [json]);
+
+  function emit(nextFields: readonly FieldDraft[]) {
+    const nextJson = serializeFields(nextFields);
+    lastEmitted.current = nextJson;
+    onChange(nextJson);
+  }
 
   function updateField(index: number, patch: Partial<FieldDraft>) {
-    const next = fields.map((field, fieldIndex) =>
-      fieldIndex === index ? { ...field, ...patch } : field,
+    emit(
+      fields.map((field, fieldIndex) => (fieldIndex === index ? { ...field, ...patch } : field)),
     );
-    onChange(serializeFields(next));
   }
 
   function removeField(index: number) {
-    onChange(serializeFields(fields.filter((_, fieldIndex) => fieldIndex !== index)));
+    const rowKey = rowKeysRef.current[index];
+    rowKeysRef.current.splice(index, 1);
+    if (rowKey) {
+      setOptionDrafts((current) => {
+        if (!(rowKey in current)) return current;
+        const next = { ...current };
+        delete next[rowKey];
+        return next;
+      });
+    }
+    emit(fields.filter((_, fieldIndex) => fieldIndex !== index));
   }
 
   function addField() {
     let suffix = fields.length + 1;
     const existing = new Set(fields.map((field) => field.key.toLowerCase()));
     while (existing.has(`field${suffix}`)) suffix += 1;
-    onChange(
-      serializeFields([
-        ...fields,
-        {
-          key: `field${suffix}`,
-          label: `Field ${suffix}`,
-          type: "text",
-          required: false,
-          unique: false,
-        },
-      ]),
-    );
+    emit([
+      ...fields,
+      {
+        key: `field${suffix}`,
+        label: `Field ${suffix}`,
+        type: "text",
+        required: false,
+        unique: false,
+      },
+    ]);
   }
 
   return (
@@ -134,12 +166,17 @@ export function FieldsBuilder({
       ) : (
         <ul className="m-0 grid list-none gap-3 p-0">
           {fields.map((field, index) => {
-            const inputId = `${idPrefix}-field-${index}`;
+            const rowKey = rowKeysRef.current[index] ?? `row-${index}`;
+            const inputId = `${idPrefix}-${rowKey}`;
             const isSelect = field.type === "select";
             const canBeUnique = !UNIQUE_BLOCKED_TYPES.has(field.type);
+            const optionsDraftKey = rowKey;
+            const optionsValue =
+              optionDrafts[optionsDraftKey] ?? formatCommaSeparatedOptions(field.options);
             return (
               <li
-                key={field.id ?? `${field.key}:${field.type}:${field.label ?? ""}`}
+                key={rowKey}
+                data-field-row="true"
                 className="rounded-lg border border-border bg-background/40 p-4"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -188,6 +225,14 @@ export function FieldsBuilder({
                         }
                         if (nextType !== "select") patch.options = undefined;
                         if (UNIQUE_BLOCKED_TYPES.has(nextType)) patch.unique = false;
+                        if (nextType !== "select") {
+                          setOptionDrafts((current) => {
+                            if (!(optionsDraftKey in current)) return current;
+                            const next = { ...current };
+                            delete next[optionsDraftKey];
+                            return next;
+                          });
+                        }
                         updateField(index, patch);
                       }}
                     >
@@ -203,18 +248,30 @@ export function FieldsBuilder({
                       label="Options (comma separated)"
                       htmlFor={`${inputId}-options`}
                       required
+                      hint="Separate options with commas, for example Red, Blue."
                     >
                       <Input
                         id={`${inputId}-options`}
-                        value={(field.options ?? []).join(", ")}
-                        onChange={(event) =>
-                          updateField(index, {
-                            options: event.target.value
-                              .split(",")
-                              .map((option) => option.trim())
-                              .filter((option) => option.length > 0),
-                          })
-                        }
+                        value={optionsValue}
+                        onChange={(event) => {
+                          const raw = event.target.value;
+                          setOptionDrafts((current) => ({
+                            ...current,
+                            [optionsDraftKey]: raw,
+                          }));
+                          updateField(index, { options: parseCommaSeparatedOptions(raw) });
+                        }}
+                        onBlur={() => {
+                          const raw = optionDrafts[optionsDraftKey];
+                          if (raw === undefined) return;
+                          updateField(index, { options: parseCommaSeparatedOptions(raw) });
+                          setOptionDrafts((current) => {
+                            if (!(optionsDraftKey in current)) return current;
+                            const next = { ...current };
+                            delete next[optionsDraftKey];
+                            return next;
+                          });
+                        }}
                       />
                     </Field>
                   ) : (
