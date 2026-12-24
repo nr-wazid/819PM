@@ -2,11 +2,21 @@ import {
   type Preset,
   type PresetApplyDiff,
   type PresetApplyRequest,
+  type PresetConfigurationSummary,
   type PresetSummary,
   presetApplyDiffSchema,
+  presetConfigurationSummarySchema,
   presetSchema,
   presetSummarySchema,
 } from "@sbp/contracts";
+import {
+  type BuiltInPresetConfiguration,
+  getBuiltInPresetConfiguration,
+  hasBuiltInPresetConfigurationKey,
+  PRESET_CONFIGURATIONS,
+  selectAdvertisedPresetPaths,
+  validateStudioTree,
+} from "@sbp/core";
 import type { PresetRecord, UnitOfWorkContext } from "@sbp/database";
 import { applyTemplateInstantiation } from "./templates";
 
@@ -25,52 +35,212 @@ export function presetToContract(record: PresetRecord): Preset {
   });
 }
 
+export function builtInPresetToContract(definition: BuiltInPresetConfiguration): Preset {
+  return presetSchema.parse({
+    key: definition.key,
+    number: definition.number,
+    title: definition.title,
+    description: definition.description,
+    modules: definition.modules,
+    vocabulary: definition.vocabulary,
+    templates: definition.templates,
+    pages: definition.pages,
+    defaults: definition.defaults,
+    createdAt: definition.createdAt,
+  });
+}
+
 export interface PresetMissingModule {
   readonly path: string;
   readonly key: string;
 }
 
-export async function listPresetSummaries(
-  tx: UnitOfWorkContext,
-): Promise<readonly PresetSummary[]> {
-  const records = await tx.presets.listPresets();
+interface PresetSummaryContext {
+  readonly installedModules: ReadonlySet<string>;
+  readonly defaultLocale: string;
+  readonly designs: Awaited<ReturnType<UnitOfWorkContext["studio"]["listDesigns"]>>;
+  readonly templates: Awaited<ReturnType<UnitOfWorkContext["templates"]["listTemplates"]>>;
+  readonly collections: Awaited<ReturnType<UnitOfWorkContext["cms"]["listCollections"]>>;
+}
+
+function conflictsForPreset(preset: Preset, context: PresetSummaryContext) {
+  const conflicts: PresetSummary["conflicts"] = [];
+  for (const page of preset.pages) {
+    if (
+      context.designs.some(
+        (design) => design.pageKey === page.pageKey && design.locale === context.defaultLocale,
+      )
+    ) {
+      conflicts.push({ key: `page:${page.pageKey}`, kind: "page", label: page.title });
+    }
+  }
+  for (const template of preset.templates) {
+    if (context.templates.some((entry) => entry.key === template.key)) {
+      conflicts.push({
+        key: `template:${template.key}`,
+        kind: "template",
+        label: template.title,
+      });
+    }
+  }
+  for (const collection of preset.defaults.collections ?? []) {
+    if (context.collections.some((entry) => entry.key === collection.key)) {
+      conflicts.push({
+        key: `collection:${collection.key}`,
+        kind: "collection",
+        label: collection.key,
+      });
+    }
+  }
+  return conflicts;
+}
+
+function summaryFields(preset: Preset, context: PresetSummaryContext) {
+  return {
+    ...preset,
+    conflicts: conflictsForPreset(preset, context),
+    advertisedPaths: selectAdvertisedPresetPaths(
+      preset.defaults.paths ?? [],
+      context.installedModules,
+    ),
+    missingModules: preset.modules.required.filter((key) => !context.installedModules.has(key)),
+  };
+}
+
+async function loadSummaryContext(tx: UnitOfWorkContext): Promise<PresetSummaryContext> {
+  const modules = await tx.modules.list();
   const designs = await tx.studio.listDesigns();
   const templates = await tx.templates.listTemplates();
   const collections = await tx.cms.listCollections();
   const locales = await tx.localization.listLocales();
-  const defaultLocale = locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? "en";
-  const summaries: PresetSummary[] = [];
+  return {
+    installedModules: new Set(modules.map((record) => record.key)),
+    defaultLocale: locales.find((entry) => entry.isDefault)?.tag ?? locales[0]?.tag ?? "en",
+    designs,
+    templates,
+    collections,
+  };
+}
+
+export async function listPresetCatalog(tx: UnitOfWorkContext): Promise<{
+  readonly presets: readonly PresetSummary[];
+  readonly configurations: readonly PresetConfigurationSummary[];
+}> {
+  const records = await tx.presets.listPresets();
+  const context = await loadSummaryContext(tx);
+  const presets: PresetSummary[] = [];
   for (const record of records) {
     const preset = presetToContract(record);
-    const conflicts: PresetSummary["conflicts"] = [];
-    for (const page of preset.pages) {
-      if (
-        designs.some((design) => design.pageKey === page.pageKey && design.locale === defaultLocale)
-      ) {
-        conflicts.push({ key: `page:${page.pageKey}`, kind: "page", label: page.title });
-      }
-    }
-    for (const template of preset.templates) {
-      if (templates.some((entry) => entry.key === template.key)) {
-        conflicts.push({
-          key: `template:${template.key}`,
-          kind: "template",
-          label: template.title,
-        });
-      }
-    }
-    for (const collection of preset.defaults.collections ?? []) {
-      if (collections.some((entry) => entry.key === collection.key)) {
-        conflicts.push({
-          key: `collection:${collection.key}`,
-          kind: "collection",
-          label: collection.key,
-        });
-      }
-    }
-    summaries.push(presetSummarySchema.parse({ ...preset, conflicts }));
+    presets.push(presetSummarySchema.parse(summaryFields(preset, context)));
   }
-  return summaries;
+  const configurations: PresetConfigurationSummary[] = [];
+  for (const definition of PRESET_CONFIGURATIONS) {
+    const preset = builtInPresetToContract(definition);
+    const materialized = records.some(
+      (record) => record.key === definition.key && record.number === definition.number,
+    );
+    configurations.push(
+      presetConfigurationSummarySchema.parse({
+        ...summaryFields(preset, context),
+        materialized,
+      }),
+    );
+  }
+  return { presets, configurations };
+}
+
+export async function listPresetSummaries(
+  tx: UnitOfWorkContext,
+): Promise<readonly PresetSummary[]> {
+  return (await listPresetCatalog(tx)).presets;
+}
+
+export type PresetResolution =
+  | { readonly kind: "found"; readonly preset: Preset; readonly builtIn: boolean }
+  | { readonly kind: "version_missing" }
+  | { readonly kind: "preset_missing" };
+
+export async function resolvePresetForApply(
+  tx: UnitOfWorkContext,
+  key: string,
+  number: number,
+): Promise<PresetResolution> {
+  const record = await tx.presets.getPreset(key, number);
+  if (record) return { kind: "found", preset: presetToContract(record), builtIn: false };
+  const definition = getBuiltInPresetConfiguration(key, number);
+  if (definition) {
+    return { kind: "found", preset: builtInPresetToContract(definition), builtIn: true };
+  }
+  const latest = await tx.presets.getLatestPreset(key);
+  if (latest || hasBuiltInPresetConfigurationKey(key)) return { kind: "version_missing" };
+  return { kind: "preset_missing" };
+}
+
+export async function materializeBuiltInPreset(
+  tx: UnitOfWorkContext,
+  preset: Preset,
+  at: number,
+): Promise<PresetRecord> {
+  const created = await tx.presets.insertPresetIfAbsent({
+    key: preset.key,
+    number: preset.number,
+    title: preset.title,
+    description: preset.description,
+    modules: preset.modules as unknown as Record<string, unknown>,
+    vocabulary: preset.vocabulary,
+    templates: preset.templates as unknown as readonly Record<string, unknown>[],
+    pages: preset.pages as unknown as readonly Record<string, unknown>[],
+    defaults: preset.defaults as unknown as Record<string, unknown>,
+    createdAt: at,
+  });
+  if (!created) throw new Error(`Preset ${preset.key} v${preset.number} could not be stored`);
+  return created;
+}
+
+async function createBlankPageRevision(
+  tx: UnitOfWorkContext,
+  input: {
+    readonly designId: string;
+    readonly baseRevisionId: string | null;
+    readonly title: string;
+    readonly userId: string;
+    readonly at: number;
+  },
+): Promise<string> {
+  const tree = {
+    schemaVersion: 1,
+    root: {
+      id: "root",
+      type: "page",
+      props: { title: input.title },
+      children: [],
+    },
+  };
+  const validation = validateStudioTree(
+    tree as unknown as Parameters<typeof validateStudioTree>[0],
+  );
+  if (!validation.ok) {
+    throw new Error(
+      `Blank preset page tree failed validation: ${validation.issues[0]?.message ?? "invalid"}`,
+    );
+  }
+  const created = await tx.studio.createRevision({
+    designId: input.designId,
+    baseRevisionId: input.baseRevisionId,
+    schemaVersion: 1,
+    tree,
+    authorUserId: input.userId,
+    issues: [],
+    bindings: [],
+    at: input.at,
+  });
+  if (created.status === "design_missing") {
+    throw new Error(`Preset page design ${input.designId} disappeared`);
+  }
+  if (created.status === "conflict") {
+    throw new Error(`Preset page design ${input.designId} changed concurrently`);
+  }
+  return created.revision.id;
 }
 
 export type PresetApplyOutcome =
@@ -287,6 +457,17 @@ export async function applyPresetToConfig(
       conflicts.push({ key: conflictKey, kind: "page", resolution });
       if (resolution === "replace") {
         const revisionIds: string[] = [];
+        if (definition.templateKeys.length === 0) {
+          revisionIds.push(
+            await createBlankPageRevision(tx, {
+              designId: existing.id,
+              baseRevisionId: existing.headRevisionId,
+              title: definition.title,
+              userId: input.userId,
+              at: input.at,
+            }),
+          );
+        }
         for (const templateKey of definition.templateKeys) {
           const entry = templateEntries.get(templateKey);
           if (!entry?.template || !entry.version) continue;
@@ -356,6 +537,17 @@ export async function applyPresetToConfig(
       at: input.at,
     });
     const revisionIds: string[] = [];
+    if (definition.templateKeys.length === 0) {
+      revisionIds.push(
+        await createBlankPageRevision(tx, {
+          designId: designResult.design.id,
+          baseRevisionId: designResult.design.headRevisionId,
+          title: definition.title,
+          userId: input.userId,
+          at: input.at,
+        }),
+      );
+    }
     for (const templateKey of definition.templateKeys) {
       const entry = templateEntries.get(templateKey);
       if (!entry?.template || !entry.version) continue;

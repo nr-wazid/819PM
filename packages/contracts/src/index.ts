@@ -4462,7 +4462,7 @@ export const presetPageDefinitionSchema = z
   .object({
     pageKey: sitePageKeySchema,
     title: z.string().min(1).max(160),
-    templateKeys: z.array(templateKeySchema).min(1).max(20),
+    templateKeys: z.array(templateKeySchema).max(20),
   })
   .strict();
 
@@ -4475,6 +4475,21 @@ export const presetDefaultCollectionSchema = z
 
 export const presetVocabularyValueSchema = z.union([z.string(), z.null()]);
 
+export const presetPathDefinitionSchema = z
+  .object({
+    key: z.string().min(1).max(80),
+    module: z.string().min(1).max(80),
+    label: z.string().min(1).max(160),
+    path: z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/^\/[A-Za-z0-9._:/-]*$/),
+    kind: z.enum(["public", "admin", "portal"]),
+  })
+  .strict();
+export type PresetPathDefinition = z.infer<typeof presetPathDefinitionSchema>;
+
 export const presetDefaultsSchema = z
   .object({
     booking: z
@@ -4485,6 +4500,7 @@ export const presetDefaultsSchema = z
       .strict(),
     vocabulary: z.record(z.string(), presetVocabularyValueSchema),
     collections: z.array(presetDefaultCollectionSchema).max(20).optional(),
+    paths: z.array(z.string().min(1).max(80)).max(40).optional(),
   })
   .strict();
 
@@ -4513,12 +4529,24 @@ export const presetConflictSchema = z
   .strict();
 
 export const presetSummarySchema = presetSchema
-  .extend({ conflicts: z.array(presetConflictSchema) })
+  .extend({
+    conflicts: z.array(presetConflictSchema),
+    advertisedPaths: z.array(presetPathDefinitionSchema),
+    missingModules: z.array(z.string().min(1).max(80)),
+  })
   .strict();
 export type PresetSummary = z.infer<typeof presetSummarySchema>;
 
+export const presetConfigurationSummarySchema = presetSummarySchema
+  .extend({ materialized: z.boolean() })
+  .strict();
+export type PresetConfigurationSummary = z.infer<typeof presetConfigurationSummarySchema>;
+
 export const presetListResponseSchema = z
-  .object({ presets: z.array(presetSummarySchema) })
+  .object({
+    presets: z.array(presetSummarySchema),
+    configurations: z.array(presetConfigurationSummarySchema),
+  })
   .strict();
 export type PresetListResponse = z.infer<typeof presetListResponseSchema>;
 

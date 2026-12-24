@@ -16,6 +16,14 @@ interface PresetTemplate {
   rights: string;
 }
 
+interface AdvertisedPath {
+  key: string;
+  module: string;
+  label: string;
+  path: string;
+  kind: "public" | "admin" | "portal";
+}
+
 interface PresetSummary {
   key: string;
   number: number;
@@ -31,8 +39,13 @@ interface PresetSummary {
   defaults: {
     booking: { enabled: boolean; hidden: boolean };
     vocabulary: Record<string, string | null>;
+    collections?: Array<{ key: string; fields: Array<{ key: string }> }>;
+    paths?: string[];
   };
   conflicts: Array<{ key: string; kind: "page" | "template" | "collection"; label: string }>;
+  advertisedPaths: AdvertisedPath[];
+  missingModules: string[];
+  materialized?: boolean;
 }
 
 interface ApplyDiff {
@@ -59,10 +72,17 @@ interface ApplyDiff {
   brandPreserved: { revisionId: string | null; logoVersionId: string | null };
 }
 
+function optionLabel(preset: PresetSummary, kind: string): string {
+  const materialized =
+    preset.materialized === undefined ? "" : preset.materialized ? " · applied" : " · new";
+  return `${preset.title} v${preset.number} (${preset.key}) · ${kind}${materialized}`;
+}
+
 export default function PresetsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [presets, setPresets] = useState<PresetSummary[]>([]);
+  const [configurations, setConfigurations] = useState<PresetSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [choices, setChoices] = useState<Record<string, "keep" | "replace" | "skip">>({});
   const [runKey, setRunKey] = useState("");
@@ -90,11 +110,14 @@ export default function PresetsAdminPage() {
         setError(body?.message ?? "Presets could not be loaded.");
         return;
       }
-      const data = (await response.json()) as { presets: PresetSummary[] };
+      const data = (await response.json()) as {
+        presets: PresetSummary[];
+        configurations: PresetSummary[];
+      };
       setPresets(data.presets);
-      setSelectedId(
-        (current) => current || `${data.presets[0]?.key ?? ""}:${data.presets[0]?.number ?? ""}`,
-      );
+      setConfigurations(data.configurations);
+      const first = data.configurations[0] ?? data.presets[0];
+      setSelectedId((current) => current || `${first?.key ?? ""}:${first?.number ?? ""}`);
     } catch {
       setError("Presets could not be loaded. Check the connection and reload.");
     } finally {
@@ -106,8 +129,19 @@ export default function PresetsAdminPage() {
     void load();
   }, [load]);
 
-  const selected =
-    presets.find((preset) => `${preset.key}:${preset.number}` === selectedId) ?? presets[0] ?? null;
+  const configurationIds = new Set(configurations.map((entry) => `${entry.key}:${entry.number}`));
+  const extraPresets = presets.filter(
+    (entry) => !configurationIds.has(`${entry.key}:${entry.number}`),
+  );
+  const allOptions: Array<{ preset: PresetSummary; kind: "configuration" | "preset" }> = [
+    ...configurations.map((preset) => ({ preset, kind: "configuration" as const })),
+    ...extraPresets.map((preset) => ({ preset, kind: "preset" as const })),
+  ];
+  const selectedEntry =
+    allOptions.find(({ preset }) => `${preset.key}:${preset.number}` === selectedId) ??
+    allOptions[0] ??
+    null;
+  const selected = selectedEntry?.preset ?? null;
 
   async function applyPreset() {
     if (busy || !selected) return;
@@ -169,7 +203,7 @@ export default function PresetsAdminPage() {
         <>
           <p>
             Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
-            <a href="/admin/templates">Template library</a>
+            <a href="/admin/templates">Template library</a> · <a href="/admin/modules">Modules</a>
           </p>
           {error ? (
             <p className="error" role="alert">
@@ -180,7 +214,7 @@ export default function PresetsAdminPage() {
 
           <section aria-labelledby="preset-list-heading">
             <h2 id="preset-list-heading">Compare presets</h2>
-            <label htmlFor="preset-select">Preset version</label>
+            <label htmlFor="preset-select">Preset or configuration</label>
             <select
               id="preset-select"
               value={selected ? `${selected.key}:${selected.number}` : ""}
@@ -190,18 +224,18 @@ export default function PresetsAdminPage() {
                 setResult(null);
               }}
             >
-              {presets.map((preset) => (
+              {allOptions.map(({ preset, kind }) => (
                 <option
-                  key={`${preset.key}:${preset.number}`}
+                  key={`${kind}:${preset.key}:${preset.number}`}
                   value={`${preset.key}:${preset.number}`}
                 >
-                  {preset.title} v{preset.number} ({preset.key})
+                  {optionLabel(preset, kind)}
                 </option>
               ))}
             </select>
           </section>
 
-          {selected ? (
+          {selected && selectedEntry ? (
             <section aria-labelledby="preset-preview-heading">
               <h2 id="preset-preview-heading">
                 {selected.title} v{selected.number}
@@ -213,15 +247,35 @@ export default function PresetsAdminPage() {
                 {selected.modules.required.join(", ")}
               </p>
               <p>
-                Headline: {selected.vocabulary.headline ?? "none"} · menu heading:{" "}
-                {selected.vocabulary.menuHeading ?? "none"} · booking action:{" "}
+                {selected.missingModules.length === 0
+                  ? "All required modules are installed."
+                  : `Unavailable requirements before applying: ${selected.missingModules.join(", ")}`}
+              </p>
+              <h3>Advertised functional paths</h3>
+              {selected.advertisedPaths.length === 0 ? (
+                <p>No functional module paths are advertised for this configuration.</p>
+              ) : (
+                <ul>
+                  {selected.advertisedPaths.map((entry) => (
+                    <li key={entry.key}>
+                      {entry.label} · {entry.path} · module {entry.module} · {entry.kind}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p>
+                Headline: {selected.vocabulary.headline ?? "none"} · primary action:{" "}
+                {selected.vocabulary.primaryAction ?? "none"} · booking action:{" "}
                 {selected.vocabulary.bookingAction ?? "omitted"}
               </p>
               <h3>Resulting pages</h3>
               <ul>
                 {selected.pages.map((page) => (
                   <li key={page.pageKey}>
-                    {page.pageKey} — {page.title} · templates: {page.templateKeys.join(", ")}
+                    {page.pageKey} — {page.title}
+                    {page.templateKeys.length > 0
+                      ? ` · templates: ${page.templateKeys.join(", ")}`
+                      : " · blank editable design"}
                   </li>
                 ))}
               </ul>
@@ -234,14 +288,18 @@ export default function PresetsAdminPage() {
                 ))}
               </ul>
               <h3>Included section templates</h3>
-              <ul>
-                {selected.templates.map((template) => (
-                  <li key={template.key}>
-                    {template.title} · {template.key} · {template.purpose}/{template.industry} ·{" "}
-                    {template.rights}
-                  </li>
-                ))}
-              </ul>
+              {selected.templates.length === 0 ? (
+                <p>No section templates — start from the blank editable design.</p>
+              ) : (
+                <ul>
+                  {selected.templates.map((template) => (
+                    <li key={template.key}>
+                      {template.title} · {template.key} · {template.purpose}/{template.industry} ·{" "}
+                      {template.rights}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <h3>Conflicts</h3>
               {selected.conflicts.length === 0 ? (
                 <p>No conflicting pages, templates or collections.</p>
@@ -282,7 +340,11 @@ export default function PresetsAdminPage() {
                 value={runKey}
                 onChange={(event) => setRunKey(event.target.value)}
               />
-              <button type="button" disabled={busy} onClick={() => void applyPreset()}>
+              <button
+                type="button"
+                disabled={busy || selected.missingModules.length > 0}
+                onClick={() => void applyPreset()}
+              >
                 Apply preset
               </button>
               {result ? (

@@ -1,6 +1,6 @@
 # Module management (M54.A)
 
-Built-in manifests are seeded by migration `0003_modules`:
+Built-in manifests are seeded by migration `0003_modules` and extended by `0027_presets` and `0087_preset_feature_modules`:
 
 | Module | Requires | Provides routes | Initial state |
 | --- | --- | --- | --- |
@@ -9,7 +9,13 @@ Built-in manifests are seeded by migration `0003_modules`:
 | `authorization` | `identity@1.0.0` | roles/policy routes | active |
 | `security` | `authorization@1.0.0` | `/api/v1/audit` | active |
 | `exports` | `authorization@1.0.0` | `/api/v1/exports` | inactive (`{"format":"json"}`) |
-| `website` | `authorization@1.0.0` | (none yet) | inactive (seeded by M46.A migration 0027 for preset activation) |
+| `website` | `authorization@1.0.0` | `/admin/studio`, `/admin/site` | inactive (M46.A migration 0027; routes declared by M46.B migration 0087) |
+| `catalog` | `authorization@1.0.0` | `/catalog`, `/admin/catalog`, `/api/v1/public/catalog`, `/api/v1/public/catalog/availability` | inactive (M46.B migration 0087) |
+| `appointments` | `authorization@1.0.0`, `catalog@1.0.0` | `/book`, `/admin/bookings`, `/api/v1/public/booking/availability`, `/api/v1/public/booking/holds` | inactive (M46.B migration 0087; M17 booking capability) |
+| `forms` | `authorization@1.0.0` | `/forms/:key`, `/admin/forms`, `/api/v1/public/forms/:key`, `/api/v1/public/forms/:key/submissions` | inactive (M46.B migration 0087) |
+| `documents` | `authorization@1.0.0` | `/portal/documents`, `/admin/documents`, `/api/v1/document-checklists`, `/api/v1/portal/documents` | inactive (M46.B migration 0087) |
+
+M46.B industry presets use these built-in manifests to advertise only functional paths from installed modules (`@sbp/core` owns the functional path registry); the legacy `booking` key stays unregistered so the M46.A missing-module fixture remains testable. Route gating remains limited to `/api/v1/exports`; the added manifests declare their functional page/API routes in the registry without changing availability of existing routes.
 
 ## API (requires `modules.configure` at `installation` scope)
 

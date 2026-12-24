@@ -1,0 +1,13 @@
+PASS M36.B-1 sqlite: booking_full charged the server-priced 7000 offering amount, rejected a mismatched pricing snapshot, settled via verified provider callback and kept the confirmed booking
+PASS M36.B-2 sqlite: a 5000 settlement supported a 2000 partial refund to partially_refunded/3000 remaining, then a 3000 final refund to refunded/0; further refunds returned 409 PAYMENT_NOT_REFUNDABLE
+PASS M36.B-3 sqlite: a 1000 refund callback arriving before the 3000 capture callback was durably deferred as requires_action/refund_before_capture, then reconciled to one charge + one refund (partially_refunded/2000) when capture settled
+PASS M36.B-4 sqlite: dispute.opened set explicit disputed/provider_dispute and blocked refunds; a won resolution restored settled and allowed a 1000 partial refund, while a second lost dispute kept disputed/dispute_lost and blocked further refunds
+PASS M36.B-5 sqlite: a 1-second payment link reported expired through public and staff views after expiry, remained pending/not refundable and did not confirm from browser access
+PASS M36.B-6 sqlite: 5 payments, 8 movements, 4 refunds, 2 disputes, 1 applied deferred provider event and 8 payment.posted events persisted at schema 88 with redacted audit
+PASS M36.B-1 postgres: booking_full charged the server-priced 7000 offering amount, rejected a mismatched pricing snapshot, settled via verified provider callback and kept the confirmed booking
+PASS M36.B-2 postgres: a 5000 settlement supported a 2000 partial refund to partially_refunded/3000 remaining, then a 3000 final refund to refunded/0; further refunds returned 409 PAYMENT_NOT_REFUNDABLE
+PASS M36.B-3 postgres: a 1000 refund callback arriving before the 3000 capture callback was durably deferred as requires_action/refund_before_capture, then reconciled to one charge + one refund (partially_refunded/2000) when capture settled
+PASS M36.B-4 postgres: dispute.opened set explicit disputed/provider_dispute and blocked refunds; a won resolution restored settled and allowed a 1000 partial refund, while a second lost dispute kept disputed/dispute_lost and blocked further refunds
+PASS M36.B-5 postgres: a 1-second payment link reported expired through public and staff views after expiry, remained pending/not refundable and did not confirm from browser access
+PASS M36.B-6 postgres: 5 payments, 8 movements, 4 refunds, 2 disputes, 1 applied deferred provider event and 8 payment.posted events persisted at schema 88 with redacted audit
+M36.B checks passed

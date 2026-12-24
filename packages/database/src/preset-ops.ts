@@ -51,6 +51,13 @@ function mapApplication(row: Record<string, unknown>): PresetApplicationRecord {
 }
 
 export function createPresetOperations(_dialect: DatabaseDialect, session: PresetSession) {
+  const readPreset = async (key: string, number: number): Promise<PresetRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${PRESET_COLUMNS} FROM preset
+      WHERE key = ${key} AND number = ${number} LIMIT 1
+    `);
+    return rows[0] ? mapPreset(rows[0]) : null;
+  };
   return {
     async listPresets(): Promise<readonly PresetRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
@@ -59,13 +66,7 @@ export function createPresetOperations(_dialect: DatabaseDialect, session: Prese
       `);
       return rows.map(mapPreset);
     },
-    async getPreset(key: string, number: number): Promise<PresetRecord | null> {
-      const rows = await session.all<Record<string, unknown>>(sql`
-        SELECT ${PRESET_COLUMNS} FROM preset
-        WHERE key = ${key} AND number = ${number} LIMIT 1
-      `);
-      return rows[0] ? mapPreset(rows[0]) : null;
-    },
+    getPreset: readPreset,
     async getLatestPreset(key: string): Promise<PresetRecord | null> {
       const rows = await session.all<Record<string, unknown>>(sql`
         SELECT ${PRESET_COLUMNS} FROM preset
@@ -73,6 +74,43 @@ export function createPresetOperations(_dialect: DatabaseDialect, session: Prese
         ORDER BY number DESC LIMIT 1
       `);
       return rows[0] ? mapPreset(rows[0]) : null;
+    },
+    async insertPresetIfAbsent(input: {
+      key: string;
+      number: number;
+      title: string;
+      description: string;
+      modules: Readonly<Record<string, unknown>>;
+      vocabulary: Readonly<Record<string, unknown>>;
+      templates: readonly Readonly<Record<string, unknown>>[];
+      pages: readonly Readonly<Record<string, unknown>>[];
+      defaults: Readonly<Record<string, unknown>>;
+      createdAt: number;
+    }): Promise<PresetRecord | null> {
+      if (_dialect === "postgres") {
+        await session.run(sql`
+          INSERT INTO preset (
+            key, number, title, description, modules, vocabulary, templates, pages, defaults, created_at
+          ) VALUES (
+            ${input.key}, ${input.number}, ${input.title}, ${input.description},
+            ${jsonValue(_dialect, input.modules)}, ${jsonValue(_dialect, input.vocabulary)},
+            ${jsonValue(_dialect, input.templates)}, ${jsonValue(_dialect, input.pages)},
+            ${jsonValue(_dialect, input.defaults)}, ${input.createdAt}
+          ) ON CONFLICT (key, number) DO NOTHING
+        `);
+      } else {
+        await session.run(sql`
+          INSERT OR IGNORE INTO preset (
+            key, number, title, description, modules, vocabulary, templates, pages, defaults, created_at
+          ) VALUES (
+            ${input.key}, ${input.number}, ${input.title}, ${input.description},
+            ${jsonValue(_dialect, input.modules)}, ${jsonValue(_dialect, input.vocabulary)},
+            ${jsonValue(_dialect, input.templates)}, ${jsonValue(_dialect, input.pages)},
+            ${jsonValue(_dialect, input.defaults)}, ${input.createdAt}
+          )
+        `);
+      }
+      return readPreset(input.key, input.number);
     },
     async getApplication(runKey: string): Promise<PresetApplicationRecord | null> {
       const rows = await session.all<Record<string, unknown>>(sql`

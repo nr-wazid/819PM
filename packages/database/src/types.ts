@@ -3743,6 +3743,18 @@ export interface UnitOfWorkContext {
     listPresets(): Promise<readonly PresetRecord[]>;
     getPreset(key: string, number: number): Promise<PresetRecord | null>;
     getLatestPreset(key: string): Promise<PresetRecord | null>;
+    insertPresetIfAbsent(input: {
+      key: string;
+      number: number;
+      title: string;
+      description: string;
+      modules: Readonly<Record<string, unknown>>;
+      vocabulary: Readonly<Record<string, unknown>>;
+      templates: readonly Readonly<Record<string, unknown>>[];
+      pages: readonly Readonly<Record<string, unknown>>[];
+      defaults: Readonly<Record<string, unknown>>;
+      createdAt: number;
+    }): Promise<PresetRecord | null>;
     getApplication(runKey: string): Promise<PresetApplicationRecord | null>;
     recordApplication(input: {
       runKey: string;

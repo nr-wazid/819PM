@@ -1,0 +1,9 @@
+PASS M46.B-1 sqlite: six configurations compared with distinct pages/questions/copy/templates, seeded feature modules inactive, and every advertised path exists in the installed-module functional registry and responds successfully
+PASS M46.B-2 sqlite: missing forms module filtered paths and rejected dental apply with no writes; after restore dental/clinic/consultancy/immigration/custom/cafe applied with M54 activation, M45 drafts, custom blank editable design, idempotent replay and materialized preset rows
+PASS M46.B-3 sqlite: 6 apps/events/audit rows, 7 presets, 11 designs, 16 revisions, 10 templates/versions, 5 collections, 15 imports, rejection audit, outbox/audit redaction and no fictional people contacts/business/departments verified
+PASS M46.B sqlite: six materialized configurations, advertised paths and idempotent apply replay persisted after restart with schema level 88
+PASS M46.B-1 postgres: six configurations compared with distinct pages/questions/copy/templates, seeded feature modules inactive, and every advertised path exists in the installed-module functional registry and responds successfully
+PASS M46.B-2 postgres: missing forms module filtered paths and rejected dental apply with no writes; after restore dental/clinic/consultancy/immigration/custom/cafe applied with M54 activation, M45 drafts, custom blank editable design, idempotent replay and materialized preset rows
+PASS M46.B-3 postgres: 6 apps/events/audit rows, 7 presets, 11 designs, 16 revisions, 10 templates/versions, 5 collections, 15 imports, rejection audit, outbox/audit redaction and no fictional people contacts/business/departments verified
+PASS M46.B postgres: six materialized configurations, advertised paths and idempotent apply replay persisted after restart with schema level 88
+M46.B checks passed

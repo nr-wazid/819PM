@@ -740,7 +740,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(counts[0]?.cancelled_reminders) === 1 &&
         Number(counts[0]?.notices) >= 1 &&
         Number(counts[0]?.downloads) === 2 &&
-        Number(counts[0]?.schema_level) === 87 &&
+        Number(counts[0]?.schema_level) === 88 &&
         actionCounts.get("document.reminder_scheduled") === 2 &&
         actionCounts.get("document.reminder_sent") === 1 &&
         actionCounts.get("document.reminder_cancelled") === 1 &&
@@ -756,7 +756,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M38.B-3 ${dialect}: 1 checklist/item/version, 2 scoped grants, 2 reminders and 2 portal downloads persisted at schema 87 with audit redaction; revoked grant stayed revoked across subsequent reads`,
+      `M38.B-3 ${dialect}: 1 checklist/item/version, 2 scoped grants, 2 reminders and 2 portal downloads persisted at schema 88 with audit redaction; revoked grant stayed revoked across subsequent reads`,
     );
   } finally {
     await server.stop();

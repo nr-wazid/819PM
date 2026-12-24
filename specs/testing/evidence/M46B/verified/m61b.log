@@ -1,0 +1,7 @@
+PASS M61.B-1 sqlite: versioned guides resolved release-matched publish-release v1 (excluding future v2), receive-booking and restore-backups with valid routes and help.read authorization
+PASS M61.B-2 sqlite: publish, booking and restore walkthroughs blocked unverified steps, advanced after verified domain records, completed with guide.completed outbox and audit
+PASS M61.B-3 sqlite: renamed control action resolved null with route_not_found audit while guide steps remained advanceable, release-gated v2 row persisted and schema 88 verified
+PASS M61.B-1 postgres: versioned guides resolved release-matched publish-release v1 (excluding future v2), receive-booking and restore-backups with valid routes and help.read authorization
+PASS M61.B-2 postgres: publish, booking and restore walkthroughs blocked unverified steps, advanced after verified domain records, completed with guide.completed outbox and audit
+PASS M61.B-3 postgres: renamed control action resolved null with route_not_found audit while guide steps remained advanceable, release-gated v2 row persisted and schema 88 verified
+M61.B checks passed

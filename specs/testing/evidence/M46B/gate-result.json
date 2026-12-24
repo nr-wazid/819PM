@@ -1,0 +1,1144 @@
+{
+  "role": "builder",
+  "incrementId": "M46.B",
+  "timestamp": "2026-12-24T07:05:13.220Z",
+  "head": "bc06a9747bc04df90badd8680601d64adc3d7906",
+  "fingerprint": "108373fe2cd5e2f7694cbec3325edd2464a4cbcb95dd6f5ed3861624a17a2832",
+  "verdict": "PASS",
+  "failures": [],
+  "warnings": [
+    "Existing verifier modified (requires verifier scrutiny): scripts/e2e-critical-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m06c-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m07b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m07c-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m11a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m11bc-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m17b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m17d-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m19b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m30a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m31a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m32a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m33a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m34a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m34c-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m35a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m35b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m36a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m36b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m37a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m37b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m38a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m38b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m38c-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m53c-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m58a-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m61b-verify.ts",
+    "Existing verifier modified (requires verifier scrutiny): scripts/m61c-verify.ts"
+  ],
+  "changedFiles": [
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/presets/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/http/app.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/http/routes/presets.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/presets.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/tests/presets.test.ts"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/modules.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/presets.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/revisit-notes.md"
+    },
+    {
+      "status": "M",
+      "path": "package.json"
+    },
+    {
+      "status": "M",
+      "path": "packages/contracts/src/index.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/core/src/index.ts"
+    },
+    {
+      "status": "??",
+      "path": "packages/core/src/presets.ts"
+    },
+    {
+      "status": "??",
+      "path": "packages/core/tests/presets.test.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/database/src/migrations.ts"
+    },
+    {
+      "status": "??",
+      "path": "packages/database/src/migrations/postgres/0087_preset_feature_modules.sql"
+    },
+    {
+      "status": "M",
+      "path": "packages/database/src/migrations/postgres/meta/_journal.json"
+    },
+    {
+      "status": "??",
+      "path": "packages/database/src/migrations/sqlite/0087_preset_feature_modules.sql"
+    },
+    {
+      "status": "M",
+      "path": "packages/database/src/migrations/sqlite/meta/_journal.json"
+    },
+    {
+      "status": "M",
+      "path": "packages/database/src/preset-ops.ts"
+    },
+    {
+      "status": "M",
+      "path": "packages/database/src/types.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/e2e-critical-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m03c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m04b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m04c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m05b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m05c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m06b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m06c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m07b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m07c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m09ab-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m10a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m11a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m11bc-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m12ab-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m13c56b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m14b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m15a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m15c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m16a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m16b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m17a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m17b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m17d-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m18a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m18b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m19a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m19b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m21a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m22a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m30a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m31a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m32a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m33a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m34a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m34b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m34c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m35a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m35b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m36a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m36b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m37a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m37b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m38a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m38b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m38c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m39a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m39b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m43a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m43b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m44b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m44c-verify.ts"
+    },
+    {
+      "status": "??",
+      "path": "scripts/m46b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m53c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m58a-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m58b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m60b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m61b-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m61c-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m62c-verify.ts"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B.md"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/e2e-critical.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/gate-result.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/k02.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/k03.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m06c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m07b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m07c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m11a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m11bc.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m17b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m17d.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m19b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m30a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m31a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m32a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m33a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m34a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m34c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m35a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m35b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m36a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m36b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m37a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m37b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m38a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m38b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m38c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46a-regression.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-parity.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b-unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m46b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m50.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m53c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m58a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m61b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/M46B/m61c.log"
+    }
+  ],
+  "schemaBumpOnlyVerifiers": [
+    "scripts/m03c-verify.ts",
+    "scripts/m04b-verify.ts",
+    "scripts/m04c-verify.ts",
+    "scripts/m05b-verify.ts",
+    "scripts/m05c-verify.ts",
+    "scripts/m06b-verify.ts",
+    "scripts/m09ab-verify.ts",
+    "scripts/m10a-verify.ts",
+    "scripts/m12ab-verify.ts",
+    "scripts/m13c56b-verify.ts",
+    "scripts/m14b-verify.ts",
+    "scripts/m15a-verify.ts",
+    "scripts/m15c-verify.ts",
+    "scripts/m16a-verify.ts",
+    "scripts/m16b-verify.ts",
+    "scripts/m17a-verify.ts",
+    "scripts/m18a-verify.ts",
+    "scripts/m18b-verify.ts",
+    "scripts/m19a-verify.ts",
+    "scripts/m21a-verify.ts",
+    "scripts/m22a-verify.ts",
+    "scripts/m34b-verify.ts",
+    "scripts/m39a-verify.ts",
+    "scripts/m39b-verify.ts",
+    "scripts/m43a-verify.ts",
+    "scripts/m43b-verify.ts",
+    "scripts/m44b-verify.ts",
+    "scripts/m44c-verify.ts",
+    "scripts/m58b-verify.ts",
+    "scripts/m60b-verify.ts",
+    "scripts/m62c-verify.ts"
+  ],
+  "modifiedExistingVerifiers": [
+    "scripts/e2e-critical-verify.ts",
+    "scripts/m06c-verify.ts",
+    "scripts/m07b-verify.ts",
+    "scripts/m07c-verify.ts",
+    "scripts/m11a-verify.ts",
+    "scripts/m11bc-verify.ts",
+    "scripts/m17b-verify.ts",
+    "scripts/m17d-verify.ts",
+    "scripts/m19b-verify.ts",
+    "scripts/m30a-verify.ts",
+    "scripts/m31a-verify.ts",
+    "scripts/m32a-verify.ts",
+    "scripts/m33a-verify.ts",
+    "scripts/m34a-verify.ts",
+    "scripts/m34c-verify.ts",
+    "scripts/m35a-verify.ts",
+    "scripts/m35b-verify.ts",
+    "scripts/m36a-verify.ts",
+    "scripts/m36b-verify.ts",
+    "scripts/m37a-verify.ts",
+    "scripts/m37b-verify.ts",
+    "scripts/m38a-verify.ts",
+    "scripts/m38b-verify.ts",
+    "scripts/m38c-verify.ts",
+    "scripts/m53c-verify.ts",
+    "scripts/m58a-verify.ts",
+    "scripts/m61b-verify.ts",
+    "scripts/m61c-verify.ts"
+  ],
+  "protectedOk": true,
+  "selectedVerifiers": [
+    {
+      "name": "e2e-critical",
+      "reasons": [
+        "critical journey boundary changed",
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "k02",
+      "reasons": [
+        "database layer changed"
+      ]
+    },
+    {
+      "name": "k03",
+      "reasons": [
+        "worker/database foundation changed"
+      ]
+    },
+    {
+      "name": "m06c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m07b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m07c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m11a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m11bc",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m17b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m17d",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m19b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m30a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m31a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m32a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m33a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m34a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m34c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m35a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m35b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m36a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m36b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m37a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m37b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m38a",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m38b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m38c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m46b",
+      "reasons": [
+        "slice verifier"
+      ]
+    },
+    {
+      "name": "m50",
+      "reasons": [
+        "permissions/contracts/http boundary changed"
+      ]
+    },
+    {
+      "name": "m53c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m58a",
+      "reasons": [
+        "existing verifier modified (must pass)",
+        "schema/backup baseline boundary changed"
+      ]
+    },
+    {
+      "name": "m61b",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "m61c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    }
+  ],
+  "skippedVerifiers": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 1194,
+      "log": "specs/testing/evidence/M46B/m46b-lint.log",
+      "sha256": "4af26cc5d62496e849083eded1cf3810b8704f4573026db1c4db8a3744821520",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3134,
+      "log": "specs/testing/evidence/M46B/m46b-typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 3968,
+      "log": "specs/testing/evidence/M46B/m46b-unit.log",
+      "sha256": "ba826442ef684ae1ba49f9e56e03029174beaa31eb711499eeec69bc36dcc0a3",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 6403,
+      "log": "specs/testing/evidence/M46B/m46b-build.log",
+      "sha256": "ea374bd577fa872a2d5ebd95427ef22d43b0d27a7b2643947160e7c55fcf9031",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 2174,
+      "log": "specs/testing/evidence/M46B/m46b-smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 39,
+      "log": "specs/testing/evidence/M46B/m46b-schema-level.log",
+      "sha256": "442b6f7b02bed1249e7b7db72bf1d38ac85835ce5fc309d9ad6073bd39aff84c",
+      "passLines": 0
+    },
+    {
+      "name": "parity",
+      "command": "bun scripts/gate/parity.ts",
+      "exitCode": 0,
+      "durationMs": 2315,
+      "log": "specs/testing/evidence/M46B/m46b-parity.log",
+      "sha256": "5dd5f2f1990b919d5edc1a6758152957e2dd3e32fadf48a06c3e8c52e8375c63",
+      "passLines": 0
+    },
+    {
+      "name": "verify:e2e-critical",
+      "command": "bun scripts/e2e-critical-verify.ts",
+      "exitCode": 0,
+      "durationMs": 14268,
+      "log": "specs/testing/evidence/M46B/e2e-critical.log",
+      "sha256": "3aa11f671c9eda2dc0764c69938e4ce0c1bda31c83720ae3bc31b10fe527f168",
+      "passLines": 6
+    },
+    {
+      "name": "verify:k02",
+      "command": "bun scripts/k02-verify.ts",
+      "exitCode": 0,
+      "durationMs": 1385,
+      "log": "specs/testing/evidence/M46B/k02.log",
+      "sha256": "9c570a1ea948d2ef1c019a530f0d1a85289259446e89082b2252be6c75bc17e4",
+      "passLines": 18
+    },
+    {
+      "name": "verify:k03",
+      "command": "bun scripts/k03-verify.ts",
+      "exitCode": 0,
+      "durationMs": 4610,
+      "log": "specs/testing/evidence/M46B/k03.log",
+      "sha256": "ca63f5f98c4c925342dde62dab29b3112f8377e1ca5035cef8a17628253dab68",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m06c",
+      "command": "bun scripts/m06c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10795,
+      "log": "specs/testing/evidence/M46B/m06c.log",
+      "sha256": "6b601dd87f767feb16ee130da48deb7fdc3bd9c4e69afcfeb6e3ddc56d513ca2",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m07b",
+      "command": "bun scripts/m07b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 21715,
+      "log": "specs/testing/evidence/M46B/m07b.log",
+      "sha256": "cf00236b655432cdf5d2419c4a285986a90190a96a7a609ac31f8c3a0992ab78",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m07c",
+      "command": "bun scripts/m07c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 79624,
+      "log": "specs/testing/evidence/M46B/m07c.log",
+      "sha256": "9b2e63f8c3601a5f4cb2a1b7f0c91ef876210a14ef4269aaf23934b177c60603",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m11a",
+      "command": "bun scripts/m11a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6453,
+      "log": "specs/testing/evidence/M46B/m11a.log",
+      "sha256": "13cc1948f9a4ad005506c532ff7a0a63fc6c8fa08c5c5a9f5d06789bb60bcd75",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m11bc",
+      "command": "bun scripts/m11bc-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6127,
+      "log": "specs/testing/evidence/M46B/m11bc.log",
+      "sha256": "37d9d3ee252ebce60c3b4e2a536c289fd61cce19066d6f8dcc860af787f2afe1",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m17b",
+      "command": "bun scripts/m17b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7182,
+      "log": "specs/testing/evidence/M46B/m17b.log",
+      "sha256": "4be793be0f555962c14af145da576d2500af0d5cb89525fbecebb12b19fa3fea",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m17d",
+      "command": "bun scripts/m17d-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6826,
+      "log": "specs/testing/evidence/M46B/m17d.log",
+      "sha256": "6309a4d6d090aaec8f7832642a9d2752e98099b9deadc22317f539042110e896",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m19b",
+      "command": "bun scripts/m19b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7975,
+      "log": "specs/testing/evidence/M46B/m19b.log",
+      "sha256": "c5d22741796d12e7c67df27465763c107ca2ff3508aae8d7b7508644c211621b",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m30a",
+      "command": "bun scripts/m30a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7509,
+      "log": "specs/testing/evidence/M46B/m30a.log",
+      "sha256": "8876a15aae87302d064dc2bafb1f0663b8231a80523ab449ca117a5626513b6e",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m31a",
+      "command": "bun scripts/m31a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12650,
+      "log": "specs/testing/evidence/M46B/m31a.log",
+      "sha256": "e08a04d4403508c6ca6b85616315f2a22ce13dd3dc6b5fa9ef3ca46d27597e9a",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m32a",
+      "command": "bun scripts/m32a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9368,
+      "log": "specs/testing/evidence/M46B/m32a.log",
+      "sha256": "e1ee5c0024e1aa61445dd84070a8769a7a016772656c8aef6b73a9c9a82e767c",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m33a",
+      "command": "bun scripts/m33a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7105,
+      "log": "specs/testing/evidence/M46B/m33a.log",
+      "sha256": "73e5990092bc308c5683582db2f5692135a2f21f8c5fb84ca422bae47e7af537",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m34a",
+      "command": "bun scripts/m34a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8952,
+      "log": "specs/testing/evidence/M46B/m34a.log",
+      "sha256": "74b5cffebc17121714c7a868890745ba616184a7b0f0b9506934fdcb769b41f3",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m34c",
+      "command": "bun scripts/m34c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8480,
+      "log": "specs/testing/evidence/M46B/m34c.log",
+      "sha256": "15aefdd8ea0e2c249ca5d468ca1e05759cb3e0cd4b7507a49a8779a69fc5bdf4",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m35a",
+      "command": "bun scripts/m35a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7400,
+      "log": "specs/testing/evidence/M46B/m35a.log",
+      "sha256": "fd810f835e849108dfc25f9a1e4692118a0d4385236372fcbf92396bc1ed1498",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m35b",
+      "command": "bun scripts/m35b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8466,
+      "log": "specs/testing/evidence/M46B/m35b.log",
+      "sha256": "30a2846d49ae14c5984fc619237c9ee6b1ea7652aacfda676b985fd3939e531d",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m36a",
+      "command": "bun scripts/m36a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7505,
+      "log": "specs/testing/evidence/M46B/m36a.log",
+      "sha256": "979bf521a3614033cf07e8b490d897bd57c5384435db33d3b8aa4605d6b53400",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m36b",
+      "command": "bun scripts/m36b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10299,
+      "log": "specs/testing/evidence/M46B/m36b.log",
+      "sha256": "606ef7a850bc87ab5affa8944c9c9bcf14bed74146258d9055956ad4ac5cbf36",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m37a",
+      "command": "bun scripts/m37a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8607,
+      "log": "specs/testing/evidence/M46B/m37a.log",
+      "sha256": "de124da6ea676f15000e51e0ad52dbde01de7a06ea1fd2dc11565c5b745efe0b",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m37b",
+      "command": "bun scripts/m37b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11276,
+      "log": "specs/testing/evidence/M46B/m37b.log",
+      "sha256": "cef97127764222c7347768495b8fbb8994800d9f91b92b5bdaea3ce4c981362e",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m38a",
+      "command": "bun scripts/m38a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10552,
+      "log": "specs/testing/evidence/M46B/m38a.log",
+      "sha256": "f025c9e0232f2c594426650dc9bb2602bc7dd5755cd41999cb066b3de010a398",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m38b",
+      "command": "bun scripts/m38b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12116,
+      "log": "specs/testing/evidence/M46B/m38b.log",
+      "sha256": "5bc780d5c06a2363535ed5108f81c935d6cd320659d44116e4693dd836d0fa8f",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m38c",
+      "command": "bun scripts/m38c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12378,
+      "log": "specs/testing/evidence/M46B/m38c.log",
+      "sha256": "757f9dc1a0a06542d3245ed948b952740294ca6038bb9bf273004a4a7461f1d1",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m46b",
+      "command": "bun scripts/m46b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9644,
+      "log": "specs/testing/evidence/M46B/m46b.log",
+      "sha256": "a8aadd772e7aca4c97f87bf73896801454e5bb10dd6e3ea69b3af76f3db20deb",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m50",
+      "command": "bun scripts/m50-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8563,
+      "log": "specs/testing/evidence/M46B/m50.log",
+      "sha256": "9cfeaf5cf690c2838737fbe27a8ce7e80ae58ec56fd6c09f8109914510ede32b",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m53c",
+      "command": "bun scripts/m53c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13604,
+      "log": "specs/testing/evidence/M46B/m53c.log",
+      "sha256": "b7db2a3bdc75248030c1938947dd148f59955cd140ec45e6346f10e49197196b",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m58a",
+      "command": "bun scripts/m58a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 35667,
+      "log": "specs/testing/evidence/M46B/m58a.log",
+      "sha256": "ebf55c1e9b9393e14f2a8b290177558ce2161eb6433e7899f523f3e42a34e567",
+      "passLines": 18
+    },
+    {
+      "name": "verify:m61b",
+      "command": "bun scripts/m61b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6753,
+      "log": "specs/testing/evidence/M46B/m61b.log",
+      "sha256": "80762cbace342eb59cffe58c2f59755dc18c897fa1774c2020606442bbe21557",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m61c",
+      "command": "bun scripts/m61c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9718,
+      "log": "specs/testing/evidence/M46B/m61c.log",
+      "sha256": "83c111e1b8fbef89a48634855ccd2936290c250fe3cdacdf01acd71c739d172f",
+      "passLines": 10
+    }
+  ],
+  "notes": {}
+}

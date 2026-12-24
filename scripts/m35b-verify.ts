@@ -740,12 +740,12 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(counts[0]?.accepted_items) === 1 &&
         Number(counts[0]?.completed_checklists) === 1 &&
         Number(counts[0]?.reminders) === 1 &&
-        Number(counts[0]?.schema_level) === 87 &&
+        Number(counts[0]?.schema_level) === 88 &&
         !auditText.includes(customer.email),
       `M35.B persistence invariants mismatch: ${JSON.stringify(counts)}`,
     );
     pass(
-      `M35.B-4 ${dialect}: 1 assignment, 1 follow-up, 1 linked task/reminder, 2 document versions and 1 accepted item completed the checklist at schema 87 with no customer email in follow-up audit`,
+      `M35.B-4 ${dialect}: 1 assignment, 1 follow-up, 1 linked task/reminder, 2 document versions and 1 accepted item completed the checklist at schema 88 with no customer email in follow-up audit`,
     );
   } finally {
     await server.stop();

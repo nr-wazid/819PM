@@ -1473,7 +1473,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(mediaCounts[0]?.clean_blobs) === 4 &&
         Number(mediaCounts[0]?.quarantined_blobs) === 0 &&
         Number(mediaCounts[0]?.media_ready_events) === 2 &&
-        Number(schemaRows[0]?.schema_level) === 87 &&
+        Number(schemaRows[0]?.schema_level) === 88 &&
         auditCounts.get("upload.quarantined") === 2 &&
         auditCounts.get("upload.rejected") === 2 &&
         auditCounts.get("media.finalize_requested") === 2 &&
@@ -1506,7 +1506,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M53.C M38 ${dialect}: clean document reads required clean state plus staff access or active portal grant, tampering blocked reads and replacement restarted quarantine; DB/audit/outbox/schema 87 verified`,
+      `M53.C M38 ${dialect}: clean document reads required clean state plus staff access or active portal grant, tampering blocked reads and replacement restarted quarantine; DB/audit/outbox/schema 88 verified`,
     );
   } finally {
     await server.stop();

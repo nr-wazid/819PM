@@ -1,0 +1,7 @@
+PASS M36.A-1 sqlite: hosted deposit intent created once, browser return changed nothing, verified settlement retry posted one charge event/movement and kept the booking confirmed; wrong amount/currency/account stayed unknown without closing debt
+PASS M36.A-2 sqlite: refund previews were explicit, competing refunds reserved against settlement without exceeding it, and a late deposit posted once as late without creating another booking
+PASS M36.A-3 sqlite: payment/attempt/movement/refund rows and two posted events verified, audit kept provider account/secret/token out, and schema level 88 recorded
+PASS M36.A-1 postgres: hosted deposit intent created once, browser return changed nothing, verified settlement retry posted one charge event/movement and kept the booking confirmed; wrong amount/currency/account stayed unknown without closing debt
+PASS M36.A-2 postgres: refund previews were explicit, competing refunds reserved against settlement without exceeding it, and a late deposit posted once as late without creating another booking
+PASS M36.A-3 postgres: payment/attempt/movement/refund rows and two posted events verified, audit kept provider account/secret/token out, and schema level 88 recorded
+M36.A checks passed
