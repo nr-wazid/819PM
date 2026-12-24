@@ -597,3 +597,14 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `M16C.md` scope names only five stale schema-constant verifiers while 63 verifier files changed from HEAD (remaining mechanical schema literals + m46c probe adaptation 0088→current, accurate in Notes); verifier confirmed no test weakening/skips.
 - Residual declared: hydrated browser/Playwright/accessibility for /admin/crm; merge-diff preview UI; admin-defined custom fields; CSV/file upload UI; tags not in full-text search; form webhook triggers; independent/protected CI.
 - Status: OPEN (non-blocking follow-ups).
+
+
+### G2-03 · UI treated as deferred wireframe work
+- Category: intent / omission / requirement
+- Severity: M2 (product quality)
+- Root cause: increments shipped behavior-first bare forms without a design system, shell/navigation or UI acceptance gate; visual/UX polish was not scheduled and verifiers only checked text/HTTP behavior.
+- Scope: all user-facing admin/portal/public pages; builder/verifier/steward prompts; gate evidence flow.
+- Correction (Gen-2): owner-authorized UI workstream (`UI.1`–`UI.3`) added to gate/evidence flow; modern stack from TECH_STACK/D13 (Tailwind, shadcn-style components, Radix, Lucide), semantic tokens, app shell/12-section nav, shared UI kit, UI acceptance in verifier, UI standards instruction for all agents; steward runs UI.1/UI.2 before resuming baseline queue. Visual requirements remain those already in `specs/ui-ux/README.md`, `specs/ui-ux/details.md` and `specs/modules/44-brand.md` — no new palette or design direction invented.
+- Verification: `increment.ts --id UI.1`, `UI.2`, `UI.3` with fresh verifier gates and `evidence.ts`; milestone audit re-runs full sweep including existing verifier assertions.
+- Prevention: every user-facing increment must ship modern UI; verifiers reject wireframe/inaccessible UI as M2; UI skills/docs loaded before UI edits.
+- Status: open (active workstream UI.1–UI.3).

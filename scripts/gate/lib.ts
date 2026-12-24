@@ -90,7 +90,7 @@ export function sha256File(path: string): string {
 export function readHeadlineIds(mdPath: string): string[] {
   if (!existsSync(mdPath)) return [];
   const firstLine = readFileSync(mdPath, "utf8").split(/\r?\n/, 1)[0] ?? "";
-  return [...firstLine.matchAll(/M\d+(?:\.[A-Z])?/g)].map((match) => match[0]);
+  return [...firstLine.matchAll(/M\d+(?:\.[A-Z])?|UI\.\d+/g)].map((match) => match[0]);
 }
 
 export interface LegacyEvidence {
@@ -166,7 +166,10 @@ export function computeStatus(): {
   const statuses = new Map<string, IncrementStatus>();
   for (const entry of entries) {
     const gen2 = readGen2Result(entry.id, "verify-result.json");
-    if (gen2?.verdict === "PASS" && existsSync(evidenceMd(entry.id))) {
+    const gen2Committed =
+      git(["cat-file", "-e", `HEAD:specs/testing/evidence/${normId(entry.id)}/verify-result.json`])
+        .status === 0;
+    if (gen2Committed && gen2?.verdict === "PASS" && existsSync(evidenceMd(entry.id))) {
       statuses.set(entry.id, { id: entry.id, status: "gen2", gen2Verdict: gen2.verdict });
       continue;
     }

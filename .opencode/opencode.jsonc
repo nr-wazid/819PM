@@ -1,6 +1,9 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": [".opencode/instructions/mistake-control.md"],
+  "instructions": [
+    ".opencode/instructions/mistake-control.md",
+    ".opencode/instructions/ui-standards.md"
+  ],
   "policies": [
     { "action": "tool.use", "resource": "shell:git push *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:gh *", "effect": "deny" },

@@ -82,7 +82,7 @@ function parseArgs(argv: string[]): Options {
   }
   if (!id)
     throw new Error(
-      "Usage: bun scripts/gate/increment.ts --id <Mxx.y> [--role builder|verifier] [--milestone] [--concurrency=4] [--with=verifier,...]",
+      "Usage: bun scripts/gate/increment.ts --id <Mxx.y|UI.n> [--role builder|verifier] [--milestone] [--concurrency=4] [--with=verifier,...]",
     );
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
     throw new Error("--concurrency must be an integer between 1 and 8");
@@ -113,7 +113,9 @@ const FORBIDDEN_ADDED_PATTERNS: Array<{ label: string; regex: RegExp }> = [
 ];
 
 function isSchemaLiteralLine(line: string): boolean {
-  return /schema/i.test(line) && /schema(?:_level|\s*(?:level)?\s*)\s*=*\s*\d+/.test(line);
+  return (
+    /schema/i.test(line) && /(schema_level\)?|schema(?: level)?)\s*(?:===?|=)?\s*\d+/i.test(line)
+  );
 }
 
 function reviewChanges(): DiffReview {
@@ -284,8 +286,9 @@ async function main(): Promise<void> {
   const normalized = normId(options.id);
   const lower = lowerId(options.id);
   const entries = loadBaseline();
+  const isUiWorkstream = /^UI\.\d+$/.test(options.id);
   const entry = entries.find((candidate) => candidate.id === options.id);
-  if (!entry) throw new Error(`Unknown increment ID: ${options.id}`);
+  if (!entry && !isUiWorkstream) throw new Error(`Unknown increment ID: ${options.id}`);
   const dir = evidenceDir(options.id);
   const logDir = options.role === "verifier" ? join(dir, "verified") : dir;
   mkdirSync(logDir, { recursive: true });

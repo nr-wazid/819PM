@@ -43,6 +43,24 @@ Read `AGENTS.md`, `QUALITY.md`, `.opencode/instructions/mistake-control.md`, `do
 4. If the working tree is not clean (`git status --short`), inspect it: never commit unexplained changes. If a previous worker left partial work, either complete it through builder + verifier or restore it with git and record the reason in the ledger.
 5. Get the next increment with `bun scripts/gate/queue.ts --next`. If none is ready, report the exact blocker from `PROGRESS.md` and stop.
 
+## UI balance priority (owner directive)
+
+The platform must have modern, proper UI/UX balanced with backend work — not bare wireframe forms. Follow the authoritative UI specs (`specs/ui-ux/README.md`, `specs/ui-ux/details.md`, `specs/modules/44-brand.md`, `TECH_STACK.md`/D13) and the Generation-2 UI execution rules in `docs/operations/ui.md`. After the current increment commits (and after any due milestone sweep), run the UI workstream **before resuming the baseline queue**:
+
+1. Dispatch the builder for **UI.1** (design foundation: Tailwind CSS + shadcn/ui-style components + Radix + Lucide, semantic light/dark tokens, shared UI kit under `apps/web/src/ui/`). Use the identical gate flow: builder runs `bun scripts/gate/increment.ts --id UI.1`; a fresh verifier runs `bun scripts/gate/increment.ts --id UI.1 --role verifier`; `bun scripts/gate/evidence.ts --id UI.1` must exit 0; commit `Implement UI.1 ...`.
+2. Dispatch the builder for **UI.2** (app shell with the 12-section navigation from `specs/ui-ux/README.md`, responsive layout, and restyle the core admin/public/portal surfaces listed in `docs/operations/ui.md`), verify and commit the same way.
+3. Resume the baseline queue from `queue.ts --next`. Every subsequent increment must ship proper UI for its surfaces using the shared UI kit; verifier enforces `specs/ui-ux` and `.opencode/instructions/ui-standards.md`.
+4. **UI.3** (migrate remaining pages, responsive/dark/accessibility polish, browser/a11y checks where available, update affected verifier assertions, full audit) runs at the next milestone boundary after UI.2 — do not skip it.
+
+UI workstream IDs (`UI.1`, `UI.2`, `UI.3`) are owner-authorized work packages outside `specs/testing/baseline.json`; the gate accepts them when `scripts/ui1-verify.ts` etc. exist. They do not change the 189-increment counts. UI builder/verifier dispatches must tell the worker to load the `frontend-design` and `modern-web-guidance` skills and read `specs/ui-ux/README.md` + `specs/ui-ux/details.md` + `specs/modules/44-brand.md` + `docs/operations/ui.md`. After UI.1 and UI.2, review the screenshots in `specs/testing/evidence/UI1/screenshots/` and `UI2/screenshots/` yourself (or flag them for owner review) and reject generic/default-looking results through a builder fix + fresh verification pass; UI.2 is not done until the visual review is recorded in evidence.
+
+## Efficiency and chunking
+
+- Do not split a fix across multiple rounds: send every verifier finding to the builder in one turn and require all fixes in one pass; accept non-blocking M0/M1 notes without extra verification rounds.
+- When the next 2-3 ready increments belong to the same module and are small/tightly coupled (e.g. B/C follow-ups sharing files), you may group them into one builder pass to save cold-start/read overhead; still require separate evidence packets and verifier scripts per increment and run the gate for each ID. Never group across modules or risky shared-schema changes.
+- Avoid unnecessary re-verification: after a PASS, only re-run the verifier when code or evidence content actually changed; keep evidence wording edits minimal and final before the verifier pass.
+- Keep wait windows productive (next spec/ledger prep) and do not launch duplicate checks the gate already performs.
+
 ## One increment cycle
 
 1. **Packet brief.** Read the increment's outcome from `specs/testing/baseline.json` (module source spec path is printed by `queue.ts --next`). Do not write a long brief; the builder reads the spec itself.

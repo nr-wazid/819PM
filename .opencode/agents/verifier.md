@@ -48,6 +48,18 @@ Read `.opencode/instructions/mistake-control.md` and `QUALITY.md` first.
 5. **Adversarial spot checks.** Inspect implementation code paths for correctness, authorization enforcement, idempotency, transaction boundaries, audit/outbox redaction, input validation, and UI reachability. Where feasible, run an additional independent check from `/tmp/opencode` (fresh request against a test server/DB or a focused script) that the builder did not design. Check the specific rules in the module spec, not only the verifier's checks.
 6. **Classify findings** using the severity levels: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical. Any unresolved M2, M3 or M4 finding, any gate failure, any protected-file violation, any test weakening or any evidence overclaim makes the verdict FAIL. M0/M1 may coexist with PASS only if explicitly marked non-blocking. If the same problem repeats a known lesson, call it out as a repetition mistake.
 
+## UI verification (mandatory for user-facing work)
+
+- For UI workstreams (`UI.1`–`UI.3`) and any increment exposing user-facing pages, read `specs/ui-ux/README.md`, `specs/ui-ux/details.md`, `specs/modules/44-brand.md` and `docs/operations/ui.md`; inspect the rendered production pages (DOM/HTML or browser), not only API responses.
+- Reject as **M2 (blocking)** on user-facing surfaces: bare system-font forms/link lists or unstyled default controls; missing app shell/navigation; overflow/clipping at 320px; raw JSON textarea as the primary editor where structured fields exist; missing loading/empty/error/conflict/denied/recovered states; dead decorative controls; unlabeled inputs, invisible keyboard focus, color-only semantics; inaccessible dialog focus/Escape; one-off inconsistent styling; existing verifier-visible text/links broken without justified update. Pure aesthetic suggestions outside these are M1 notes.
+- Review the screenshot set in `specs/testing/evidence/<NORM>/screenshots/` (1440/768/390, light+dark) or the steward/owner-recorded in-app-browser visual review against `specs/ui-ux/README.md`, `specs/ui-ux/details.md`, `specs/modules/44-brand.md` and `docs/operations/ui.md`; record `Visual review: ok/issues` in the verdict. Missing both screenshots and recorded visual review for a UI workstream/UI-changing increment is M2; for backend-only increments it is N/A.
+- If browser/axe tooling is unavailable, require rendered-production-server evidence at minimum and list browser/a11y proof as an open gap honestly.
+
+## Efficiency
+
+- Return every finding in one list, clearly separating blocking M2+ defects from non-blocking M0/M1 notes; do not fail for cosmetic preferences.
+- Do not re-run redundant commands beyond the verifier gate and targeted checks needed for your verdict.
+
 ## Token efficiency
 
 - Inspect `git diff HEAD --stat` first, then read only relevant hunks and new files; do not dump whole logs — read gate summaries and targeted log tails.

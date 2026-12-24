@@ -24,6 +24,7 @@ const PROTECTED_FILES = [
   "specs/testing/journeys.md",
   "docs/operations/testing.md",
   "docs/operations/generation-2.md",
+  "docs/operations/ui.md",
   ".opencode/opencode.jsonc",
   ".githooks/pre-commit",
 ];

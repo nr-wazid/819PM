@@ -43,6 +43,10 @@ The same DeepSeek model (`opencode-go/deepseek-v4.1-flash#max`) runs all roles; 
 
 Subagents always run in the background; steward never sits idle after dispatching one. In the same turn, after launching builder or verifier, steward uses the wait window to prepare the next increment: `queue.ts --json` for upcoming ready items, targeted reads of the next spec section and relevant ledger lines, and a compact dispatch brief kept in its own context (no file edits, no second builder before the current increment is committed). Preparation time overlaps with the 10-15 min builder window at no wall-clock cost, so the next builder launches immediately after verification and commit.
 
+## UI balance workstream
+
+Modern, proper UI/UX is mandatory, not a deferred nice-to-have. `docs/operations/ui.md` defines the owner-authorized UI workstream (`UI.1` design foundation, `UI.2` app shell + core surface restyle, `UI.3` remaining pages/a11y/browser polish) and the ongoing UI rules for every increment. The deterministic gate accepts `UI.n` work IDs (evidence dirs `UI1` etc., verifier scripts `scripts/ui1-verify.ts`) without changing the protected 189-increment baseline. Steward runs UI.1 and UI.2 before resuming the baseline queue after the current increment, then enforces the shared UI kit on every future increment; UI.3 runs at the next milestone boundary. Agents load the `frontend-design` and `modern-web-guidance` skills and follow the existing authoritative specs (`specs/ui-ux/README.md`, `specs/ui-ux/details.md`, `specs/modules/44-brand.md`, `TECH_STACK.md` D13, `QUALITY.md`); `docs/operations/ui.md` adds only the Generation-2 workstream, proof bar and verification rules those files do not define.
+
 ## Progress and status vocabulary
 
 - Verified progress is computed from artifacts, never from claims or commit messages.
