@@ -396,7 +396,15 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Deep links: `packages/core/src/search.ts:161` and `apps/web/app/catalog/page.tsx:73` service search paths omit the `service` query param the catalog page reads; `apps/web/app/admin/documents/page.tsx` does not consume `?checklist=`. Result links reach the right page/list but do not select the specific item.
 - Docs: `docs/operations/search.md:22` says display masks redact `[redacted]` in redact mode, but search passes `alwaysOmit: true` and omits display in redact mode; API redaction/omit and search omission are actual verified behavior. Correct wording next touch.
 - Hardening: `apps/web/src/http/routes/search.ts:93` sets `Cache-Control: private, no-store` only for `scope=portal`; staff search responses carrying contact/document snippets lack explicit private/no-store header. No observed leak.
-- Status: OPEN (non-blocking follow-ups).
+- Status: closed (M07.C fixed deep links/cache headers/docs; remaining wording note G2-28).
 
 ### M07.B residual gaps (declared)
 - Browser/Playwright/axe/keyboard/viewport proof; M07.C external providers/opt-in zero-result counts; localized catalog service titles; portal search over public pages/services/orders/invoices; multi-branch services index first visible active location only; upload/review and merge document rows rely on query-time live revalidation rather than per-version refresh jobs; concurrent reindex/metric race not stress-tested; foreign-installation isolation not independently exercised; m07a not selected by gate.
+
+### G2-28 · M07.C non-blocking verifier notes (M1/M0)
+- Category: verification / documentation precision
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `docs/operations/search.md` provider-failure paragraph vs `apps/web/src/search.ts:137`: at fresh DB `active_generation=0` a query returns 200 `{items:[],...}` without calling provider, while doc states missing provider index returns 502; at generation >0 401/404 upstream map to 502 `SEARCH_PROVIDER_UNAVAILABLE` with no key/body leak and 0 metric/zero-result rows. Correct doc wording.
+- [M0] `specs/testing/evidence/M07C.md:11,22`: "repeated terms share count=2" corresponds to two distinct markers; "restore re-adds one document" asserts 2 locale docs (8→10); Checks mentions inactive-service/unauthorized-provider assertions not in `m07c-verify.ts` (unauthorized 502 independently verified; inactive filtered in `search-projections.ts:46,70`). No behavior overclaimed.
+- [M0] `M07C.md:23` audit wording says provider name/counts only; observed audit change objects also include audience/generation/previousGeneration/mode (no content/personal data).
+- Status: OPEN (non-blocking wording notes).
