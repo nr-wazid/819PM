@@ -1,0 +1,7 @@
+PASS M21.A-1 sqlite: funnels.publish auth, admin/nav, graph cycle/dead-end validation, immutable version publish and list verified
+PASS M21.A-2 sqlite: v1 pinned journey completed from verified page/form/booking/confirmation facts; form/booking correlations matched; reload confirmation, wrong correlation and wrong path rejected with no facts
+PASS M21.A-3 sqlite: worker abandonment emitted one funnel.abandoned outbox event, completed journey skipped abandonment, late confirmation corrected abandoned journey, optional step skipped, reports showed denominator/drop-off/conversion/privacy coverage and schema 84 verified
+PASS M21.A-1 postgres: funnels.publish auth, admin/nav, graph cycle/dead-end validation, immutable version publish and list verified
+PASS M21.A-2 postgres: v1 pinned journey completed from verified page/form/booking/confirmation facts; form/booking correlations matched; reload confirmation, wrong correlation and wrong path rejected with no facts
+PASS M21.A-3 postgres: worker abandonment emitted one funnel.abandoned outbox event, completed journey skipped abandonment, late confirmation corrected abandoned journey, optional step skipped, reports showed denominator/drop-off/conversion/privacy coverage and schema 84 verified
+M21.A checks passed

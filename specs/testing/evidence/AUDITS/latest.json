@@ -1,0 +1,12 @@
+{
+  "label": "HANDOFF_BASELINE",
+  "head": "8879c1c9b83bd6ddfced1cd13fcebb6386006b97",
+  "timestamp": "2026-12-24T00:06:26.538Z",
+  "verdict": "PASS",
+  "gen2VerifiedCount": 0,
+  "completedPhases": [],
+  "failures": [],
+  "passed": 107,
+  "total": 107,
+  "parity": "ok"
+}

@@ -1,0 +1,7 @@
+PASS M49-1 sqlite: configured test provider tested with encrypted credential and reported actual scopes
+PASS M49-2 sqlite: invalid inbound proof created no inbound record and no business effect
+PASS M49-3 sqlite: replayed provider ID deduplicated and disconnected queued call was blocked without duplicate delivery
+PASS M49-1 postgres: configured test provider tested with encrypted credential and reported actual scopes
+PASS M49-2 postgres: invalid inbound proof created no inbound record and no business effect
+PASS M49-3 postgres: replayed provider ID deduplicated and disconnected queued call was blocked without duplicate delivery
+M49 checks passed

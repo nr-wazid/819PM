@@ -1,0 +1,1043 @@
+{
+  "label": "HANDOFF_BASELINE",
+  "head": "8879c1c9b83bd6ddfced1cd13fcebb6386006b97",
+  "startedAt": "2026-12-23T23:48:18.415Z",
+  "finishedAt": "2026-12-24T00:06:26.538Z",
+  "fingerprint": "23105fd52e573372bfa93edd40e948dc890fcd39dd6586e8e7ff00301b8c9abf",
+  "verdict": "PASS",
+  "failures": [],
+  "protectedOk": true,
+  "passed": 107,
+  "failed": 0,
+  "total": 107,
+  "gen2VerifiedCount": 0,
+  "completedPhases": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 1292,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/lint.log",
+      "sha256": "0d4a552c91ef69c725ac268b9a29faa85195682c5f2a1537faf01807d56b3174",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3045,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 3564,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/unit.log",
+      "sha256": "dae12c78d54520375a01302a9b5f2c56a6055f37c40f153912542a4d5c226796",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 6251,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/build.log",
+      "sha256": "ea60a324027fa306771ffb96a531f5981cfbd27080c950e453c2392b859160a6",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 1843,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 37,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/schema-level.log",
+      "sha256": "c12d158738e08dc56a3a2c53f0ca46045489bba015c911ea58e3b34f5a1859f1",
+      "passLines": 0
+    },
+    {
+      "name": "parity",
+      "command": "bun scripts/gate/parity.ts",
+      "exitCode": 0,
+      "durationMs": 2138,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/parity.log",
+      "sha256": "7a402703a0cd75270a0298d0fcc1917d22c20646578901421af519bcb4d57459",
+      "passLines": 0
+    },
+    {
+      "name": "verify:e2e-critical",
+      "command": "bun scripts/e2e-critical-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13299,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/e2e-critical.log",
+      "sha256": "01cf871a2cc27555510571cf8da30b6e6c40eea0e8a66497d99af50ff1e8de8c",
+      "passLines": 6
+    },
+    {
+      "name": "verify:k02",
+      "command": "bun scripts/k02-verify.ts",
+      "exitCode": 0,
+      "durationMs": 1407,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/k02.log",
+      "sha256": "11c713c25a348dffacfc9d0dd067bceb61477aeb0903c4b873cb69f6102e4f0a",
+      "passLines": 18
+    },
+    {
+      "name": "verify:k03",
+      "command": "bun scripts/k03-verify.ts",
+      "exitCode": 0,
+      "durationMs": 4483,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/k03.log",
+      "sha256": "ca63f5f98c4c925342dde62dab29b3112f8377e1ca5035cef8a17628253dab68",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m01a",
+      "command": "bun scripts/m01a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10050,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m01a.log",
+      "sha256": "016d2b134fcbfa85a81ca25c2b5664f4311a7a7cee023d71ad43f12e9acaa41c",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m01b",
+      "command": "bun scripts/m01b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10706,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m01b.log",
+      "sha256": "787f28dcf37b315fedc136d97986177d45a45cb5c1d9f97f8818f6f79bc69f15",
+      "passLines": 20
+    },
+    {
+      "name": "verify:m01c",
+      "command": "bun scripts/m01c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10356,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m01c.log",
+      "sha256": "ff6cb44d8e0da85ad2720317e13bc9fa6b73148cf68877264a7c983a548c5f06",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m02a",
+      "command": "bun scripts/m02a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8570,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m02a.log",
+      "sha256": "2faef33ff11a97d80eefd0d41aa89f1636dffd66833d242c490e955c0b7c254a",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m03a",
+      "command": "bun scripts/m03a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9001,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m03a.log",
+      "sha256": "797ad10003db8ac325077db3d546fb5ddc6ff29ca45c256ab110fd77b514431a",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m03b",
+      "command": "bun scripts/m03b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7467,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m03b.log",
+      "sha256": "e95c172fd589c49612d3733256efc7c5eb56286c8beb030682ee6cce0928afec",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m03c",
+      "command": "bun scripts/m03c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9773,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m03c.log",
+      "sha256": "d4fa8dcaaf33f865ce15541db5c7bbe54f68b797c82f00ba281b18141e7ea101",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m03d",
+      "command": "bun scripts/m03d-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9702,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m03d.log",
+      "sha256": "c81039f9a675cc2c3b5cfe37481f917831021e25af856b4c5178dbdcc8c80991",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m04a",
+      "command": "bun scripts/m04a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 20506,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m04a.log",
+      "sha256": "43333db25c01dc554979f9923a935a87d8168bf534323600d13e71cc1044ca22",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m04b",
+      "command": "bun scripts/m04b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 15313,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m04b.log",
+      "sha256": "8e6cf93dc56e5494049b3c457a50919cfa6bea2a52713c9542526ee524f30f9d",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m04c",
+      "command": "bun scripts/m04c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13659,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m04c.log",
+      "sha256": "06b10c758193eff7bafedf97c4b41ed15433d0cab41a291e1ac93aab8c987ea6",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m05a",
+      "command": "bun scripts/m05a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9234,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m05a.log",
+      "sha256": "2bc07512dbbadbe1397bbf1e407087c71f8a9bc1881c4dcd2030c923b51f35e7",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m05b",
+      "command": "bun scripts/m05b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8838,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m05b.log",
+      "sha256": "ba7c8a088176cb51384d11cad9ad67d4ce66462fd768a187f79a9d1918f9de87",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m05c",
+      "command": "bun scripts/m05c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9227,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m05c.log",
+      "sha256": "3944c20a174eea4d6dea1ae85030000805625577a63d0262dc6f4afe13f2aa66",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m06a",
+      "command": "bun scripts/m06a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13116,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m06a.log",
+      "sha256": "8d2c21d23d49d4eedf99e3b03779b7513d51ef22d19f397df5a7ec8e10737071",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m06b",
+      "command": "bun scripts/m06b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10908,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m06b.log",
+      "sha256": "2279a62c765c36c753534ce3eaa6f37ffd5a51d3690663a432941b468b02e644",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m06c",
+      "command": "bun scripts/m06c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10694,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m06c.log",
+      "sha256": "c723032f6fe31365685058305a6d64949d6428d08e61bb6ee5d0f5d2332a92af",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m07a",
+      "command": "bun scripts/m07a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 14985,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m07a.log",
+      "sha256": "b99477f686cad51983fbe56ec588be44d7a969b5f9a8df16dab9cbf433ffd0ce",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m08a",
+      "command": "bun scripts/m08a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9542,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m08a.log",
+      "sha256": "9f51b3b54bcac039892b9f67fd435e31d8326e316ce1bd98fc3e7993eb69c686",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m08b",
+      "command": "bun scripts/m08b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5088,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m08b.log",
+      "sha256": "47a3432e72a34d3da3e800e6d4a31139897103d9566ac512c5556dc14203a841",
+      "passLines": 2
+    },
+    {
+      "name": "verify:m08c",
+      "command": "bun scripts/m08c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8249,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m08c.log",
+      "sha256": "102ba258cca6cd79f02a3c8b76a6f5f73a21e4e7c040652db88ab2c1d53889ab",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m09ab",
+      "command": "bun scripts/m09ab-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9744,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m09ab.log",
+      "sha256": "bb6aceb8a495e2b7af8e78b2811091eba25a74bca2458a8b27b9e8ed9c4fb1e2",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m10a",
+      "command": "bun scripts/m10a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7255,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m10a.log",
+      "sha256": "8a2279a0779b043ec7e03cbc9c07c26f273b852d8d53d984731b831df8ef69f2",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m11a",
+      "command": "bun scripts/m11a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6599,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m11a.log",
+      "sha256": "e6ec6c98ebf67b511e9c62f785770aac57c8a94e169c9e425950f73f6ec4feb0",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m11bc",
+      "command": "bun scripts/m11bc-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5905,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m11bc.log",
+      "sha256": "852d0ee78db905dce0751930fec677523b908782dac3b86d10874373bb998ad2",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m12ab",
+      "command": "bun scripts/m12ab-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7686,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m12ab.log",
+      "sha256": "e2bb23953b6935f5b681cbf81c3ec27f3d2b3dbf141fa5576b75bc218e472d53",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m13a",
+      "command": "bun scripts/m13a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8583,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m13a.log",
+      "sha256": "777d79e73e101fb6eda5cc7ed3ec93c3132a273692c91f5534e740f055ec42bd",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m13b",
+      "command": "bun scripts/m13b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8469,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m13b.log",
+      "sha256": "6e6c82fa37c82189f6694ca0cd29d27ff7e0bd91a2ecb916389cd38c247d5825",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m13c56b",
+      "command": "bun scripts/m13c56b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12616,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m13c56b.log",
+      "sha256": "69394dc97e05676075f22d6cd7e3a07321a0fb1589b8c2a5bbe13f630106d598",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m14a",
+      "command": "bun scripts/m14a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9169,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m14a.log",
+      "sha256": "7832bd0383e08b8b40f804b3a4a4293dca1e0c034b99835ef4b4acf036c3dd3d",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m14b",
+      "command": "bun scripts/m14b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8026,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m14b.log",
+      "sha256": "680c0a9c68ac14d1990454aec90e2473afcd471ce4c178daadc41f21ddecbf0c",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m15a",
+      "command": "bun scripts/m15a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7388,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m15a.log",
+      "sha256": "76c1f03418a52dc4266aac71d4a3440cd24bf90a46b7e45ba21c4ee07463a91f",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m15c",
+      "command": "bun scripts/m15c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5908,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m15c.log",
+      "sha256": "c78ecf5f85a86a1c1a234e6f7e92ff14b34e5011cb1c9303173939e1bbf23117",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m16a",
+      "command": "bun scripts/m16a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9470,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m16a.log",
+      "sha256": "74fa96b7abc5b4ef888e0e2d0d5848688bf67b8530cca4733a74bb86793516e6",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m16b",
+      "command": "bun scripts/m16b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11163,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m16b.log",
+      "sha256": "fcc48e0e7783af1c40f3eb4253ac21f20a0bbd3a4f3bc2f5e2a7a8386bc62508",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m17a",
+      "command": "bun scripts/m17a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10252,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m17a.log",
+      "sha256": "b9c5224e460b3f1959825dd33518a80da3ea4a686bca5dd393ba28e190e648d6",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m17b",
+      "command": "bun scripts/m17b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7056,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m17b.log",
+      "sha256": "c780cdcf9f8e8eb94e996cb6354dbabf880dbc42ef7cc3246e9cb4bd9c31461a",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m17d",
+      "command": "bun scripts/m17d-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6721,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m17d.log",
+      "sha256": "32fe8d0cbbe60317ee104a6d6b56b30de9d243ef5c1e698b759ccc4e9912016a",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m18a",
+      "command": "bun scripts/m18a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9638,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m18a.log",
+      "sha256": "32600b9d1fe7f2e9f5557536d4eda9dda4f6ff85daf4ea317dc7ef27ca4fadbd",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m18b",
+      "command": "bun scripts/m18b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6949,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m18b.log",
+      "sha256": "6cb21e41c9a42ab6cecc210666c9dc9cf7478c74acd2cb58492884947890e461",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m19a",
+      "command": "bun scripts/m19a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7762,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m19a.log",
+      "sha256": "98719ad92f4e42358a27647637bc80e184d26c3b288d4c639607b300d7bc54df",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m19b",
+      "command": "bun scripts/m19b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8067,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m19b.log",
+      "sha256": "53fddf2b954059ff122288f5f6dde28448304dc570a8d5b714ff58032b3ea12a",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m21a",
+      "command": "bun scripts/m21a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10421,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m21a.log",
+      "sha256": "2e776faf4e05c662c4f225e47397269e92114755ea51cac048a4aff5040611c9",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m22a",
+      "command": "bun scripts/m22a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8018,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m22a.log",
+      "sha256": "6a46a446313b31b0303aae57f79fc8b87e34613fdb00109d90a0018548c84ad9",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m30a",
+      "command": "bun scripts/m30a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7676,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m30a.log",
+      "sha256": "1b47982570f94fefaf0020516a0b87fa6b7039b8df2209fa1aaaeee1b9f06d84",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m31a",
+      "command": "bun scripts/m31a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12970,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m31a.log",
+      "sha256": "afa2f5dbf6ca5af1c88bead8f8d20199287960c24a7432562835b9b432f34aa5",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m32a",
+      "command": "bun scripts/m32a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9602,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m32a.log",
+      "sha256": "1fab46ea4ce6a1ec45a8b87d4e7449393ec4795008541efac7176eb87809c868",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m33a",
+      "command": "bun scripts/m33a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7019,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m33a.log",
+      "sha256": "d179b64c6018b881a96200e574c343c76ae9a1e7f670a4ed8c2084c3f148c7f8",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m34a",
+      "command": "bun scripts/m34a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8852,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m34a.log",
+      "sha256": "b6a3d67ffefeb4495bf2aebe47b085053fbd946d0da4b03eee9d381e5911082b",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m34b",
+      "command": "bun scripts/m34b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8947,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m34b.log",
+      "sha256": "4e028e55cbd346f8d7a126947b82ab2dc2a88d57224d94b71bf8660e55e1bd4d",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m34c",
+      "command": "bun scripts/m34c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8682,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m34c.log",
+      "sha256": "a575913e1ed02e77a2b07cd29456d1bafa0644f26cb10e7f222fbe23e437a6f0",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m35a",
+      "command": "bun scripts/m35a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7670,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m35a.log",
+      "sha256": "b7fde818a52f49f3a1d23407f300563286ffceee2777fbdc683612a310555f46",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m35b",
+      "command": "bun scripts/m35b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8868,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m35b.log",
+      "sha256": "93d386e9a70c5aadd7d837c33a82b8b4cc547c47d43b8918f9ccd4b92cdb91db",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m36a",
+      "command": "bun scripts/m36a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7692,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m36a.log",
+      "sha256": "ae94e7942dc2a5b341d2e47490c8566b802969056a23e232764d9d5a9d3b2e22",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m36b",
+      "command": "bun scripts/m36b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10380,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m36b.log",
+      "sha256": "c7912b418cfac82714fb08caf47d55662fecd2361c5ab63e835980e6a0fbad7b",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m37a",
+      "command": "bun scripts/m37a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8808,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m37a.log",
+      "sha256": "d360e9c0f0c59438d9a1a98a9272b41273cec3d787f86b52d1f51de55e619ddb",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m37b",
+      "command": "bun scripts/m37b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11280,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m37b.log",
+      "sha256": "17e8a10cdd46fed1908151d91ddd0595c2f6e1baeaef9ae7c59157edde9f1fd6",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m38a",
+      "command": "bun scripts/m38a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10382,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m38a.log",
+      "sha256": "bd99eef2389c0127a319606696d4f35ef968e1e425ec3ecf3696427068fc8648",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m38b",
+      "command": "bun scripts/m38b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12205,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m38b.log",
+      "sha256": "25ee590940b8871cf9fce8b9d8b20e8b81abd4818cd4225152a646092991309c",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m38c",
+      "command": "bun scripts/m38c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12512,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m38c.log",
+      "sha256": "1af6adeb77689ee1d7d119b7c313c6298ac02dd1f4ebbc63c7ad341a63c98a0b",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m39a",
+      "command": "bun scripts/m39a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9036,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m39a.log",
+      "sha256": "55eefa6a226cb8c79dbda60c4dca1baccf29fd498bbce7189de308fa51d69a7c",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m39b",
+      "command": "bun scripts/m39b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9104,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m39b.log",
+      "sha256": "aa6630d32823b592d934e5693fe4c640dc1a966ae23b5f3968b1078f28cabfb9",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m43a",
+      "command": "bun scripts/m43a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13111,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m43a.log",
+      "sha256": "e5da69863acbf56434cd428f94fbbc462ccea4fae903c4d19c002ad8f6c54706",
+      "passLines": 16
+    },
+    {
+      "name": "verify:m43b",
+      "command": "bun scripts/m43b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9834,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m43b.log",
+      "sha256": "21cfbca3a8ebb40369189c36a2446804423140c1cc5bcb1b694c5d6fd300dc3f",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m44a",
+      "command": "bun scripts/m44a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10173,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m44a.log",
+      "sha256": "3e91032ed73672e98998b3ad1420adba6c341f8604d783bd5830945528a3c525",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m44b",
+      "command": "bun scripts/m44b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12323,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m44b.log",
+      "sha256": "d4b236e980bde38db9e7132c278a431ba03ba17ff8d8e651f6d57a15e5f3b13f",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m44c",
+      "command": "bun scripts/m44c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12286,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m44c.log",
+      "sha256": "7a2bf508f6b8d2416fd398d7b34c8aa06f3253e5de6c380737b026f15c2faa7f",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m45a",
+      "command": "bun scripts/m45a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10392,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m45a.log",
+      "sha256": "c78fcc2cf0bc95f0db01ed6ffa1d241da6cea1de88d0066b586578e186652c90",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m45b",
+      "command": "bun scripts/m45b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 23517,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m45b.log",
+      "sha256": "b657a65d24474d3b46e8466ac586073a7141a92c091ed1987d72e70708f08085",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m46a",
+      "command": "bun scripts/m46a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9909,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m46a.log",
+      "sha256": "451efadee383195779740c4477955d0127d1d35013f0bb342d63aee51b9b12d3",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m47a",
+      "command": "bun scripts/m47a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12216,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m47a.log",
+      "sha256": "c3082f5e18cc1f2b7a133d432023c81549dae9ebdb947d97790c9d4e098e42ab",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m49",
+      "command": "bun scripts/m49-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6149,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m49.log",
+      "sha256": "051a8cbc7364afe8fce7eb2e9c8a3d4cbf080a5cd2f695d5f30774c08cb64862",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m49b",
+      "command": "bun scripts/m49b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12181,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m49b.log",
+      "sha256": "086c94968005c3ede9daa06cbf2d37f06efeb3ceabfc33540cc556d85d708a67",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m50",
+      "command": "bun scripts/m50-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8763,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m50.log",
+      "sha256": "9cfeaf5cf690c2838737fbe27a8ce7e80ae58ec56fd6c09f8109914510ede32b",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m50b",
+      "command": "bun scripts/m50b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6106,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m50b.log",
+      "sha256": "4528171411a59a65892f9fe8fd9400b6aac332e205b18736a5b0fe4dde8fe7a9",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m50c",
+      "command": "bun scripts/m50c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 27692,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m50c.log",
+      "sha256": "9dc912708d3c64a4bd0ffed854904ae01db5db695a4f9b7255223703e305cf59",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m51",
+      "command": "bun scripts/m51-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7847,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m51.log",
+      "sha256": "fa6d498014f70cde70008e4fa1d087574d14d3c100f5c6bbad73e62d263421d9",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m51b",
+      "command": "bun scripts/m51b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 28113,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m51b.log",
+      "sha256": "7973c1a3b3fdae74c1ad716d3847e7347b53398662d5b1212956078a517c41f4",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m52",
+      "command": "bun scripts/m52-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6620,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m52.log",
+      "sha256": "bd9ce5ec473dd262bfa5470855d4f6fc3b2ec2231687955f03f88b86adcff7f1",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m52b",
+      "command": "bun scripts/m52b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7599,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m52b.log",
+      "sha256": "68467517cef51918141f4cbc9be681b76feadb2b7e209e5fae899368ef631ad6",
+      "passLines": 16
+    },
+    {
+      "name": "verify:m52c",
+      "command": "bun scripts/m52c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 18536,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m52c.log",
+      "sha256": "936f35f9a7c4e1bbe557fe9bd8cb5092395ed6c6edd5faa53ea4e4b5d59628b2",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m53",
+      "command": "bun scripts/m53-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5604,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m53.log",
+      "sha256": "7b6abc052f61d1201e28b28a237ff8fa7e66e6b45296077df6f9553c64830489",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m53b",
+      "command": "bun scripts/m53b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7953,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m53b.log",
+      "sha256": "a38aa5b6a7183c02e40da1e72c08069df69a817de97da421c2e0a83097d92924",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m54",
+      "command": "bun scripts/m54-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5658,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m54.log",
+      "sha256": "e7a3f92b4b2449968a3486f80b5a18973ec2aa4580fc499a8d27f42b4ef1636f",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m54b",
+      "command": "bun scripts/m54b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9071,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m54b.log",
+      "sha256": "0b4c1cce2ff2458631aa8e2ff557dcd995b097fe6e13b210cabb06d90487e734",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m54c",
+      "command": "bun scripts/m54c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8541,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m54c.log",
+      "sha256": "f6a0e4c17f25b62bf31297f28c7c94b3afe4d5b409e9d51d5a98bbdcbbe78b0c",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m55",
+      "command": "bun scripts/m55-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12425,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m55.log",
+      "sha256": "7310868775fe0e258866220a636fdc0118da88492e6ad3ffe947478bd1e19e7a",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m55b",
+      "command": "bun scripts/m55b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11680,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m55b.log",
+      "sha256": "0061612dd5e2e3f2194497f55dc1138f0aafdfce8a50233681d1d6431b9ba98c",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m55c",
+      "command": "bun scripts/m55c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7395,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m55c.log",
+      "sha256": "d0f9331c0a761f86ed8220c052c06da13b45c28b71aeed123bc57e0bfe2c4b92",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m56",
+      "command": "bun scripts/m56-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8872,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m56.log",
+      "sha256": "93dfce83fe7f2477aa2f4e448741ecabef0be125f394305872e17ab05209ed17",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m57",
+      "command": "bun scripts/m57-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6634,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m57.log",
+      "sha256": "7ff876449e7ef73e58fec6f042bbd4ef109b076315a6243c8bac6f5f4e647a95",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m57b",
+      "command": "bun scripts/m57b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8480,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m57b.log",
+      "sha256": "24a04ecb0ddf0fa1cf5a16cffef15b14e2638c2f1d774273cc511f505715559a",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m57c",
+      "command": "bun scripts/m57c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6564,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m57c.log",
+      "sha256": "95a83fbf156cbef8f5214f06748860a30cefceccb47c22cac74cef682b8928a8",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m58a",
+      "command": "bun scripts/m58a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 33725,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m58a.log",
+      "sha256": "d89ed6864dac84cf8a81fa13689d7a7c952a3972402314977e3606b0383fdfed",
+      "passLines": 18
+    },
+    {
+      "name": "verify:m58b",
+      "command": "bun scripts/m58b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11047,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m58b.log",
+      "sha256": "2c6348e7058f5e6396eb4ebcc9b2643197d7b90e3beec49f1a89401d4eefb3e6",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m60a",
+      "command": "bun scripts/m60a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9567,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m60a.log",
+      "sha256": "96b63b41be04ec947d5e5aa82c2606827701c23d592269d7602e1e52ab0da962",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m60b",
+      "command": "bun scripts/m60b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7091,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m60b.log",
+      "sha256": "8c6bee75c05b6a7fd5ad87b649c0802d0f258d52e16911906e298d258b037f95",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m60c",
+      "command": "bun scripts/m60c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5831,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m60c.log",
+      "sha256": "ffc6a7ecb5373ad1a185289aeeec2033dc78d98927fc3d261c4d9a755a62d3ab",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m61a",
+      "command": "bun scripts/m61a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9139,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m61a.log",
+      "sha256": "ee5083c3b19451efc77ce4b291a719b1db10411df368bb4f7229d656572f65aa",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m61b",
+      "command": "bun scripts/m61b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6788,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m61b.log",
+      "sha256": "98db755de083fb22b04f8e8cd16483aa75e47474c668db1282f0f46009fecb74",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m61c",
+      "command": "bun scripts/m61c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9721,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m61c.log",
+      "sha256": "0601df7a6a5c7055a5864d805060ae7af88a8b77b739c2706bd301021ae141aa",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m62a",
+      "command": "bun scripts/m62a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8571,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m62a.log",
+      "sha256": "011944dc725b6ff1d0916b06a8cca12d6336317c5aa5b57456b6953348cb7a58",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m62b",
+      "command": "bun scripts/m62b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8560,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m62b.log",
+      "sha256": "842357831fb5f9d7819807ea2a4829891348330306838fb3c483e84087730d2e",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m62c",
+      "command": "bun scripts/m62c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8881,
+      "log": "specs/testing/evidence/AUDITS/HANDOFF_BASELINE/m62c.log",
+      "sha256": "9eaab6ab20402db57eb67a54cd40e165aad2c77579e4901f9412ba376e792504",
+      "passLines": 8
+    }
+  ]
+}
