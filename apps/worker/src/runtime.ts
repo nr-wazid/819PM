@@ -1,5 +1,6 @@
 import {
   type Clock,
+  connectionHealth,
   type ObjectStorage,
   type SearchProviderSettings,
   systemClock,
@@ -502,7 +503,14 @@ async function finalizeIntegrationDelivery(input: {
       typeof locked.payload.connectionId === "string" ? locked.payload.connectionId : "";
     const eventId = typeof locked.payload.eventId === "string" ? locked.payload.eventId : "";
     const connection = await tx.integrations.getConnection(connectionId);
-    const connected = connection?.state === "connected";
+    const health = connection ? connectionHealth(connection, input.now) : null;
+    const connected = health?.status === "connected";
+    const blockedReason =
+      health?.status === "expired"
+        ? "connection_expired"
+        : connection
+          ? connection.state
+          : "missing";
     const recorded = await tx.integrations.recordDelivery({
       connectionId,
       eventId,
@@ -531,7 +539,7 @@ async function finalizeIntegrationDelivery(input: {
         change: {
           connectionId,
           eventId,
-          reason: connection ? connection.state : "missing",
+          reason: blockedReason,
           mode: input.mode,
         },
         trace: locked.trace,

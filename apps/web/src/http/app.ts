@@ -530,6 +530,8 @@ import {
   buildShortLinkPath,
   CMS_COLLECTION_PRESETS,
   type CmsFieldDefinition,
+  connectionConfigWithExpiry,
+  connectionHealth,
   deriveCmsFields,
   detectImageContentType,
   evaluateUploadPolicy,
@@ -542,6 +544,7 @@ import {
   isDynamicSitePath,
   isQuarantineObjectKey,
   isReservedSitePath,
+  isValidConnectionExpiresAt,
   isValidTimeZone,
   localCalendarNow,
   localeDirection,
@@ -572,6 +575,7 @@ import {
   planResourceAllocation,
   previewBusinessHours,
   projectHoursRange,
+  readConnectionExpiresAt,
   renderAccessibleMenuHtml,
   resolveContact,
   resolveLocalizedFields,
@@ -684,6 +688,7 @@ import { registerOrderRoutes } from "./routes/orders";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerPresetRoutes } from "./routes/presets";
+import { registerProviderRecoveryRoutes } from "./routes/provider-recovery";
 import { registerQuoteRoutes } from "./routes/quotes";
 import { registerReferralRoutes } from "./routes/referrals";
 import { registerSearchRoutes } from "./routes/search";
@@ -819,7 +824,12 @@ import {
   ingestFunnelFact,
 } from "../funnels";
 import { advanceHelpProgress, resolveHelp } from "../help";
-import { decryptSecret, encryptSecret, getProviderAdapter } from "../integrations";
+import {
+  connectionSummaryFromRecord,
+  decryptSecret,
+  encryptSecret,
+  getProviderAdapter,
+} from "../integrations";
 import {
   assessmentResultToContract,
   buildInstrumentReport,
@@ -6025,21 +6035,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
     }
   });
 
-  const connectionSummary = (c: ConnectionRecord) =>
-    connectionSummarySchema.parse({
-      id: c.id,
-      kind: c.kind,
-      provider: c.provider,
-      label: c.label,
-      config: c.config,
-      scopes: [...c.scopes],
-      state: c.state,
-      capabilities: [...c.capabilities],
-      checkedAt: c.checkedAt,
-      lastErrorCode: c.lastErrorCode,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-    });
+  const connectionSummary = (c: ConnectionRecord) => connectionSummaryFromRecord(c);
 
   app.get("/connections", async (c) => {
     if (!deps?.getRuntime) {
@@ -6125,6 +6121,27 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
     }
+    const rawExpiresAt =
+      parsed.data.expiresAt !== undefined
+        ? parsed.data.expiresAt
+        : parsed.data.config.expiresAt;
+    if (
+      rawExpiresAt !== undefined &&
+      rawExpiresAt !== null &&
+      !isValidConnectionExpiresAt(rawExpiresAt)
+    ) {
+      const { traceId, body } = errorBody(
+        "INVALID_REQUEST",
+        "expiresAt must be a positive integer timestamp in milliseconds.",
+        false,
+      );
+      c.header(TRACE_HEADER, traceId);
+      return c.json(body, 400);
+    }
+    const connectionConfig =
+      parsed.data.expiresAt !== undefined
+        ? connectionConfigWithExpiry(parsed.data.config, parsed.data.expiresAt)
+        : { ...parsed.data.config };
     try {
       const runtime = await deps.getRuntime();
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
@@ -6167,7 +6184,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           kind: parsed.data.kind,
           provider: parsed.data.provider,
           label: parsed.data.label,
-          config: parsed.data.config,
+          config: connectionConfig,
           ...(parsed.data.secret
             ? { secret: encryptSecret(runtime.config.betterAuthSecret, parsed.data.secret) }
             : {}),
@@ -6186,6 +6203,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
             kind: created.kind,
             label: created.label,
             hasAuth: Boolean(parsed.data.secret),
+            expiresAt: readConnectionExpiresAt(connectionConfig),
           },
           trace: traceId,
           at: now,
@@ -6233,6 +6251,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         return c.json(body, 401);
       }
       const id = c.req.param("id");
+      const checkAt = runtime.clock.nowMs();
       const connection = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {
@@ -6244,6 +6263,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const record = await tx.integrations.getConnection(id);
         if (!record) return { kind: "missing" as const };
         if (record.state === "disconnected") return { kind: "disconnected" as const };
+        const health = connectionHealth(record, checkAt);
+        if (health.status === "expired") {
+          return { kind: "expired" as const, recovery: health.recovery };
+        }
         const secret = record.secretRef ? await tx.integrations.getSecret(record.secretRef) : null;
         return { kind: "ok" as const, record, secret };
       });
@@ -6269,6 +6292,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const { traceId, body } = errorBody(
           "CONNECTION_DISCONNECTED",
           "That connection is disconnected.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 409);
+      }
+      if (connection.kind === "expired") {
+        const { traceId, body } = errorBody(
+          "CONNECTION_EXPIRED",
+          connection.recovery ??
+            "That provider credential expired. Renew it and test the connection again.",
           false,
         );
         c.header(TRACE_HEADER, traceId);
@@ -6514,6 +6547,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         if (!decision.allowed) return { kind: "forbidden" as const };
         const existing = await tx.integrations.getConnection(id);
         if (!existing) return { kind: "missing" as const };
+        const health = connectionHealth(existing, now);
+        if (health.status === "expired") {
+          return { kind: "expired" as const, recovery: health.recovery };
+        }
         const enqueued = await tx.jobs.enqueue({
           kind: "integration.delivery",
           dedupeKey: `integration-delivery:${id}:${parsed.data.eventId}`,
@@ -6541,6 +6578,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         );
         c.header(TRACE_HEADER, et);
         return c.json(body, 404);
+      }
+      if (result.kind === "expired") {
+        const { traceId: et, body } = errorBody(
+          "CONNECTION_EXPIRED",
+          result.recovery ?? "That provider credential expired. Renew it in Setup.",
+          false,
+        );
+        c.header(TRACE_HEADER, et);
+        return c.json(body, 409);
       }
       c.header(TRACE_HEADER, traceId);
       return c.json(integrationDeliveryResponseSchema.parse({ jobId: result.jobId }), 202);
@@ -8086,6 +8132,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const connection = await tx.integrations.getConnection(connectionId);
         if (!connection) return { kind: "missing" as const };
         if (connection.state === "disconnected") return { kind: "disconnected" as const };
+        const health = connectionHealth(connection, at);
+        if (health.status === "expired") {
+          return { kind: "expired" as const, recovery: health.recovery };
+        }
         const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
         if (!subscription) return { kind: "subscription_missing" as const };
         if (!subscription.enabled || !subscription.secretRef) {
@@ -8155,6 +8205,15 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const { traceId: errorTrace, body } = errorBody(
           "CONNECTION_DISCONNECTED",
           "That connection is disconnected.",
+          false,
+        );
+        c.header(TRACE_HEADER, errorTrace);
+        return c.json(body, 409);
+      }
+      if (result.kind === "expired") {
+        const { traceId: errorTrace, body } = errorBody(
+          "CONNECTION_EXPIRED",
+          result.recovery ?? "That provider credential expired. Renew it in Setup.",
           false,
         );
         c.header(TRACE_HEADER, errorTrace);
@@ -17950,6 +18009,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         c.header(TRACE_HEADER, traceId);
         return c.json(body, 401);
       }
+      const now = runtime.clock.nowMs();
       const result = await runtime.database.transaction(async (tx) => {
         const snapshot = await tx.policy.getSnapshot();
         const decision = evaluatePolicy(snapshot, {
@@ -17958,7 +18018,10 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           scopeKey: OWNER_BOOTSTRAP_SCOPE_KEY,
         });
         if (!decision.allowed) return { kind: "forbidden" as const };
-        const overview = await buildSetupOverview(tx, { appUrl: runtime.config.appUrl });
+        const overview = await buildSetupOverview(tx, {
+          appUrl: runtime.config.appUrl,
+          now,
+        });
         return { kind: "ok" as const, overview };
       });
       if (result.kind === "forbidden") {
@@ -39719,6 +39782,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerPresetRoutes(app, deps);
   registerStudioRoutes(app, deps);
   registerSearchRoutes(app, deps);
+  registerProviderRecoveryRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

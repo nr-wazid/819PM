@@ -35,7 +35,7 @@ export async function createPayment(
     return { paymentId: existing.id, state: existing.state, checkoutUrl: null, created: false };
   }
   const payable = await resolvePayable(tx, input.purpose, input.pricingVersion);
-  const connection = await selectPaymentConnection(tx);
+  const connection = await selectPaymentConnection(tx, at);
   const checkoutToken = `paytok_${randomBytes(32).toString("base64url")}`;
   const providerRef = `payref_${randomUUID()}`;
   const expiresAt = at + (input.ttlSeconds ?? 30 * 60) * 1000;

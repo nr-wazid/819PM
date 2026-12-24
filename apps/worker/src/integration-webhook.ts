@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { decryptSecret } from "@sbp/core";
+import { connectionHealth, decryptSecret } from "@sbp/core";
 import type { ClaimedJob, DatabaseHandle } from "@sbp/database";
 import type { Logger } from "pino";
 import type { WorkerMode } from "./runtime";
@@ -134,8 +134,12 @@ export async function processIntegrationWebhookJob(
   const preflight = await input.database.transaction(async (tx) => {
     const connection = await tx.integrations.getConnection(connectionId);
     if (!connection) return { kind: "blocked" as const, reason: "connection_missing" };
-    if (connection.state !== "connected") {
-      return { kind: "blocked" as const, reason: connection.state };
+    const health = connectionHealth(connection, input.now);
+    if (health.status !== "connected") {
+      return {
+        kind: "blocked" as const,
+        reason: health.status === "expired" ? "connection_expired" : connection.state,
+      };
     }
     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
     if (!subscription || !subscription.enabled || !subscription.secretRef) {
@@ -250,10 +254,13 @@ export async function processIntegrationWebhookJob(
     }
     const connection = await tx.integrations.getConnection(connectionId);
     const subscription = await tx.integrations.getSubscriptionByConnection(connectionId);
+    const connectionCheck = connection ? connectionHealth(connection, input.now) : null;
     let blockedReason: string | null = null;
     if (!connection) blockedReason = "connection_missing";
-    else if (connection.state !== "connected") blockedReason = connection.state;
-    else if (!subscription || !subscription.enabled || !subscription.secretRef) {
+    else if (connectionCheck?.status !== "connected") {
+      blockedReason =
+        connectionCheck?.status === "expired" ? "connection_expired" : connection.state;
+    } else if (!subscription || !subscription.enabled || !subscription.secretRef) {
       blockedReason = "subscription_unavailable";
     } else if (subscription.secretRef !== preflight.secretRef) {
       blockedReason = "secret_rotated";

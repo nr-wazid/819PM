@@ -222,6 +222,12 @@ export function createPaymentOperations(dialect: DatabaseDialect, session: Payme
       );
       return rows.map(mapAttempt);
     },
+    async listAttemptConnectionIds(): Promise<readonly string[]> {
+      const rows = await session.all<{ connection_id: string }>(sql`
+        SELECT DISTINCT connection_id FROM payment_attempt_ref ORDER BY connection_id ASC
+      `);
+      return rows.map((row) => String(row.connection_id));
+    },
     async getAttemptByProviderRef(
       connectionId: string,
       providerRef: string,

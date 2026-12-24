@@ -1,3 +1,4 @@
+import { connectionHealth } from "@sbp/core";
 import type {
   ConnectionRecord,
   PaymentAttemptRecord,
@@ -323,22 +324,49 @@ export async function resolvePayable(
     400,
   );
 }
-export async function selectPaymentConnection(tx: UnitOfWorkContext): Promise<ConnectionRecord> {
+export async function selectPaymentConnection(
+  tx: UnitOfWorkContext,
+  now: number,
+): Promise<ConnectionRecord> {
   const connections = await tx.integrations.listConnections();
-  const match = connections.find(
+  const candidates = connections.filter(
     (connection) =>
       connection.kind === "payments" &&
       connection.provider === "test" &&
-      connection.state === "connected" &&
       typeof connection.config.paymentAccount === "string" &&
       connection.config.paymentAccount.length > 0,
   );
-  if (!match) {
+  const healthy = candidates.find(
+    (connection) => connectionHealth(connection, now).status === "connected",
+  );
+  if (healthy) return healthy;
+  const expired = candidates.find(
+    (connection) => connectionHealth(connection, now).status === "expired",
+  );
+  if (expired) {
+    const health = connectionHealth(expired, now);
     throw new PaymentError(
-      "PAYMENT_ACCOUNT_UNAVAILABLE",
-      "No connected payment account is available.",
+      "PAYMENT_PROVIDER_EXPIRED",
+      `Payment provider "${expired.label}" expired. ${
+        health.recovery ?? "Renew the provider credential and test it."
+      } Existing pages stay available; renew and test it in Setup (/admin/setup#provider-recovery) before collecting new payments.`,
       409,
     );
   }
-  return match;
+  const unavailable = candidates.find((connection) => !connectionHealth(connection, now).healthy);
+  if (unavailable) {
+    const health = connectionHealth(unavailable, now);
+    throw new PaymentError(
+      "PAYMENT_PROVIDER_UNAVAILABLE",
+      `Payment provider "${unavailable.label}" is ${health.status}. ${
+        health.recovery ?? "Check the provider credential and test the connection."
+      } Open Setup (/admin/setup#provider-recovery) to recover it before collecting payments.`,
+      409,
+    );
+  }
+  throw new PaymentError(
+    "PAYMENT_ACCOUNT_UNAVAILABLE",
+    "No connected payment account is available.",
+    409,
+  );
 }

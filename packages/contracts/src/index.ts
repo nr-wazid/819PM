@@ -205,6 +205,7 @@ export const apiErrorCodeSchema = z.enum([
   "INVALID_SIGNATURE",
   "CONNECTION_NOT_FOUND",
   "CONNECTION_DISCONNECTED",
+  "CONNECTION_EXPIRED",
   "API_CREDENTIAL_NOT_FOUND",
   "API_CREDENTIAL_REVOKED",
   "SUBSCRIPTION_NOT_FOUND",
@@ -410,6 +411,8 @@ export const apiErrorCodeSchema = z.enum([
   "PAYMENT_CURRENCY_MISMATCH",
   "PAYMENT_PRICING_MISMATCH",
   "PAYMENT_ACCOUNT_UNAVAILABLE",
+  "PAYMENT_PROVIDER_EXPIRED",
+  "PAYMENT_PROVIDER_UNAVAILABLE",
   "PAYMENT_REFUND_RECONCILIATION_FAILED",
   "PAYMENT_NOT_REFUNDABLE",
   "PAYMENT_DISPUTED",
@@ -1153,8 +1156,22 @@ export const connectionCreateRequestSchema = z
     config: z.record(z.string(), z.unknown()),
     scopes: z.array(z.string().min(1)).optional(),
     secret: z.string().min(1).max(4096).optional(),
+    expiresAt: z.number().int().positive().nullable().optional(),
   })
   .strict();
+export const connectionRenewRequestSchema = z
+  .object({
+    config: z.record(z.string(), z.unknown()).optional(),
+    secret: z.string().min(1).max(4096).optional(),
+    expiresAt: z.number().int().positive().nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.config !== undefined || value.secret !== undefined || value.expiresAt !== undefined,
+    { message: "Provide config, secret or expiresAt." },
+  );
+export type ConnectionRenewRequest = z.infer<typeof connectionRenewRequestSchema>;
 export const connectionSummarySchema = z
   .object({
     id: z.string().min(1),
@@ -1166,6 +1183,7 @@ export const connectionSummarySchema = z
     state: connectionStateSchema,
     capabilities: z.array(z.string()),
     checkedAt: z.number().int().nonnegative().nullable(),
+    expiresAt: z.number().int().positive().nullable(),
     lastErrorCode: z.string().min(1).nullable(),
     createdAt: z.number().int().nonnegative(),
     updatedAt: z.number().int().nonnegative(),
@@ -4710,6 +4728,32 @@ export const setupDomainSchema = z
   })
   .strict();
 
+export const setupProviderStateSchema = z.enum([
+  "configured",
+  "connected",
+  "error",
+  "disconnected",
+  "expired",
+]);
+export type SetupProviderState = z.infer<typeof setupProviderStateSchema>;
+
+export const setupProviderSchema = z
+  .object({
+    connectionId: z.string().min(1),
+    kind: z.string().min(1),
+    provider: z.string().min(1),
+    label: z.string().min(1),
+    required: z.boolean(),
+    state: setupProviderStateSchema,
+    expiresAt: z.number().int().positive().nullable(),
+    checkedAt: z.number().int().nonnegative().nullable(),
+    lastErrorCode: z.string().min(1).nullable(),
+    recovery: z.string().min(1).max(500).nullable(),
+    href: z.string().min(1).max(300).nullable(),
+  })
+  .strict();
+export type SetupProvider = z.infer<typeof setupProviderSchema>;
+
 export const setupOverviewResponseSchema = z
   .object({
     setup: z
@@ -4719,6 +4763,7 @@ export const setupOverviewResponseSchema = z
         step: z.string().min(1),
         version: z.number().int().positive(),
         completed: z.boolean(),
+        reopened: z.boolean(),
         completedAt: z.number().int().positive().nullable(),
       })
       .strict(),
@@ -4727,6 +4772,7 @@ export const setupOverviewResponseSchema = z
     blocking: z.array(setupIssueSchema),
     warnings: z.array(setupIssueSchema),
     domains: z.array(setupDomainSchema),
+    providers: z.array(setupProviderSchema),
     siteAddress: z.string().min(1).max(500),
     live: z
       .object({

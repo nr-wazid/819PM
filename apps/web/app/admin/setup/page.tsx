@@ -20,6 +20,20 @@ interface SetupIssue {
   href: string | null;
 }
 
+interface SetupProvider {
+  connectionId: string;
+  kind: string;
+  provider: string;
+  label: string;
+  required: boolean;
+  state: "configured" | "connected" | "error" | "disconnected" | "expired";
+  expiresAt: number | null;
+  checkedAt: number | null;
+  lastErrorCode: string | null;
+  recovery: string | null;
+  href: string | null;
+}
+
 interface SetupOverview {
   setup: {
     presetKey: string | null;
@@ -27,6 +41,7 @@ interface SetupOverview {
     step: string;
     version: number;
     completed: boolean;
+    reopened: boolean;
     completedAt: number | null;
   };
   steps: SetupStep[];
@@ -34,6 +49,7 @@ interface SetupOverview {
   blocking: SetupIssue[];
   warnings: SetupIssue[];
   domains: Array<{ hostname: string; verifiedAt: number }>;
+  providers: SetupProvider[];
   siteAddress: string;
   live: { active: boolean; releaseId: string | null; generation: number };
 }
@@ -57,6 +73,9 @@ export default function SetupAdminPage() {
     recordValue: string;
   } | null>(null);
   const [proofValue, setProofValue] = useState("");
+  const [renewals, setRenewals] = useState<Record<string, { expiresAt: string; secret: string }>>(
+    {},
+  );
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -159,6 +178,90 @@ export default function SetupAdminPage() {
     }
   }
 
+  async function renewProvider(provider: SetupProvider) {
+    if (busy) return;
+    const draft = renewals[provider.connectionId] ?? { expiresAt: "", secret: "" };
+    const body: Record<string, unknown> = {};
+    if (draft.expiresAt.trim().length > 0) {
+      const expiresAt = new Date(draft.expiresAt).getTime();
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        setError("Enter a future expiry time before renewing the provider.");
+        return;
+      }
+      body.expiresAt = expiresAt;
+    }
+    if (draft.secret.trim().length > 0) body.secret = draft.secret.trim();
+    if (Object.keys(body).length === 0) {
+      setError("Provide a future expiry or a new credential to renew the provider.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/connections/${encodeURIComponent(provider.connectionId)}/renew`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(failure?.message ?? "The provider connection could not be renewed.");
+        return;
+      }
+      setRenewals((current) => ({
+        ...current,
+        [provider.connectionId]: { expiresAt: "", secret: "" },
+      }));
+      setMessage(
+        `Renewed provider ${provider.label}. Run a connection test to restore affected actions.`,
+      );
+      await load();
+    } catch {
+      setError("The provider connection could not be renewed. Check the connection and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testProvider(provider: SetupProvider) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/connections/${encodeURIComponent(provider.connectionId)}/test`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({}),
+        },
+      );
+      if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(failure?.message ?? "The provider connection test failed.");
+        return;
+      }
+      const result = (await response.json()) as { state: string; capabilities: string[] };
+      setMessage(
+        `Provider ${provider.label} test finished with state ${result.state}${
+          result.capabilities.length > 0 ? ` (${result.capabilities.join(", ")})` : ""
+        }.`,
+      );
+      await load();
+    } catch {
+      setError("The provider connection test failed. Check the connection and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function requestChallenge() {
     if (busy) return;
     setBusy(true);
@@ -231,7 +334,9 @@ export default function SetupAdminPage() {
       <p>
         Resume the first unmet requirement. Optional mail, payments and other provider connections
         are distinguished from required setup; a live badge appears only after an active release is
-        verified. Unverified hostnames cannot be associated with the site.
+        verified. Unverified hostnames cannot be associated with the site. When a required provider
+        expires, setup shows Readiness reopened and points to Provider recovery; existing pages stay
+        available and affected actions explain recovery.
       </p>
       {loading ? (
         <p role="status">Loading setup readiness…</p>
@@ -259,8 +364,19 @@ export default function SetupAdminPage() {
                     ? `${overview.setup.presetKey} v${overview.setup.presetNumber ?? "?"}`
                     : "none applied"}{" "}
                   · setup version {overview.setup.version} ·{" "}
-                  {overview.setup.completed ? "setup complete" : "setup in progress"}
+                  {overview.setup.completed
+                    ? "setup complete"
+                    : overview.setup.reopened
+                      ? "readiness reopened"
+                      : "setup in progress"}
                 </p>
+                {overview.setup.reopened ? (
+                  <p role="alert">
+                    Readiness reopened: a required provider is unavailable. Existing pages stay
+                    available at <strong>{overview.siteAddress}</strong>; recover the provider below
+                    to resume affected actions.
+                  </p>
+                ) : null}
                 {overview.live.active ? (
                   <p role="status">
                     Live release active: {overview.live.releaseId} (generation{" "}
@@ -317,6 +433,109 @@ export default function SetupAdminPage() {
                   ) : null}
                 </section>
               ) : null}
+
+              <section aria-labelledby="provider-recovery-heading" id="provider-recovery">
+                <h2 id="provider-recovery-heading">Provider recovery</h2>
+                <p>
+                  Required providers keep payment actions available. When a required provider
+                  expires, readiness reopens while existing pages stay available. Renew the
+                  credential or expiry, test the connection, then recheck. Optional mail providers
+                  remain optional and never block setup.
+                </p>
+                {overview.providers.length === 0 ? (
+                  <p>
+                    No provider connections yet; mail and payments stay optional until a payment
+                    provider is configured.
+                  </p>
+                ) : (
+                  <ul>
+                    {overview.providers.map((provider) => {
+                      const draft = renewals[provider.connectionId] ?? {
+                        expiresAt: "",
+                        secret: "",
+                      };
+                      return (
+                        <li key={provider.connectionId}>
+                          <strong>{provider.label}</strong> ({provider.kind}/{provider.provider}) ·{" "}
+                          {provider.required ? "required" : "optional"} · status {provider.state}
+                          <p>
+                            Expiry:{" "}
+                            {provider.expiresAt
+                              ? new Date(provider.expiresAt).toLocaleString()
+                              : "none"}{" "}
+                            · last test:{" "}
+                            {provider.checkedAt
+                              ? new Date(provider.checkedAt).toLocaleString()
+                              : "never"}
+                            {provider.lastErrorCode ? ` · error ${provider.lastErrorCode}` : ""}
+                          </p>
+                          {provider.recovery ? <p role="alert">{provider.recovery}</p> : null}
+                          {provider.href ? (
+                            <p>
+                              <a href={provider.href}>Recovery guidance</a>
+                            </p>
+                          ) : null}
+                          <label htmlFor={`renew-expiry-${provider.connectionId}`}>
+                            New expiry (optional)
+                          </label>
+                          <input
+                            id={`renew-expiry-${provider.connectionId}`}
+                            type="datetime-local"
+                            value={draft.expiresAt}
+                            onChange={(event) =>
+                              setRenewals((current) => ({
+                                ...current,
+                                [provider.connectionId]: {
+                                  ...draft,
+                                  expiresAt: event.target.value,
+                                },
+                              }))
+                            }
+                          />{" "}
+                          <label htmlFor={`renew-secret-${provider.connectionId}`}>
+                            New credential (optional, never shown again)
+                          </label>
+                          <input
+                            id={`renew-secret-${provider.connectionId}`}
+                            type="password"
+                            autoComplete="off"
+                            value={draft.secret}
+                            onChange={(event) =>
+                              setRenewals((current) => ({
+                                ...current,
+                                [provider.connectionId]: {
+                                  ...draft,
+                                  secret: event.target.value,
+                                },
+                              }))
+                            }
+                          />{" "}
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => void renewProvider(provider)}
+                          >
+                            Renew provider
+                          </button>{" "}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void testProvider(provider)}
+                          >
+                            Test provider connection
+                          </button>
+                          <p>
+                            {provider.recovery
+                              ? "Renew the provider, then test the connection to restore affected actions."
+                              : "Renew before the expiry passes or test the current credential."}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
 
               <section aria-labelledby="steps-heading">
                 <h2 id="steps-heading">Setup steps</h2>

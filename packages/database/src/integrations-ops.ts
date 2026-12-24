@@ -196,6 +196,35 @@ export function createIntegrationOperations(dialect: DatabaseDialect, session: I
       `);
       return readConnection(id);
     },
+    async renewConnection(input: {
+      id: string;
+      config: Record<string, unknown>;
+      secret?: { ciphertext: string; iv: string; tag: string };
+      at: number;
+    }): Promise<ConnectionRecord | null> {
+      const existing = await readConnection(input.id);
+      if (!existing) return null;
+      let nextSecretRef = existing.secretRef;
+      if (input.secret) {
+        nextSecretRef = newId();
+        await session.run(sql`
+          INSERT INTO connection_secret (id, ciphertext, iv, tag, created_at)
+          VALUES (${nextSecretRef}, ${input.secret.ciphertext}, ${input.secret.iv}, ${input.secret.tag}, ${input.at})
+        `);
+      }
+      await session.run(sql`
+        UPDATE connection
+        SET config = ${jsonValue(dialect, input.config)}, secret_ref = ${nextSecretRef},
+            state = 'configured', capabilities = ${jsonValue(dialect, [])},
+            checked_at = NULL, last_error_code = NULL,
+            updated_at = ${input.at}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      if (input.secret && existing.secretRef) {
+        await session.run(sql`DELETE FROM connection_secret WHERE id = ${existing.secretRef}`);
+      }
+      return readConnection(input.id);
+    },
     async disconnect(id: string, updatedAt: number): Promise<ConnectionRecord | null> {
       const existing = await readConnection(id);
       if (!existing) return null;

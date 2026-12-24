@@ -2,12 +2,18 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import {
   type SetupCheckResponse,
   type SetupOverviewResponse,
+  type SetupProvider,
   type SetupStep,
   type SetupStepKey,
   setupCheckResponseSchema,
   setupOverviewResponseSchema,
 } from "@sbp/contracts";
-import { type DomainMapping, normalizeDomainHostname } from "@sbp/core";
+import {
+  connectionHealth,
+  type DomainMapping,
+  normalizeDomainHostname,
+  readConnectionExpiresAt,
+} from "@sbp/core";
 import type { UnitOfWorkContext } from "@sbp/database";
 import { buildSiteCandidate } from "./site-build";
 
@@ -60,7 +66,7 @@ function skippedStepsOf(completed: Readonly<Record<string, unknown>>): string[] 
 
 async function deriveSetupOverview(
   tx: UnitOfWorkContext,
-  input: { appUrl: string },
+  input: { appUrl: string; now: number },
 ): Promise<SetupOverviewResponse> {
   const setup = await tx.setup.getSingleton();
   const installation = await tx.installations.getSingleton();
@@ -70,6 +76,7 @@ async function deriveSetupOverview(
   const designs = await tx.studio.listDesigns();
   const modules = await tx.modules.list();
   const connections = await tx.integrations.listConnections();
+  const paymentAttemptConnectionIds = new Set(await tx.payments.listAttemptConnectionIds());
   const live = await tx.site.getLive();
   let release: Awaited<ReturnType<UnitOfWorkContext["site"]["getRelease"]>> = null;
   let activeManifestPages = 0;
@@ -128,7 +135,60 @@ async function deriveSetupOverview(
       !["core", "identity", "authorization", "security"].includes(entry.key) &&
       entry.activation.state === "active",
   );
-  const connectionsComplete = connections.length > 0 || skipped.includes("connections");
+  const providerHealth = connections.map((connection) => {
+    const health = connectionHealth(connection, input.now);
+    const required =
+      connection.kind === "payments" || paymentAttemptConnectionIds.has(connection.id);
+    return { connection, health, required };
+  });
+  const providers: SetupProvider[] = [...providerHealth]
+    .sort(
+      (left, right) =>
+        Number(right.required) - Number(left.required) ||
+        left.connection.createdAt - right.connection.createdAt ||
+        left.connection.id.localeCompare(right.connection.id),
+    )
+    .map(({ connection, health, required }) => ({
+      connectionId: connection.id,
+      kind: connection.kind,
+      provider: connection.provider,
+      label: connection.label,
+      required,
+      state: health.status,
+      expiresAt: readConnectionExpiresAt(connection.config),
+      checkedAt: connection.checkedAt,
+      lastErrorCode: connection.lastErrorCode,
+      recovery: health.recovery,
+      href: health.healthy ? null : "/admin/setup#provider-recovery",
+    }));
+  const requiredProviders = providerHealth.filter((entry) => entry.required);
+  const unhealthyRequired = requiredProviders.filter((entry) => !entry.health.healthy);
+  const connectionsRequired = requiredProviders.length > 0;
+  const connectionsComplete = connectionsRequired
+    ? unhealthyRequired.length === 0
+    : connections.length > 0 &&
+      connections.every((connection) => connectionHealth(connection, input.now).healthy);
+  const firstUnhealthyRequired = unhealthyRequired[0] ?? null;
+  const connectionsStatusPhrase = (() => {
+    if (!firstUnhealthyRequired) return "";
+    const { health } = firstUnhealthyRequired;
+    if (health.status === "expired") {
+      return `expired at ${new Date(health.expiresAt ?? input.now).toISOString()}`;
+    }
+    if (health.status === "error") return `failed its last provider test (${health.reason})`;
+    if (health.status === "disconnected") return "is disconnected";
+    return "has not been tested";
+  })();
+  const connectionsWhy = firstUnhealthyRequired
+    ? `Required provider ${firstUnhealthyRequired.connection.label} (${firstUnhealthyRequired.connection.kind}/${firstUnhealthyRequired.connection.provider}) ${connectionsStatusPhrase}. Existing pages stay available, but affected actions are blocked until recovery.`
+    : connectionsRequired
+      ? "Configured required providers are connected and unexpired."
+      : "Mail, payments and other providers are optional until a payment provider is configured or referenced by a payment attempt, and are never required to publish a page.";
+  const connectionsFix = firstUnhealthyRequired
+    ? `${firstUnhealthyRequired.health.recovery ?? "Renew the provider credential."} Save the renewed credential or expiry in Setup provider recovery, run a connection test, then recheck.`
+    : connectionsRequired
+      ? "No action is needed; renew and test the provider again before its credential expires."
+      : "Connect a provider in Setup provider recovery or skip this optional step.";
   const previewComplete =
     previewCheck?.status === "passed" && previewCheck.observed >= maxDesignUpdatedAt;
   const releaseComplete = liveActive;
@@ -191,11 +251,11 @@ async function deriveSetupOverview(
     makeStep({
       key: "connections",
       label: "External connections",
-      required: false,
+      required: connectionsRequired,
       complete: connectionsComplete,
-      why: "Mail, payments and other providers are optional and never required to publish a page.",
-      fix: "Connect a provider or skip this optional step.",
-      href: "/admin/integrations",
+      why: connectionsWhy,
+      fix: connectionsFix,
+      href: "/admin/setup#provider-recovery",
     }),
     makeStep({
       key: "preview",
@@ -243,13 +303,15 @@ async function deriveSetupOverview(
     : [];
   const completedAt =
     typeof setup.completed.completedAt === "number" ? setup.completed.completedAt : null;
+  const completed = blocking.length === 0 && liveActive;
   return setupOverviewResponseSchema.parse({
     setup: {
       presetKey: setup.presetKey,
       presetNumber: setup.presetNumber,
       step: next?.key ?? "complete",
       version: setup.version,
-      completed: blocking.length === 0 && liveActive,
+      completed,
+      reopened: completedAt !== null && !completed,
       completedAt,
     },
     steps,
@@ -257,6 +319,7 @@ async function deriveSetupOverview(
     blocking,
     warnings,
     domains,
+    providers,
     siteAddress: siteAddressFromDomains(input.appUrl, installation?.domainMappings ?? []),
     live: {
       active: liveActive,
@@ -268,7 +331,7 @@ async function deriveSetupOverview(
 
 export async function buildSetupOverview(
   tx: UnitOfWorkContext,
-  input: { appUrl: string },
+  input: { appUrl: string; now: number },
 ): Promise<SetupOverviewResponse> {
   return deriveSetupOverview(tx, input);
 }
@@ -308,7 +371,7 @@ export async function runSetupCheck(
       target: "preview",
       at: input.at,
     });
-    const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl });
+    const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl, now: input.at });
     let blocking = overview.blocking.filter((issue) => issue.step === "preview");
     const warnings = overview.warnings.filter((issue) => issue.step === "preview");
     if (failureMessage) {
@@ -334,7 +397,7 @@ export async function runSetupCheck(
       next: overview.next,
     });
   }
-  const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl });
+  const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl, now: input.at });
   const stepKeys = new Set(overview.steps.map((step) => step.key));
   let blocking = overview.blocking;
   let warnings = overview.warnings;
@@ -371,7 +434,7 @@ export async function skipSetupStep(
     }
 > {
   const setup = await tx.setup.getSingleton();
-  const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl });
+  const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl, now: input.at });
   const step = overview.steps.find((entry) => entry.key === input.step);
   if (!step) return { status: "required" };
   if (step.required) return { status: "required" };
@@ -384,7 +447,7 @@ export async function skipSetupStep(
     version: setup.version,
     updatedAt: input.at,
   });
-  const updated = await deriveSetupOverview(tx, { appUrl: input.appUrl });
+  const updated = await deriveSetupOverview(tx, { appUrl: input.appUrl, now: input.at });
   return {
     status: "ok",
     skippedStep: updated.steps.find((entry) => entry.key === input.step) ?? step,
@@ -402,7 +465,7 @@ export async function evaluateSetupCompletion(
     releaseId: string;
   },
 ): Promise<{ completed: boolean; version?: number }> {
-  const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl });
+  const overview = await deriveSetupOverview(tx, { appUrl: input.appUrl, now: input.at });
   if (!overview.live.active || overview.blocking.length > 0) {
     return { completed: false };
   }

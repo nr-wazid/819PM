@@ -3496,6 +3496,12 @@ export interface UnitOfWorkContext {
         updatedAt: number;
       },
     ): Promise<ConnectionRecord | null>;
+    renewConnection(input: {
+      id: string;
+      config: Record<string, unknown>;
+      secret?: { ciphertext: string; iv: string; tag: string };
+      at: number;
+    }): Promise<ConnectionRecord | null>;
     disconnect(id: string, updatedAt: number): Promise<ConnectionRecord | null>;
     recordInbound(input: InboundInput): Promise<boolean>;
     recordDelivery(input: DeliveryInput): Promise<boolean>;
@@ -6102,6 +6108,7 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<PaymentAttemptRecord>;
     listAttempts(paymentId: string): Promise<readonly PaymentAttemptRecord[]>;
+    listAttemptConnectionIds(): Promise<readonly string[]>;
     getAttemptByProviderRef(
       connectionId: string,
       providerRef: string,

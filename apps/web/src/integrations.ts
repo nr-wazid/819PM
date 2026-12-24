@@ -1,4 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { connectionSummarySchema } from "@sbp/contracts";
+import { readConnectionExpiresAt } from "@sbp/core";
+import type { ConnectionRecord } from "@sbp/database";
 
 export interface ProviderTestResult {
   readonly ok: boolean;
@@ -128,6 +131,24 @@ const PROVIDERS: Record<string, ProviderAdapter> = {
 
 export function getProviderAdapter(provider: string): ProviderAdapter | null {
   return PROVIDERS[provider] ?? null;
+}
+
+export function connectionSummaryFromRecord(connection: ConnectionRecord) {
+  return connectionSummarySchema.parse({
+    id: connection.id,
+    kind: connection.kind,
+    provider: connection.provider,
+    label: connection.label,
+    config: connection.config,
+    scopes: [...connection.scopes],
+    state: connection.state,
+    capabilities: [...connection.capabilities],
+    checkedAt: connection.checkedAt,
+    expiresAt: readConnectionExpiresAt(connection.config),
+    lastErrorCode: connection.lastErrorCode,
+    createdAt: connection.createdAt,
+    updatedAt: connection.updatedAt,
+  });
 }
 
 export { decryptSecret, encryptSecret } from "@sbp/core";

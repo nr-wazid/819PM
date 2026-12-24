@@ -157,6 +157,12 @@ export default function PaymentsAdminPage() {
     return (
       <>
         <h1>Payments and deposits</h1>
+        <p>
+          If the required payment provider connection expires, new payment links are blocked with
+          recovery guidance, setup readiness reopens, and existing published pages remain available.
+          Renew and test the provider in{" "}
+          <a href="/admin/setup#provider-recovery">setup provider recovery</a>.
+        </p>
         <p role="status">Loading payments…</p>
       </>
     );
@@ -166,6 +172,12 @@ export default function PaymentsAdminPage() {
       <p>
         Create hosted deposit links, reconcile verified provider settlements and reserve refunds
         against settled balances.
+      </p>
+      <p>
+        If the required payment provider connection expires, new payment links are blocked with
+        recovery guidance, setup readiness reopens, and existing published pages remain available.
+        Renew and test the provider in{" "}
+        <a href="/admin/setup#provider-recovery">setup provider recovery</a>.
       </p>
       <p>
         <a href="/">Back to home</a> · <a href="/admin/orders">Orders</a> ·{" "}

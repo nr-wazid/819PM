@@ -77,6 +77,16 @@ export {
   stringifyCsvTable,
 } from "./cms-transfer";
 export {
+  type ConnectionHealth,
+  type ConnectionHealthSource,
+  type ConnectionHealthStatus,
+  type ConnectionStatus,
+  connectionConfigWithExpiry,
+  connectionHealth,
+  isValidConnectionExpiresAt,
+  readConnectionExpiresAt,
+} from "./connection-health";
+export {
   CRM_CHANNEL_KINDS,
   type CrmChannelKind,
   normalizeCrmChannelValue,

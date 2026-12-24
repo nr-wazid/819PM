@@ -10,6 +10,12 @@
 - The intent is stored (`pending`) with unique `sourceKey`, random hashed checkout token, 30-minute link expiry and an `AttemptRef` keyed `payment:<id>:1` with unique provider reference. Only the first response exposes `checkoutUrl` (`/pay/<token>`); replaying the same `sourceKey` returns the same payment with `checkoutUrl:null` and creates no second intent/attempt. Audit `payment.created` contains ids/amount/currency/purpose type/expiry only.
 - `GET /api/v1/public/payments/:token` and `/pay/:token` show amount, purpose, expiry, authoritative state and reconciliation/action-required message. Browser return/reload does not confirm payment; only signed provider events processed through M49 inbound update state.
 
+## Required provider expiry and recovery (M47.C)
+
+- A configured `kind:"payments"` provider (or a provider referenced by a saved payment attempt) is required for setup readiness. When it expires (`config.expiresAt <= now`), is disconnected or fails its test, setup overview reopens (`completed:false`, `reopened:true`, `next:"connections"`) while the active site release/public pages remain available.
+- New payment intents reject before creating any row with `409 PAYMENT_PROVIDER_EXPIRED` with the provider label and recovery guidance (`/admin/setup#provider-recovery`: renew the credential or expiry and run a connection test), or `409 PAYMENT_PROVIDER_UNAVAILABLE` for other unhealthy states. Existing payment links and signed provider receipts remain readable/authoritative; recovery/refund records are not deleted.
+- `POST /api/v1/connections/:id/renew` with a future `expiresAt` (and optional new secret/config) followed by `/test` restores connection health and setup completion without another `setup.completed` event. `/admin/payments` shows the recovery expectation and API error messages.
+
 ## Verified provider events, late deposits and refunds
 
 - M49 inbound (`POST /api/v1/integrations/inbound/:connectionId`) verifies the provider HMAC, dedupes first receipts, then calls the payment handler inside the same transaction. Events carry `{providerId,type,paymentId,providerRef,amountMinor,currency,accountRef[,refundRequestKey]}`.

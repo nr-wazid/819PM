@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   apiErrorResponseSchema,
   apiVersionResponseSchema,
+  connectionRenewRequestSchema,
+  connectionSummarySchema,
   designDetailResponseSchema,
   designIssueSchema,
   designPreviewRequestSchema,
@@ -11,6 +13,7 @@ import {
   searchReindexRequestSchema,
   searchResponseSchema,
   searchScopeSchema,
+  setupOverviewResponseSchema,
   studioRenderModelSchema,
 } from "../src/index";
 
@@ -184,5 +187,96 @@ describe("M07.B search scope contracts", () => {
       ],
     });
     expect(response.alternatives.map((entry) => entry.kind)).toEqual(["service", "document"]);
+  });
+});
+
+describe("M47.C provider expiry contracts", () => {
+  it("accepts renewal input while requiring at least one recovery field", () => {
+    expect(connectionRenewRequestSchema.parse({ expiresAt: 1_800_000_000_000 }).expiresAt).toBe(
+      1_800_000_000_000,
+    );
+    expect(connectionRenewRequestSchema.parse({ secret: "new-provider-secret" }).secret).toBe(
+      "new-provider-secret",
+    );
+    expect(connectionRenewRequestSchema.parse({ expiresAt: null }).expiresAt).toBeNull();
+    expect(connectionRenewRequestSchema.safeParse({}).success).toBe(false);
+    expect(connectionRenewRequestSchema.safeParse({ expiresAt: 0 }).success).toBe(false);
+  });
+
+  it("exposes provider expiry state and reopened readiness in setup overview", () => {
+    const connection = connectionSummarySchema.parse({
+      id: "conn-1",
+      kind: "payments",
+      provider: "test",
+      label: "Local payments",
+      config: { paymentAccount: "acct_1" },
+      scopes: [],
+      state: "connected",
+      capabilities: ["payments.charge"],
+      checkedAt: 100,
+      expiresAt: 200,
+      lastErrorCode: null,
+      createdAt: 50,
+      updatedAt: 100,
+    });
+    expect(connection.expiresAt).toBe(200);
+    const step = {
+      key: "connections",
+      label: "External connections",
+      required: true,
+      status: "pending",
+      why: "Required provider expired.",
+      fix: "Renew and test.",
+      href: "/admin/setup#provider-recovery",
+    };
+    const overview = setupOverviewResponseSchema.parse({
+      setup: {
+        presetKey: "cafe",
+        presetNumber: 1,
+        step: "connections",
+        version: 2,
+        completed: false,
+        reopened: true,
+        completedAt: 150,
+      },
+      steps: [step],
+      next: step,
+      blocking: [
+        {
+          step: "connections",
+          severity: "blocking",
+          why: "Required provider expired.",
+          fix: "Renew and test.",
+          href: "/admin/setup#provider-recovery",
+        },
+      ],
+      warnings: [],
+      domains: [],
+      providers: [
+        {
+          connectionId: "conn-1",
+          kind: "payments",
+          provider: "test",
+          label: "Local payments",
+          required: true,
+          state: "expired",
+          expiresAt: 200,
+          checkedAt: 100,
+          lastErrorCode: null,
+          recovery: "Renew the provider credential or expiry and test the connection.",
+          href: "/admin/setup#provider-recovery",
+        },
+      ],
+      siteAddress: "http://localhost:3000",
+      live: { active: true, releaseId: "rel-1", generation: 1 },
+    });
+    expect(overview.setup.reopened).toBe(true);
+    expect(overview.providers[0]?.state).toBe("expired");
+    expect(
+      setupOverviewResponseSchema.safeParse({
+        ...overview,
+        providers: [{ ...overview.providers[0], state: "new-unknown-state" }],
+      }).success,
+    ).toBe(false);
   });
 });
