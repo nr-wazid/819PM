@@ -458,3 +458,13 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `M46C.md:19` says "29 existing verifiers flagged warning-only"; 60 existing verifier files changed (29 warning-classified + 31 schema-bump-only), all literal-only 88→89.
 - Residual declared: browser/Playwright/accessibility proof; G2-29 path activation/dependency filtering; automatic profile/module config; concurrent same-runKey race; cross-tenant multi-installation isolation not independently exercised.
 - Status: OPEN (non-blocking follow-up).
+
+### G2-34 · M47.C non-blocking verifier notes (M1/M0)
+- Category: consistency / verification precision
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `apps/web/src/http/app.ts:5662` `/health/provider-probes` bypasses `connectionHealth`; expired connection still called provider and returned `state:"ok"`, inconsistent with `/connections/:id/test` 409 `CONNECTION_EXPIRED` and setup expiry state.
+- [M1] `apps/web/src/http/app.ts:36555,36680` calendar connection consumers do not consult expiry before provider calls.
+- [M1] `apps/web/src/setup.ts:166-170` vs `docs/operations/onboarding.md:10`: when a required provider is healthy, an unhealthy optional provider yields no `connections` warning (shown in `providers[]`), contradicting stated optional warnings behavior.
+- [M0] `specs/testing/evidence/M47C.md:11` Checks row lists invalid renew 400 and setup-overview auth not directly asserted in `scripts/m47c-verify.ts`; overview auth covered by `m47a`, invalid renew 400/401/403 independently re-probed.
+- Residual declared: browser/Playwright/accessibility proof; scheduled expiry notifications/provider-side revocation; M36.C/M49.C external qualification; M47.B; concurrent renew/test race not stress-tested.
+- Status: OPEN (non-blocking follow-ups).
