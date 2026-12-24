@@ -9,17 +9,91 @@ interface Channel {
   verifiedAt: number | null;
 }
 
+interface Tag {
+  id: string;
+  contactId: string;
+  label: string;
+  normalized: string;
+  createdAt: number;
+}
+
 interface Contact {
   id: string;
   display: string;
   state: string;
   mergedIntoId: string | null;
+  fields: Record<string, unknown>;
   revision: number;
 }
 
 interface ContactItem {
   contact: Contact;
   channels: Channel[];
+  tags: Tag[];
+}
+
+interface TagSummary {
+  label: string;
+  normalized: string;
+  contactCount: number;
+}
+
+interface ImportRowOutcome {
+  rowNumber: number;
+  rowKey: string;
+  outcome: string;
+  reason: string | null;
+  contactId: string | null;
+  reviewId: string | null;
+  channelsAdded: number;
+  tagsAdded: number;
+  fieldsChanged: number;
+}
+
+interface ImportResult {
+  runId: string;
+  replayed: boolean;
+  totalRows: number;
+  created: number;
+  updated: number;
+  candidates: number;
+  skipped: number;
+  errors: number;
+  rows: ImportRowOutcome[];
+}
+
+interface BulkOutcome {
+  targetId: string;
+  outcome: string;
+  reason: string | null;
+  contactId: string | null;
+  tagsAdded: number;
+  tagsRemoved: number;
+  fieldsChanged: number;
+}
+
+interface BulkResult {
+  runId: string;
+  replayed: boolean;
+  updated: number;
+  skipped: number;
+  tagsAdded: number;
+  tagsRemoved: number;
+  fieldsChanged: number;
+  outcomes: BulkOutcome[];
+}
+
+interface BulkPreview {
+  wouldUpdate: number;
+  skipped: number;
+  outcomes: BulkOutcome[];
+}
+
+interface ExportSummary {
+  rowCount: number;
+  maskedFields: string[];
+  scope: string;
+  contactIds: string[];
 }
 
 interface Lead {
@@ -51,6 +125,7 @@ interface Note {
 interface ContactDetail {
   contact: Contact;
   channels: Channel[];
+  tags: Tag[];
   leads: Lead[];
   activities: Activity[];
   notes: Note[];
@@ -113,11 +188,20 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
   return fallback;
 }
 
+function splitList(value: string): string[] {
+  return value
+    .split(/[\n,]+/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
 export default function CrmAdminPage() {
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [query, setQuery] = useState("");
+  const [tagQuery, setTagQuery] = useState("");
   const [contacts, setContacts] = useState<ContactItem[]>([]);
+  const [tagSummary, setTagSummary] = useState<TagSummary[]>([]);
   const [selected, setSelected] = useState<ContactDetail | null>(null);
   const [pipeline, setPipeline] = useState<RoleStage[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -125,6 +209,24 @@ export default function CrmAdminPage() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [mergeId, setMergeId] = useState<string | null>(null);
+  const [importForm, setImportForm] = useState({
+    idempotencyKey: "",
+    rows: "",
+  });
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [exportTag, setExportTag] = useState("");
+  const [exportSummary, setExportSummary] = useState<ExportSummary | null>(null);
+  const [bulkForm, setBulkForm] = useState({
+    idempotencyKey: "",
+    targetIds: "",
+    addTags: "",
+    removeTags: "",
+    fields: "",
+  });
+  const [bulkPreview, setBulkPreview] = useState<BulkPreview | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
+  const [tagLabel, setTagLabel] = useState("");
+  const [fieldEdit, setFieldEdit] = useState("{}");
   const [enquiry, setEnquiry] = useState({
     display: "",
     email: "",
@@ -158,11 +260,14 @@ export default function CrmAdminPage() {
     rules: '{"minScore":10}',
   });
 
-  const loadContacts = useCallback(async (search: string) => {
-    const response = await fetch(
-      `/api/v1/contacts${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""}`,
-      { credentials: "same-origin" },
-    );
+  const loadContacts = useCallback(async (search: string, tag = "") => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set("q", search.trim());
+    if (tag.trim()) params.set("tag", tag.trim());
+    const suffix = params.toString();
+    const response = await fetch(`/api/v1/contacts${suffix ? `?${suffix}` : ""}`, {
+      credentials: "same-origin",
+    });
     if (!response.ok) {
       setError(await errorMessage(response, "Contacts could not be loaded."));
       setContacts([]);
@@ -170,6 +275,16 @@ export default function CrmAdminPage() {
     }
     const data = (await response.json()) as { contacts: ContactItem[] };
     setContacts(data.contacts);
+  }, []);
+
+  const loadTagSummary = useCallback(async () => {
+    const response = await fetch("/api/v1/crm/tags", { credentials: "same-origin" });
+    if (!response.ok) {
+      setTagSummary([]);
+      return;
+    }
+    const data = (await response.json()) as { tags: TagSummary[] };
+    setTagSummary(data.tags);
   }, []);
 
   const loadOverview = useCallback(async () => {
@@ -216,7 +331,9 @@ export default function CrmAdminPage() {
       setError(await errorMessage(response, "Contact could not be loaded."));
       return;
     }
-    setSelected((await response.json()) as ContactDetail);
+    const detail = (await response.json()) as ContactDetail;
+    setSelected(detail);
+    setFieldEdit(JSON.stringify(detail.contact.fields ?? {}, null, 2));
   }, []);
 
   useEffect(() => {
@@ -235,8 +352,7 @@ export default function CrmAdminPage() {
         }
         if (cancelled) return;
         setEmail(session.user.email ?? "");
-        await loadContacts("");
-        await loadOverview();
+        await Promise.all([loadContacts(""), loadOverview(), loadTagSummary()]);
         const queryContact = new URLSearchParams(window.location.search).get("contact");
         if (queryContact) await openContact(queryContact);
       } catch {
@@ -249,7 +365,7 @@ export default function CrmAdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadContacts, loadOverview, openContact]);
+  }, [loadContacts, loadOverview, loadTagSummary, openContact]);
 
   async function searchContacts(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -257,7 +373,7 @@ export default function CrmAdminPage() {
     setError("");
     setBusy(true);
     try {
-      await loadContacts(query);
+      await loadContacts(query, tagQuery);
     } catch {
       setError("Contacts could not be searched.");
     } finally {
@@ -737,6 +853,311 @@ export default function CrmAdminPage() {
     }
   }
 
+  async function submitImport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      let rows: unknown;
+      try {
+        rows = JSON.parse(importForm.rows);
+      } catch {
+        setError("Import rows must be a valid JSON array.");
+        return;
+      }
+      if (!Array.isArray(rows)) {
+        setError("Import rows must be a JSON array.");
+        return;
+      }
+      const response = await fetch("/api/v1/crm/contacts/import", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          idempotencyKey: importForm.idempotencyKey.trim(),
+          rows,
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Contacts could not be imported."));
+        return;
+      }
+      const result = (await response.json()) as ImportResult;
+      setImportResult(result);
+      setMessage(
+        `Import ${result.replayed ? "replayed" : "saved"}: ${result.created} created, ${result.updated} updated, ${result.candidates} candidate(s), ${result.skipped} skipped, ${result.errors} error(s).`,
+      );
+      await loadContacts(query, tagQuery);
+      await loadTagSummary();
+      await loadOverview();
+    } catch {
+      setError("Contacts could not be imported.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runExport() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const params = new URLSearchParams();
+      if (exportTag.trim()) params.set("tag", exportTag.trim());
+      const suffix = params.toString();
+      const response = await fetch(`/api/v1/crm/contacts/export${suffix ? `?${suffix}` : ""}`, {
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Contacts could not be exported."));
+        return;
+      }
+      const data = (await response.json()) as {
+        rowCount: number;
+        maskedFields: string[];
+        scope: string;
+        rows: Array<{ contactId: string }>;
+      };
+      setExportSummary({
+        rowCount: data.rowCount,
+        maskedFields: data.maskedFields,
+        scope: data.scope,
+        contactIds: data.rows.map((row) => row.contactId),
+      });
+      setMessage(
+        `Exported ${data.rowCount} contact(s) for ${data.scope} scope; ${data.maskedFields.length} masked field key(s) omitted.`,
+      );
+    } catch {
+      setError("Contacts could not be exported.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function buildBulkChanges() {
+    const addTags = splitList(bulkForm.addTags);
+    const removeTags = splitList(bulkForm.removeTags);
+    let fields: Record<string, unknown> | undefined;
+    if (bulkForm.fields.trim().length > 0) {
+      try {
+        const parsed = JSON.parse(bulkForm.fields) as unknown;
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          setError("Bulk custom fields must be a JSON object.");
+          return null;
+        }
+        fields = parsed as Record<string, unknown>;
+      } catch {
+        setError("Bulk custom fields must be valid JSON.");
+        return null;
+      }
+    }
+    if (addTags.length === 0 && removeTags.length === 0 && fields === undefined) {
+      setError("Provide tags to add/remove or custom fields for the bulk change.");
+      return null;
+    }
+    return {
+      ...(addTags.length > 0 ? { addTags } : {}),
+      ...(removeTags.length > 0 ? { removeTags } : {}),
+      ...(fields !== undefined ? { fields } : {}),
+    };
+  }
+
+  async function previewBulkChanges() {
+    if (busy) return;
+    const changes = buildBulkChanges();
+    if (!changes) return;
+    const targetIds = splitList(bulkForm.targetIds);
+    if (targetIds.length === 0) {
+      setError("Provide at least one target contact id for the bulk preview.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/crm/contacts/bulk/preview", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ targetIds, changes }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Bulk preview could not be computed."));
+        return;
+      }
+      const data = (await response.json()) as BulkPreview;
+      setBulkPreview(data);
+      setBulkResult(null);
+      setMessage(
+        `Bulk preview: ${data.wouldUpdate} target(s) would update, ${data.skipped} would skip.`,
+      );
+    } catch {
+      setError("Bulk preview could not be computed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyBulkChanges() {
+    if (busy) return;
+    if (bulkForm.idempotencyKey.trim().length === 0) {
+      setError("Enter a bulk idempotency key so retries stay deduplicated.");
+      return;
+    }
+    const changes = buildBulkChanges();
+    if (!changes) return;
+    const targetIds = splitList(bulkForm.targetIds);
+    if (targetIds.length === 0) {
+      setError("Provide at least one target contact id.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/v1/crm/contacts/bulk", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          idempotencyKey: bulkForm.idempotencyKey.trim(),
+          targetIds,
+          changes,
+        }),
+      });
+      if (!response.ok) {
+        setError(await errorMessage(response, "Bulk changes could not be applied."));
+        return;
+      }
+      const data = (await response.json()) as BulkResult;
+      setBulkResult(data);
+      setBulkPreview(null);
+      setMessage(
+        `Bulk ${data.replayed ? "replayed" : "applied"}: ${data.updated} updated, ${data.skipped} skipped.`,
+      );
+      await loadContacts(query, tagQuery);
+      await loadTagSummary();
+      await loadOverview();
+      if (selected) await openContact(selected.contact.id);
+    } catch {
+      setError("Bulk changes could not be applied.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addContactTag(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !selected) return;
+    if (tagLabel.trim().length === 0) {
+      setError("Enter a tag label.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/contacts/${encodeURIComponent(selected.contact.id)}/tags`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ label: tagLabel.trim() }),
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Tag could not be added."));
+        return;
+      }
+      setTagLabel("");
+      setMessage("Tag saved on contact.");
+      await openContact(selected.contact.id);
+      await loadContacts(query, tagQuery);
+      await loadTagSummary();
+    } catch {
+      setError("Tag could not be added.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeContactTag(label: string) {
+    if (busy || !selected) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/contacts/${encodeURIComponent(selected.contact.id)}/tags/${encodeURIComponent(label)}`,
+        { method: "DELETE", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Tag could not be removed."));
+        return;
+      }
+      setMessage("Tag removed from contact.");
+      await openContact(selected.contact.id);
+      await loadContacts(query, tagQuery);
+      await loadTagSummary();
+    } catch {
+      setError("Tag could not be removed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveContactFields(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !selected) return;
+    let fields: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(fieldEdit) as unknown;
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        setError("Custom fields must be a JSON object.");
+        return;
+      }
+      fields = parsed as Record<string, unknown>;
+    } catch {
+      setError("Custom fields must be valid JSON.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/v1/contacts/${encodeURIComponent(selected.contact.id)}/fields`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ fields }),
+        },
+      );
+      if (!response.ok) {
+        setError(await errorMessage(response, "Custom fields could not be saved."));
+        return;
+      }
+      const data = (await response.json()) as {
+        changedFieldCount: number;
+        revision: number;
+      };
+      setMessage(
+        `Custom fields saved (${data.changedFieldCount} changed, revision ${data.revision}).`,
+      );
+      await openContact(selected.contact.id);
+      await loadContacts(query, tagQuery);
+    } catch {
+      setError("Custom fields could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -775,6 +1196,14 @@ export default function CrmAdminPage() {
               placeholder="Returning contact"
             />
           </label>{" "}
+          <label>
+            Tag filter
+            <input
+              value={tagQuery}
+              onChange={(event) => setTagQuery(event.target.value)}
+              placeholder="exact tag label"
+            />
+          </label>{" "}
           <button type="submit" disabled={busy}>
             Search
           </button>
@@ -786,6 +1215,7 @@ export default function CrmAdminPage() {
               {item.contact.revision} ·{" "}
               {item.channels.map((channel) => `${channel.kind}:${channel.normalized}`).join(", ") ||
                 "no channels"}{" "}
+              · tags {item.tags.length > 0 ? item.tags.map((tag) => tag.label).join(", ") : "none"}{" "}
               <button type="button" onClick={() => void openContact(item.contact.id)}>
                 Open timeline
               </button>
@@ -875,6 +1305,51 @@ export default function CrmAdminPage() {
           <p>
             {selected.leads.length} lead(s) across {pipeline.length} stage(s).
           </p>
+          <h3>Tags and custom fields</h3>
+          <ul>
+            {selected.tags.length === 0 ? <li>No tags on this contact.</li> : null}
+            {selected.tags.map((tag) => (
+              <li key={tag.id}>
+                {tag.label}{" "}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void removeContactTag(tag.label)}
+                >
+                  Remove tag
+                </button>
+              </li>
+            ))}
+          </ul>
+          <form onSubmit={addContactTag}>
+            <label>
+              Add tag
+              <input
+                value={tagLabel}
+                onChange={(event) => setTagLabel(event.target.value)}
+                placeholder="Tag label"
+              />
+            </label>{" "}
+            <button type="submit" disabled={busy || tagLabel.trim().length === 0}>
+              Save tag
+            </button>
+          </form>
+          <p>
+            Custom fields: <code>{JSON.stringify(selected.contact.fields ?? {})}</code>
+          </p>
+          <form onSubmit={saveContactFields}>
+            <label>
+              Custom fields JSON
+              <textarea
+                value={fieldEdit}
+                onChange={(event) => setFieldEdit(event.target.value)}
+                rows={3}
+              />
+            </label>{" "}
+            <button type="submit" disabled={busy}>
+              Save custom fields
+            </button>
+          </form>
           <h3>Scoped notes</h3>
           <ul>
             {selected.notes.map((item) => (
@@ -1196,6 +1671,193 @@ export default function CrmAdminPage() {
           Private notes are visible only to their author; team notes remain visible to staff with
           access to the contact. Restricted staff only see contacts and leads assigned to them.
         </p>
+      </section>
+
+      <section aria-labelledby="import-export-heading">
+        <h2 id="import-export-heading">Import and export contacts</h2>
+        <h3>Import multiple channels, tags and custom fields</h3>
+        <form onSubmit={submitImport}>
+          <label>
+            Import idempotency key
+            <input
+              value={importForm.idempotencyKey}
+              onChange={(event) =>
+                setImportForm({ ...importForm, idempotencyKey: event.target.value })
+              }
+              placeholder="Reuse to replay the same import safely"
+            />
+          </label>{" "}
+          <label>
+            Import rows JSON
+            <textarea
+              value={importForm.rows}
+              onChange={(event) => setImportForm({ ...importForm, rows: event.target.value })}
+              rows={4}
+              placeholder='[{"display":"Contact name","channels":[{"kind":"email","value":"..."}],"tags":["..."],"fields":{"tier":"gold"}}]'
+            />
+          </label>{" "}
+          <button type="submit" disabled={busy || importForm.idempotencyKey.trim().length === 0}>
+            Import contacts
+          </button>
+        </form>
+        {importResult ? (
+          <div>
+            <p>
+              Import run {importResult.runId}
+              {importResult.replayed ? " (replayed)" : ""}: {importResult.totalRows} row(s),{" "}
+              {importResult.created} created, {importResult.updated} updated,{" "}
+              {importResult.candidates} candidate(s), {importResult.skipped} skipped,{" "}
+              {importResult.errors} error(s).
+            </p>
+            <ul>
+              {importResult.rows.map((row) => (
+                <li key={`${row.rowNumber}-${row.rowKey}`}>
+                  Row {row.rowNumber} ({row.rowKey}): {row.outcome}
+                  {row.reason ? ` · ${row.reason}` : ""}
+                  {row.contactId ? ` · contact ${row.contactId}` : ""}
+                  {row.reviewId ? ` · review ${row.reviewId}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <h3>Export channels, tags and custom fields</h3>
+        <label>
+          Tag filter for export
+          <input
+            value={exportTag}
+            onChange={(event) => setExportTag(event.target.value)}
+            placeholder="Leave blank for all accessible contacts"
+          />
+        </label>{" "}
+        <button type="button" onClick={() => void runExport()} disabled={busy}>
+          Export contacts
+        </button>{" "}
+        <a
+          href={`/api/v1/crm/contacts/export${
+            exportTag.trim() ? `?tag=${encodeURIComponent(exportTag.trim())}` : ""
+          }`}
+          download
+        >
+          Download JSON export
+        </a>
+        {exportSummary ? (
+          <div>
+            <p>
+              Exported {exportSummary.rowCount} contact(s) in {exportSummary.scope} scope. Omitted
+              masked field keys: {exportSummary.maskedFields.join(", ") || "none"}.
+            </p>
+            <p>Contact ids: {exportSummary.contactIds.join(", ") || "none"}</p>
+          </div>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="bulk-heading">
+        <h2 id="bulk-heading">Bulk changes with preview and audited skips</h2>
+        <p>
+          Each target is rechecked for access and current state. Skipped targets are audited and
+          reported per row; reuse the idempotency key to replay safely.
+        </p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void previewBulkChanges();
+          }}
+        >
+          <label>
+            Target contact ids (one per line or comma separated)
+            <textarea
+              value={bulkForm.targetIds}
+              onChange={(event) => setBulkForm({ ...bulkForm, targetIds: event.target.value })}
+              rows={2}
+            />
+          </label>{" "}
+          <label>
+            Tags to add
+            <input
+              value={bulkForm.addTags}
+              onChange={(event) => setBulkForm({ ...bulkForm, addTags: event.target.value })}
+              placeholder="vip, follow-up"
+            />
+          </label>{" "}
+          <label>
+            Tags to remove
+            <input
+              value={bulkForm.removeTags}
+              onChange={(event) => setBulkForm({ ...bulkForm, removeTags: event.target.value })}
+              placeholder="cold"
+            />
+          </label>{" "}
+          <label>
+            Custom fields JSON (null clears a field)
+            <textarea
+              value={bulkForm.fields}
+              onChange={(event) => setBulkForm({ ...bulkForm, fields: event.target.value })}
+              rows={2}
+              placeholder='{"tier":"gold","legacy":null}'
+            />
+          </label>{" "}
+          <label>
+            Bulk idempotency key
+            <input
+              value={bulkForm.idempotencyKey}
+              onChange={(event) => setBulkForm({ ...bulkForm, idempotencyKey: event.target.value })}
+            />
+          </label>{" "}
+          <button type="submit" disabled={busy}>
+            Preview bulk changes
+          </button>{" "}
+          <button type="button" onClick={() => void applyBulkChanges()} disabled={busy}>
+            Apply bulk changes
+          </button>
+        </form>
+        {bulkPreview ? (
+          <div>
+            <p>
+              Preview: {bulkPreview.wouldUpdate} would update; {bulkPreview.skipped} would skip.
+            </p>
+            <ul>
+              {bulkPreview.outcomes.map((entry) => (
+                <li key={entry.targetId}>
+                  {entry.targetId}: {entry.outcome}
+                  {entry.reason ? ` · ${entry.reason}` : ""} · +{entry.tagsAdded} tag(s), -
+                  {entry.tagsRemoved} tag(s), {entry.fieldsChanged} field(s)
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {bulkResult ? (
+          <div>
+            <p>
+              Bulk run {bulkResult.runId}
+              {bulkResult.replayed ? " (replayed)" : ""}: {bulkResult.updated} updated,{" "}
+              {bulkResult.skipped} skipped, +{bulkResult.tagsAdded} tag(s), -
+              {bulkResult.tagsRemoved} tag(s), {bulkResult.fieldsChanged} field change(s).
+            </p>
+            <ul>
+              {bulkResult.outcomes.map((entry) => (
+                <li key={entry.targetId}>
+                  {entry.targetId}: {entry.outcome}
+                  {entry.reason ? ` · ${entry.reason}` : ""}
+                  {entry.contactId ? ` · contact ${entry.contactId}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="tags-heading">
+        <h2 id="tags-heading">Tags</h2>
+        {tagSummary.length === 0 ? <p>No tags on accessible contacts yet.</p> : null}
+        <ul>
+          {tagSummary.map((tag) => (
+            <li key={tag.normalized}>
+              <strong>{tag.label}</strong> · {tag.contactCount} contact(s)
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section aria-labelledby="reviews-heading">

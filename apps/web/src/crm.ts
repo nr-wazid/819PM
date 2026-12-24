@@ -679,6 +679,27 @@ export async function mergeCrmContacts(
     canonicalChannels.find((channel) => channel.kind === "subject")?.normalized ??
     sourceChannels.find((channel) => channel.kind === "subject")?.normalized ??
     null;
+  const canonicalTags = await tx.crm.listTagsForContact(canonical.id);
+  const sourceTags = await tx.crm.listTagsForContact(source.id);
+  const canonicalTagKeys = new Set(canonicalTags.map((tag) => tag.normalized));
+  const movedTagIds: string[] = [];
+  const dedupedSourceTags: Array<{ id: string; label: string; normalized: string }> = [];
+  for (const tag of sourceTags) {
+    if (canonicalTagKeys.has(tag.normalized)) {
+      await tx.crm.removeTag(source.id, tag.normalized);
+      dedupedSourceTags.push({ id: tag.id, label: tag.label, normalized: tag.normalized });
+      continue;
+    }
+    canonicalTagKeys.add(tag.normalized);
+    movedTagIds.push(tag.id);
+  }
+  if (movedTagIds.length > 0) {
+    await tx.crm.moveTagsByIds(movedTagIds, canonical.id);
+  }
+  const tagStateAfter = {
+    canonical: (await tx.crm.listTagsForContact(canonical.id)).map((tag) => tag.id).sort(),
+    source: (await tx.crm.listTagsForContact(source.id)).map((tag) => tag.id).sort(),
+  };
   const channelIds = await tx.crm.reassignChannels(input.sourceId, input.canonicalId);
   const activityIds = await tx.crm.reassignActivities(input.sourceId, input.canonicalId);
   const leadIds = await tx.crm.reassignLeads(input.sourceId, input.canonicalId);
@@ -709,6 +730,9 @@ export async function mergeCrmContacts(
     activityIds,
     leadIds,
     noteIds,
+    tagIds: movedTagIds,
+    dedupedSourceTags,
+    tagStateAfter,
     sourceBefore: {
       display: source.display,
       fields: source.fields,
@@ -747,6 +771,7 @@ export async function mergeCrmContacts(
       activityCount: activityIds.length,
       leadCount: leadIds.length,
       noteCount: noteIds.length,
+      tagCount: movedTagIds.length + dedupedSourceTags.length,
       consentAdjusted,
     },
     trace: input.traceId,
@@ -769,6 +794,7 @@ export async function mergeCrmContacts(
       activityCount: activityIds.length,
       leadCount: leadIds.length,
       noteCount: noteIds.length,
+      tagCount: movedTagIds.length + dedupedSourceTags.length,
     },
     availableAt: input.at,
   });
@@ -856,10 +882,51 @@ export async function reverseCrmMerge(
   const sourceBefore = mapping.sourceBefore as
     | { display?: unknown; fields?: unknown; state?: unknown; mergedIntoId?: unknown }
     | undefined;
+  const tagStateAfter = mapping.tagStateAfter as
+    | { canonical?: unknown; source?: unknown }
+    | undefined;
+  const currentCanonicalTagIds = (await tx.crm.listTagsForContact(canonical.id))
+    .map((tag) => tag.id)
+    .sort();
+  const currentSourceTagIds = (await tx.crm.listTagsForContact(source.id))
+    .map((tag) => tag.id)
+    .sort();
+  const expectedCanonicalTagIds = Array.isArray(tagStateAfter?.canonical)
+    ? tagStateAfter.canonical.filter((entry): entry is string => typeof entry === "string").sort()
+    : null;
+  const expectedSourceTagIds = Array.isArray(tagStateAfter?.source)
+    ? tagStateAfter.source.filter((entry): entry is string => typeof entry === "string").sort()
+    : null;
+  if (expectedCanonicalTagIds !== null && expectedSourceTagIds !== null) {
+    if (
+      JSON.stringify(currentCanonicalTagIds) !== JSON.stringify(expectedCanonicalTagIds) ||
+      JSON.stringify(currentSourceTagIds) !== JSON.stringify(expectedSourceTagIds)
+    ) {
+      return { status: "conflict", message: "Contact tags changed since the merge." };
+    }
+  } else {
+    const canonicalTagIds = new Set(currentCanonicalTagIds);
+    if (!idsOf("tagIds").every((id) => canonicalTagIds.has(id)) || currentSourceTagIds.length > 0) {
+      return { status: "conflict", message: "Contact tags changed since the merge." };
+    }
+  }
   const restoredChannels = await tx.crm.moveChannelsByIds(idsOf("channelIds"), source.id);
   const restoredActivities = await tx.crm.moveActivitiesByIds(idsOf("activityIds"), source.id);
   const restoredLeads = await tx.crm.moveLeadsByIds(idsOf("leadIds"), source.id);
   const restoredNotes = await tx.crm.moveNotesByIds(idsOf("noteIds"), source.id);
+  const restoredTags = await tx.crm.moveTagsByIds(idsOf("tagIds"), source.id);
+  const dedupedTags = Array.isArray(mapping.dedupedSourceTags) ? mapping.dedupedSourceTags : [];
+  let recreatedTags = 0;
+  for (const entry of dedupedTags) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const label = typeof record.label === "string" ? record.label : null;
+    const normalized = typeof record.normalized === "string" ? record.normalized : null;
+    if (!label || !normalized) continue;
+    if (await tx.crm.getTagForContact(source.id, normalized)) continue;
+    await tx.crm.createTag({ contactId: source.id, label, normalized, at: input.at });
+    recreatedTags += 1;
+  }
   const updatedCanonical = await tx.crm.updateContact({
     id: canonical.id,
     display:
@@ -903,6 +970,7 @@ export async function reverseCrmMerge(
       activityCount: restoredActivities,
       leadCount: restoredLeads,
       noteCount: restoredNotes,
+      tagCount: restoredTags + recreatedTags,
     },
     trace: input.traceId,
     at: input.at,

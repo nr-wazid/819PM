@@ -1,0 +1,9 @@
+PASS M47.C-1/2 sqlite: required provider expiry reopened setup (completed=false,reopened=true,next=connections) while public page/payment link stayed live and required skip was rejected
+PASS M47.C-3 sqlite: expired provider rejected payment/test/delivery actions with recovery guidance, no extra payments/jobs/provider calls, and blocked queued worker delivery
+PASS M47.C-4 sqlite: renew+test restored readiness without duplicate setup completion/version, new payment succeeded, audit/outbox redacted, schema level 91
+PASS M47.C-5 sqlite: recovered provider readiness, live page and single setup completion survived restart
+PASS M47.C-1/2 postgres: required provider expiry reopened setup (completed=false,reopened=true,next=connections) while public page/payment link stayed live and required skip was rejected
+PASS M47.C-3 postgres: expired provider rejected payment/test/delivery actions with recovery guidance, no extra payments/jobs/provider calls, and blocked queued worker delivery
+PASS M47.C-4 postgres: renew+test restored readiness without duplicate setup completion/version, new payment succeeded, audit/outbox redacted, schema level 91
+PASS M47.C-5 postgres: recovered provider readiness, live page and single setup completion survived restart
+M47.C checks passed

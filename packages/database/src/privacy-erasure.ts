@@ -39,14 +39,27 @@ export type PrivacyLedgerEntry =
 
 async function linkedSubjectContacts(tx: UnitOfWorkContext, subject: string) {
   const matches = await tx.crm.findChannelMatches("subject", subject);
-  const seen = new Set<string>();
-  const contacts: Array<{ id: string }> = [];
-  for (const match of matches) {
-    if (seen.has(match.contact.id)) continue;
-    seen.add(match.contact.id);
-    contacts.push({ id: match.contact.id });
+  const ids = new Set<string>(matches.map((match) => match.contact.id));
+  if (ids.size === 0) return [];
+  const all = await tx.crm.listContacts();
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const contact of all) {
+      if (!ids.has(contact.id)) continue;
+      if (contact.mergedIntoId !== null && !ids.has(contact.mergedIntoId)) {
+        ids.add(contact.mergedIntoId);
+        expanded = true;
+      }
+    }
+    for (const contact of all) {
+      if (contact.mergedIntoId !== null && ids.has(contact.mergedIntoId) && !ids.has(contact.id)) {
+        ids.add(contact.id);
+        expanded = true;
+      }
+    }
   }
-  return contacts;
+  return [...ids].map((id) => ({ id }));
 }
 
 async function applyClass(
@@ -77,6 +90,33 @@ async function applyClass(
           await tx.crm.removeChannel(channel.id);
         }
       }
+      await tx.crm.deleteTagsForContact(contact.id);
+    }
+    const contactIds = new Set(contacts.map((contact) => contact.id));
+    for (const merge of await tx.crm.listMerges()) {
+      if (!contactIds.has(merge.canonicalContactId) && !contactIds.has(merge.sourceContactId)) {
+        continue;
+      }
+      const mapping = { ...merge.mapping };
+      const redactBefore = (value: unknown): unknown => {
+        if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+        const record = value as Record<string, unknown>;
+        return {
+          ...record,
+          ...(Object.hasOwn(record, "display") ? { display: "[erased]" } : {}),
+          ...(Object.hasOwn(record, "fields") ? { fields: {} } : {}),
+        };
+      };
+      if (Object.hasOwn(mapping, "sourceBefore")) {
+        mapping.sourceBefore = redactBefore(mapping.sourceBefore);
+      }
+      if (Object.hasOwn(mapping, "canonicalBefore")) {
+        mapping.canonicalBefore = redactBefore(mapping.canonicalBefore);
+      }
+      if (Array.isArray(mapping.dedupedSourceTags)) mapping.dedupedSourceTags = [];
+      if (Array.isArray(mapping.subjects)) mapping.subjects = [];
+      if (Object.hasOwn(mapping, "targetSubject")) mapping.targetSubject = null;
+      await tx.crm.updateMergeMapping({ id: merge.id, mapping });
     }
     return { action: "anonymized", affected: contacts.length };
   }

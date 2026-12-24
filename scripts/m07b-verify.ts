@@ -41,7 +41,7 @@ const STORAGE_ENV = {
 const PG_ADMIN_URL =
   process.env.M07B_PG_ADMIN_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 const PASSWORD = "correct horse battery staple";
-const EXPECTED_SCHEMA = 89;
+const EXPECTED_SCHEMA = 91;
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

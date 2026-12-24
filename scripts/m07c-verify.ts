@@ -43,7 +43,7 @@ const STORAGE_ENV = {
 const PG_ADMIN_URL =
   process.env.M07C_PG_ADMIN_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 const PASSWORD = "correct horse battery staple";
-const EXPECTED_SCHEMA = 89;
+const EXPECTED_SCHEMA = 91;
 const MEILI_IMAGE = "getmeili/meilisearch:v1.12.3";
 const TYPESENSE_IMAGE = "typesense/typesense:27.1";
 

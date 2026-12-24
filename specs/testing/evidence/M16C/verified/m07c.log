@@ -1,0 +1,15 @@
+PASS M07.C-privacy native sqlite: opt-in zero-result aggregate counted only granted analytics searches per scope, withdrawal/anonymous stored zero rows and no personal term/hash in metrics, audit or outbox
+PASS M07.C-native sqlite: provider visibility/paging/stale drop/delete/restore, minimized provider docs, staff cache/revocation, generation swap/prune/replay, deletions and audit/outbox redaction verified
+PASS M07.C-privacy meilisearch sqlite: opt-in zero-result aggregate counted only granted analytics searches per scope, withdrawal/anonymous stored zero rows and no personal term/hash in metrics, audit or outbox
+PASS M07.C-meilisearch sqlite: provider visibility/paging/stale drop/delete/restore, minimized provider docs, staff cache/revocation, generation swap/prune/replay, deletions and audit/outbox redaction verified
+PASS M07.C-privacy typesense sqlite: opt-in zero-result aggregate counted only granted analytics searches per scope, withdrawal/anonymous stored zero rows and no personal term/hash in metrics, audit or outbox
+PASS M07.C-typesense sqlite: provider visibility/paging/stale drop/delete/restore, minimized provider docs, staff cache/revocation, generation swap/prune/replay, deletions and audit/outbox redaction verified
+PASS M07.C-compare sqlite: native, meilisearch and typesense returned equivalent fixture-normalized item sets, snippets, page lengths, next-cursor flags, suggestions and alternatives with deterministic per-fixture ordering
+PASS M07.C-privacy native postgres: opt-in zero-result aggregate counted only granted analytics searches per scope, withdrawal/anonymous stored zero rows and no personal term/hash in metrics, audit or outbox
+PASS M07.C-native postgres: provider visibility/paging/stale drop/delete/restore, minimized provider docs, staff cache/revocation, generation swap/prune/replay, deletions and audit/outbox redaction verified
+PASS M07.C-privacy meilisearch postgres: opt-in zero-result aggregate counted only granted analytics searches per scope, withdrawal/anonymous stored zero rows and no personal term/hash in metrics, audit or outbox
+PASS M07.C-meilisearch postgres: provider visibility/paging/stale drop/delete/restore, minimized provider docs, staff cache/revocation, generation swap/prune/replay, deletions and audit/outbox redaction verified
+PASS M07.C-privacy typesense postgres: opt-in zero-result aggregate counted only granted analytics searches per scope, withdrawal/anonymous stored zero rows and no personal term/hash in metrics, audit or outbox
+PASS M07.C-typesense postgres: provider visibility/paging/stale drop/delete/restore, minimized provider docs, staff cache/revocation, generation swap/prune/replay, deletions and audit/outbox redaction verified
+PASS M07.C-compare postgres: native, meilisearch and typesense returned equivalent fixture-normalized item sets, snippets, page lengths, next-cursor flags, suggestions and alternatives with deterministic per-fixture ordering
+M07.C checks passed

@@ -1,0 +1,19 @@
+PASS K02-1 SQLite empty migration applied 0000_initial
+PASS K02-1 SQLite migration rerun is idempotent
+PASS K02-1 SQLite real installation record persisted with singleton invariant
+PASS K02-2 SQLite fresh migration failure rolled back schema and journal
+PASS K02-2 SQLite failed upgrade preserved prior migration and rolled back partial DDL
+PASS K02-2 SQLite successful upgrade applied 0001_marker and verified checksums
+PASS K02-3 SQLite audit and outbox commit atomically; forced failure and duplicate leave no orphan rows
+PASS K02-3 SQLite concurrent writers: one committed, one conflicted, no orphan audit/outbox
+PASS K02-4 SQLite backup and clean restore match rows and digests
+PASS K02-4 SQLite foreign key constraint enforced on real connection
+PASS K02-5 PostgreSQL empty migration and idempotent rerun
+PASS K02-6 PostgreSQL real installation record persisted with singleton invariant
+PASS K02-7 PostgreSQL failed migration rolled back DDL and journal
+PASS K02-7 PostgreSQL successful upgrade applied 0001_marker and verified checksums
+PASS K02-8 PostgreSQL audit/outbox atomic commit, rollback and duplicate failure verified
+PASS K02-8 PostgreSQL concurrent writers: one committed, one conflicted, no orphan audit/outbox
+PASS K02-9 PostgreSQL pg_dump/pg_restore clean restore verified (dump digest 968ba759c23bd2b6…)
+PASS K02-10 PostgreSQL clean-restore verification databases dropped
+K02 checks passed

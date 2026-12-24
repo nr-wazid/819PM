@@ -2,9 +2,11 @@ import { newId } from "@sbp/core";
 import { type SQL, sql } from "drizzle-orm";
 import type {
   CrmActivityRecord,
+  CrmBulkRunRecord,
   CrmChannelRecord,
   CrmContactRecord,
   CrmContactState,
+  CrmImportRunRecord,
   CrmLeadRecord,
   CrmMergeRecord,
   CrmNoteRecord,
@@ -14,6 +16,7 @@ import type {
   CrmScoreRuleRecord,
   CrmSegmentRecord,
   CrmStageRecord,
+  CrmTagRecord,
   DatabaseDialect,
 } from "./types";
 
@@ -104,6 +107,59 @@ function mapSegment(row: Record<string, unknown>): CrmSegmentRecord {
     revision: toNumber(row.revision, "revision"),
   };
 }
+function mapTag(row: Record<string, unknown>): CrmTagRecord {
+  return {
+    id: String(row.id),
+    contactId: String(row.contact_id),
+    label: String(row.label),
+    normalized: String(row.normalized),
+    createdAt: toNumber(row.created_at, "created_at"),
+  };
+}
+function mapOutcomes(value: unknown): Record<string, unknown>[] {
+  const parsed = toJson<unknown>(value);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (entry): entry is Record<string, unknown> =>
+      entry !== null && typeof entry === "object" && !Array.isArray(entry),
+  );
+}
+function mapImportRun(row: Record<string, unknown>): CrmImportRunRecord {
+  return {
+    id: String(row.id),
+    installationId: String(row.installation_id),
+    actorKey: String(row.actor_key),
+    idempotencyKey: String(row.idempotency_key),
+    requestHash: String(row.request_hash),
+    totalRows: toNumber(row.total_rows, "total_rows"),
+    createdCount: toNumber(row.created_count, "created_count"),
+    updatedCount: toNumber(row.updated_count, "updated_count"),
+    candidateCount: toNumber(row.candidate_count, "candidate_count"),
+    skippedCount: toNumber(row.skipped_count, "skipped_count"),
+    errorCount: toNumber(row.error_count, "error_count"),
+    outcomes: mapOutcomes(row.outcomes),
+    createdAt: toNumber(row.created_at, "created_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
+function mapBulkRun(row: Record<string, unknown>): CrmBulkRunRecord {
+  return {
+    id: String(row.id),
+    installationId: String(row.installation_id),
+    actorKey: String(row.actor_key),
+    idempotencyKey: String(row.idempotency_key),
+    requestHash: String(row.request_hash),
+    targetCount: toNumber(row.target_count, "target_count"),
+    updatedCount: toNumber(row.updated_count, "updated_count"),
+    skippedCount: toNumber(row.skipped_count, "skipped_count"),
+    tagsAdded: toNumber(row.tags_added, "tags_added"),
+    tagsRemoved: toNumber(row.tags_removed, "tags_removed"),
+    fieldsChanged: toNumber(row.fields_changed, "fields_changed"),
+    outcomes: mapOutcomes(row.outcomes),
+    createdAt: toNumber(row.created_at, "created_at"),
+    revision: toNumber(row.revision, "revision"),
+  };
+}
 function mapLead(row: Record<string, unknown>): CrmLeadRecord {
   return {
     id: String(row.id),
@@ -181,6 +237,9 @@ const REVIEW_COLUMNS = sql`id, kind, status, candidate_contact_ids, new_contact_
 const MERGE_COLUMNS = sql`id, canonical_contact_id, source_contact_id, choices, mapping, created_at, reversed_at, revision`;
 const SCORE_RULE_COLUMNS = sql`id, label, metric, comparator, value, points, enabled, created_at, updated_at, revision`;
 const SEGMENT_COLUMNS = sql`id, label, rules, created_at, updated_at, revision`;
+const TAG_COLUMNS = sql`id, contact_id, label, normalized, created_at`;
+const IMPORT_RUN_COLUMNS = sql`id, installation_id, actor_key, idempotency_key, request_hash, total_rows, created_count, updated_count, candidate_count, skipped_count, error_count, outcomes, created_at, revision`;
+const BULK_RUN_COLUMNS = sql`id, installation_id, actor_key, idempotency_key, request_hash, target_count, updated_count, skipped_count, tags_added, tags_removed, fields_changed, outcomes, created_at, revision`;
 
 export function createCrmOperations(dialect: DatabaseDialect, session: CrmSession) {
   const getContact = async (id: string): Promise<CrmContactRecord | null> => {
@@ -219,6 +278,46 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
     `);
     return rows[0] ? mapSegment(rows[0]) : null;
   };
+  const getImportRunRow = async (id: string): Promise<CrmImportRunRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${IMPORT_RUN_COLUMNS} FROM crm_import_run WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapImportRun(rows[0]) : null;
+  };
+  const getImportRunByIdempotencyKeyRow = async (input: {
+    installationId: string;
+    actorKey: string;
+    idempotencyKey: string;
+  }): Promise<CrmImportRunRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${IMPORT_RUN_COLUMNS} FROM crm_import_run
+      WHERE installation_id = ${input.installationId}
+        AND actor_key = ${input.actorKey}
+        AND idempotency_key = ${input.idempotencyKey}
+      LIMIT 1
+    `);
+    return rows[0] ? mapImportRun(rows[0]) : null;
+  };
+  const getBulkRunRow = async (id: string): Promise<CrmBulkRunRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${BULK_RUN_COLUMNS} FROM crm_bulk_run WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0] ? mapBulkRun(rows[0]) : null;
+  };
+  const getBulkRunByIdempotencyKeyRow = async (input: {
+    installationId: string;
+    actorKey: string;
+    idempotencyKey: string;
+  }): Promise<CrmBulkRunRecord | null> => {
+    const rows = await session.all<Record<string, unknown>>(sql`
+      SELECT ${BULK_RUN_COLUMNS} FROM crm_bulk_run
+      WHERE installation_id = ${input.installationId}
+        AND actor_key = ${input.actorKey}
+        AND idempotency_key = ${input.idempotencyKey}
+      LIMIT 1
+    `);
+    return rows[0] ? mapBulkRun(rows[0]) : null;
+  };
   const getActivityBySourceKey = async (sourceKey: string): Promise<CrmActivityRecord | null> => {
     const rows = await session.all<Record<string, unknown>>(sql`
       SELECT ${ACTIVITY_COLUMNS} FROM crm_activity WHERE source_key = ${sourceKey} LIMIT 1
@@ -226,7 +325,7 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
     return rows[0] ? mapActivity(rows[0]) : null;
   };
   const reassign = async (
-    table: "crm_channel" | "crm_activity" | "crm_lead" | "crm_note",
+    table: "crm_channel" | "crm_activity" | "crm_lead" | "crm_note" | "crm_tag",
     fromContactId: string,
     toContactId: string,
   ): Promise<string[]> => {
@@ -243,12 +342,16 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
     return ids;
   };
   const moveByIds = async (
-    table: "crm_channel" | "crm_activity" | "crm_lead" | "crm_note",
+    table: "crm_channel" | "crm_activity" | "crm_lead" | "crm_note" | "crm_tag",
     ids: readonly string[],
     toContactId: string,
   ): Promise<number> => {
     let moved = 0;
     for (const id of ids) {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM ${sql.raw(table)} WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) continue;
       await session.run(sql`
         UPDATE ${sql.raw(table)} SET contact_id = ${toContactId} WHERE id = ${id}
       `);
@@ -719,6 +822,25 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
     async getMerge(id: string): Promise<CrmMergeRecord | null> {
       return getMergeRow(id);
     },
+    async listMerges(): Promise<readonly CrmMergeRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${MERGE_COLUMNS} FROM crm_merge ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapMerge);
+    },
+    async updateMergeMapping(input: {
+      id: string;
+      mapping: Record<string, unknown>;
+    }): Promise<CrmMergeRecord | null> {
+      const existing = await getMergeRow(input.id);
+      if (!existing) return null;
+      await session.run(sql`
+        UPDATE crm_merge
+        SET mapping = ${jsonValue(dialect, input.mapping)}, revision = revision + 1
+        WHERE id = ${input.id}
+      `);
+      return getMergeRow(input.id);
+    },
     async markMergeReversed(id: string, at: number): Promise<CrmMergeRecord | null> {
       await session.run(sql`
         UPDATE crm_merge
@@ -750,6 +872,9 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
     },
     async moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number> {
       return moveByIds("crm_note", ids, toContactId);
+    },
+    async moveTagsByIds(ids: readonly string[], toContactId: string): Promise<number> {
+      return moveByIds("crm_tag", ids, toContactId);
     },
     async listScoreRules(): Promise<readonly CrmScoreRuleRecord[]> {
       const rows = await session.all<Record<string, unknown>>(sql`
@@ -858,6 +983,130 @@ export function createCrmOperations(dialect: DatabaseDialect, session: CrmSessio
       if (!existing) return false;
       await session.run(sql`DELETE FROM crm_segment WHERE id = ${id}`);
       return true;
+    },
+    async listTagsForContact(contactId: string): Promise<readonly CrmTagRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${TAG_COLUMNS} FROM crm_tag
+        WHERE contact_id = ${contactId}
+        ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapTag);
+    },
+    async listTags(): Promise<readonly CrmTagRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${TAG_COLUMNS} FROM crm_tag ORDER BY created_at ASC, id ASC
+      `);
+      return rows.map(mapTag);
+    },
+    async getTagForContact(contactId: string, normalized: string): Promise<CrmTagRecord | null> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${TAG_COLUMNS} FROM crm_tag
+        WHERE contact_id = ${contactId} AND normalized = ${normalized}
+        LIMIT 1
+      `);
+      return rows[0] ? mapTag(rows[0]) : null;
+    },
+    async createTag(input: {
+      contactId: string;
+      label: string;
+      normalized: string;
+      at: number;
+    }): Promise<CrmTagRecord> {
+      const id = newId();
+      await session.run(sql`
+        INSERT INTO crm_tag (id, contact_id, label, normalized, created_at)
+        VALUES (${id}, ${input.contactId}, ${input.label}, ${input.normalized}, ${input.at})
+      `);
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${TAG_COLUMNS} FROM crm_tag WHERE id = ${id} LIMIT 1
+      `);
+      if (!rows[0]) throw new Error("CRM tag create failed");
+      return mapTag(rows[0]);
+    },
+    async removeTag(contactId: string, normalized: string): Promise<boolean> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT id FROM crm_tag WHERE contact_id = ${contactId} AND normalized = ${normalized} LIMIT 1
+      `);
+      const id = rows[0] ? String(rows[0].id) : null;
+      if (!id) return false;
+      await session.run(sql`DELETE FROM crm_tag WHERE id = ${id}`);
+      return true;
+    },
+    async deleteTagsForContact(contactId: string): Promise<number> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT COUNT(*) AS count FROM crm_tag WHERE contact_id = ${contactId}
+      `);
+      const count = toNumber(rows[0]?.count ?? 0, "count");
+      if (count > 0) {
+        await session.run(sql`DELETE FROM crm_tag WHERE contact_id = ${contactId}`);
+      }
+      return count;
+    },
+    getImportRun: getImportRunRow,
+    getImportRunByIdempotencyKey: getImportRunByIdempotencyKeyRow,
+    async createImportRun(input: {
+      id: string;
+      installationId: string;
+      actorKey: string;
+      idempotencyKey: string;
+      requestHash: string;
+      totalRows: number;
+      createdCount: number;
+      updatedCount: number;
+      candidateCount: number;
+      skippedCount: number;
+      errorCount: number;
+      outcomes: readonly Record<string, unknown>[];
+      at: number;
+    }): Promise<CrmImportRunRecord> {
+      await session.run(sql`
+        INSERT INTO crm_import_run (
+          id, installation_id, actor_key, idempotency_key, request_hash, total_rows,
+          created_count, updated_count, candidate_count, skipped_count, error_count,
+          outcomes, created_at, revision
+        ) VALUES (
+          ${input.id}, ${input.installationId}, ${input.actorKey}, ${input.idempotencyKey},
+          ${input.requestHash}, ${input.totalRows}, ${input.createdCount}, ${input.updatedCount},
+          ${input.candidateCount}, ${input.skippedCount}, ${input.errorCount},
+          ${jsonValue(dialect, input.outcomes)}, ${input.at}, 1
+        )
+      `);
+      const created = await getImportRunRow(input.id);
+      if (!created) throw new Error("CRM import run create failed");
+      return created;
+    },
+    getBulkRun: getBulkRunRow,
+    getBulkRunByIdempotencyKey: getBulkRunByIdempotencyKeyRow,
+    async createBulkRun(input: {
+      id: string;
+      installationId: string;
+      actorKey: string;
+      idempotencyKey: string;
+      requestHash: string;
+      targetCount: number;
+      updatedCount: number;
+      skippedCount: number;
+      tagsAdded: number;
+      tagsRemoved: number;
+      fieldsChanged: number;
+      outcomes: readonly Record<string, unknown>[];
+      at: number;
+    }): Promise<CrmBulkRunRecord> {
+      await session.run(sql`
+        INSERT INTO crm_bulk_run (
+          id, installation_id, actor_key, idempotency_key, request_hash, target_count,
+          updated_count, skipped_count, tags_added, tags_removed, fields_changed,
+          outcomes, created_at, revision
+        ) VALUES (
+          ${input.id}, ${input.installationId}, ${input.actorKey}, ${input.idempotencyKey},
+          ${input.requestHash}, ${input.targetCount}, ${input.updatedCount},
+          ${input.skippedCount}, ${input.tagsAdded}, ${input.tagsRemoved},
+          ${input.fieldsChanged}, ${jsonValue(dialect, input.outcomes)}, ${input.at}, 1
+        )
+      `);
+      const created = await getBulkRunRow(input.id);
+      if (!created) throw new Error("CRM bulk run create failed");
+      return created;
     },
   };
 }

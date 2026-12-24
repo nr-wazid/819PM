@@ -92,8 +92,22 @@ export {
 } from "./connection-health";
 export {
   CRM_CHANNEL_KINDS,
+  CRM_CUSTOM_FIELD_KEY_PATTERN,
+  CRM_CUSTOM_FIELD_MAX_KEYS,
+  CRM_CUSTOM_FIELD_VALUE_MAX_LENGTH,
+  CRM_TAG_MAX_LENGTH,
   type CrmChannelKind,
+  type CrmCustomFieldValue,
+  type MergeCrmCustomFieldsResult,
+  mergeCrmCustomFields,
+  type NormalizeCrmCustomFieldsResult,
+  type NormalizeCrmTagResult,
+  type NormalizeCrmTagsResult,
+  type NormalizedCrmTag,
   normalizeCrmChannelValue,
+  normalizeCrmCustomFields,
+  normalizeCrmTag,
+  normalizeCrmTags,
 } from "./crm";
 export * from "./documents";
 export * from "./engagement";

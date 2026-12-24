@@ -500,3 +500,90 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `M14C.md:23` assertion-wording precision notes (nested policy/duration assertion detail; filtered audit/outbox counts); independent probes confirmed behavior.
 - Residual declared: package pricing rollups in booking checkout; website section binding notifications beyond `offering.changed` outbox/search/live availability; manual quote-only booking→M34 conversion; browser/Playwright/accessibility proof; portal move availability derives slots from live catalog hours/duration; protected CI.
 - Status: OPEN (non-blocking follow-ups).
+
+## M16.C entries
+
+### G2-38 · M16.C contact merge/erasure mishandles tags
+- Category: requirement / regression / privacy
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/crm.ts:644-730` (`mergeCrmContacts`/`reverseCrmMerge`) never moves/dedupes `crm_tag` rows; `apps/web/src/crm.ts:707` merge mapping has no tag ids. `packages/database/src/privacy-erasure.ts:40-80` erasure finds contacts only via subject-channel matches and clears their tags; after merge moves subject channel to canonical, tags on merged alias survive erasure.
+- Evidence: independent probe — merge source tags ["Source Tag","Source Only"] into canonical ["Canonical Tag"] left export/detail/tag-summary only "Canonical Tag", `?tag=source tag` returned 0, mapping had no tag ids, two `crm_tag` rows remained on source. Erasure anonymized canonical and cleared canonical tags, but `crm_tag` still had "Erase Me Tag" on merged source row.
+- Scope: CRM merge/reverse tag ownership, export/filter/summary, privacy erasure across merged aliases.
+- Correction: pending builder fix — move/dedupe tags to canonical with reversible merge mapping, remove from alias, ensure filters/exports/summaries include canonical tags; erasure clears tags across merged contact graph/aliases. Add real API tests both dialects.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: merge tests must cover every owned child record incl. tags and erasure of merged contacts; treat alias rows in privacy sweeps.
+- Status: OPEN.
+
+### G2-39 · M16.C import channel additions skip lead rescore
+- Category: requirement / omission
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/crm-transfer.ts:884-1015` update paths never call `recalculateLeadScoresForContact`; importing channels onto existing contact (explicit contactId or verified subject) leaves lead score stale.
+- Evidence: independent probe — `channel_count gte 2` rule worth 10 points; lead scored 0 after import added second channel; fresh intake with two channels scored 10.
+- Scope: import outcomes affecting scoring inputs.
+- Correction: pending builder fix — recompute lead scores after imported channel/custom-field changes; add regression both dialects.
+- Verification: pending fresh gate.
+- Prevention: all mutation paths affecting score inputs must share the scoring recalculation hook.
+- Status: OPEN.
+
+### G2-40 · M16.C schema bump left five existing verifiers on schema 89 (repetition)
+- Category: regression / verification / repetition
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `scripts/m07b-verify.ts:44`, `m07c-verify.ts:46`, `m46b-verify.ts:33`, `m46c-verify.ts:51`, `m47c-verify.ts:45` hardcode schema 89; `bump-schema` misses the constant pattern and the gate did not select them, so all five fail after schema 90 bump (`m47c` exit 1 with 2 PASS). Repetition of stale schema literal lessons (G1-01/G1-07/G1-09).
+- Scope: verifier schema literal synchronization across all existing verifier scripts.
+- Correction: pending builder fix — update all five (and grep all scripts for any other 89 schema constants) mechanically to 90; verify each affected verifier runs exit 0; record `bump-schema` pattern gap in ledger; avoid gate selection blind spot.
+- Verification: pending fresh gate + verify all 5 individually exit 0.
+- Prevention: after every schema bump grep verifier files for prior schema constants (`schema`, `SCHEMA_VERSION`, `schemaJournal`) beyond bump-schema output; run full sweep at milestones.
+- Status: OPEN.
+
+### G2-41 · M16.C ambiguous/shared-phone import rows lack review quarantine; evidence omissions
+- Category: requirement / omission / verification
+- Severity: M1
+- Root cause: `apps/web/src/crm-transfer.ts:861-870` ambiguous verified subject import returns `skipped/ambiguous_subject` with no candidate or `crm_review`; `crm-transfer.ts:965-971` new verified subject + phone on another contact creates active contact with no duplicate review. Spec: quarantine ambiguous links for staff review. Evidence Gaps omitted five failing verifiers and merge/tag/lead-rescore gaps; "erasure removed tags" proven only for unmerged subject-linked contact.
+- Scope: import identity outcome/review quarantine, evidence completeness.
+- Correction: pending builder fix — create candidate + review quarantine rows for ambiguous verified subject and shared-phone new subject (no auto-merge); add tests; update evidence claims/gaps exactly.
+- Verification: pending fresh gate/evidence check.
+- Prevention: import identity outcomes must test ambiguous/shared-phone paths; evidence gaps must enumerate every known failing/untested area.
+- Status: OPEN.
+
+### G2-42 · M16.C import/bulk idempotency keys not actor-scoped
+- Category: authorization / privacy / requirement
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/crm-transfer.ts:569-573,1142-1146` + `packages/database/src/migrations/sqlite/0089_crm_tags_imports.sql:12-47` store idempotency keys globally with no actor column.
+- Evidence: independent probe — restricted `assigned` user replaying owner's key+payload got HTTP 200 `replayed:true` with owner's `runId`/`contactId` (both import and bulk, including target outcome/revision/counts) even though same user gets 403 from `GET /crm/contacts/import-runs/:id`; with different rows restricted user got 409 and their own import never created. Violates M51 branch/owner result/count exclusion; differs from actor-checked idempotency in `apps/web/src/http/app.ts:26665-26680`.
+- Scope: CRM import and bulk idempotency keys/scoping.
+- Correction: pending builder fix — scope idempotency key lookup/storage by actor (or reject cross-actor replay as 403/409 without data); ensure different rows conflict does not create or expose; add cross-user API tests both dialects.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: idempotency records must include actor/tenant scope and tests must probe cross-actor replay.
+- Status: OPEN.
+
+### G2-43 · M16.C post-merge tag deletion/reverse loses source tag and misreports audit
+- Category: regression / requirement / audit consistency
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/crm.ts:884,940` + `packages/database/src/crm-ops.ts:330-342`: tag changes after merge do not bump contact revision; after merge deleting a moved tag from canonical then reversing succeeds though post-merge tag change should conflict/be tracked; source tag lost and reversal audit reports `tagCount:1` while zero moved tags restored.
+- Evidence: independent probe — source tags `[]`, canonical `["CanonTag"]`, `crm.contact_merge_reversed.change.tagCount = 1`; reverse did not return `CRM_MERGE_CONFLICT`.
+- Scope: merged tag mutation revision/conflict tracking and reversal audit counts.
+- Correction: pending builder fix — tag mutations bump contact revision (or reverse compares tag/mapping state), block reversal with `CRM_MERGE_CONFLICT` on post-merge changes where required, restore tags accurately and report true audit counts; add tests.
+- Verification: pending fresh gate.
+- Prevention: all post-merge owned-record mutations must participate in revision/conflict and reversal invariants; assert actual audit counts.
+- Status: OPEN.
+
+### G2-44 · M16.C erasure leaves personal data in merge mapping
+- Category: privacy / omission
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/crm.ts:686-690,731-733` + `packages/database/src/privacy-erasure.ts:78-95`: erasure clears contact rows/tags/non-subject channels but leaves `crm_merge.mapping` containing pre-erasure `sourceBefore.display`/`fields` and `dedupedSourceTags` labels; no scrub or documented retention hold.
+- Evidence: code inspection confirmed residual personal data at rest; reversal blocked by revision after erasure.
+- Scope: privacy erasure sweep across merge mapping records.
+- Correction: pending builder fix — scrub/redact personal fields and tag labels in merge mappings on erasure (or documented retention hold if legally required; none documented); add erasure test asserting mapping free of pre-erasure display/fields/tags both dialects.
+- Verification: pending fresh gate.
+- Prevention: erasure must sweep every owned/derived record containing subject personal data, including merge mappings/audit summaries.
+- Status: OPEN.
+
+### G2-45 · M16.C evidence precision gaps
+- Category: verification / confidence
+- Severity: M1
+- Root cause: `M16C.md` claims merged-contact export exclusion executed, but `scripts/m16c-verify.ts:1971-1985` checks only tag-filtered export after merge (source has no tags); unfiltered exclusion only code-proven. Points to `m16c.log` for gate lines (`verify:m07b` etc.) that exist only in `gate-result.json`/`verify-result.json`; UI claim limited to loading heading at `m16c-verify.ts:350-353`.
+- Scope: M16C evidence mapping/assertions.
+- Correction: pending builder fix — add unfiltered export exclusion assertion; map claims to exact artifacts/logs; narrow UI claim.
+- Verification: pending fresh evidence check.
+- Prevention: every claim must point to exact assertion/log; never cite logs that don't contain the line.
+- Status: OPEN.

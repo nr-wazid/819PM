@@ -594,6 +594,48 @@ export interface CrmSegmentRecord {
   readonly revision: number;
 }
 
+export interface CrmTagRecord {
+  readonly id: string;
+  readonly contactId: string;
+  readonly label: string;
+  readonly normalized: string;
+  readonly createdAt: number;
+}
+
+export interface CrmImportRunRecord {
+  readonly id: string;
+  readonly installationId: string;
+  readonly actorKey: string;
+  readonly idempotencyKey: string;
+  readonly requestHash: string;
+  readonly totalRows: number;
+  readonly createdCount: number;
+  readonly updatedCount: number;
+  readonly candidateCount: number;
+  readonly skippedCount: number;
+  readonly errorCount: number;
+  readonly outcomes: readonly Record<string, unknown>[];
+  readonly createdAt: number;
+  readonly revision: number;
+}
+
+export interface CrmBulkRunRecord {
+  readonly id: string;
+  readonly installationId: string;
+  readonly actorKey: string;
+  readonly idempotencyKey: string;
+  readonly requestHash: string;
+  readonly targetCount: number;
+  readonly updatedCount: number;
+  readonly skippedCount: number;
+  readonly tagsAdded: number;
+  readonly tagsRemoved: number;
+  readonly fieldsChanged: number;
+  readonly outcomes: readonly Record<string, unknown>[];
+  readonly createdAt: number;
+  readonly revision: number;
+}
+
 export interface CrmLeadRecord {
   readonly id: string;
   readonly contactId: string;
@@ -5393,6 +5435,11 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<CrmMergeRecord>;
     getMerge(id: string): Promise<CrmMergeRecord | null>;
+    listMerges(): Promise<readonly CrmMergeRecord[]>;
+    updateMergeMapping(input: {
+      id: string;
+      mapping: Record<string, unknown>;
+    }): Promise<CrmMergeRecord | null>;
     markMergeReversed(id: string, at: number): Promise<CrmMergeRecord | null>;
     reassignChannels(fromContactId: string, toContactId: string): Promise<string[]>;
     reassignActivities(fromContactId: string, toContactId: string): Promise<string[]>;
@@ -5402,6 +5449,7 @@ export interface UnitOfWorkContext {
     moveActivitiesByIds(ids: readonly string[], toContactId: string): Promise<number>;
     moveLeadsByIds(ids: readonly string[], toContactId: string): Promise<number>;
     moveNotesByIds(ids: readonly string[], toContactId: string): Promise<number>;
+    moveTagsByIds(ids: readonly string[], toContactId: string): Promise<number>;
     listScoreRules(): Promise<readonly CrmScoreRuleRecord[]>;
     getScoreRule(id: string): Promise<CrmScoreRuleRecord | null>;
     createScoreRule(input: {
@@ -5438,6 +5486,59 @@ export interface UnitOfWorkContext {
       at: number;
     }): Promise<CrmSegmentRecord | null>;
     deleteSegment(id: string): Promise<boolean>;
+    listTagsForContact(contactId: string): Promise<readonly CrmTagRecord[]>;
+    listTags(): Promise<readonly CrmTagRecord[]>;
+    getTagForContact(contactId: string, normalized: string): Promise<CrmTagRecord | null>;
+    createTag(input: {
+      contactId: string;
+      label: string;
+      normalized: string;
+      at: number;
+    }): Promise<CrmTagRecord>;
+    removeTag(contactId: string, normalized: string): Promise<boolean>;
+    deleteTagsForContact(contactId: string): Promise<number>;
+    getImportRunByIdempotencyKey(input: {
+      installationId: string;
+      actorKey: string;
+      idempotencyKey: string;
+    }): Promise<CrmImportRunRecord | null>;
+    getImportRun(id: string): Promise<CrmImportRunRecord | null>;
+    createImportRun(input: {
+      id: string;
+      installationId: string;
+      actorKey: string;
+      idempotencyKey: string;
+      requestHash: string;
+      totalRows: number;
+      createdCount: number;
+      updatedCount: number;
+      candidateCount: number;
+      skippedCount: number;
+      errorCount: number;
+      outcomes: readonly Record<string, unknown>[];
+      at: number;
+    }): Promise<CrmImportRunRecord>;
+    getBulkRunByIdempotencyKey(input: {
+      installationId: string;
+      actorKey: string;
+      idempotencyKey: string;
+    }): Promise<CrmBulkRunRecord | null>;
+    getBulkRun(id: string): Promise<CrmBulkRunRecord | null>;
+    createBulkRun(input: {
+      id: string;
+      installationId: string;
+      actorKey: string;
+      idempotencyKey: string;
+      requestHash: string;
+      targetCount: number;
+      updatedCount: number;
+      skippedCount: number;
+      tagsAdded: number;
+      tagsRemoved: number;
+      fieldsChanged: number;
+      outcomes: readonly Record<string, unknown>[];
+      at: number;
+    }): Promise<CrmBulkRunRecord>;
   };
   readonly links: {
     createLink(input: {

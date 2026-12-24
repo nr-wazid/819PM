@@ -48,7 +48,7 @@ const STORAGE_ENV = {
   S3_SECRET_KEY: process.env.S3_SECRET_KEY ?? "rustfsadmin",
   S3_BUCKET: process.env.S3_BUCKET ?? "service-platform",
 };
-const SCHEMA_LEVEL = 89;
+const SCHEMA_LEVEL = 91;
 const NEW_MIGRATION_ID = "0088_preset_cafe_paths";
 const ORIGINAL_0027_CHECKSUMS = {
   sqlite: "8021b157cf423e9ceb173661d315c0f6ea6c542efe6986bcaf391bee40898b84",
@@ -296,12 +296,19 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     INSTALL_CLAIM_TOKEN: claimToken,
   };
   const allMigrations = listMigrations(dialect);
-  const previousMigrations = allMigrations.filter((migration) => migration.id !== NEW_MIGRATION_ID);
+  const newMigrationIndex = allMigrations.findIndex(
+    (migration) => migration.id === NEW_MIGRATION_ID,
+  );
+  const previousMigrations =
+    newMigrationIndex >= 0 ? allMigrations.slice(0, newMigrationIndex) : allMigrations;
+  const expectedUpgradeMigrations =
+    newMigrationIndex >= 0 ? allMigrations.slice(newMigrationIndex) : [];
   const migration0027 = allMigrations.find((migration) => migration.id === "0027_presets");
   const migration0088 = allMigrations.find((migration) => migration.id === NEW_MIGRATION_ID);
   check(
     allMigrations.length === SCHEMA_LEVEL &&
-      previousMigrations.length === SCHEMA_LEVEL - 1 &&
+      newMigrationIndex >= 0 &&
+      previousMigrations.length === newMigrationIndex &&
       migration0027 !== undefined &&
       migration0027.checksum === ORIGINAL_0027_CHECKSUMS[dialect] &&
       migration0088 !== undefined,
@@ -365,7 +372,8 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       );
       const upgraded = await upgradeHandle.migrate();
       check(
-        upgraded.applied.join(",") === NEW_MIGRATION_ID &&
+        upgraded.applied.join(",") ===
+          expectedUpgradeMigrations.map((migration) => migration.id).join(",") &&
           upgraded.checksumVerified === previousMigrations.length &&
           upgraded.schemaLevel === SCHEMA_LEVEL,
         `upgrade apply mismatch: ${JSON.stringify(upgraded)}`,
@@ -393,7 +401,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
             ORIGINAL_0027_CHECKSUMS[dialect] &&
           journal.find((row) => row.migration_id === NEW_MIGRATION_ID)?.checksum ===
             migration0088?.checksum &&
-          journal[journal.length - 1]?.migration_id === NEW_MIGRATION_ID,
+          journal[journal.length - 1]?.migration_id === allMigrations[allMigrations.length - 1]?.id,
         "upgrade journal/checksum mismatch",
       );
     } finally {

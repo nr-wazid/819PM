@@ -1322,7 +1322,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.payments) === 2 &&
         Number(dbState[0]?.attempts) === 2 &&
         Number(dbState[0]?.movements) === 0 &&
-        Number(dbState[0]?.schema_level) === 89,
+        Number(dbState[0]?.schema_level) === 91,
       `final DB state mismatch: ${JSON.stringify(dbState)}`,
     );
     const auditCounts = await db.inspector.query<{
@@ -1519,7 +1519,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       "restart lost pricing snapshots, moved times or quote/payment state",
     );
     pass(
-      `M14.C-5 ${dialect}: restart preserved moved booking fee snapshots, quote booking non-chargeable after pricing switch, retired-service absence, quote/order 35000 agreement, pending payment and schema level 89 with redacted audit/outbox`,
+      `M14.C-5 ${dialect}: restart preserved moved booking fee snapshots, quote booking non-chargeable after pricing switch, retired-service absence, quote/order 35000 agreement, pending payment and schema level 91 with redacted audit/outbox`,
     );
   } finally {
     await server.stop();

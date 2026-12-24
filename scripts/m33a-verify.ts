@@ -861,7 +861,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.entries) === 6 &&
         Number(dbState[0]?.holds) === 4 &&
         Number(dbState[0]?.redeemed_events) === 3 &&
-        Number(dbState[0]?.schema_level) === 89 &&
+        Number(dbState[0]?.schema_level) === 91 &&
         actionCounts.get("card.issued") === 1 &&
         actionCounts.get("card.adjusted_issue") === 2 &&
         actionCounts.get("card.hold_created") === 4 &&
@@ -885,7 +885,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M33.A-6 ${dialect}: 3 cards, 6 entries, 4 holds, 3 card.redeemed events persisted at schema 89 with hashed lookup digests, suffix-only masks and no raw code in cards, audit or outbox`,
+      `M33.A-6 ${dialect}: 3 cards, 6 entries, 4 holds, 3 card.redeemed events persisted at schema 91 with hashed lookup digests, suffix-only masks and no raw code in cards, audit or outbox`,
     );
   } finally {
     await server.stop();

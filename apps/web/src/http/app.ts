@@ -562,6 +562,7 @@ import {
   nextScheduleOccurrence,
   normalizeApprovedOrigin,
   normalizeCrmChannelValue,
+  normalizeCrmTag,
   normalizeDomainHostname,
   normalizeLocalPath,
   normalizeOfferCode,
@@ -680,6 +681,7 @@ import {
 } from "./core";
 import { registerBackupRoutes } from "./routes/backups";
 import { registerBillingRoutes } from "./routes/billing";
+import { registerCrmTransferRoutes } from "./routes/crm";
 import { registerDocumentRoutes } from "./routes/documents";
 import { registerGiftCardRoutes } from "./routes/gift-cards";
 import { registerLoyaltyRoutes } from "./routes/loyalty";
@@ -27727,6 +27729,21 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
       c.header(TRACE_HEADER, traceId);
       return c.json(body, 400);
     }
+    const tagQuery = c.req.query("tag");
+    let tagFilter: string | null = null;
+    if (tagQuery !== undefined) {
+      const parsedTag = normalizeCrmTag(tagQuery);
+      if (!parsedTag) {
+        const { traceId, body } = errorBody(
+          "INVALID_REQUEST",
+          "Tag filter must be 1 to 40 characters.",
+          false,
+        );
+        c.header(TRACE_HEADER, traceId);
+        return c.json(body, 400);
+      }
+      tagFilter = parsedTag.normalized;
+    }
     try {
       const runtime = await deps.getRuntime();
       const session = await runtime.auth.api.getSession({ headers: c.req.raw.headers });
@@ -27745,10 +27762,18 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const contacts = rawContacts.filter((contact) => access.canAccessContact(contact));
         const items = [];
         for (const contact of contacts) {
+          const tags = await tx.crm.listTagsForContact(contact.id);
+          if (tagFilter !== null && !tags.some((tag) => tag.normalized === tagFilter)) continue;
           const channels = await tx.crm.listChannels(contact.id);
-          items.push(
-            maskedContactRecord(snapshot, { userId: session.user.id }, contact, channels),
-          );
+          items.push({
+            ...maskedContactRecord(
+              snapshot,
+              { userId: session.user.id },
+              contact,
+              channels,
+            ),
+            tags,
+          });
         }
         return items;
       });
@@ -27805,6 +27830,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           contact,
           channels,
         );
+        const tags = await tx.crm.listTagsForContact(contact.id);
         const leads = await tx.crm.listLeadsForContact(contact.id);
         const activities = await tx.crm.listActivitiesForContact(contact.id);
         const allNotes = await tx.crm.listNotesForContact(contact.id);
@@ -27816,6 +27842,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
           response: crmContactDetailResponseSchema.parse({
             contact: masked.contact,
             channels: masked.channels,
+            tags,
             leads,
             activities,
             notes,
@@ -32029,14 +32056,16 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
         const result = [];
         for (const contact of contacts) {
           const channels = await tx.crm.listChannels(contact.id);
-          result.push(
-            maskedContactRecord(
+          const tags = await tx.crm.listTagsForContact(contact.id);
+          result.push({
+            ...maskedContactRecord(
               snapshot,
               { serviceAbilities: auth.identity.abilities },
               contact,
               channels,
             ),
-          );
+            tags,
+          });
         }
         return result;
       });
@@ -39783,6 +39812,7 @@ export function createApiApp(deps?: Partial<ApiDependencies>) {
   registerStudioRoutes(app, deps);
   registerSearchRoutes(app, deps);
   registerProviderRecoveryRoutes(app, deps);
+  registerCrmTransferRoutes(app, deps);
 
   app.notFound((c) => {
     const { traceId, body } = errorBody(

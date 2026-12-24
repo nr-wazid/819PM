@@ -88,12 +88,19 @@ export async function compileScopedExport(
     });
     for (const field of masked.maskedFields) maskedFields.add(field);
     const { contact: maskedContact, channels: maskedChannels } = masked;
+    const tags = await tx.crm.listTagsForContact(maskedContact.id);
     contacts.push({
       id: maskedContact.id,
       display: maskedContact.display,
       ownerUserId: maskedContact.ownerUserId,
       state: maskedContact.state,
       fields: maskedContact.fields,
+      tags: tags.map((tag) => ({
+        id: tag.id,
+        label: tag.label,
+        normalized: tag.normalized,
+        createdAt: tag.createdAt,
+      })),
       channels: maskedChannels.map((channel) => ({
         id: channel.id,
         kind: channel.kind,

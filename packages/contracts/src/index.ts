@@ -131,6 +131,9 @@ export const apiErrorCodeSchema = z.enum([
   "CRM_SCORE_RULE_CONFLICT",
   "CRM_SEGMENT_NOT_FOUND",
   "CRM_SEGMENT_CONFLICT",
+  "CRM_IMPORT_CONFLICT",
+  "CRM_IMPORT_NOT_FOUND",
+  "CRM_BULK_CONFLICT",
   "LINK_NOT_FOUND",
   "LINK_SLUG_CONFLICT",
   "LINK_RESERVED_PATH",
@@ -6296,6 +6299,17 @@ export const crmChannelInputSchema = z
   .strict();
 export type CrmChannelInput = z.infer<typeof crmChannelInputSchema>;
 
+export const crmTagSchema = z
+  .object({
+    id: z.string().min(1),
+    contactId: z.string().min(1),
+    label: z.string().min(1).max(40),
+    normalized: z.string().min(1).max(40),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmTag = z.infer<typeof crmTagSchema>;
+
 export const crmContactSchema = z
   .object({
     id: z.string().min(1),
@@ -6420,6 +6434,7 @@ export const crmContactDetailResponseSchema = z
   .object({
     contact: crmContactSchema,
     channels: z.array(crmChannelSchema),
+    tags: z.array(crmTagSchema),
     leads: z.array(crmLeadSchema),
     activities: z.array(crmActivitySchema),
     notes: z.array(crmNoteSchema),
@@ -6434,6 +6449,7 @@ export const crmContactListResponseSchema = z
         .object({
           contact: crmContactSchema,
           channels: z.array(crmChannelSchema),
+          tags: z.array(crmTagSchema),
         })
         .strict(),
     ),
@@ -7153,6 +7169,242 @@ export const crmSegmentMembersResponseSchema = z
   })
   .strict();
 export const crmSegmentDeleteResponseSchema = z.object({ deleted: z.literal(true) }).strict();
+
+// M16.C contact tags, custom fields, import/export and bulk changes
+const crmIdempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(4)
+  .max(120)
+  .regex(/^[A-Za-z0-9._:-]+$/);
+
+export const crmTagCreateRequestSchema = z.object({ label: z.string().max(100) }).strict();
+export type CrmTagCreateRequest = z.infer<typeof crmTagCreateRequestSchema>;
+export const crmTagCreateResponseSchema = z
+  .object({ tag: crmTagSchema, created: z.boolean() })
+  .strict();
+export const crmTagDeleteResponseSchema = z.object({ removed: z.boolean() }).strict();
+export const crmTagListResponseSchema = z.object({ tags: z.array(crmTagSchema) }).strict();
+export const crmTagSummarySchema = z
+  .object({
+    label: z.string().min(1).max(40),
+    normalized: z.string().min(1).max(40),
+    contactCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmTagSummary = z.infer<typeof crmTagSummarySchema>;
+export const crmTagSummaryListResponseSchema = z
+  .object({ tags: z.array(crmTagSummarySchema) })
+  .strict();
+
+export const crmContactFieldsUpdateRequestSchema = z
+  .object({ fields: z.record(z.string(), z.unknown()) })
+  .strict();
+export type CrmContactFieldsUpdateRequest = z.infer<typeof crmContactFieldsUpdateRequestSchema>;
+export const crmContactFieldsUpdateResponseSchema = z
+  .object({
+    contactId: z.string().min(1),
+    changedFieldCount: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+
+export const crmImportChannelSchema = z
+  .object({
+    kind: crmChannelKindSchema,
+    value: z.string().max(400),
+    verified: z.boolean().optional(),
+  })
+  .strict();
+export const crmImportRowSchema = z
+  .object({
+    rowKey: z.string().trim().min(1).max(80).optional(),
+    contactId: z.string().trim().min(1).max(120).optional(),
+    display: z.string().max(200).optional(),
+    channels: z.array(crmImportChannelSchema).max(20).optional(),
+    tags: z.array(z.string().max(100)).max(30).optional(),
+    fields: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type CrmImportRow = z.infer<typeof crmImportRowSchema>;
+
+export const crmImportRequestSchema = z
+  .object({
+    idempotencyKey: crmIdempotencyKeySchema,
+    rows: z.array(crmImportRowSchema).min(1).max(200),
+  })
+  .strict();
+export type CrmImportRequest = z.infer<typeof crmImportRequestSchema>;
+
+export const crmImportOutcomeKindSchema = z.enum([
+  "created",
+  "updated",
+  "candidate",
+  "skipped",
+  "error",
+]);
+export type CrmImportOutcomeKind = z.infer<typeof crmImportOutcomeKindSchema>;
+
+export const crmImportRowOutcomeSchema = z
+  .object({
+    rowNumber: z.number().int().positive(),
+    rowKey: z.string().min(1),
+    outcome: crmImportOutcomeKindSchema,
+    reason: z.string().min(1).max(80).nullable(),
+    contactId: z.string().min(1).nullable(),
+    reviewId: z.string().min(1).nullable(),
+    channelsAdded: z.number().int().nonnegative(),
+    tagsAdded: z.number().int().nonnegative(),
+    fieldsChanged: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmImportRowOutcome = z.infer<typeof crmImportRowOutcomeSchema>;
+
+export const crmImportResponseSchema = z
+  .object({
+    runId: z.string().min(1),
+    idempotencyKey: z.string().min(1),
+    replayed: z.boolean(),
+    totalRows: z.number().int().nonnegative(),
+    created: z.number().int().nonnegative(),
+    updated: z.number().int().nonnegative(),
+    candidates: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    errors: z.number().int().nonnegative(),
+    rows: z.array(crmImportRowOutcomeSchema),
+  })
+  .strict();
+export type CrmImportResponse = z.infer<typeof crmImportResponseSchema>;
+
+export const crmImportRunSchema = z
+  .object({
+    runId: z.string().min(1),
+    idempotencyKey: z.string().min(1),
+    totalRows: z.number().int().nonnegative(),
+    created: z.number().int().nonnegative(),
+    updated: z.number().int().nonnegative(),
+    candidates: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    errors: z.number().int().nonnegative(),
+    rows: z.array(crmImportRowOutcomeSchema),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export const crmImportRunResponseSchema = z.object({ run: crmImportRunSchema }).strict();
+
+export const crmBulkChangesSchema = z
+  .object({
+    addTags: z.array(z.string().max(100)).max(30).optional(),
+    removeTags: z.array(z.string().max(100)).max(30).optional(),
+    fields: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+export type CrmBulkChanges = z.infer<typeof crmBulkChangesSchema>;
+
+export const crmBulkTargetIdsSchema = z
+  .array(z.string().trim().min(1).max(120))
+  .min(1)
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: "Target ids must be unique.",
+  });
+
+export const crmBulkPreviewRequestSchema = z
+  .object({ targetIds: crmBulkTargetIdsSchema, changes: crmBulkChangesSchema })
+  .strict();
+export type CrmBulkPreviewRequest = z.infer<typeof crmBulkPreviewRequestSchema>;
+
+export const crmBulkPreviewOutcomeSchema = z
+  .object({
+    targetId: z.string().min(1),
+    outcome: z.enum(["would_update", "would_skip"]),
+    reason: z.string().min(1).max(80).nullable(),
+    tagsAdded: z.number().int().nonnegative(),
+    tagsRemoved: z.number().int().nonnegative(),
+    fieldsChanged: z.number().int().nonnegative(),
+  })
+  .strict();
+export const crmBulkPreviewResponseSchema = z
+  .object({
+    wouldUpdate: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    outcomes: z.array(crmBulkPreviewOutcomeSchema),
+  })
+  .strict();
+export type CrmBulkPreviewResponse = z.infer<typeof crmBulkPreviewResponseSchema>;
+
+export const crmBulkApplyRequestSchema = z
+  .object({
+    idempotencyKey: crmIdempotencyKeySchema,
+    targetIds: crmBulkTargetIdsSchema,
+    changes: crmBulkChangesSchema,
+  })
+  .strict();
+export type CrmBulkApplyRequest = z.infer<typeof crmBulkApplyRequestSchema>;
+
+export const crmBulkOutcomeSchema = z
+  .object({
+    targetId: z.string().min(1),
+    outcome: z.enum(["updated", "skipped"]),
+    reason: z.string().min(1).max(80).nullable(),
+    contactId: z.string().min(1).nullable(),
+    revision: z.number().int().positive().nullable(),
+    tagsAdded: z.number().int().nonnegative(),
+    tagsRemoved: z.number().int().nonnegative(),
+    fieldsChanged: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CrmBulkOutcome = z.infer<typeof crmBulkOutcomeSchema>;
+
+export const crmBulkApplyResponseSchema = z
+  .object({
+    runId: z.string().min(1),
+    idempotencyKey: z.string().min(1),
+    replayed: z.boolean(),
+    updated: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    tagsAdded: z.number().int().nonnegative(),
+    tagsRemoved: z.number().int().nonnegative(),
+    fieldsChanged: z.number().int().nonnegative(),
+    outcomes: z.array(crmBulkOutcomeSchema),
+  })
+  .strict();
+export type CrmBulkApplyResponse = z.infer<typeof crmBulkApplyResponseSchema>;
+
+export const crmExportRowSchema = z
+  .object({
+    contactId: z.string().min(1),
+    display: z.string(),
+    state: crmContactStateSchema,
+    ownerUserId: z.string().min(1).nullable(),
+    tags: z.array(z.string().min(1)),
+    channels: z.array(
+      z
+        .object({
+          kind: crmChannelKindSchema,
+          value: z.string().min(1),
+          verified: z.boolean(),
+        })
+        .strict(),
+    ),
+    fields: z.record(z.string(), z.unknown()),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+    revision: z.number().int().positive(),
+  })
+  .strict();
+export const crmExportResponseSchema = z
+  .object({
+    format: z.literal("crm.contacts"),
+    version: z.literal(1),
+    generatedAt: z.number().int().nonnegative(),
+    scope: z.enum(["installation", "assigned"]),
+    rowCount: z.number().int().nonnegative(),
+    maskedFields: z.array(z.string()),
+    rows: z.array(crmExportRowSchema),
+  })
+  .strict();
+export type CrmExportResponse = z.infer<typeof crmExportResponseSchema>;
 
 // M51.C field masks and scoped service identities
 export const fieldMaskModeSchema = z.enum(["omit", "redact"]);

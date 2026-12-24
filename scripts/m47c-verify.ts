@@ -42,7 +42,7 @@ const PG_ADMIN_URL =
   process.env.M47C_PG_ADMIN_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 const PASSWORD = "correct horse battery staple";
 const PROVIDER_SECRET = "m47c-provider-secret-token-0123456789";
-const SCHEMA_LEVEL = 89;
+const SCHEMA_LEVEL = 91;
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

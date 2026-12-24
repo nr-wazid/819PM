@@ -1928,6 +1928,97 @@ export const crmSegment = sqliteTable(
   ],
 );
 
+export const crmTag = sqliteTable(
+  "crm_tag",
+  {
+    id: text("id").primaryKey(),
+    contactId: text("contact_id")
+      .notNull()
+      .references(() => crmContact.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    normalized: text("normalized").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("crm_tag_contact_normalized_uq").on(table.contactId, table.normalized),
+    index("crm_tag_normalized_idx").on(table.normalized),
+  ],
+);
+
+export const crmImportRun = sqliteTable(
+  "crm_import_run",
+  {
+    id: text("id").primaryKey(),
+    installationId: text("installation_id").notNull().default(""),
+    actorKey: text("actor_key").notNull().default("legacy"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    totalRows: integer("total_rows").notNull(),
+    createdCount: integer("created_count").notNull(),
+    updatedCount: integer("updated_count").notNull(),
+    candidateCount: integer("candidate_count").notNull(),
+    skippedCount: integer("skipped_count").notNull(),
+    errorCount: integer("error_count").notNull(),
+    outcomes: text("outcomes", { mode: "json" })
+      .$type<Record<string, unknown>[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    createdAt: integer("created_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("crm_import_run_scope_idempotency_uq").on(
+      table.installationId,
+      table.actorKey,
+      table.idempotencyKey,
+    ),
+    check(
+      "crm_import_run_counts_check",
+      sql.raw(
+        "total_rows >= 0 and created_count >= 0 and updated_count >= 0 and candidate_count >= 0 and skipped_count >= 0 and error_count >= 0",
+      ),
+    ),
+    check("crm_import_run_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
+export const crmBulkRun = sqliteTable(
+  "crm_bulk_run",
+  {
+    id: text("id").primaryKey(),
+    installationId: text("installation_id").notNull().default(""),
+    actorKey: text("actor_key").notNull().default("legacy"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    targetCount: integer("target_count").notNull(),
+    updatedCount: integer("updated_count").notNull(),
+    skippedCount: integer("skipped_count").notNull(),
+    tagsAdded: integer("tags_added").notNull(),
+    tagsRemoved: integer("tags_removed").notNull(),
+    fieldsChanged: integer("fields_changed").notNull(),
+    outcomes: text("outcomes", { mode: "json" })
+      .$type<Record<string, unknown>[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    createdAt: integer("created_at").notNull(),
+    revision: integer("revision").notNull().default(1),
+  },
+  (table) => [
+    uniqueIndex("crm_bulk_run_scope_idempotency_uq").on(
+      table.installationId,
+      table.actorKey,
+      table.idempotencyKey,
+    ),
+    check(
+      "crm_bulk_run_counts_check",
+      sql.raw(
+        "target_count >= 0 and updated_count >= 0 and skipped_count >= 0 and tags_added >= 0 and tags_removed >= 0 and fields_changed >= 0",
+      ),
+    ),
+    check("crm_bulk_run_revision_check", sql.raw("revision > 0")),
+  ],
+);
+
 export const shortLink = sqliteTable(
   "short_link",
   {
@@ -4130,6 +4221,9 @@ export const sqliteSchema = {
   crmMerge,
   crmScoreRule,
   crmSegment,
+  crmTag,
+  crmImportRun,
+  crmBulkRun,
   shortLink,
   shortLinkQr,
   shortLinkTouch,

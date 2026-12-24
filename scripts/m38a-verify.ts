@@ -1023,11 +1023,11 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         !auditText.includes("clearer scan") &&
         !auditText.includes(`passport-scan`) &&
         !outboxText.includes("passport-scan") &&
-        Number(schemaRow[0]?.schema_level) === 89,
+        Number(schemaRow[0]?.schema_level) === 91,
       `document DB invariants mismatch: ${JSON.stringify({ counts, auditRows, schemaRow })}`,
     );
     pass(
-      `M38.A-5 ${dialect}: DB rows/audit/outbox counts stayed exact (2 versions, 3 grants, 2 reviewed events, no job exhaustion), audit/outbox redaction held, grant revoke replay was idempotent, and schema level 89 verified`,
+      `M38.A-5 ${dialect}: DB rows/audit/outbox counts stayed exact (2 versions, 3 grants, 2 reviewed events, no job exhaustion), audit/outbox redaction held, grant revoke replay was idempotent, and schema level 91 verified`,
     );
   } finally {
     await server.stop();
