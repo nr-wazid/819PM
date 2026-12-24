@@ -429,7 +429,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — restore 0027 files byte-identical to committed history; add a NEW migration to update café v1 `defaults.paths` for existing/fresh DBs; add upgrade tests from prior schema on SQLite and PostgreSQL; update schema level/literals/parity.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: never edit an applied migration; seed/backfill fixes always use new migration with upgrade test from prior schema.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed c9099ce).
 
 ### G2-31 · M46.C evidence falsely claims no migration/schema change
 - Category: verification / factual / omission
@@ -439,7 +439,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — accurate migration list (new migration + schema level), upgrade test proof, honest gaps; every claim to artifact.
 - Verification: pending fresh evidence check.
 - Prevention: evidence scope must be generated from `git diff --name-only` and verified against actual changed paths.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed c9099ce).
 
 ### G2-32 · M46.C appointment preservation snapshot capped at 500
 - Category: requirement / execution / completeness
@@ -449,4 +449,12 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — capture all appointments (dedicated complete snapshot/count op or pagination), verify preservation across all rows; add test >500 appointments (e.g. 501+) on both dialects.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: preservation invariants must cover complete datasets, never clamped page queries; test boundary above caps.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed c9099ce).
+
+### G2-33 · M46.C final verifier non-blocking notes (M1/M0)
+- Category: verification / evidence traceability
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `specs/testing/evidence/M46C.md:22` cites an M46.A manual rerun (8 PASS) without a stored log artifact under `M46C/`; independently rerun exit 0. Store log next touch.
+- [M0] `M46C.md:19` says "29 existing verifiers flagged warning-only"; 60 existing verifier files changed (29 warning-classified + 31 schema-bump-only), all literal-only 88→89.
+- Residual declared: browser/Playwright/accessibility proof; G2-29 path activation/dependency filtering; automatic profile/module config; concurrent same-runKey race; cross-tenant multi-installation isolation not independently exercised.
+- Status: OPEN (non-blocking follow-up).
