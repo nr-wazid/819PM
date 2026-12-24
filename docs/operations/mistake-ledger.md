@@ -651,4 +651,16 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M1] `search-client.tsx:70-79` + `UI1.md:30`: search terms incl. staff/portal scope kept in URL via GET/replaceState, in tension with details.md:10 "Keep sensitive queries out of URLs and telemetry"; no telemetry/DB persistence; URL query preservation was required by prior review. Reconcile in UI.2/UI.3 (avoid staff/portal sensitive terms in URL; public query may stay).
 - [M0] mobile header product name truncates with ellipsis (aria-label full); home directory inline links ~20px touch targets at 390px (header/drawer controls 44px).
 - Residual gaps: /portal/* staff shell + public brand tokens owned by UI.2; legacy pages old markup until UI.2/UI.3; Storybook/axe/zoom/screen-reader automation open; browser proof ad-hoc self-review.
+- Status: closed (addressed in UI.2 018932e; residual public-shell/field-error notes in G2-51).
+
+### G2-51 · UI.2 final verifier non-blocking notes (M1/M0) for UI.3 follow-through
+- Category: accessibility / navigation / privacy copy / verification precision
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `apps/web/src/ui/root-shell.tsx:10` + `/catalog`, `/business`, `/brand`, `/book`: public routes still render inside operational `AppShell` with 12-section staff sidebar (49 `/admin` links) and mobile staff drawer exposed to anonymous visitors; brand tokens apply only page-scope. Openly documented as UI.3/M01 gap; UI.2 brand/admin independence and portal-shell requirements pass.
+- [M1] `apps/web/app/admin/page.tsx:113` `LinkButton size="sm"` "Open system health" is 36px high at 390px (only sub-40px control found across 24 pages; touch aim 44px).
+- [M1] `apps/web/app/portal/page.tsx:654` displays raw contact UUID and "phone none" in customer copy (pre-existing at HEAD line 506 but on restyled surface; details.md Delivery no internal IDs).
+- [M1] Restyled forms use form-level destructive Alert (`role="alert"`) but not `Field error=`/`aria-invalid` or first-error focus (details.md Forms); no unlabeled visible fields/controls found.
+- [M0] `apps/web/app/sign-in/page.tsx:201` repeats "Sign in failed" in alert description; cosmetic.
+- [M0] `UI1.md` 8→9 label correction and unit 50/215 sync reviewed as factual/non-weakening (required extra verifier gate reruns to bind fingerprint).
+- Residual gaps: public-site chrome/navigation future M01/UI.3; remaining legacy pages `/account/mfa` and other admin families for UI.3; Storybook, automated axe/200% zoom/screen-reader, Playwright/axe in deterministic gate open; independent/protected CI.
 - Status: OPEN (non-blocking follow-ups).
