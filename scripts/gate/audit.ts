@@ -19,7 +19,7 @@ interface Options {
 
 function parseArgs(argv: string[]): Options {
   let label = "";
-  let concurrency = 3;
+  let concurrency = 6;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
     if (arg === "--label") {
@@ -29,12 +29,12 @@ function parseArgs(argv: string[]): Options {
       label = arg.slice("--label=".length);
     } else if (arg === "--concurrency") {
       index += 1;
-      concurrency = Number(argv[index] ?? "3");
+      concurrency = Number(argv[index] ?? "6");
     } else if (arg.startsWith("--concurrency=")) {
       concurrency = Number(arg.slice("--concurrency=".length));
     }
   }
-  if (!label) throw new Error("Usage: bun scripts/gate/audit.ts --label <label> [--concurrency=3]");
+  if (!label) throw new Error("Usage: bun scripts/gate/audit.ts --label <label> [--concurrency=6]");
   if (!/^[A-Za-z0-9_-]+$/.test(label))
     throw new Error("--label must contain only letters, digits, dashes or underscores");
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {

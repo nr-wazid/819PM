@@ -109,6 +109,14 @@ Read before writing code: the assigned spec module file (full section + rules + 
 7. **Final builder run.** After the last code or evidence edit, re-run `bun scripts/gate/increment.ts --id <ID>` so logs/artifacts correspond to the final workspace. Then run `bun scripts/gate/evidence.ts --id <ID>` and ensure it exits 0.
 8. **Report to steward.** Final message: increment ID; files changed/added; gate command result (exit code, selected verifiers, PASS counts); evidence path; `evidence.ts` result; residual gaps/exclusions; any M0–M4 issues you found or could not resolve. Do not commit.
 
+## Token efficiency
+
+- Read with targeted `rg -n` and `sed -n` ranges; never `cat` whole large legacy files (`apps/web/src/http/app.ts`, `packages/contracts/src/index.ts`, `packages/database/src/types.ts`, schema files). Read only the neighbors you will change.
+- Do not paste full logs into your context or report; `increment.ts` prints a compact summary. On failure read only the relevant failure lines/tail from the log.
+- Run the deterministic gate once per code state (`increment.ts --id <ID>`); do not run the full verifier suite manually. Gate default concurrency is 4.
+- Keep the final report concise (files, gate result, PASS counts, gaps, unresolved issues).
+- Prompt/instruction files are stable cache prefixes; never edit them.
+
 ## Rules of engagement
 
 - Scope discipline: only files needed for this increment and its evidence. Do not refactor unrelated modules.

@@ -259,10 +259,14 @@ export function isEvidenceOutputPath(path: string): boolean {
  * artifacts). Evidence markdown files are included so claims are bound to the verified state.
  */
 export function workspaceFingerprint(): string {
-  const changes = workspaceChanges().filter((change) => !isEvidenceOutputPath(change.path));
-  const lines: string[] = [`head:${headSha()}`];
-  for (const change of changes) {
-    const absolute = join(ROOT, change.path);
+  const paths = new Set(
+    workspaceChanges()
+      .map((change) => change.path)
+      .filter((path) => !isEvidenceOutputPath(path)),
+  );
+  const entries: string[] = [];
+  for (const path of [...paths].sort()) {
+    const absolute = join(ROOT, path);
     let content = "MISSING";
     if (existsSync(absolute)) {
       try {
@@ -272,9 +276,9 @@ export function workspaceFingerprint(): string {
         content = "UNREADABLE";
       }
     }
-    lines.push(`${change.status.trim() || "??"}:${change.path}:${content}`);
+    entries.push(`${path}:${content}`);
   }
-  return sha256(lines.join("\n"));
+  return sha256([`head:${headSha()}`, ...entries].join("\n"));
 }
 
 export interface CommandResult {

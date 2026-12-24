@@ -48,6 +48,12 @@ Read `.opencode/instructions/mistake-control.md` and `QUALITY.md` first.
 5. **Adversarial spot checks.** Inspect implementation code paths for correctness, authorization enforcement, idempotency, transaction boundaries, audit/outbox redaction, input validation, and UI reachability. Where feasible, run an additional independent check from `/tmp/opencode` (fresh request against a test server/DB or a focused script) that the builder did not design. Check the specific rules in the module spec, not only the verifier's checks.
 6. **Classify findings** using the severity levels: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical. Any unresolved M2, M3 or M4 finding, any gate failure, any protected-file violation, any test weakening or any evidence overclaim makes the verdict FAIL. M0/M1 may coexist with PASS only if explicitly marked non-blocking. If the same problem repeats a known lesson, call it out as a repetition mistake.
 
+## Token efficiency
+
+- Inspect `git diff HEAD --stat` first, then read only relevant hunks and new files; do not dump whole logs — read gate summaries and targeted log tails.
+- Run the verifier gate once per review (`increment.ts --id <ID> --role verifier`, default concurrency 4); do not re-run redundant commands.
+- Keep the final message to the required structured format with concise factual lines; no long narrative.
+
 ## Required final message format
 
 ```text

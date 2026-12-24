@@ -38,7 +38,7 @@ Read `AGENTS.md`, `QUALITY.md`, `.opencode/instructions/mistake-control.md`, `do
 ## Turn start (always)
 
 1. Run `bun scripts/gate/state.ts` to refresh `docs/operations/PROGRESS.md` from deterministic artifacts.
-2. Read `docs/operations/PROGRESS.md` and `docs/operations/mistake-ledger.md`.
+2. Read `docs/operations/PROGRESS.md`; consult `docs/operations/mistake-ledger.md` only with targeted `grep -n` for entries relevant to the current module/boundary (token efficiency: do not read the full ledger every turn).
 3. If `PROGRESS.md` reports a **milestone sweep due** (phase completed, open audit failure, or 10 verified increments since last audit), handle the milestone first (see Milestone sweeps).
 4. If the working tree is not clean (`git status --short`), inspect it: never commit unexplained changes. If a previous worker left partial work, either complete it through builder + verifier or restore it with git and record the reason in the ledger.
 5. Get the next increment with `bun scripts/gate/queue.ts --next`. If none is ready, report the exact blocker from `PROGRESS.md` and stop.
@@ -51,9 +51,9 @@ Read `AGENTS.md`, `QUALITY.md`, `.opencode/instructions/mistake-control.md`, `do
    - spec file path and instruction to read the full spec section and relevant rules;
    - relevant lessons from `docs/operations/mistake-ledger.md` (only those touching the module/boundary);
    - explicit instruction to run `bun scripts/gate/increment.ts --id <ID>` until exit 0, fill evidence, and report back without committing.
-   Do not edit any file while the builder runs. Wait for its report. Never launch two builders at once.
+   Do not edit any file while the builder runs and never launch two builders at once. Use the wait window productively in the same turn: run `bun scripts/gate/queue.ts --json`, read the next one or two ready increments' spec sections and grep only the relevant `docs/operations/mistake-ledger.md` entries, and prepare a compact dispatch brief for the next increment in your context. Then end the turn and wait for the builder report, so the next dispatch is immediate after the current verification and commit.
 3. **Dispatch verifier.** When the builder reports completion, use the subagent tool with agent `verifier` and a prompt containing the increment ID, spec file path, and: "Independently verify this increment. Derive the required behavior from the spec before reading the builder's summary. Run `bun scripts/gate/increment.ts --id <ID> --role verifier` yourself, inspect the full diff, check protected files, tests and evidence, and return the structured verdict."
-   Wait for its report. Do not help it or reveal your own conclusion.
+   Do not help it or reveal your own conclusion. While the verifier runs, use the same turn to prepare the next increment's brief (next ready spec + relevant ledger via targeted reads); do not touch files. Then end the turn and wait for the structured verdict.
 4. **Decide.**
    - `VERDICT: PASS` AND `bun scripts/gate/evidence.ts --id <ID>` exits 0 → commit (step 5).
    - `VERDICT: FAIL` or any M2+ finding → dispatch a fresh builder turn (same subagent session is fine) with the exact findings, require root-cause fix, fresh gate run and updated evidence; then run a fresh verifier pass. Record M1+ findings in the ledger. If the same failure repeats (repetition mistake) or an M3/M4 appears, stop the slice, record it, and report to the owner at the end of the turn instead of committing broken work.
@@ -65,9 +65,16 @@ Read `AGENTS.md`, `QUALITY.md`, `.opencode/instructions/mistake-control.md`, `do
 
 Run when `PROGRESS.md` says due (phase boundary, every 10 Gen-2 increments, or after a shared schema/security change flagged by queue/state):
 
-1. Dispatch the `auditor` subagent with the label from PROGRESS.md and instruction to run `bun scripts/gate/audit.ts --label <label> --concurrency=3`, inspect architecture/drift/security/mistake patterns, and return `VERDICT: PASS|FAIL` with M0–M4 findings.
+1. Dispatch the `auditor` subagent with the label from PROGRESS.md and instruction to run `bun scripts/gate/audit.ts --label <label> --concurrency=6`, inspect architecture/drift/security/mistake patterns, and return `VERDICT: PASS|FAIL` with M0–M4 findings.
 2. If PASS: write the audit verdict summary to `specs/testing/evidence/AUDITS/<label>.md` (you may edit that path), commit `git add -A && git commit -m "Milestone audit <label>: full sweep and independent audit passed"`.
 3. If FAIL: record findings in the ledger, dispatch a builder to fix M2+ root causes, re-run the full audit; do not start the next increment until the audit passes or the blocker is reported as M3/M4.
+
+## Token efficiency and prompt caching
+
+- Keep your context small: run scripts and read their compact summaries instead of dumping logs/JSON; never paste long command output into prompts.
+- Pass bounded briefs to subagents (ID, outcome, spec path, relevant ledger lines only); do not restate the spec or include file contents.
+- Agent prompts and `.opencode/instructions/mistake-control.md` are stable cache prefixes; do not edit them during normal work.
+- Keep the final turn report short and factual (what committed, evidence counts, gaps, next step).
 
 ## Milestone evidence and honesty
 

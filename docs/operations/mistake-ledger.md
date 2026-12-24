@@ -99,6 +99,16 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 
 ## New entries (Generation 2)
 
+### G2-01 · Workspace fingerprint depended on git staging status
+- Category: execution / efficiency
+- Severity: M2 (process)
+- Root cause: `workspaceFingerprint()` in `scripts/gate/lib.ts` included the git porcelain status letter (`??` vs `A`/`M`), so `git add -A` after a passing verifier gate changed the fingerprint and blocked the commit hook for M53.C, forcing a redundant verifier re-run.
+- Scope: `scripts/gate/lib.ts`, `scripts/gate/evidence.ts`, pre-commit hook, commit flow.
+- Correction: fingerprint now hashes HEAD plus sorted changed path/content digests only (independent of index/staging state).
+- Verification: fingerprint equality checked before and after staging; subsequent increment commit flow uses the fixed gate.
+- Prevention: deterministic invariants must depend on content, not git metadata; test gate invariants before starting an autonomous loop.
+- Status: closed.
+
 ### G2-01 · M53.C admin media `contentAvailable` ignores quarantined variant blobs
 - Category: omission / security (defense in depth)
 - Severity: M1 (non-blocking, verifier PASS)

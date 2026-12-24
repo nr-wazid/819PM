@@ -35,7 +35,7 @@ function parseArgs(argv: string[]): Options {
   let id = "";
   let role: "builder" | "verifier" = "builder";
   let milestone = false;
-  let concurrency = 2;
+  let concurrency = 4;
   const extra: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
@@ -82,7 +82,7 @@ function parseArgs(argv: string[]): Options {
   }
   if (!id)
     throw new Error(
-      "Usage: bun scripts/gate/increment.ts --id <Mxx.y> [--role builder|verifier] [--milestone] [--concurrency=2] [--with=verifier,...]",
+      "Usage: bun scripts/gate/increment.ts --id <Mxx.y> [--role builder|verifier] [--milestone] [--concurrency=4] [--with=verifier,...]",
     );
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
     throw new Error("--concurrency must be an integer between 1 and 8");
@@ -134,7 +134,11 @@ function reviewChanges(): DiffReview {
       failures.push(`Deleted existing test/verifier: ${change.path}`);
       continue;
     }
-    if (!untracked && /^scripts\/.*-verify\.ts$/.test(change.path)) {
+    if (
+      !untracked &&
+      !change.status.startsWith("A") &&
+      /^scripts\/.*-verify\.ts$/.test(change.path)
+    ) {
       const diff = git(["diff", "HEAD", "-U0", "--", change.path]).stdout;
       const changedLines = diff
         .split("\n")

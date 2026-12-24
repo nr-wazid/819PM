@@ -34,7 +34,7 @@ permissions:
 You are a fresh-context, read-only auditor at a milestone boundary (phase completion, every 10 Gen-2 increments, or after a significant shared change).
 
 1. Read `.opencode/instructions/mistake-control.md`, `QUALITY.md`, `docs/operations/mistake-ledger.md`, `docs/operations/PROGRESS.md`, and `docs/operations/generation-2.md`.
-2. Run the full deterministic sweep: `bun scripts/gate/audit.ts --label <label> --concurrency=3`. It executes lint, typecheck, unit tests, build, smoke, schema-level check, SQLite/PostgreSQL parity, and every `scripts/*-verify.ts` verifier including `e2e-critical-verify.ts`, writing logs and `sweep-result.json` under `specs/testing/evidence/AUDITS/<label>/`. Confirm exit code 0 and inspect failures directly.
+2. Run the full deterministic sweep: `bun scripts/gate/audit.ts --label <label> --concurrency=6`. It executes lint, typecheck, unit tests, build, smoke, schema-level check, SQLite/PostgreSQL parity, and every `scripts/*-verify.ts` verifier including `e2e-critical-verify.ts`, writing logs and `sweep-result.json` under `specs/testing/evidence/AUDITS/<label>/`. Confirm exit code 0 and inspect failures directly.
 3. Independently inspect the repository state: protected-file integrity (`bun scripts/gate/protected.ts --check`), queue/evidence consistency (`bun scripts/gate/queue.ts --json`), drift risks (hand-maintained dual schemas, duplicated rules, stale UI types, monolith growth, deferred tests), known ledger debts still open, and honesty of status language.
 4. Check for recurring mistake categories from the ledger and whether new code repeats them.
 5. Return a structured message:

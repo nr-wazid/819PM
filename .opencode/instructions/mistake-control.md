@@ -69,3 +69,12 @@ Prompt rules alone cannot guarantee correctness. This repository adds harness an
 - Full sweeps (`scripts/gate/audit.ts`) run at milestone boundaries (phase gates, every 10 Gen-2 increments) and before claiming a phase complete.
 
 The same probabilistic model must not be the sole authority for correctness: deterministic validators and fresh independent review decide whether work may be committed and counted.
+
+## Token efficiency and prompt caching
+
+- Tokens are not proof and saving tokens never justifies skipping required verification; efficiency means avoiding redundant reads, dumps and re-derivations.
+- Use targeted reads (`rg -n`, `sed -n` ranges, `git diff` hunks); never dump whole large files or full test/build logs into context.
+- Rely on deterministic gate summaries (`increment.ts`, `evidence.ts`, `state.ts`, `queue.ts`) and on-disk logs; read only the relevant failure lines.
+- Keep prompts/reports concise; final subagent reports use their prescribed compact formats.
+- System prompts, agent files and this instruction file are a stable prefix for provider prompt caching; do not edit them during normal work. Deterministic state lives in scripts/artifacts, not in prompt text.
+- Steward consults the mistake ledger with targeted grep for entries relevant to the current module/boundary; full ledger review happens at milestone audits.
