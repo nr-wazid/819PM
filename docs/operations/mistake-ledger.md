@@ -408,3 +408,12 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `specs/testing/evidence/M07C.md:11,22`: "repeated terms share count=2" corresponds to two distinct markers; "restore re-adds one document" asserts 2 locale docs (8→10); Checks mentions inactive-service/unauthorized-provider assertions not in `m07c-verify.ts` (unauthorized 502 independently verified; inactive filtered in `search-projections.ts:46,70`). No behavior overclaimed.
 - [M0] `M07C.md:23` audit wording says provider name/counts only; observed audit change objects also include audience/generation/previousGeneration/mode (no content/personal data).
 - Status: OPEN (non-blocking wording notes).
+
+### G2-29 · M46.B non-blocking verifier notes (M1/M0)
+- Category: requirement / verification precision
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `apps/web/src/presets.ts:102-107` / `packages/core/src/presets.ts:84-101`: advertised paths filter by manifest presence only, not dependency closure or activation state. Observed: with catalog manifest removed, dental still advertises appointments/forms paths though appointments requires catalog (apply correctly blocks 409 missing catalog, zero writes); with forms disabled, paths remain advertised while routes removed, and applying dental reactivates forms next generation.
+- [M1] `packages/core/src/presets.ts:414-491` / `apps/web/src/presets.ts:163-177`: café configuration advertises 4 paths (catalog + website), but required modules omit catalog, and seeded café v1 preset row preferred at apply time lacks `defaults.paths` (fresh café configuration advertisedPaths=4 while café preset row advertisedPaths=0; UI uses configurations so display consistent and M46.A café flow passes).
+- [M0] `M46B.md:22` says 32 selected commands / 27 modified verifiers; fresh verify result has 32 selected verifiers / 39 total commands and 28 modified existing verifiers (all schema-literal-only).
+- Residual declared: browser/Playwright/accessibility proof; M46.C; curated functional path registry; no pre-existing schema-87 upgrade run; concurrent same-runKey race not stress-tested.
+- Status: OPEN (non-blocking follow-ups).
