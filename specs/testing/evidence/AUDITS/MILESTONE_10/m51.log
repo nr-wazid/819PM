@@ -1,0 +1,7 @@
+PASS M51-1 sqlite: receptionist branch-a grant allowed matching read and excluded branch-b/installation
+PASS M51-3 sqlite: revoking grant immediately denied reads and stopped queued export delivery
+PASS M51-2 sqlite: concurrent owner removals left exactly one owner and rejected last-owner removal
+PASS M51-1 postgres: receptionist branch-a grant allowed matching read and excluded branch-b/installation
+PASS M51-3 postgres: revoking grant immediately denied reads and stopped queued export delivery
+PASS M51-2 postgres: concurrent owner removals left exactly one owner and rejected last-owner removal
+M51 checks passed

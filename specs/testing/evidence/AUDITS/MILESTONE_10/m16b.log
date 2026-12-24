@@ -1,0 +1,13 @@
+PASS M16.B sqlite: configurable stages created, renamed/repositioned, conflict-checked and empty stage deleted while restricted staff denied
+PASS M16.B sqlite: configurable lead scoring rescored contacts on intake/rule changes, rejected invalid rules and removed deleted rule points
+PASS M16.B sqlite: staff assignment scoped contacts/pipeline/notes; reassignment removed former restricted owner immediately and private notes stayed author-scoped
+PASS M16.B sqlite: dynamic segments evaluated live across score/stage/channel/activity/assignment rules, updated, deleted and stayed scoped for restricted staff
+PASS M16.B sqlite: stage/score/segment/lead/contact/note counts, audit counts, redaction and schema 91 verified
+PASS M16.B sqlite: stages, saved rule configuration, lead scores/assignment, dynamic segment members and restricted access persisted after restart
+PASS M16.B postgres: configurable stages created, renamed/repositioned, conflict-checked and empty stage deleted while restricted staff denied
+PASS M16.B postgres: configurable lead scoring rescored contacts on intake/rule changes, rejected invalid rules and removed deleted rule points
+PASS M16.B postgres: staff assignment scoped contacts/pipeline/notes; reassignment removed former restricted owner immediately and private notes stayed author-scoped
+PASS M16.B postgres: dynamic segments evaluated live across score/stage/channel/activity/assignment rules, updated, deleted and stayed scoped for restricted staff
+PASS M16.B postgres: stage/score/segment/lead/contact/note counts, audit counts, redaction and schema 91 verified
+PASS M16.B postgres: stages, saved rule configuration, lead scores/assignment, dynamic segment members and restricted access persisted after restart
+M16.B checks passed

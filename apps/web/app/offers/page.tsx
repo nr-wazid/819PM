@@ -32,7 +32,7 @@ export default function PublicOffersPage() {
   }, []);
 
   return (
-    <main>
+    <div>
       <h1>Current offers</h1>
       <p>
         Offers are applied at checkout against trusted catalog prices. Expired, archived or
@@ -73,6 +73,6 @@ export default function PublicOffersPage() {
       <p>
         <a href="/book">Continue to booking</a> · <a href="/">Back to home</a>
       </p>
-    </main>
+    </div>
   );
 }

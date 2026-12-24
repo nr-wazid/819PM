@@ -1,0 +1,4 @@
+
+FAIL: Error: unexpected schema level 91
+    at check (/home/anton/work/819PM/scripts/m02c-verify.ts:38:29)
+    at runScenario (/home/anton/work/819PM/scripts/m02c-verify.ts:295:3)

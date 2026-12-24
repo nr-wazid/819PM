@@ -1,12 +1,14 @@
 {
-  "label": "HANDOFF_BASELINE",
-  "head": "8879c1c9b83bd6ddfced1cd13fcebb6386006b97",
-  "timestamp": "2026-12-24T00:06:26.538Z",
-  "verdict": "PASS",
-  "gen2VerifiedCount": 0,
+  "label": "MILESTONE_10",
+  "head": "fad66b9256c1ed2a2bc0f45a53244c605ba7b7be",
+  "timestamp": "2026-12-24T12:27:17.849Z",
+  "verdict": "FAIL",
+  "gen2VerifiedCount": 10,
   "completedPhases": [],
-  "failures": [],
-  "passed": 107,
-  "total": 107,
+  "failures": [
+    "Verifier failed: m02c"
+  ],
+  "passed": 116,
+  "total": 117,
   "parity": "ok"
 }

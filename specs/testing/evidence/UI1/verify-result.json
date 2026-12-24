@@ -1,0 +1,987 @@
+{
+  "role": "verifier",
+  "incrementId": "UI.1",
+  "timestamp": "2026-12-24T13:21:01.175Z",
+  "head": "fad66b9256c1ed2a2bc0f45a53244c605ba7b7be",
+  "fingerprint": "73b807f7d7376425754bb4fd0ce671f07478013abecbc254799ff872a4eff556",
+  "verdict": "PASS",
+  "failures": [],
+  "warnings": [
+    "Existing verifier modified (requires verifier scrutiny): scripts/m02c-verify.ts"
+  ],
+  "changedFiles": [
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/engagement/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/experiments/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/funnels/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/offers/page.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/app/admin/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/engagement/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/globals.css"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/app/icon.svg"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/layout.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/offers/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/search/page.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/app/search/search-client.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/package.json"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/postcss.config.mjs"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/alert.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/app-shell.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/badge.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/button.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/card.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/cn.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/dialog.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/empty-state.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/field.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/icon-button.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/index.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/input.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/link-button.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/nav-icons.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/nav.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/page-header.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/section-directory.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/select.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/skeleton.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/stat.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/status-message.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/table.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/tabs.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/textarea.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/theme.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/toast.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/tests/ui-foundation.test.ts"
+    },
+    {
+      "status": "M",
+      "path": "biome.json"
+    },
+    {
+      "status": "M",
+      "path": "bun.lock"
+    },
+    {
+      "status": "??",
+      "path": "docs/operations/design-system.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/mistake-ledger.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/PROGRESS.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/revisit-notes.md"
+    },
+    {
+      "status": "M",
+      "path": "package.json"
+    },
+    {
+      "status": "M",
+      "path": "scripts/m02c-verify.ts"
+    },
+    {
+      "status": "??",
+      "path": "scripts/ui1-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/AUDITS/latest.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/e2e-critical.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/k02.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/k03.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m01a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m01b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m01c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m02a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m02b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m02c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m03a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m03b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m03c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m03d.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m04a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m04b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m04c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m05a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m05b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m05c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m06a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m06b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m06c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m07a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m07b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m07c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m08a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m08b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m08c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m09ab.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m10a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m11a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m11bc.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m12ab.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m13a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m13b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m13c56b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m14a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m14b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m14c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m15a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m15c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m16a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m16b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m16c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m17a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m17b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m17d.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m18a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m18b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m19a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m19b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m21a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m22a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m30a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m31a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m32a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m33a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m34a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m34b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m34c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m35a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m35b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m36a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m36b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m37a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m37b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m38a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m38b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m38c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m39a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m39b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m43a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m43b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m44a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m44b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m44c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m45a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m45b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m46a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m46b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m46c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m47a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m47c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m49.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m49b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m50.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m50b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m50c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m51.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m51b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m52.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m52b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m52c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m53.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m53b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m53c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m54.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m54b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m54c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m55.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m55b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m55c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m56.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m57.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m57b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m57c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m58a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m58b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m60a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m60b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m60c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m61a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m61b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m61c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m62a.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m62b.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/m62c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/parity.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/sweep-result.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/AUDITS/MILESTONE_10/unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1.md"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/browser-report.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/gate-result.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/m02c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-1440x900-dark-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-1440x900-light-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-390x844-dark-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-390x844-drawer-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-390x844-drawer-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-390x844-light-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/admin-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-1440x900-dark-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-1440x900-light-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-390x844-dark-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-390x844-light-full.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/screenshots/home-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1-build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1-lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1-schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1-smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1-typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1-unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/ui1.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/m02c.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1-build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1-lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1-schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1-smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1-typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1-unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verified/ui1.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI1/verify-result.json"
+    }
+  ],
+  "schemaBumpOnlyVerifiers": [],
+  "modifiedExistingVerifiers": [
+    "scripts/m02c-verify.ts"
+  ],
+  "protectedOk": true,
+  "selectedVerifiers": [
+    {
+      "name": "m02c",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "ui1",
+      "reasons": [
+        "slice verifier"
+      ]
+    }
+  ],
+  "skippedVerifiers": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 979,
+      "log": "specs/testing/evidence/UI1/verified/ui1-lint.log",
+      "sha256": "541fc5dc8054dfe8933947dba05026f5ff35dd6d9955ad339fc5a086759e14e8",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3170,
+      "log": "specs/testing/evidence/UI1/verified/ui1-typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 4171,
+      "log": "specs/testing/evidence/UI1/verified/ui1-unit.log",
+      "sha256": "242a7ae14a4807566022d5348ed83615912085e74aa7cf043bcbb223f456131a",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 7057,
+      "log": "specs/testing/evidence/UI1/verified/ui1-build.log",
+      "sha256": "c11a9e7b68127c08b7aecdce65e803cbc58ddca55dc02cc707ce5946dd6f3be1",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 2168,
+      "log": "specs/testing/evidence/UI1/verified/ui1-smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 40,
+      "log": "specs/testing/evidence/UI1/verified/ui1-schema-level.log",
+      "sha256": "7aafe03e3bafe1ab27a6aa5018b0d66f7bfd4567f10cbf3231b11e4a8061ef1f",
+      "passLines": 0
+    },
+    {
+      "name": "verify:m02c",
+      "command": "bun scripts/m02c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13287,
+      "log": "specs/testing/evidence/UI1/verified/m02c.log",
+      "sha256": "fd3e754d96804734fa10746fef93a2618ceafa7fb702b3ca3e2dceaecce61ff7",
+      "passLines": 24
+    },
+    {
+      "name": "verify:ui1",
+      "command": "bun scripts/ui1-verify.ts",
+      "exitCode": 0,
+      "durationMs": 4973,
+      "log": "specs/testing/evidence/UI1/verified/ui1.log",
+      "sha256": "85607f8a049bbc381f99e74105f2d685fb5b3c873744ea0c1944cc394e63afa5",
+      "passLines": 22
+    }
+  ],
+  "notes": {
+    "parity": "skipped (no packages/database change)"
+  }
+}

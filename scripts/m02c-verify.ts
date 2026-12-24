@@ -292,7 +292,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     env = { DB_DIALECT: "postgres", DATABASE_URL: target };
     inspector = pgInspector(target);
   }
-  check(schemaLevelFor(dialect) === 85, `unexpected schema level ${schemaLevelFor(dialect)}`);
+  check(schemaLevelFor(dialect) === 91, `unexpected schema level ${schemaLevelFor(dialect)}`);
   const port = await freePort();
   const claimToken = `m02c-claim-token-${dialect}-${process.pid}`;
   const serverEnv = {

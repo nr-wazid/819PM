@@ -206,15 +206,15 @@ export default function FunnelsAdminPage() {
 
   if (loading) {
     return (
-      <main>
+      <div>
         <h1>Funnels</h1>
         <p>Loading funnels…</p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main>
+    <div>
       <h1>Funnels</h1>
       <p>
         Publish versioned funnel graphs connecting landing pages, verified form submissions, booking
@@ -383,6 +383,6 @@ export default function FunnelsAdminPage() {
           <p>Load a report to view entry, completion and drop-off per step.</p>
         )}
       </section>
-    </main>
+    </div>
   );
 }

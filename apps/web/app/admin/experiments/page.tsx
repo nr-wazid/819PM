@@ -331,15 +331,15 @@ export default function ExperimentsAdminPage() {
 
   if (loading) {
     return (
-      <main>
+      <div>
         <h1>Experiments</h1>
         <p>Loading experiments…</p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main>
+    <div>
       <h1>Experiments</h1>
       <p>
         Compare page, headline, form and offer variants with frozen 10,000-basis-point weights,
@@ -638,6 +638,6 @@ export default function ExperimentsAdminPage() {
         )}
         <p>Preview device: {previewDevice}</p>
       </section>
-    </main>
+    </div>
   );
 }

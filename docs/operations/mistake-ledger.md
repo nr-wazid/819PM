@@ -608,3 +608,35 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Verification: `increment.ts --id UI.1`, `UI.2`, `UI.3` with fresh verifier gates and `evidence.ts`; milestone audit re-runs full sweep including existing verifier assertions.
 - Prevention: every user-facing increment must ship modern UI; verifiers reject wireframe/inaccessible UI as M2; UI skills/docs loaded before UI edits.
 - Status: open (active workstream UI.1–UI.3).
+
+### G2-47 · MILESTONE_10 audit: m02c verifier hardcoded schema 85 (repeat stale literal class)
+- Category: regression / verification / repetition
+- Severity: M2 (blocking, audit FAIL)
+- Root cause: `scripts/m02c-verify.ts:295` hardcodes `schemaLevelFor(dialect) === 85` while `CURRENT_SCHEMA_LEVEL=91`; `bump-schema --check` misses `schemaLevelFor(dialect) === N` pattern; verifier not selected by later increment gates. Full sweep 116/117 (m02c exit 1, 0 PASS).
+- Scope: `scripts/m02c-verify.ts` schema assertion, verifier schema-literal patterns across scripts.
+- Correction: pending builder fix — sync literal to current schema (or shared CURRENT_SCHEMA_LEVEL), grep all verifier scripts for other hardcoded schema-level comparisons not matched by bump-schema; verify m02c + bump-schema check.
+- Verification: full audit re-run `MILESTONE_10` passes.
+- Prevention (repeat): audit before milestone; add grep for `schemaLevelFor(... ) ===` and similar patterns; owner harness pattern update recommended.
+- Status: OPEN.
+
+## UI.1 entries
+
+### G2-48 · UI.1 shell search form loses query because /search ignores URL params
+- Category: requirement / execution / UI
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/ui/app-shell.tsx:201-214,266-280` header/drawer search submits `GET /search?q=...`, but `apps/web/app/search/page.tsx:55` initializes `queryText` to "" and never reads URL query parameters (`useSearchParams`/`location.search` absent). New persistent shell search control is non-functional and loses input; `ui1-verify` only checks `<search>` markup, browser checks never submitted a query.
+- Scope: UI.1 shell search + /search page query hydration.
+- Correction: pending builder fix — read `q` (and any supported params) from URL on /search, populate input and run search; add deterministic assertion/browser check that submitting shell search performs a search/preserves query; preserve existing search behavior/tests.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: every new user-facing control must be wired and tested through its real submit path; markup-only assertions insufficient.
+- Status: OPEN.
+
+### G2-49 · UI.1 nested main landmarks, portal staff shell, evidence overclaim (M1)
+- Category: accessibility / scope / verification precision
+- Severity: M1 (non-blocking)
+- [M1] `apps/web/app/layout.tsx` + `apps/web/src/ui/app-shell.tsx` wrap children in `<main id="main-content">`, while six pages still render own `<main>` (`engagement/page.tsx:434`, `offers/page.tsx:35`, `admin/engagement/page.tsx:411,419`, `admin/offers/page.tsx:393,401`, `admin/experiments/page.tsx:334,342`, `admin/funnels/page.tsx:209,217`) → nested duplicate main landmarks/invalid HTML. Fix mechanically (remove inner main) or avoid outer main on those routes.
+- [M1] Root shell renders full 12-section staff sidebar/header on `/portal` and `/portal/*`; specs require Customer surface private navigation with no staff terminology/notes. UI.2 owns portal shell; document transitional gap in UI.1 evidence/revisit-notes honestly (currently omitted).
+- [M1] Evidence "home preserves existing copy" broader than assertion: 8 old home link labels changed (`Website releases`→`Website`, `Service catalog`→`Services`, `CRM contacts`→`Customers`, `Engagement placements`→`Engagement`, `Offers and promotions`→`Marketing`, `Orders`→`Sales & payments`, `Bookings`→`Appointments`, `Public staff`→`Staff view`); all 60 old hrefs remain and no existing verifier assertion broke, but ui1-verify does not assert old labels. Narrow evidence claim or assert labels intentionally.
+- Correction: pending builder fix alongside G2-48; update evidence gaps.
+- Verification: pending fresh gate/evidence check.
+- Status: OPEN.

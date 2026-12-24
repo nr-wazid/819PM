@@ -1,0 +1,11 @@
+PASS M14.C-1 sqlite: public catalog, availability and SSR distinguish fixed, starting, free and quote modes while keeping bookingAction null and quote CTA guidance
+PASS M14.C-2 sqlite: M34 quote lines resolved fixed/free/starting/quote modes server-side, required an explicit quote price, froze the 35000 revision/order after catalog edits and created a 35000 priced order payment
+PASS M14.C-3 sqlite: M17 fixed booking kept its 5000 fee/policy snapshot through offering edit 5000->7000, staff move, portal reschedule and service retirement; payment rejected 7000 and charged the frozen 5000
+PASS M14.C-4 sqlite: quote booking survived fixed-pricing switch and move with frozen quote/null fee; quote-only/free booking payments and zero-total quote order payment rejected with no payment/attempt rows
+PASS M14.C-5 sqlite: restart preserved moved booking fee snapshots, quote booking non-chargeable after pricing switch, retired-service absence, quote/order 35000 agreement, pending payment and schema level 91 with redacted audit/outbox
+PASS M14.C-1 postgres: public catalog, availability and SSR distinguish fixed, starting, free and quote modes while keeping bookingAction null and quote CTA guidance
+PASS M14.C-2 postgres: M34 quote lines resolved fixed/free/starting/quote modes server-side, required an explicit quote price, froze the 35000 revision/order after catalog edits and created a 35000 priced order payment
+PASS M14.C-3 postgres: M17 fixed booking kept its 5000 fee/policy snapshot through offering edit 5000->7000, staff move, portal reschedule and service retirement; payment rejected 7000 and charged the frozen 5000
+PASS M14.C-4 postgres: quote booking survived fixed-pricing switch and move with frozen quote/null fee; quote-only/free booking payments and zero-total quote order payment rejected with no payment/attempt rows
+PASS M14.C-5 postgres: restart preserved moved booking fee snapshots, quote booking non-chargeable after pricing switch, retired-service absence, quote/order 35000 agreement, pending payment and schema level 91 with redacted audit/outbox
+M14.C checks passed

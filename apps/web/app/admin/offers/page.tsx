@@ -390,15 +390,15 @@ export default function OffersAdminPage() {
 
   if (loading) {
     return (
-      <main>
+      <div>
         <h1>Offers and promotions</h1>
         <p>Loading offers…</p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main>
+    <div>
       <h1>Offers and promotions</h1>
       <p>
         Offers apply trusted catalog prices, enforce window/service/minimum/currency limits, and
@@ -667,6 +667,6 @@ export default function OffersAdminPage() {
           </p>
         ) : null}
       </section>
-    </main>
+    </div>
   );
 }

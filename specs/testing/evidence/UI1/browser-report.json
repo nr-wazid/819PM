@@ -1,0 +1,656 @@
+{
+  "browserVersion": "159.0.8154.6",
+  "executable": "/home/anton/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome",
+  "screenshots": [
+    {
+      "page": "home",
+      "path": "/",
+      "viewport": "1440x900",
+      "theme": "light",
+      "file": "home-1440x900-light.png",
+      "metrics": {
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "navLinks": 68,
+        "h1": "Service Business Platform",
+        "sections": 24
+      }
+    },
+    {
+      "page": "home",
+      "path": "/",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "file": "home-1440x900-dark.png",
+      "metrics": {
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "navLinks": 68,
+        "h1": "Service Business Platform",
+        "sections": 24
+      }
+    },
+    {
+      "page": "home",
+      "path": "/",
+      "viewport": "768x1024",
+      "theme": "light",
+      "file": "home-768x1024-light.png",
+      "metrics": {
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 768,
+        "bodyScrollWidth": 768,
+        "innerWidth": 768,
+        "navLinks": 68,
+        "h1": "Service Business Platform",
+        "sections": 24
+      }
+    },
+    {
+      "page": "home",
+      "path": "/",
+      "viewport": "768x1024",
+      "theme": "dark",
+      "file": "home-768x1024-dark.png",
+      "metrics": {
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 768,
+        "bodyScrollWidth": 768,
+        "innerWidth": 768,
+        "navLinks": 68,
+        "h1": "Service Business Platform",
+        "sections": 24
+      }
+    },
+    {
+      "page": "home",
+      "path": "/",
+      "viewport": "390x844",
+      "theme": "light",
+      "file": "home-390x844-light.png",
+      "metrics": {
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "navLinks": 68,
+        "h1": "Service Business Platform",
+        "sections": 24
+      }
+    },
+    {
+      "page": "home",
+      "path": "/",
+      "viewport": "390x844",
+      "theme": "dark",
+      "file": "home-390x844-dark.png",
+      "metrics": {
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "navLinks": 68,
+        "h1": "Service Business Platform",
+        "sections": 24
+      }
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "viewport": "1440x900",
+      "theme": "light",
+      "file": "admin-1440x900-light.png",
+      "metrics": {
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "navLinks": 68,
+        "h1": "Workspace overview",
+        "sections": 24
+      }
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "viewport": "1440x900",
+      "theme": "dark",
+      "file": "admin-1440x900-dark.png",
+      "metrics": {
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 1440,
+        "bodyScrollWidth": 1440,
+        "innerWidth": 1440,
+        "navLinks": 68,
+        "h1": "Workspace overview",
+        "sections": 24
+      }
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "viewport": "768x1024",
+      "theme": "light",
+      "file": "admin-768x1024-light.png",
+      "metrics": {
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 768,
+        "bodyScrollWidth": 768,
+        "innerWidth": 768,
+        "navLinks": 68,
+        "h1": "Workspace overview",
+        "sections": 24
+      }
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "viewport": "768x1024",
+      "theme": "dark",
+      "file": "admin-768x1024-dark.png",
+      "metrics": {
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 768,
+        "bodyScrollWidth": 768,
+        "innerWidth": 768,
+        "navLinks": 68,
+        "h1": "Workspace overview",
+        "sections": 24
+      }
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "viewport": "390x844",
+      "theme": "light",
+      "file": "admin-390x844-light.png",
+      "metrics": {
+        "themeClass": "light",
+        "dataTheme": "light",
+        "bg": "rgb(243, 245, 242)",
+        "fg": "rgb(19, 32, 26)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "navLinks": 68,
+        "h1": "Workspace overview",
+        "sections": 24
+      }
+    },
+    {
+      "page": "admin",
+      "path": "/admin",
+      "viewport": "390x844",
+      "theme": "dark",
+      "file": "admin-390x844-dark.png",
+      "metrics": {
+        "themeClass": "dark",
+        "dataTheme": "dark",
+        "bg": "rgb(13, 19, 17)",
+        "fg": "rgb(235, 242, 238)",
+        "fontFamily": "\"Instrument Sans\", \"Instrument Sans Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "navLinks": 68,
+        "h1": "Workspace overview",
+        "sections": 24
+      }
+    }
+  ],
+  "checks": [
+    {
+      "ok": true,
+      "label": "home:1440x900:light theme class",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:light data-theme",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:light horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:light nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:light h1 present",
+      "detail": "Service Business Platform"
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:dark theme class",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:dark theme mode",
+      "detail": "dark"
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:dark data-theme",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:dark horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:dark nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "home:1440x900:dark h1 present",
+      "detail": "Service Business Platform"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:light theme class",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:light data-theme",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:light horizontal overflow",
+      "detail": "768/768 vs 768"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:light nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:light h1 present",
+      "detail": "Service Business Platform"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:dark theme class",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:dark theme mode",
+      "detail": "dark"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:dark data-theme",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:dark horizontal overflow",
+      "detail": "768/768 vs 768"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:dark nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "home:768x1024:dark h1 present",
+      "detail": "Service Business Platform"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:light theme class",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:light data-theme",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:light horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:light nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:light h1 present",
+      "detail": "Service Business Platform"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:dark theme class",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:dark theme mode",
+      "detail": "dark"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:dark data-theme",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:dark horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:dark nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "home:390x844:dark h1 present",
+      "detail": "Service Business Platform"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:light theme class",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:light data-theme",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:light horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:light nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:light h1 present",
+      "detail": "Workspace overview"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:dark theme class",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:dark theme mode",
+      "detail": "dark"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:dark data-theme",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:dark horizontal overflow",
+      "detail": "1440/1440 vs 1440"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:dark nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "admin:1440x900:dark h1 present",
+      "detail": "Workspace overview"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:light theme class",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:light data-theme",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:light horizontal overflow",
+      "detail": "768/768 vs 768"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:light nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:light h1 present",
+      "detail": "Workspace overview"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:dark theme class",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:dark theme mode",
+      "detail": "dark"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:dark data-theme",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:dark horizontal overflow",
+      "detail": "768/768 vs 768"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:dark nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "admin:768x1024:dark h1 present",
+      "detail": "Workspace overview"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:light theme class",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:light data-theme",
+      "detail": "\"light\""
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:light horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:light nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:light h1 present",
+      "detail": "Workspace overview"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:dark theme class",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:dark theme mode",
+      "detail": "dark"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:dark data-theme",
+      "detail": "\"dark\""
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:dark horizontal overflow",
+      "detail": "390/390 vs 390"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:dark nav link count",
+      "detail": "68"
+    },
+    {
+      "ok": true,
+      "label": "admin:390x844:dark h1 present",
+      "detail": "Workspace overview"
+    },
+    {
+      "ok": true,
+      "label": "keyboard: first Tab focuses skip link with visible outline",
+      "detail": "{\"tag\":\"A\",\"text\":\"Skip to main content\",\"label\":null,\"outlineStyle\":\"solid\",\"outlineWidth\":\"2px\",\"outlineColor\":\"rgb(11, 107, 87)\"}"
+    },
+    {
+      "ok": true,
+      "label": "mobile: menu trigger visible",
+      "detail": "Open navigation"
+    },
+    {
+      "ok": true,
+      "label": "mobile: drawer opens with focus inside dialog",
+      "detail": "{\"hasDialog\":true,\"modal\":null,\"title\":\"Navigation\",\"focusInside\":true,\"activeLabel\":\"Search workspace and website\"}"
+    },
+    {
+      "ok": true,
+      "label": "mobile: Escape closes drawer",
+      "detail": "dialogs=0"
+    },
+    {
+      "ok": true,
+      "label": "mobile: focus returns to menu trigger",
+      "detail": "Open navigation"
+    },
+    {
+      "ok": true,
+      "label": "theme: toggle switches to dark and stores preference",
+      "detail": "{\"before\":\"light\",\"after\":{\"theme\":\"dark\",\"dark\":true,\"stored\":\"dark\"}}"
+    },
+    {
+      "ok": true,
+      "label": "theme: persisted dark preference restored after reload",
+      "detail": "{\"theme\":\"dark\",\"dark\":true}"
+    },
+    {
+      "ok": true,
+      "label": "mobile: drawer close button visible",
+      "detail": "Close dialog"
+    },
+    {
+      "ok": true,
+      "label": "mobile: drawer close button closes dialog",
+      "detail": "closed"
+    },
+    {
+      "ok": true,
+      "label": "320:/:light no horizontal overflow",
+      "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
+    },
+    {
+      "ok": true,
+      "label": "320:/:dark no horizontal overflow",
+      "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
+    },
+    {
+      "ok": true,
+      "label": "320:/admin:light no horizontal overflow",
+      "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
+    },
+    {
+      "ok": true,
+      "label": "320:/admin:dark no horizontal overflow",
+      "detail": "{\"scroll\":320,\"body\":320,\"inner\":320}"
+    },
+    {
+      "ok": true,
+      "label": "search: shell search submits, runs API search and preserves query in URL/input",
+      "detail": "{\"status\":200,\"url\":\"/search?q=Welcome\",\"value\":\"Welcome\"}"
+    },
+    {
+      "ok": true,
+      "label": "search: direct /search URL populates inputs and runs the requested search",
+      "detail": "{\"status\":200,\"requested\":\"?q=Welcome&locale=en&scope=public&limit=10\",\"state\":{\"query\":\"Welcome\",\"locale\":\"en\",\"scope\":\"public\",\"url\":\"/search?q=Welcome&locale=en&scope=public\"}}"
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": []
+}

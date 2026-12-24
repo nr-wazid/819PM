@@ -1,0 +1,23 @@
+PASS M16.C sqlite: upgraded prior 90-migration schema to schema 91 with migration 0090_crm_actor_idempotency and preserved legacy rows
+PASS M16.C sqlite: import created multi-channel/tag/field contacts with per-row outcomes, quarantined shared phone, replayed idempotently and skipped inaccessible targets
+PASS M16.C sqlite: tags and custom fields added/idempotent/removed with contact tag filter, scoped summaries and validated field updates
+PASS M16.C sqlite: bulk preview/apply rechecked targets, skipped and audited unavailable/no-change rows, replayed idempotently and rejected conflicts
+PASS M16.C sqlite: export included channels, tags and custom fields, applied tag filters, omitted masked fields and stayed scoped
+PASS M16.C sqlite: privacy export carried contact tags, erasure removed tags/fields and consent decisions stayed unchanged
+PASS M16.C sqlite: DB row counts, per-row outcomes, audit counts/redaction, outbox and schema level verified
+PASS M16.C sqlite: tags, custom fields, import/bulk runs and idempotent replay persisted after restart
+PASS M16.C postgres: upgraded prior 90-migration schema to schema 91 with migration 0090_crm_actor_idempotency and preserved legacy rows
+PASS M16.C postgres: import created multi-channel/tag/field contacts with per-row outcomes, quarantined shared phone, replayed idempotently and skipped inaccessible targets
+PASS M16.C postgres: tags and custom fields added/idempotent/removed with contact tag filter, scoped summaries and validated field updates
+PASS M16.C postgres: bulk preview/apply rechecked targets, skipped and audited unavailable/no-change rows, replayed idempotently and rejected conflicts
+PASS M16.C postgres: export included channels, tags and custom fields, applied tag filters, omitted masked fields and stayed scoped
+PASS M16.C postgres: privacy export carried contact tags, erasure removed tags/fields and consent decisions stayed unchanged
+PASS M16.C postgres: DB row counts, per-row outcomes, audit counts/redaction, outbox and schema level verified
+PASS M16.C postgres: tags, custom fields, import/bulk runs and idempotent replay persisted after restart
+PASS M16.C regression sqlite: merge moved/deduped tags with reversible mapping, rejected post-merge tag changes and erasure scrubbed alias tags/mapping
+PASS M16.C regression sqlite: actor/installation-scoped idempotency isolated import and bulk keys across users
+PASS M16.C regression sqlite: import updates rescored existing leads and ambiguous verified-subject/phone links quarantined candidates with reviews
+PASS M16.C regression postgres: merge moved/deduped tags with reversible mapping, rejected post-merge tag changes and erasure scrubbed alias tags/mapping
+PASS M16.C regression postgres: actor/installation-scoped idempotency isolated import and bulk keys across users
+PASS M16.C regression postgres: import updates rescored existing leads and ambiguous verified-subject/phone links quarantined candidates with reviews
+M16.C checks passed

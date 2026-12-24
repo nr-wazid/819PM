@@ -431,7 +431,7 @@ export default function EngagementPage() {
   );
 
   return (
-    <main className="engagement-page">
+    <div className="engagement-page">
       <style>{`
         .engagement-page { font-family: system-ui, sans-serif; padding: 2rem; max-width: 52rem; margin: 0 auto; }
         .engagement-shell { margin-top: 1.5rem; }
@@ -474,6 +474,6 @@ export default function EngagementPage() {
       <p>
         <a href="/">Back to home</a>
       </p>
-    </main>
+    </div>
   );
 }

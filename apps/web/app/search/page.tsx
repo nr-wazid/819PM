@@ -1,250 +1,30 @@
-"use client";
+import { SearchClient, type SearchScope } from "./search-client";
 
-import { type ReactNode, useState } from "react";
+type SearchParamsRecord = Record<string, string | string[] | undefined>;
 
-interface SearchItem {
-  subject: string;
-  audience: "public" | "staff" | "portal";
-  locale: string;
-  path: string;
-  title: string;
-  snippet: string;
-  matchedTerms: string[];
+function firstParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
 }
 
-interface SearchAlternative {
-  label: string;
-  path: string;
-  kind: "page" | "destination" | "contact" | "service" | "document";
+function parseScope(value: string): SearchScope {
+  return value === "staff" || value === "portal" ? value : "public";
 }
 
-interface SearchResult {
-  items: SearchItem[];
-  next: string | null;
-  suggestions: string[];
-  alternatives: SearchAlternative[];
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function HighlightedText({ text, terms }: { text: string; terms: readonly string[] }) {
-  const valid = terms.filter((term) => term.length > 0);
-  if (valid.length === 0) return <>{text}</>;
-  const pattern = new RegExp(`(${valid.map(escapeRegExp).join("|")})`, "gi");
-  const parts = text.split(pattern);
-  const seen = new Map<string, number>();
-  const nodes: ReactNode[] = [];
-  for (const part of parts) {
-    const occurrence = (seen.get(part) ?? 0) + 1;
-    seen.set(part, occurrence);
-    const key = `part-${part}-${occurrence}`;
-    nodes.push(
-      valid.some((term) => term.toLowerCase() === part.toLowerCase()) ? (
-        <mark key={key}>{part}</mark>
-      ) : (
-        <span key={key}>{part}</span>
-      ),
-    );
-  }
-  return <>{nodes}</>;
-}
-
-export default function SearchPage() {
-  const [queryText, setQueryText] = useState("");
-  const [locale, setLocale] = useState("en");
-  const [scope, setScope] = useState<"public" | "staff" | "portal">("public");
-  const [result, setResult] = useState<SearchResult | null>(null);
-  const [submittedTerms, setSubmittedTerms] = useState<string[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function runSearch(cursor?: string) {
-    if (busy) return;
-    if (queryText.trim().length === 0) {
-      setError("Enter a search term.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({
-        q: queryText.trim(),
-        locale: locale.trim(),
-        scope,
-        limit: "10",
-      });
-      if (cursor) params.set("cursor", cursor);
-      const response = await fetch(`/api/v1/search?${params.toString()}`, {
-        credentials: "same-origin",
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { message?: string } | null;
-        setError(body?.message ?? "Search could not be completed.");
-        return;
-      }
-      const data = (await response.json()) as SearchResult;
-      const terms = queryText
-        .trim()
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}]+/u)
-        .filter((term) => term.length > 0);
-      setSubmittedTerms(terms);
-      if (cursor) {
-        setResult((current) =>
-          current ? { ...data, items: [...current.items, ...data.items] } : data,
-        );
-      } else {
-        setResult(data);
-      }
-    } catch {
-      setError("Search could not be completed. Check the connection and try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function clearSearch() {
-    setQueryText("");
-    setResult(null);
-    setSubmittedTerms([]);
-    setError("");
-  }
-
-  const activeTerms = result
-    ? [...new Set([...submittedTerms, ...result.items.flatMap((item) => item.matchedTerms)])]
-    : [];
-
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParamsRecord>;
+}) {
+  const params = await searchParams;
+  const initialQuery = firstParam(params.q);
+  const initialLocale = firstParam(params.locale).trim() || "en";
+  const initialScope = parseScope(firstParam(params.scope));
   return (
-    <>
-      <h1>Search</h1>
-      <p>
-        Scoped filters, highlighted accessible snippets and zero-result alternatives for published
-        pages and visible services (public), scoped contacts and permitted document metadata
-        (staff), or only your own permitted document metadata (portal). <a href="/">Back to home</a>{" "}
-        · <a href="/account">Account</a> · <a href="/portal/documents">Portal documents</a>
-      </p>
-      <p>
-        Edits and publications are indexed in the background; recently published changes may take a
-        moment to appear in search results. Portal search never expands into staff records.
-      </p>
-      <p>
-        Zero-result searches are counted only when you opt in to analytics in{" "}
-        <a href="/preferences">privacy preferences</a>. Those counts keep no search terms, and
-        withdrawing opt-in stops counting immediately.
-      </p>
-
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void runSearch();
-        }}
-      >
-        <label htmlFor="search-q">Search term</label>
-        <input
-          id="search-q"
-          type="search"
-          value={queryText}
-          onChange={(event) => setQueryText(event.target.value)}
-        />
-        <label htmlFor="search-locale">Locale</label>
-        <input
-          id="search-locale"
-          type="text"
-          value={locale}
-          onChange={(event) => setLocale(event.target.value)}
-        />
-        <label htmlFor="search-scope">Scope</label>
-        <select
-          id="search-scope"
-          value={scope}
-          onChange={(event) => {
-            const value = event.target.value;
-            setScope(value === "staff" ? "staff" : value === "portal" ? "portal" : "public");
-          }}
-        >
-          <option value="public">Public published pages and services</option>
-          <option value="staff">Staff destinations, scoped contacts and documents</option>
-          <option value="portal">Portal documents (my permitted records only)</option>
-        </select>{" "}
-        <button type="submit" disabled={busy}>
-          Search
-        </button>{" "}
-        <button type="button" className="secondary" onClick={clearSearch}>
-          Clear
-        </button>
-      </form>
-
-      {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {result ? (
-        <section aria-labelledby="results-heading">
-          <h2 id="results-heading">Results</h2>
-          {result.items.length === 0 ? (
-            <div role="status">
-              <p>
-                No results found for “{queryText}” in {scope} scope ({locale}).
-              </p>
-              {result.suggestions.length > 0 ? (
-                <div>
-                  <p>Try one of these permitted suggestions:</p>
-                  <ul>
-                    {result.suggestions.map((suggestion) => (
-                      <li key={suggestion}>{suggestion}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              {result.alternatives.length > 0 ? (
-                <div>
-                  <p>Available alternatives:</p>
-                  <ul>
-                    {result.alternatives.map((alternative) => (
-                      <li key={`${alternative.kind}-${alternative.path}`}>
-                        <a href={alternative.path}>{alternative.label}</a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <ul>
-              {result.items.map((item) => (
-                <li key={`${item.audience}-${item.locale}-${item.subject}-${item.path}`}>
-                  <article>
-                    <h3>
-                      <a href={item.path}>
-                        <HighlightedText text={item.title} terms={activeTerms} />
-                      </a>
-                    </h3>
-                    <p>
-                      {item.path} · {item.locale} · {item.audience}
-                    </p>
-                    <p>
-                      <HighlightedText text={item.snippet} terms={activeTerms} />
-                    </p>
-                  </article>
-                </li>
-              ))}
-            </ul>
-          )}
-          {result.next ? (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => void runSearch(result.next ?? undefined)}
-            >
-              Load more results
-            </button>
-          ) : null}
-        </section>
-      ) : null}
-    </>
+    <SearchClient
+      initialQuery={initialQuery}
+      initialLocale={initialLocale}
+      initialScope={initialScope}
+    />
   );
 }

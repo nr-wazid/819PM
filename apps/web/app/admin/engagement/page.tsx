@@ -408,15 +408,15 @@ export default function EngagementAdminPage() {
 
   if (loading) {
     return (
-      <main>
+      <div>
         <h1>Engagement placements</h1>
         <p>Loading engagement placements…</p>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main>
+    <div>
       <h1>Engagement placements</h1>
       <p>
         Schedule targeted banners, modals and other placements without opening Studio. Public
@@ -982,6 +982,6 @@ export default function EngagementAdminPage() {
           <p>Select Preview on a creative to inspect its content and blocking reasons.</p>
         )}
       </section>
-    </main>
+    </div>
   );
 }

@@ -1,0 +1,1135 @@
+{
+  "label": "MILESTONE_10",
+  "head": "fad66b9256c1ed2a2bc0f45a53244c605ba7b7be",
+  "startedAt": "2026-12-24T12:04:53.951Z",
+  "finishedAt": "2026-12-24T12:27:17.849Z",
+  "fingerprint": "7b5c7c30d2d145d3b7f2e2bc94d05d1028d3de9e686d32e2e0cd8662a9b0e3d7",
+  "verdict": "FAIL",
+  "failures": [
+    "Verifier failed: m02c"
+  ],
+  "protectedOk": true,
+  "passed": 116,
+  "failed": 1,
+  "total": 117,
+  "gen2VerifiedCount": 10,
+  "completedPhases": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 1342,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/lint.log",
+      "sha256": "d8defaf3038577229416fc61039205893adbc170405f7ce2fdd3d27c487948b4",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3178,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 4378,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/unit.log",
+      "sha256": "6a6b063430ba9d27d479604da6a8658ebcfa7244c2a8e74d79c4ecb7eccbcfb5",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 6704,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/build.log",
+      "sha256": "6352029146f554b7497fe81629378ed1176de571d10c0b92b87b215626b316d0",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 2193,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 38,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/schema-level.log",
+      "sha256": "140b7b5d86e07777b6dbe92fa914ccf96ecba951493ebebf9f653f38167ff4a7",
+      "passLines": 0
+    },
+    {
+      "name": "parity",
+      "command": "bun scripts/gate/parity.ts",
+      "exitCode": 0,
+      "durationMs": 2334,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/parity.log",
+      "sha256": "c4c4dd1773d5ba5a23e86925ea57d1797dbef5013f69be3a54268624a571129a",
+      "passLines": 0
+    },
+    {
+      "name": "verify:e2e-critical",
+      "command": "bun scripts/e2e-critical-verify.ts",
+      "exitCode": 0,
+      "durationMs": 14481,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/e2e-critical.log",
+      "sha256": "7087f1a4a2e6e9fe84b20f3dad7b2b6960a0c71be452e17b03366837f4bd8d54",
+      "passLines": 6
+    },
+    {
+      "name": "verify:k02",
+      "command": "bun scripts/k02-verify.ts",
+      "exitCode": 0,
+      "durationMs": 1442,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/k02.log",
+      "sha256": "75130e580315f92c072c4aba3ac2c436cebffdb8975ec8f3c3b7f8e9f57aa831",
+      "passLines": 18
+    },
+    {
+      "name": "verify:k03",
+      "command": "bun scripts/k03-verify.ts",
+      "exitCode": 0,
+      "durationMs": 4933,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/k03.log",
+      "sha256": "ca63f5f98c4c925342dde62dab29b3112f8377e1ca5035cef8a17628253dab68",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m01a",
+      "command": "bun scripts/m01a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10676,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m01a.log",
+      "sha256": "016d2b134fcbfa85a81ca25c2b5664f4311a7a7cee023d71ad43f12e9acaa41c",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m01b",
+      "command": "bun scripts/m01b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11030,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m01b.log",
+      "sha256": "787f28dcf37b315fedc136d97986177d45a45cb5c1d9f97f8818f6f79bc69f15",
+      "passLines": 20
+    },
+    {
+      "name": "verify:m01c",
+      "command": "bun scripts/m01c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10550,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m01c.log",
+      "sha256": "ff6cb44d8e0da85ad2720317e13bc9fa6b73148cf68877264a7c983a548c5f06",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m02a",
+      "command": "bun scripts/m02a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8669,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m02a.log",
+      "sha256": "2faef33ff11a97d80eefd0d41aa89f1636dffd66833d242c490e955c0b7c254a",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m02b",
+      "command": "bun scripts/m02b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12320,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m02b.log",
+      "sha256": "9b06b789f7ea107cbbf235c4405187d3bd98aed328d5ea29b1dc4d679355d87b",
+      "passLines": 28
+    },
+    {
+      "name": "verify:m02c",
+      "command": "bun scripts/m02c-verify.ts",
+      "exitCode": 1,
+      "durationMs": 539,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m02c.log",
+      "sha256": "8dc602c81219113612ef0f2b9c729d9cf99b1491862068eb40725139b1a1cf30",
+      "passLines": 0
+    },
+    {
+      "name": "verify:m03a",
+      "command": "bun scripts/m03a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9228,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m03a.log",
+      "sha256": "797ad10003db8ac325077db3d546fb5ddc6ff29ca45c256ab110fd77b514431a",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m03b",
+      "command": "bun scripts/m03b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7986,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m03b.log",
+      "sha256": "e95c172fd589c49612d3733256efc7c5eb56286c8beb030682ee6cce0928afec",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m03c",
+      "command": "bun scripts/m03c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10238,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m03c.log",
+      "sha256": "fd887f82b48711442d4b3267a2730f2e9681c163e7f306c0bd93996eef1fd973",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m03d",
+      "command": "bun scripts/m03d-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10234,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m03d.log",
+      "sha256": "c81039f9a675cc2c3b5cfe37481f917831021e25af856b4c5178dbdcc8c80991",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m04a",
+      "command": "bun scripts/m04a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 21242,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m04a.log",
+      "sha256": "43333db25c01dc554979f9923a935a87d8168bf534323600d13e71cc1044ca22",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m04b",
+      "command": "bun scripts/m04b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 15719,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m04b.log",
+      "sha256": "3f52dedbab485d6b26a563b3b9b93083d625ccab9b0e19bd46b52bc85e72810c",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m04c",
+      "command": "bun scripts/m04c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13716,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m04c.log",
+      "sha256": "33d616d74867ed93f1d17ce747454cd055c94222a84156dd737b032ec7de222a",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m05a",
+      "command": "bun scripts/m05a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9436,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m05a.log",
+      "sha256": "2bc07512dbbadbe1397bbf1e407087c71f8a9bc1881c4dcd2030c923b51f35e7",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m05b",
+      "command": "bun scripts/m05b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9089,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m05b.log",
+      "sha256": "0ac7662f6df4a81957645cc242a99bc540743507a22b5456ae4d778663f4f4e4",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m05c",
+      "command": "bun scripts/m05c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9814,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m05c.log",
+      "sha256": "a9ea9996744833cea372ba2f5d8ffae6a704b881fef2851b6baa1fddf08ef509",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m06a",
+      "command": "bun scripts/m06a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 14357,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m06a.log",
+      "sha256": "8d2c21d23d49d4eedf99e3b03779b7513d51ef22d19f397df5a7ec8e10737071",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m06b",
+      "command": "bun scripts/m06b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11524,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m06b.log",
+      "sha256": "e9ffba5406887fe22be4c42aa41c911669e1598ac03639e690ade2a11574d6c7",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m06c",
+      "command": "bun scripts/m06c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11286,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m06c.log",
+      "sha256": "4617d82888b1ba541a6ccd3c6b11858946fab75c8ba02fb6965d0b8ab92112b7",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m07a",
+      "command": "bun scripts/m07a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 15752,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m07a.log",
+      "sha256": "b99477f686cad51983fbe56ec588be44d7a969b5f9a8df16dab9cbf433ffd0ce",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m07b",
+      "command": "bun scripts/m07b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 22687,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m07b.log",
+      "sha256": "5fa9e19ab54960d26209119849ac2619ba07744c5f38a3251fe74c3959e6799d",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m07c",
+      "command": "bun scripts/m07c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 80376,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m07c.log",
+      "sha256": "9b2e63f8c3601a5f4cb2a1b7f0c91ef876210a14ef4269aaf23934b177c60603",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m08a",
+      "command": "bun scripts/m08a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9817,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m08a.log",
+      "sha256": "9f51b3b54bcac039892b9f67fd435e31d8326e316ce1bd98fc3e7993eb69c686",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m08b",
+      "command": "bun scripts/m08b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5368,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m08b.log",
+      "sha256": "47a3432e72a34d3da3e800e6d4a31139897103d9566ac512c5556dc14203a841",
+      "passLines": 2
+    },
+    {
+      "name": "verify:m08c",
+      "command": "bun scripts/m08c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8643,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m08c.log",
+      "sha256": "102ba258cca6cd79f02a3c8b76a6f5f73a21e4e7c040652db88ab2c1d53889ab",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m09ab",
+      "command": "bun scripts/m09ab-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9982,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m09ab.log",
+      "sha256": "74b0f636f87f470c1ae806bed92ab4d6d540fcbb2257c76c5916928c6d046b87",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m10a",
+      "command": "bun scripts/m10a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7456,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m10a.log",
+      "sha256": "a205256903d8dd7df6145ff1cd21ef056518bd3fe03b9af1af530f71716c75d2",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m11a",
+      "command": "bun scripts/m11a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6715,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m11a.log",
+      "sha256": "81d0b7f027ac079943ed513f20a57fd53104aa4461f2ae9052681fb1560d55ee",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m11bc",
+      "command": "bun scripts/m11bc-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6256,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m11bc.log",
+      "sha256": "b95e93eef3834b21012af43b438d39422487f343e1047d72a217f4f73974bd14",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m12ab",
+      "command": "bun scripts/m12ab-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8106,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m12ab.log",
+      "sha256": "8919b77d00446f6d84b35476804e3f5cd7af7cd1aa768e08c7962fd6ac41f81e",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m13a",
+      "command": "bun scripts/m13a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8871,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m13a.log",
+      "sha256": "777d79e73e101fb6eda5cc7ed3ec93c3132a273692c91f5534e740f055ec42bd",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m13b",
+      "command": "bun scripts/m13b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8702,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m13b.log",
+      "sha256": "6e6c82fa37c82189f6694ca0cd29d27ff7e0bd91a2ecb916389cd38c247d5825",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m13c56b",
+      "command": "bun scripts/m13c56b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13013,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m13c56b.log",
+      "sha256": "41fbd9eb7d3501e99ce3f80dd33965fcefe81c40851333ccb5f13996e28ff36e",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m14a",
+      "command": "bun scripts/m14a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9289,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m14a.log",
+      "sha256": "7832bd0383e08b8b40f804b3a4a4293dca1e0c034b99835ef4b4acf036c3dd3d",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m14b",
+      "command": "bun scripts/m14b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8262,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m14b.log",
+      "sha256": "65afdcec480e644321cbb4a4b4e62f5494fd3581a3e980b3dbec03711c956300",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m14c",
+      "command": "bun scripts/m14c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12172,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m14c.log",
+      "sha256": "91224842e940246eaa50dcb6735d7bdfa5381d98ea286ee708b15440cfb46f58",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m15a",
+      "command": "bun scripts/m15a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7663,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m15a.log",
+      "sha256": "72d3682e0684e6ec66bb9042250df421b4bcfae3216aef31520105524ed58917",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m15c",
+      "command": "bun scripts/m15c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6254,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m15c.log",
+      "sha256": "1412314666db7b58606e53e8ce35e2ac25e1fc4ac51342f066bc21fa74ea4255",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m16a",
+      "command": "bun scripts/m16a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9969,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m16a.log",
+      "sha256": "dd2c337a5658bbf2905308793750d1b98d28607fdda6f44f22597d3369de5eba",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m16b",
+      "command": "bun scripts/m16b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11844,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m16b.log",
+      "sha256": "ada2e3e6df8c3cd5da4140ee78d9bc815c2921f686a56b5d7b818bf8b5a89fad",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m16c",
+      "command": "bun scripts/m16c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 22961,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m16c.log",
+      "sha256": "0addbd96298eb5cb848139729e1f87b0ab6e175324bd5352f465a222f26df84a",
+      "passLines": 22
+    },
+    {
+      "name": "verify:m17a",
+      "command": "bun scripts/m17a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10844,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m17a.log",
+      "sha256": "37d09888fc0b56aa29f0df8498e1e0772e8fdb8ce584d49086f1af32e1788f7f",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m17b",
+      "command": "bun scripts/m17b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7474,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m17b.log",
+      "sha256": "3e8cb91d86dab133619cdfbf20b09acd9caaf30c7138dab8db981a9ee440c279",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m17d",
+      "command": "bun scripts/m17d-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7139,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m17d.log",
+      "sha256": "ded625d8f3552250ae939a8ad2905fc7438cb45e0c1935c754da020c759a3df5",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m18a",
+      "command": "bun scripts/m18a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10117,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m18a.log",
+      "sha256": "da221c9acdf8a354891fe7304438480669db93437d51c1bd87fb61b4a8483281",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m18b",
+      "command": "bun scripts/m18b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7170,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m18b.log",
+      "sha256": "55b2f3ef865604b2342d76529793bf622c0ad6ba7f967b78dc59ee0263e2cfc8",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m19a",
+      "command": "bun scripts/m19a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8070,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m19a.log",
+      "sha256": "844bdf2d04d58a5aa346667f4a78c5f1ae377e6f8cfeeeb24d64b86c1844f5be",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m19b",
+      "command": "bun scripts/m19b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8146,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m19b.log",
+      "sha256": "925a42b23acbeb3b3778baaf33da19acbf45696ab512ae3fef370c521ec834f5",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m21a",
+      "command": "bun scripts/m21a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10780,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m21a.log",
+      "sha256": "48954fdfaaaf369adea3a1b19ce074ccd59e70fe39f3250d8670ede3e76481dd",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m22a",
+      "command": "bun scripts/m22a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7761,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m22a.log",
+      "sha256": "0281c00d7937a9d304e53cc9de17233a319c86c189e8cf37be87920a3d0b3d63",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m30a",
+      "command": "bun scripts/m30a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7599,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m30a.log",
+      "sha256": "2db4c53869811d51f7b9b4e0a795a4373f6a417e3ba4cb896a094b1c80cc20fb",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m31a",
+      "command": "bun scripts/m31a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12620,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m31a.log",
+      "sha256": "3a1a191b71b3b0b50112df6f2b2f5f3beb9f433e871aadc3d82416f8f2890526",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m32a",
+      "command": "bun scripts/m32a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9317,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m32a.log",
+      "sha256": "6464e17e8b233ba67a7c3fe9200eac0583fad2d267ec835674f246cff1ccfd0f",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m33a",
+      "command": "bun scripts/m33a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6998,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m33a.log",
+      "sha256": "5b5445bf46372c6587297e9badd7cf2ae51588f0f79d66e654c14aa7e9b9282d",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m34a",
+      "command": "bun scripts/m34a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8883,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m34a.log",
+      "sha256": "8f235252f772de0962ab41c1537edf87d7abe1d75a0b3729f384f345c88dbbd3",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m34b",
+      "command": "bun scripts/m34b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9067,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m34b.log",
+      "sha256": "95e5ca24b02d4511287f7e43bfe014101ba478ece91be313a076f9bbb5620285",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m34c",
+      "command": "bun scripts/m34c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8888,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m34c.log",
+      "sha256": "d8e4de35d069df127b0177214fbfa9c54a2e60d2c16f416fb88ae796406910aa",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m35a",
+      "command": "bun scripts/m35a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7874,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m35a.log",
+      "sha256": "0efbc3a06b0f6d4903e5ee54c75754becde51482328c1ad31c69216f318395ce",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m35b",
+      "command": "bun scripts/m35b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8514,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m35b.log",
+      "sha256": "e745d849bc76a25db08055c1b8cd22ecbc2adf3b8d72968d25bc31daca1b1c22",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m36a",
+      "command": "bun scripts/m36a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7799,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m36a.log",
+      "sha256": "3626bd3cbafedffce3f84daa32ecbd200adc5553d816d91207e50e2064cb1d47",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m36b",
+      "command": "bun scripts/m36b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10426,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m36b.log",
+      "sha256": "04aa10083095448f235710f9549750b3ff92e6aaa03bf9452c6ff5a097f2a16e",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m37a",
+      "command": "bun scripts/m37a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8798,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m37a.log",
+      "sha256": "7356f49c21fe29a044147bff9a138b59441a9102ae76ca7b4993a83010062006",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m37b",
+      "command": "bun scripts/m37b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11474,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m37b.log",
+      "sha256": "c6609230a99d3b584955265929cba5537ad6ab595da3711514051d111cd44ff3",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m38a",
+      "command": "bun scripts/m38a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11422,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m38a.log",
+      "sha256": "37da76ae16fa42f003c7d5a410a17c48dc821f2d17c2bf8bdb589a10fefb34dd",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m38b",
+      "command": "bun scripts/m38b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13201,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m38b.log",
+      "sha256": "3b8688d4b9b4a712be44120b649352c0e3f050b93b0319c38ae9cf714ae95be4",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m38c",
+      "command": "bun scripts/m38c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13649,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m38c.log",
+      "sha256": "f8c7d18ebfa396d14bf38789eb9498b54af2faa7cb982a4d30a6246402c2d4b5",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m39a",
+      "command": "bun scripts/m39a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9636,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m39a.log",
+      "sha256": "740f3fe07f72e40fcc736662a88497a99bc7292b1eb8d344e7cb1d18df43ad2e",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m39b",
+      "command": "bun scripts/m39b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9952,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m39b.log",
+      "sha256": "c6a644ed6d8558b41c745fae42c9628975c2a5e4eaddc87fb016afa0e8e91faf",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m43a",
+      "command": "bun scripts/m43a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 13927,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m43a.log",
+      "sha256": "bcbd3c87dc018fd6528fd456aa5f4ae8b6498e49b731d6ef56ea1df3557a9003",
+      "passLines": 16
+    },
+    {
+      "name": "verify:m43b",
+      "command": "bun scripts/m43b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10143,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m43b.log",
+      "sha256": "6e3de4622db7979e43e253c289ccaa80dbec9c9cf85134b21387853cf2b8f326",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m44a",
+      "command": "bun scripts/m44a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10777,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m44a.log",
+      "sha256": "3e91032ed73672e98998b3ad1420adba6c341f8604d783bd5830945528a3c525",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m44b",
+      "command": "bun scripts/m44b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12545,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m44b.log",
+      "sha256": "9d79a1c12d95988a112201fea38e45ab448b5a91c99917500bb3df2762d79d37",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m44c",
+      "command": "bun scripts/m44c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12407,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m44c.log",
+      "sha256": "7a2bf508f6b8d2416fd398d7b34c8aa06f3253e5de6c380737b026f15c2faa7f",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m45a",
+      "command": "bun scripts/m45a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10931,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m45a.log",
+      "sha256": "c78fcc2cf0bc95f0db01ed6ffa1d241da6cea1de88d0066b586578e186652c90",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m45b",
+      "command": "bun scripts/m45b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 24208,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m45b.log",
+      "sha256": "b657a65d24474d3b46e8466ac586073a7141a92c091ed1987d72e70708f08085",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m46a",
+      "command": "bun scripts/m46a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10516,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m46a.log",
+      "sha256": "18fcb0f35b3c8a8ecb6ea447601aa01f229feb3ab1ab22e524a59ac1fdc598ce",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m46b",
+      "command": "bun scripts/m46b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10197,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m46b.log",
+      "sha256": "491454cf4ec5551243db7991b2aa1cba2b7429f0265740cea8c5c8309f07fb86",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m46c",
+      "command": "bun scripts/m46c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 18498,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m46c.log",
+      "sha256": "ae44f055c0587a8dea60d3b56feb9e31736a06a9a98a0e9638021a1e7873f033",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m47a",
+      "command": "bun scripts/m47a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12826,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m47a.log",
+      "sha256": "c3082f5e18cc1f2b7a133d432023c81549dae9ebdb947d97790c9d4e098e42ab",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m47c",
+      "command": "bun scripts/m47c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 20173,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m47c.log",
+      "sha256": "f4e4f1b3c275b49967200105fdcd9d4267ee24cb23a48e90bc9d2ee54f2c45bf",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m49",
+      "command": "bun scripts/m49-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6346,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m49.log",
+      "sha256": "051a8cbc7364afe8fce7eb2e9c8a3d4cbf080a5cd2f695d5f30774c08cb64862",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m49b",
+      "command": "bun scripts/m49b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12338,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m49b.log",
+      "sha256": "086c94968005c3ede9daa06cbf2d37f06efeb3ceabfc33540cc556d85d708a67",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m50",
+      "command": "bun scripts/m50-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8961,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m50.log",
+      "sha256": "9cfeaf5cf690c2838737fbe27a8ce7e80ae58ec56fd6c09f8109914510ede32b",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m50b",
+      "command": "bun scripts/m50b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6178,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m50b.log",
+      "sha256": "4528171411a59a65892f9fe8fd9400b6aac332e205b18736a5b0fe4dde8fe7a9",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m50c",
+      "command": "bun scripts/m50c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 28076,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m50c.log",
+      "sha256": "9dc912708d3c64a4bd0ffed854904ae01db5db695a4f9b7255223703e305cf59",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m51",
+      "command": "bun scripts/m51-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8208,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m51.log",
+      "sha256": "fa6d498014f70cde70008e4fa1d087574d14d3c100f5c6bbad73e62d263421d9",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m51b",
+      "command": "bun scripts/m51b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 28404,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m51b.log",
+      "sha256": "7973c1a3b3fdae74c1ad716d3847e7347b53398662d5b1212956078a517c41f4",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m52",
+      "command": "bun scripts/m52-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6959,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m52.log",
+      "sha256": "bd9ce5ec473dd262bfa5470855d4f6fc3b2ec2231687955f03f88b86adcff7f1",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m52b",
+      "command": "bun scripts/m52b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8115,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m52b.log",
+      "sha256": "68467517cef51918141f4cbc9be681b76feadb2b7e209e5fae899368ef631ad6",
+      "passLines": 16
+    },
+    {
+      "name": "verify:m52c",
+      "command": "bun scripts/m52c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 17126,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m52c.log",
+      "sha256": "936f35f9a7c4e1bbe557fe9bd8cb5092395ed6c6edd5faa53ea4e4b5d59628b2",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m53",
+      "command": "bun scripts/m53-verify.ts",
+      "exitCode": 0,
+      "durationMs": 5716,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m53.log",
+      "sha256": "7b6abc052f61d1201e28b28a237ff8fa7e66e6b45296077df6f9553c64830489",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m53b",
+      "command": "bun scripts/m53b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8142,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m53b.log",
+      "sha256": "a38aa5b6a7183c02e40da1e72c08069df69a817de97da421c2e0a83097d92924",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m53c",
+      "command": "bun scripts/m53c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 14019,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m53c.log",
+      "sha256": "053d7d19e352a04f8b39dcd96721f315334380c64963f897f24c0853fa88d494",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m54",
+      "command": "bun scripts/m54-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8761,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m54.log",
+      "sha256": "e7a3f92b4b2449968a3486f80b5a18973ec2aa4580fc499a8d27f42b4ef1636f",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m54b",
+      "command": "bun scripts/m54b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9397,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m54b.log",
+      "sha256": "0b4c1cce2ff2458631aa8e2ff557dcd995b097fe6e13b210cabb06d90487e734",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m54c",
+      "command": "bun scripts/m54c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8903,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m54c.log",
+      "sha256": "f6a0e4c17f25b62bf31297f28c7c94b3afe4d5b409e9d51d5a98bbdcbbe78b0c",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m55",
+      "command": "bun scripts/m55-verify.ts",
+      "exitCode": 0,
+      "durationMs": 12794,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m55.log",
+      "sha256": "7310868775fe0e258866220a636fdc0118da88492e6ad3ffe947478bd1e19e7a",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m55b",
+      "command": "bun scripts/m55b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11852,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m55b.log",
+      "sha256": "0061612dd5e2e3f2194497f55dc1138f0aafdfce8a50233681d1d6431b9ba98c",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m55c",
+      "command": "bun scripts/m55c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7395,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m55c.log",
+      "sha256": "d0f9331c0a761f86ed8220c052c06da13b45c28b71aeed123bc57e0bfe2c4b92",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m56",
+      "command": "bun scripts/m56-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9278,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m56.log",
+      "sha256": "93dfce83fe7f2477aa2f4e448741ecabef0be125f394305872e17ab05209ed17",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m57",
+      "command": "bun scripts/m57-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6741,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m57.log",
+      "sha256": "90e57b5f9f529715a5a4a4f217744f138aa70e33c100ffbc8eeb80761ca19233",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m57b",
+      "command": "bun scripts/m57b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 8695,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m57b.log",
+      "sha256": "63f4422e8ce927609d45e9ad3c5abe2ec919bbba3d057c3fead42bb8f89fc239",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m57c",
+      "command": "bun scripts/m57c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6555,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m57c.log",
+      "sha256": "95a83fbf156cbef8f5214f06748860a30cefceccb47c22cac74cef682b8928a8",
+      "passLines": 4
+    },
+    {
+      "name": "verify:m58a",
+      "command": "bun scripts/m58a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 35220,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m58a.log",
+      "sha256": "91a4bab67c626e044aa7d25bc49921c55c633e78f7be75bde56c5ccd5a5dab32",
+      "passLines": 18
+    },
+    {
+      "name": "verify:m58b",
+      "command": "bun scripts/m58b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 11213,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m58b.log",
+      "sha256": "ed082ef083cc22965449d094741085183c133ce6dfa0001a5fe540eaf4e88411",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m60a",
+      "command": "bun scripts/m60a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9976,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m60a.log",
+      "sha256": "96b63b41be04ec947d5e5aa82c2606827701c23d592269d7602e1e52ab0da962",
+      "passLines": 14
+    },
+    {
+      "name": "verify:m60b",
+      "command": "bun scripts/m60b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7508,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m60b.log",
+      "sha256": "8c6bee75c05b6a7fd5ad87b649c0802d0f258d52e16911906e298d258b037f95",
+      "passLines": 12
+    },
+    {
+      "name": "verify:m60c",
+      "command": "bun scripts/m60c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6065,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m60c.log",
+      "sha256": "ffc6a7ecb5373ad1a185289aeeec2033dc78d98927fc3d261c4d9a755a62d3ab",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m61a",
+      "command": "bun scripts/m61a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9485,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m61a.log",
+      "sha256": "ee5083c3b19451efc77ce4b291a719b1db10411df368bb4f7229d656572f65aa",
+      "passLines": 8
+    },
+    {
+      "name": "verify:m61b",
+      "command": "bun scripts/m61b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 7043,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m61b.log",
+      "sha256": "eb7867b90d8e0b8b76a418f79ef7799071443f614828d90eb51441b12de1ab34",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m61c",
+      "command": "bun scripts/m61c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 10278,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m61c.log",
+      "sha256": "4bc192971cdc73604dd49c11bfd5c4818a147286bdd21e663c14fe6e561e0439",
+      "passLines": 10
+    },
+    {
+      "name": "verify:m62a",
+      "command": "bun scripts/m62a-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9206,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m62a.log",
+      "sha256": "011944dc725b6ff1d0916b06a8cca12d6336317c5aa5b57456b6953348cb7a58",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m62b",
+      "command": "bun scripts/m62b-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9193,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m62b.log",
+      "sha256": "842357831fb5f9d7819807ea2a4829891348330306838fb3c483e84087730d2e",
+      "passLines": 6
+    },
+    {
+      "name": "verify:m62c",
+      "command": "bun scripts/m62c-verify.ts",
+      "exitCode": 0,
+      "durationMs": 9513,
+      "log": "specs/testing/evidence/AUDITS/MILESTONE_10/m62c.log",
+      "sha256": "a67254f4f954b78f0a2245caa96bddc9f6c6ea5dbe563977883e3f2d4685220c",
+      "passLines": 8
+    }
+  ]
+}

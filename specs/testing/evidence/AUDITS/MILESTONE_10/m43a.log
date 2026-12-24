@@ -1,0 +1,17 @@
+PASS M43.A sqlite: links.manage authorization and target/UTM/loop/reserved validation rejected invalid writes
+PASS M43.A sqlite: stable short URL, printable SVG QR, plain text link and initial scan test verified
+PASS M43.A sqlite: granted scan stored one deduplicated touch/event with trace, declined and anonymous scans redirected with no stored touch
+PASS M43.A sqlite: destination/UTM edit kept printed QR version 1 and short URL stable, warned about existing prints and updated scans at resolve time
+PASS M43.A sqlite: disable/re-enable overrode redirects, invalid updates failed atomically and no-op updates left revision unchanged
+PASS M43.A sqlite: expired short links show explicit 410/status, expiry extension restores redirects and missing links stay 404
+PASS M43.A sqlite: links/QRs/touches/audit/outbox counts, redaction and schema 91 verified
+PASS M43.A sqlite: edited destination, expiry extension, QR version and touch count persisted after restart
+PASS M43.A postgres: links.manage authorization and target/UTM/loop/reserved validation rejected invalid writes
+PASS M43.A postgres: stable short URL, printable SVG QR, plain text link and initial scan test verified
+PASS M43.A postgres: granted scan stored one deduplicated touch/event with trace, declined and anonymous scans redirected with no stored touch
+PASS M43.A postgres: destination/UTM edit kept printed QR version 1 and short URL stable, warned about existing prints and updated scans at resolve time
+PASS M43.A postgres: disable/re-enable overrode redirects, invalid updates failed atomically and no-op updates left revision unchanged
+PASS M43.A postgres: expired short links show explicit 410/status, expiry extension restores redirects and missing links stay 404
+PASS M43.A postgres: links/QRs/touches/audit/outbox counts, redaction and schema 91 verified
+PASS M43.A postgres: edited destination, expiry extension, QR version and touch count persisted after restart
+M43.A checks passed

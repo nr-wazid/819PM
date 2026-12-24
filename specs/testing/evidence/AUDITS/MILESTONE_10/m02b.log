@@ -1,0 +1,29 @@
+PASS M02.B-bindings sqlite: nested repeating list bindings (repeat + subfields) persisted and mobile layout override resolved without changing desktop base layout
+PASS M02.B-validation sqlite: structural shared/layout validation rejected 400 without moving head; invalid repeat bindings reported exact node/subfield issues and blocked release
+PASS M02.B-shared sqlite: reference-only section preserved node id, resolved canonical shared content and listed design A + B as affected pages
+PASS M02.B-edit sqlite: stale B edit conflicted without overwriting canonical/A edit, fallback without marker conflicted, rebased edit updated affected pages, and site preview resolved shared content for an older revision
+PASS M02.B-concurrency sqlite: parallel shared edits produced one 201 and one 409 SHARED_SECTION_CONFLICT, canonical advanced once to revision 4, and guarded updateSharedSection rejected stale expectedRevision
+PASS M02.B-release sqlite: release, audit/outbox redaction, shared section list revision 4 and restart persistence verified
+PASS M02.B-parallel-save sqlite: same-design shared+sibling and non-shared parallel saves produced one 201/one REVISION_CONFLICT, winner head, and no orphan loser revision/outbox
+PASS M02.B-identical-shared sqlite: concurrent shared updates submitting identical new content still produced one 201 and one 409 SHARED_SECTION_CONFLICT; canonical advanced once
+PASS M02.B-clear-shared sqlite: explicit shared clear via sharedRevision persisted empty canonical revision 2; marker-less empty sibling save stayed reference-only and preserved canonical "Promo Full"
+PASS M02.B-create-race sqlite: concurrent first-time shared key creation produced one 201 and one 409 SHARED_SECTION_CONFLICT with loser revision/outbox rolled back
+PASS M02.B-resolved-validation sqlite: invalid shared create/update and reference-only legacy invalid canonical rejected atomically; release re-validation blocked corrupted canonical bindings
+PASS M02.B-cms sqlite: CMS publication rendered 0/0/2 repeated cards for omitted/empty/populated nested repeaters with projected subfield props and preserved relation-multiple node with its array prop
+PASS M02.B-field-bound sqlite: CMS field deletion guard blocked Studio/shared-section/publication-bound repeater fields with FIELD_BOUND and no schema write
+PASS M02.B-outbox sqlite: all design stream sequences are contiguous across saved/released events, every design.saved row maps one-to-one to persisted revisions with payload design/revision mapping, and release payloads match persisted revisions
+PASS M02.B-bindings postgres: nested repeating list bindings (repeat + subfields) persisted and mobile layout override resolved without changing desktop base layout
+PASS M02.B-validation postgres: structural shared/layout validation rejected 400 without moving head; invalid repeat bindings reported exact node/subfield issues and blocked release
+PASS M02.B-shared postgres: reference-only section preserved node id, resolved canonical shared content and listed design A + B as affected pages
+PASS M02.B-edit postgres: stale B edit conflicted without overwriting canonical/A edit, fallback without marker conflicted, rebased edit updated affected pages, and site preview resolved shared content for an older revision
+PASS M02.B-concurrency postgres: parallel shared edits produced one 201 and one 409 SHARED_SECTION_CONFLICT, canonical advanced once to revision 4, and guarded updateSharedSection rejected stale expectedRevision
+PASS M02.B-release postgres: release, audit/outbox redaction, shared section list revision 4 and restart persistence verified
+PASS M02.B-parallel-save postgres: same-design shared+sibling and non-shared parallel saves produced one 201/one REVISION_CONFLICT, winner head, and no orphan loser revision/outbox
+PASS M02.B-identical-shared postgres: concurrent shared updates submitting identical new content still produced one 201 and one 409 SHARED_SECTION_CONFLICT; canonical advanced once
+PASS M02.B-clear-shared postgres: explicit shared clear via sharedRevision persisted empty canonical revision 2; marker-less empty sibling save stayed reference-only and preserved canonical "Promo Full"
+PASS M02.B-create-race postgres: concurrent first-time shared key creation produced one 201 and one 409 SHARED_SECTION_CONFLICT with loser revision/outbox rolled back
+PASS M02.B-resolved-validation postgres: invalid shared create/update and reference-only legacy invalid canonical rejected atomically; release re-validation blocked corrupted canonical bindings
+PASS M02.B-cms postgres: CMS publication rendered 0/0/2 repeated cards for omitted/empty/populated nested repeaters with projected subfield props and preserved relation-multiple node with its array prop
+PASS M02.B-field-bound postgres: CMS field deletion guard blocked Studio/shared-section/publication-bound repeater fields with FIELD_BOUND and no schema write
+PASS M02.B-outbox postgres: all design stream sequences are contiguous across saved/released events, every design.saved row maps one-to-one to persisted revisions with payload design/revision mapping, and release payloads match persisted revisions
+M02.B checks passed
