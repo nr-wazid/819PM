@@ -512,7 +512,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — move/dedupe tags to canonical with reversible merge mapping, remove from alias, ensure filters/exports/summaries include canonical tags; erasure clears tags across merged contact graph/aliases. Add real API tests both dialects.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: merge tests must cover every owned child record incl. tags and erasure of merged contacts; treat alias rows in privacy sweeps.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-39 · M16.C import channel additions skip lead rescore
 - Category: requirement / omission
@@ -523,7 +523,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — recompute lead scores after imported channel/custom-field changes; add regression both dialects.
 - Verification: pending fresh gate.
 - Prevention: all mutation paths affecting score inputs must share the scoring recalculation hook.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-40 · M16.C schema bump left five existing verifiers on schema 89 (repetition)
 - Category: regression / verification / repetition
@@ -533,7 +533,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — update all five (and grep all scripts for any other 89 schema constants) mechanically to 90; verify each affected verifier runs exit 0; record `bump-schema` pattern gap in ledger; avoid gate selection blind spot.
 - Verification: pending fresh gate + verify all 5 individually exit 0.
 - Prevention: after every schema bump grep verifier files for prior schema constants (`schema`, `SCHEMA_VERSION`, `schemaJournal`) beyond bump-schema output; run full sweep at milestones.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-41 · M16.C ambiguous/shared-phone import rows lack review quarantine; evidence omissions
 - Category: requirement / omission / verification
@@ -543,7 +543,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — create candidate + review quarantine rows for ambiguous verified subject and shared-phone new subject (no auto-merge); add tests; update evidence claims/gaps exactly.
 - Verification: pending fresh gate/evidence check.
 - Prevention: import identity outcomes must test ambiguous/shared-phone paths; evidence gaps must enumerate every known failing/untested area.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-42 · M16.C import/bulk idempotency keys not actor-scoped
 - Category: authorization / privacy / requirement
@@ -554,7 +554,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — scope idempotency key lookup/storage by actor (or reject cross-actor replay as 403/409 without data); ensure different rows conflict does not create or expose; add cross-user API tests both dialects.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: idempotency records must include actor/tenant scope and tests must probe cross-actor replay.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-43 · M16.C post-merge tag deletion/reverse loses source tag and misreports audit
 - Category: regression / requirement / audit consistency
@@ -565,7 +565,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — tag mutations bump contact revision (or reverse compares tag/mapping state), block reversal with `CRM_MERGE_CONFLICT` on post-merge changes where required, restore tags accurately and report true audit counts; add tests.
 - Verification: pending fresh gate.
 - Prevention: all post-merge owned-record mutations must participate in revision/conflict and reversal invariants; assert actual audit counts.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-44 · M16.C erasure leaves personal data in merge mapping
 - Category: privacy / omission
@@ -576,7 +576,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — scrub/redact personal fields and tag labels in merge mappings on erasure (or documented retention hold if legally required; none documented); add erasure test asserting mapping free of pre-erasure display/fields/tags both dialects.
 - Verification: pending fresh gate.
 - Prevention: erasure must sweep every owned/derived record containing subject personal data, including merge mappings/audit summaries.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
 
 ### G2-45 · M16.C evidence precision gaps
 - Category: verification / confidence
@@ -586,4 +586,14 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — add unfiltered export exclusion assertion; map claims to exact artifacts/logs; narrow UI claim.
 - Verification: pending fresh evidence check.
 - Prevention: every claim must point to exact assertion/log; never cite logs that don't contain the line.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed b8af88b).
+
+### G2-46 · M16.C final verifier non-blocking notes (M1/M0)
+- Category: concurrency / privacy / verification precision
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] PostgreSQL concurrent identical-key import/bulk race returns one success + one HTTP 500 INTERNAL_ERROR instead of replay (probe import 201/500, bulk 200/500); transaction rollback prevented duplicate runs/contacts/tags/audits/outbox, retry returns replay; SQLite serializes/replays. Repo-wide unknown-key race class exists in other idempotency paths.
+- [M1] Bulk preview with `targetIds` containing canonical + merged alias reports `wouldUpdate:2` while apply rechecks returns updated 1 / skipped `no_change` 1 (audited). Preview overcounts edge only.
+- [M1] `crm_merge.choices` (arbitrary record; current UI sends only display choice) is not scrubbed by erasure (mapping is scrubbed).
+- [M0] `M16C.md` scope names only five stale schema-constant verifiers while 63 verifier files changed from HEAD (remaining mechanical schema literals + m46c probe adaptation 0088→current, accurate in Notes); verifier confirmed no test weakening/skips.
+- Residual declared: hydrated browser/Playwright/accessibility for /admin/crm; merge-diff preview UI; admin-defined custom fields; CSV/file upload UI; tags not in full-text search; form webhook triggers; independent/protected CI.
+- Status: OPEN (non-blocking follow-ups).
