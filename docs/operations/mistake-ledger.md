@@ -617,7 +617,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — sync literal to current schema (or shared CURRENT_SCHEMA_LEVEL), grep all verifier scripts for other hardcoded schema-level comparisons not matched by bump-schema; verify m02c + bump-schema check.
 - Verification: full audit re-run `MILESTONE_10` passes.
 - Prevention (repeat): audit before milestone; add grep for `schemaLevelFor(... ) ===` and similar patterns; owner harness pattern update recommended.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed 1d7fcb7).
 
 ## UI.1 entries
 
@@ -629,7 +629,7 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - Correction: pending builder fix — read `q` (and any supported params) from URL on /search, populate input and run search; add deterministic assertion/browser check that submitting shell search performs a search/preserves query; preserve existing search behavior/tests.
 - Verification: pending fresh gate + verifier PASS.
 - Prevention: every new user-facing control must be wired and tested through its real submit path; markup-only assertions insufficient.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed 1d7fcb7).
 
 ### G2-49 · UI.1 nested main landmarks, portal staff shell, evidence overclaim (M1)
 - Category: accessibility / scope / verification precision
@@ -639,4 +639,16 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M1] Evidence "home preserves existing copy" broader than assertion: 8 old home link labels changed (`Website releases`→`Website`, `Service catalog`→`Services`, `CRM contacts`→`Customers`, `Engagement placements`→`Engagement`, `Offers and promotions`→`Marketing`, `Orders`→`Sales & payments`, `Bookings`→`Appointments`, `Public staff`→`Staff view`); all 60 old hrefs remain and no existing verifier assertion broke, but ui1-verify does not assert old labels. Narrow evidence claim or assert labels intentionally.
 - Correction: pending builder fix alongside G2-48; update evidence gaps.
 - Verification: pending fresh gate/evidence check.
-- Status: OPEN.
+- Status: closed (verified in fresh gate; committed 1d7fcb7).
+
+### G2-50 · UI.1 final verifier non-blocking notes (M1/M0) for UI.2 follow-through
+- Category: verification precision / accessibility / search UX
+- Severity: M1 (non-blocking, verifier PASS)
+- [M1] `docs/operations/design-system.md:8` claims Radix Dialog provides `aria-modal` and a "240 px left sidebar"; verified DOM has no `aria-modal` (Radix sets `aria-hidden` on body siblings, aria-labelledby/describedby wired, focus trap/Escape/focus return verified) and sidebar is `w-[17rem]`=272px. Correct doc next touch.
+- [M1] `UI1.md:48,61` documents 8 intentional home relabelings; 9 labels changed (also "Documents"→"Documents and checklists"); core claim (hrefs preserved) accurate.
+- [M1] `apps/web/app/search/search-client.tsx:259,306-317` (pre-existing behavior carried over): empty-state text and Load more use live form state instead of submitted query/locale/scope; rapid test showed "No results found for “beta”" after alpha search while URL stayed `?q=alpha`, and Clear-while-pending leaves Search disabled/Enter dropped until old request resolves (stale response after Clear ignored). Fix in UI.2/UI.3 search polish.
+- [M1] `apps/web/app/globals.css:110-263`: Tailwind preflight removes UA heading weight/margins/list styles without legacy compatibility; `/sign-in` h1 computed 28px weight 400, p margin 0, `/search` paragraphs run together. Deferred to UI.2/UI.3 — UI.2 must restore typographic hierarchy on restyled pages.
+- [M1] `search-client.tsx:70-79` + `UI1.md:30`: search terms incl. staff/portal scope kept in URL via GET/replaceState, in tension with details.md:10 "Keep sensitive queries out of URLs and telemetry"; no telemetry/DB persistence; URL query preservation was required by prior review. Reconcile in UI.2/UI.3 (avoid staff/portal sensitive terms in URL; public query may stay).
+- [M0] mobile header product name truncates with ellipsis (aria-label full); home directory inline links ~20px touch targets at 390px (header/drawer controls 44px).
+- Residual gaps: /portal/* staff shell + public brand tokens owned by UI.2; legacy pages old markup until UI.2/UI.3; Storybook/axe/zoom/screen-reader automation open; browser proof ad-hoc self-review.
+- Status: OPEN (non-blocking follow-ups).
