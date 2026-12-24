@@ -468,3 +468,26 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `specs/testing/evidence/M47C.md:11` Checks row lists invalid renew 400 and setup-overview auth not directly asserted in `scripts/m47c-verify.ts`; overview auth covered by `m47a`, invalid renew 400/401/403 independently re-probed.
 - Residual declared: browser/Playwright/accessibility proof; scheduled expiry notifications/provider-side revocation; M36.C/M49.C external qualification; M47.B; concurrent renew/test race not stress-tested.
 - Status: OPEN (non-blocking follow-ups).
+
+## M14.C entries
+
+### G2-35 · M14.C moveBooking re-prices from live catalog, overwriting frozen fee snapshot
+- Category: requirement / regression / execution
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/booking.ts:743` with `apps/web/src/portal.ts:353,697`: `moveBooking` rebuilds `policy` via `buildBookingTerms` from live service/offering, overwriting frozen `policy.fee` snapshot.
+- Evidence: independent production-server SQLite check — fixed booking snapshot 5000 → catalog offering edited to 7000 → `POST /bookings/:id/move` returned/stored fee 7000 (before 5000, DB 7000); portal reschedule uses same path; quote→fixed pricing switch could make prior quote booking chargeable. Violates M14-3 / "price edits never change agreed fee".
+- Scope: booking move/reschedule terms snapshot, quote-mode preservation.
+- Correction: pending builder fix — preserve frozen policy fee/pricing mode/terms on move/reschedule (only change time/resource/location as allowed); quote bookings stay non-chargeable through pricing-mode changes; add real API regressions for catalog price edit then move (staff + portal) and quote→fixed switch.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: all booking mutations must carry forward immutable agreed terms; test move after price/mode changes.
+- Status: OPEN.
+
+### G2-36 · M14.C docs/evidence inaccuracies (M1/M0)
+- Category: verification / factual
+- Severity: M1
+- Root cause: `docs/operations/payments.md:9-10,34` duplicate `order_payment` bullet and M36.B still says `booking_full` charges "the server-side offering amount", contradicting frozen `policy.fee`; `M14C.md:23` calls four-line mixed quote "catalog/custom" though all four lines were catalog (custom only in m34a); stale UI copy `apps/web/app/catalog/page.tsx:275` "booking arrives with M17"; duplicate `mainRevision.totalMinor === 35000` assertion `scripts/m14c-verify.ts:728-729`.
+- Scope: M14.C docs/evidence/UI/verifier cleanup.
+- Correction: pending builder fix alongside G2-35.
+- Verification: pending fresh gate/evidence check.
+- Prevention: evidence mappings and docs must match exact fixtures/behavior; dedupe assertions.
+- Status: OPEN.

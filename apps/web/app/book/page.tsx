@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPriceDisplay } from "@sbp/core/catalog";
 import { type FormEvent, useEffect, useState } from "react";
 
 interface Slot {
@@ -29,7 +30,11 @@ interface Hold {
   terms: {
     durationMinutes: number;
     zone: string;
-    fee: { amount: number | null; currency: string };
+    fee: {
+      pricing: "fixed" | "starting" | "free" | "quote";
+      amount: number | null;
+      currency: string;
+    };
   };
   allocations: Array<{ resourceId: string; resourceName: string; resourceKind: string }>;
 }
@@ -54,6 +59,15 @@ export default function BookPage() {
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setQuery((current) => ({
+      locationId: params.get("location") ?? current.locationId,
+      serviceId: params.get("service") ?? current.serviceId,
+      date: params.get("date") ?? current.date,
+    }));
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -171,6 +185,10 @@ export default function BookPage() {
       <p>
         <a href="/">Back to home</a>
       </p>
+      <p>
+        Availability shows the branch pricing mode (fixed, from-price, free or quote-only); no
+        payment is collected on this page and quote-only bookings never initiate an unpriced charge.
+      </p>
       <form onSubmit={loadAvailability}>
         <label htmlFor="book-location">Location ID</label>
         <input
@@ -262,8 +280,13 @@ export default function BookPage() {
             Hold {hold.hold.id} for{" "}
             {hold.hold.allocations.map((allocation) => allocation.resourceName).join(" and ")}. Time{" "}
             {new Date(hold.hold.start).toLocaleString()}–{new Date(hold.hold.end).toLocaleString()}{" "}
-            ({hold.hold.terms.zone}). Fee {hold.hold.terms.fee.amount ?? "quote"}{" "}
-            {hold.hold.terms.fee.currency}. Expires in {secondsLeft}s.
+            ({hold.hold.terms.zone}). Fee{" "}
+            {formatPriceDisplay(
+              hold.hold.terms.fee.pricing,
+              hold.hold.terms.fee.amount,
+              hold.hold.terms.fee.currency,
+            )}{" "}
+            ({hold.hold.terms.fee.pricing}). Expires in {secondsLeft}s.
           </p>
           <p>
             Policy: free cancellation releases the slot immediately; rescheduling requires an

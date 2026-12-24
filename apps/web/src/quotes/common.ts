@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { QuoteRevisionState as ContractRevisionState, QuoteLine } from "@sbp/contracts";
+import { resolveCatalogLineUnitPrice } from "@sbp/core";
 import type {
   DocumentVersionRecord,
   QuoteApprovalRequirement,
@@ -283,10 +284,10 @@ export async function resolveQuoteLines(
         );
       }
       const offering = await tx.catalog.getOffering(service.id, input.locationId);
-      if (!offering || offering.amount === null) {
+      if (!offering) {
         throw new QuoteError(
           "QUOTE_SERVICE_NOT_FOUND",
-          "That catalog service has no price at the selected location.",
+          "That catalog service has no offering at the selected location.",
           404,
         );
       }
@@ -297,10 +298,26 @@ export async function resolveQuoteLines(
           400,
         );
       }
+      const price = resolveCatalogLineUnitPrice({
+        pricing: service.pricing,
+        offeringAmount: offering.amount,
+        ...(input.unitPriceMinor !== undefined
+          ? { explicitUnitPriceMinor: input.unitPriceMinor }
+          : {}),
+      });
+      if (!price.ok) {
+        if (price.code === "quote_price_required") {
+          throw new QuoteError("QUOTE_PRICE_REQUIRED", price.message, 400);
+        }
+        if (price.code === "quote_price_mismatch") {
+          throw new QuoteError("QUOTE_PRICE_MISMATCH", price.message, 400);
+        }
+        throw new QuoteError("QUOTE_SERVICE_NOT_FOUND", price.message, 404);
+      }
       serviceId = service.id;
       locationId = input.locationId;
       description = service.title;
-      unitPriceMinor = offering.amount;
+      unitPriceMinor = price.unitPriceMinor;
     } else {
       if (!input.description || input.unitPriceMinor === undefined) {
         throw new QuoteError(

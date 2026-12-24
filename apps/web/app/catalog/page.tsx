@@ -55,9 +55,25 @@ interface PublicCatalog {
   missingLocations: string[];
 }
 
+interface PublicContact {
+  email?: string;
+  phone?: string;
+}
+
+interface PublicBusinessResponse {
+  business?: { contact?: PublicContact } | null;
+  locations?: Array<{
+    id: string;
+    name: string;
+    effectiveContact?: PublicContact;
+  }>;
+}
+
 export default function PublicCatalogPage() {
   const [locations, setLocations] = useState<Array<{ id: string; name: string }>>([]);
   const [locationId, setLocationId] = useState("");
+  const [contactsByLocation, setContactsByLocation] = useState<Record<string, PublicContact>>({});
+  const [businessContact, setBusinessContact] = useState<PublicContact>({});
   const [catalog, setCatalog] = useState<PublicCatalog | null>(null);
   const [error, setError] = useState("");
   const [availabilityDate, setAvailabilityDate] = useState(new Date().toISOString().slice(0, 10));
@@ -133,11 +149,15 @@ export default function PublicCatalogPage() {
       try {
         const response = await fetch("/api/v1/public/business");
         if (!response.ok) return;
-        const data = (await response.json()) as {
-          locations?: Array<{ id: string; name: string }>;
-        };
+        const data = (await response.json()) as PublicBusinessResponse;
         const active = data.locations ?? [];
         setLocations(active);
+        setBusinessContact(data.business?.contact ?? {});
+        setContactsByLocation(
+          Object.fromEntries(
+            active.map((location) => [location.id, location.effectiveContact ?? {}]),
+          ),
+        );
         const requestedLocation = new URLSearchParams(window.location.search).get("location");
         const first =
           active.find((location) => location.id === requestedLocation)?.id ?? active[0]?.id ?? "";
@@ -154,14 +174,17 @@ export default function PublicCatalogPage() {
     .flatMap((category) => category.items)
     .filter((item) => item.bookable && item.durationMin !== null);
   const selectedItem = bookableItems.find((item) => item.serviceId === selectedServiceId) ?? null;
+  const quoteContact = contactsByLocation[locationId] ?? businessContact;
+  const catalogLocationId = catalog?.locationId ?? locationId;
 
   return (
     <>
       <h1>Catalog</h1>
       <p>
         Public service and menu listing with branch prices, add-ons and duration-aware availability
-        previews. Menu items show their price only; appointment controls are not rendered for
-        non-bookable items.
+        previews. Bookable services link to online booking, quote-priced items show a quote CTA and
+        menu items show their price only; appointment controls are not rendered for non-bookable
+        items.
       </p>
       <p>
         <a href="/">Home</a> · <a href="/account">Account</a>
@@ -200,6 +223,32 @@ export default function PublicCatalogPage() {
                     {item.bookable
                       ? ` · reservable service${item.durationMin ? ` · ${item.durationMin} min base` : ""}`
                       : ""}
+                    {item.bookable ? (
+                      <>
+                        {" · "}
+                        <a
+                          href={`/book?location=${encodeURIComponent(catalogLocationId)}&service=${encodeURIComponent(item.serviceId)}`}
+                        >
+                          Book appointment
+                        </a>
+                      </>
+                    ) : null}
+                    {item.pricing === "quote" ? (
+                      <>
+                        {" · "}
+                        {quoteContact.email ? (
+                          <a
+                            href={`mailto:${quoteContact.email}?subject=${encodeURIComponent(`Quote request: ${item.title}`)}`}
+                          >
+                            Request a quote
+                          </a>
+                        ) : quoteContact.phone ? (
+                          <a href={`tel:${quoteContact.phone}`}>Call for a quote</a>
+                        ) : (
+                          <a href="/portal/quotes">View quote portal</a>
+                        )}
+                      </>
+                    ) : null}
                     {item.extras.length > 0 ? (
                       <div>
                         Add-ons:{" "}
@@ -223,7 +272,8 @@ export default function PublicCatalogPage() {
             <h2 id="availability-heading">Duration and add-on availability preview</h2>
             <p>
               Choose a bookable service, date and add-ons to see duration-aware start times. This
-              preview does not reserve an appointment; booking arrives with M17.
+              preview does not reserve an appointment; use the Book appointment links above to
+              continue with M17 booking.
             </p>
             {bookableItems.length === 0 ? <p>No bookable services at this branch.</p> : null}
             {bookableItems.length > 0 ? (

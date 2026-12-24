@@ -104,7 +104,7 @@ export async function buildBookingTerms(input: {
     seats: input.seats ?? 1,
     fee: {
       pricing: input.service.pricing,
-      amount: input.offering.amount,
+      amount: input.service.pricing === "quote" ? null : input.offering.amount,
       currency: input.offering.currency,
     },
     policy: {
@@ -718,12 +718,45 @@ export async function moveBooking(
   if (!service) {
     throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Service no longer exists.", 409);
   }
-  const window = bookingWindowForService(service, input.start);
-  if (window.start < input.at) {
-    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "The new slot is in the past.", 409);
+  if (!service.bookable || service.durationMin === null || service.durationMin <= 0) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "That service is not bookable.", 409);
   }
   const oldPolicy = booking.policy as Record<string, unknown>;
   const seats = Number(oldPolicy.seats ?? 1);
+  const durationMinutes = Number(oldPolicy.durationMinutes ?? service.durationMin);
+  const beforeMinutes = Number(oldPolicy.beforeMinutes ?? service.beforeMin);
+  const afterMinutes = Number(oldPolicy.afterMinutes ?? service.afterMin);
+  if (
+    !Number.isSafeInteger(durationMinutes) ||
+    durationMinutes <= 0 ||
+    !Number.isSafeInteger(beforeMinutes) ||
+    beforeMinutes < 0 ||
+    !Number.isSafeInteger(afterMinutes) ||
+    afterMinutes < 0
+  ) {
+    throw new BookingError(
+      "BOOKING_SLOT_UNAVAILABLE",
+      "The booking terms snapshot has invalid timing.",
+      409,
+    );
+  }
+  if (!Number.isSafeInteger(input.start) || input.start < 0) {
+    throw new BookingError(
+      "INVALID_REQUEST",
+      "start must be a non-negative integer timestamp.",
+      400,
+    );
+  }
+  const end = input.start + durationMinutes * 60_000;
+  const window: BookingWindow = {
+    start: input.start,
+    end,
+    occupiedFrom: input.start - beforeMinutes * 60_000,
+    occupiedTo: end + afterMinutes * 60_000,
+  };
+  if (window.start < input.at) {
+    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "The new slot is in the past.", 409);
+  }
   const planned = await planBookingResources({
     tx,
     locationId: booking.locationId,
@@ -735,20 +768,28 @@ export async function moveBooking(
     excludeBookingId: booking.id,
     seats,
   });
-  const location = await tx.business.getLocation(booking.locationId);
-  const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
-  if (!location || !offering) {
-    throw new BookingError("BOOKING_SLOT_UNAVAILABLE", "Booking offering is unavailable.", 409);
-  }
-  const newTerms = await buildBookingTerms({
-    service,
-    offering,
-    location,
-    window,
-    expiresAt: Number(oldPolicy.expiresAt ?? input.at),
+  const newTerms = {
+    ...oldPolicy,
     termsVersion: Number(oldPolicy.termsVersion ?? 1),
+    serviceId: String(oldPolicy.serviceId ?? booking.serviceId),
+    locationId: String(oldPolicy.locationId ?? booking.locationId),
+    start: window.start,
+    end: window.end,
+    occupiedFrom: window.occupiedFrom,
+    occupiedTo: window.occupiedTo,
+    durationMinutes,
+    beforeMinutes,
+    afterMinutes,
+    zone: String(oldPolicy.zone ?? booking.zone),
+    expiresAt: Number(oldPolicy.expiresAt ?? booking.updatedAt),
     seats,
-  });
+    fee: oldPolicy.fee ?? { pricing: "quote", amount: null, currency: "USD" },
+    policy: oldPolicy.policy ?? {
+      cancellation: "Free cancellation",
+      reschedule: "Availability recheck",
+      lateFeeMinor: 0,
+    },
+  };
   await tx.booking.releaseAllocationsForBooking(booking.id, input.at);
   for (const allocation of planned) {
     await tx.booking.createAllocation({

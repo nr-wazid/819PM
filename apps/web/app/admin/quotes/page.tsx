@@ -336,6 +336,10 @@ export default function QuotesAdminPage() {
       <>
         <h1>Quotes and estimates</h1>
         <p role="status">Loading quotes…</p>
+        <p>
+          Quote-priced catalog services require an explicit unit price; fixed, free and starting
+          catalog lines use the branch offering amount (starting lines may override it).
+        </p>
       </>
     );
   }
@@ -345,7 +349,8 @@ export default function QuotesAdminPage() {
       <h1>Quotes and estimates</h1>
       <p>
         Build server-priced estimates, freeze sent revisions and track recipient decisions. Editing
-        the catalog after sending does not change a frozen revision.
+        the catalog after sending does not change a frozen revision. Quote-priced catalog services
+        require an explicit unit price; no zero is inferred from a missing price.
       </p>
       <p>
         <a href="/">Back to home</a> · <a href="/admin/crm">CRM contacts</a> ·{" "}
@@ -563,7 +568,8 @@ export default function QuotesAdminPage() {
             />
           </label>
           <label>
-            Unit price minor units (custom line)
+            Unit price minor units (required for quote-priced catalog lines; optional starting
+            override)
             <input
               type="number"
               min={0}

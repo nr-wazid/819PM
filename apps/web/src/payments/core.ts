@@ -1,4 +1,8 @@
-import { connectionHealth } from "@sbp/core";
+import {
+  type CatalogPriceDisplayMode,
+  connectionHealth,
+  resolveCatalogChargeSnapshot,
+} from "@sbp/core";
 import type {
   ConnectionRecord,
   PaymentAttemptRecord,
@@ -127,6 +131,64 @@ export function publicPaymentView(payment: PaymentRecord, now: number) {
     reconciliationReason: payment.reconciliationReason,
   };
 }
+
+function readBookingFeeSnapshot(policy: unknown): {
+  readonly pricing: CatalogPriceDisplayMode;
+  readonly amount: number | null;
+  readonly currency: string;
+} | null {
+  if (policy === null || typeof policy !== "object" || Array.isArray(policy)) return null;
+  const fee = (policy as Record<string, unknown>).fee;
+  if (fee === null || typeof fee !== "object" || Array.isArray(fee)) return null;
+  const entry = fee as Record<string, unknown>;
+  const pricing = entry.pricing;
+  if (pricing !== "fixed" && pricing !== "starting" && pricing !== "free" && pricing !== "quote") {
+    return null;
+  }
+  const amount = entry.amount;
+  if (
+    amount !== null &&
+    (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0)
+  ) {
+    return null;
+  }
+  const currency = entry.currency;
+  if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) return null;
+  return { pricing, amount: amount as number | null, currency: currency.toUpperCase() };
+}
+
+function frozenBookingChargeOrThrow(
+  booking: { readonly policy: unknown },
+  purposeType: "booking_deposit" | "booking_full",
+): { readonly amountMinor: number; readonly currency: string } {
+  const fee = readBookingFeeSnapshot(booking.policy);
+  if (!fee) {
+    throw new PaymentError(
+      "PAYMENT_PAYABLE_INVALID",
+      "That booking has no frozen fee snapshot.",
+      409,
+    );
+  }
+  const resolution = resolveCatalogChargeSnapshot(fee);
+  if (resolution.kind === "quote_required") {
+    throw new PaymentError(
+      "PAYMENT_QUOTE_REQUIRED",
+      "That booking has a quote-only price; confirm an explicit quote before initiating a charge.",
+      409,
+    );
+  }
+  if (resolution.kind === "unpriced") {
+    const message =
+      resolution.reason === "free"
+        ? "Free bookings have no payable amount; no charge can be initiated."
+        : resolution.reason === "non_positive"
+          ? `${purposeType === "booking_deposit" ? "Deposit" : "Payment"} amount must be positive.`
+          : "That booking has no positive frozen fee snapshot.";
+    throw new PaymentError("PAYMENT_PAYABLE_INVALID", message, 409);
+  }
+  return { amountMinor: resolution.amountMinor, currency: resolution.currency };
+}
+
 export async function resolvePayable(
   tx: UnitOfWorkContext,
   purpose: string,
@@ -149,24 +211,23 @@ export async function resolvePayable(
         409,
       );
     }
-    const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
-    if (!offering || offering.amount === null) {
-      throw new PaymentError(
-        "PAYMENT_PAYABLE_INVALID",
-        "That booking has no payable price snapshot.",
-        409,
-      );
-    }
-    const policyDeposit = booking.policy.depositMinor;
-    const policyCurrency = booking.policy.depositCurrency;
+    const frozen = frozenBookingChargeOrThrow(booking, "booking_deposit");
+    const policy =
+      booking.policy !== null &&
+      typeof booking.policy === "object" &&
+      !Array.isArray(booking.policy)
+        ? (booking.policy as Record<string, unknown>)
+        : {};
+    const policyDeposit = policy.depositMinor;
+    const policyCurrency = policy.depositCurrency;
     const amountMinor =
       typeof policyDeposit === "number" && Number.isSafeInteger(policyDeposit) && policyDeposit > 0
         ? policyDeposit
-        : offering.amount;
+        : frozen.amountMinor;
     const currency = (
       typeof policyCurrency === "string" && /^[A-Za-z]{3}$/.test(policyCurrency)
         ? policyCurrency
-        : offering.currency
+        : frozen.currency
     ).toUpperCase();
     if (amountMinor <= 0)
       throw new PaymentError("PAYMENT_PAYABLE_INVALID", "Deposit amount must be positive.", 409);
@@ -207,16 +268,9 @@ export async function resolvePayable(
         409,
       );
     }
-    const offering = await tx.catalog.getOffering(booking.serviceId, booking.locationId);
-    if (!offering || offering.amount === null || offering.amount <= 0) {
-      throw new PaymentError(
-        "PAYMENT_PAYABLE_INVALID",
-        "That booking has no full-payment price snapshot.",
-        409,
-      );
-    }
-    const amountMinor = offering.amount;
-    const currency = offering.currency.toUpperCase();
+    const frozen = frozenBookingChargeOrThrow(booking, "booking_full");
+    const amountMinor = frozen.amountMinor;
+    const currency = frozen.currency;
     const expected = `full:${amountMinor}:${currency}`;
     if (pricingVersion !== expected) {
       const [kind, amountPart, currencyPart] = pricingVersion.split(":");

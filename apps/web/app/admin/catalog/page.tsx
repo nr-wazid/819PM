@@ -281,7 +281,8 @@ export default function CatalogAdminPage() {
       <h1>Service catalog</h1>
       <p>
         Sortable menu with branch overrides, missing assignment warnings and Visitor preview. Menu
-        items publish priced offerings without exposing an appointment control.
+        items publish priced offerings without exposing an appointment control; bookable services
+        use M17 booking and quote-priced offerings require an explicit M34 quote before charging.
       </p>
       {loading ? (
         <p role="status">Loading catalog…</p>

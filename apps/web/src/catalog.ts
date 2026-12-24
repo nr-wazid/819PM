@@ -208,23 +208,26 @@ export async function buildPublicCatalog(
   const makeItem = (
     service: CatalogServiceRecord,
     offering: CatalogOffering,
-  ): CatalogPublicItem => ({
-    serviceId: service.id,
-    title: service.title,
-    kind: service.kind,
-    pricing: service.pricing,
-    bookable: service.bookable,
-    durationMin: service.durationMin,
-    price: {
+  ): CatalogPublicItem => {
+    const amount = service.pricing === "quote" ? null : offering.amount;
+    return {
+      serviceId: service.id,
+      title: service.title,
+      kind: service.kind,
       pricing: service.pricing,
-      amount: offering.amount,
-      currency: offering.currency,
-      offeringVersion: offering.version,
-      display: formatPriceDisplay(service.pricing, offering.amount, offering.currency),
-    },
-    extras: extrasByService.get(service.id) ?? [],
-    bookingAction: null,
-  });
+      bookable: service.bookable,
+      durationMin: service.durationMin,
+      price: {
+        pricing: service.pricing,
+        amount,
+        currency: offering.currency,
+        offeringVersion: offering.version,
+        display: formatPriceDisplay(service.pricing, amount, offering.currency),
+      },
+      extras: extrasByService.get(service.id) ?? [],
+      bookingAction: null,
+    };
+  };
   for (const service of services) {
     if (!service.active) continue;
     const offering = offeringsByService.get(service.id);
@@ -381,7 +384,8 @@ export async function buildCatalogAvailability(
     durationMin: totalDurationMin,
     stepMin,
   });
-  const totalAmount = offering.amount === null ? null : offering.amount + extraPrice;
+  const baseAmount = service.pricing === "quote" ? null : offering.amount;
+  const totalAmount = baseAmount === null ? null : baseAmount + extraPrice;
   const totalDisplay =
     service.pricing === "quote"
       ? "Quote"
@@ -409,10 +413,10 @@ export async function buildCatalogAvailability(
       totalDurationMin,
       basePrice: {
         pricing: service.pricing,
-        amount: offering.amount,
+        amount: baseAmount,
         currency: offering.currency,
         offeringVersion: offering.version,
-        display: formatPriceDisplay(service.pricing, offering.amount, offering.currency),
+        display: formatPriceDisplay(service.pricing, baseAmount, offering.currency),
       },
       extras: selectedExtras,
       totalAmount,

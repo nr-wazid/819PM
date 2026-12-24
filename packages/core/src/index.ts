@@ -38,8 +38,12 @@ export {
   buildCatalogAvailabilitySlots,
   type CatalogAvailabilityInterval,
   type CatalogAvailabilitySlot,
+  type CatalogChargeResolution,
+  type CatalogLinePriceResolution,
   type CatalogPriceDisplayMode,
   formatPriceDisplay,
+  resolveCatalogChargeSnapshot,
+  resolveCatalogLineUnitPrice,
 } from "./catalog";
 export { type Clock, fixedClock, systemClock } from "./clock";
 export {

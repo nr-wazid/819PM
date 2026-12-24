@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPriceDisplay } from "@sbp/core/catalog";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 
 interface Allocation {
@@ -24,7 +25,13 @@ interface Booking {
   zone: string;
   seats: number;
   status: string;
-  policy: { fee?: { pricing?: string; amount?: number | null; currency?: string } };
+  policy: {
+    fee?: {
+      pricing?: "fixed" | "starting" | "free" | "quote";
+      amount?: number | null;
+      currency?: string;
+    };
+  };
   allocations: Allocation[];
   revision: number;
   createdAt: number;
@@ -406,7 +413,8 @@ export default function BookingsAdminPage() {
       <h1>Bookings</h1>
       <p>
         Confirmed appointments with allocated practitioner/room resources, buffers, policy snapshots
-        and complete change history.
+        and complete change history. Each booking keeps its original agreed fee snapshot even after
+        catalog price edits or service retirement.
       </p>
       <p>
         <a href="/">Back to home</a> · <a href="/account">Account and devices</a> ·{" "}
@@ -602,9 +610,12 @@ export default function BookingsAdminPage() {
           <h2>Booking {selected.booking.id}</h2>
           <p>
             Contact {selected.booking.contactId} · policy fee{" "}
-            {selected.booking.policy.fee?.pricing ?? "quote"}{" "}
-            {selected.booking.policy.fee?.amount ?? ""}{" "}
-            {selected.booking.policy.fee?.currency ?? ""}
+            {formatPriceDisplay(
+              selected.booking.policy.fee?.pricing ?? "quote",
+              selected.booking.policy.fee?.amount ?? null,
+              selected.booking.policy.fee?.currency ?? null,
+            )}{" "}
+            ({selected.booking.policy.fee?.pricing ?? "quote"} snapshot)
           </p>
           {selected.booking.status === "confirmed" ? (
             <>
