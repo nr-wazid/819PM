@@ -1,6 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface Appointment {
   id: string;
@@ -417,27 +427,80 @@ export default function PortalPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Customer portal</h1>
-        <p role="status">Loading portal…</p>
-        <p>
-          <a href="/portal/documents">Documents</a> · <a href="/portal/quotes">Quotes</a> ·{" "}
-          <a href="/portal/orders">Orders</a> · <a href="/portal/invoices">Invoices</a> ·{" "}
-          <a href="/portal/memberships">Memberships</a> · <a href="/referrals">Share referrals</a>
-        </p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Customer portal"
+          description="Your appointments, profile, documents, quotes and receipts in one private area."
+        />
+        <Card>
+          <CardContent className="space-y-2 p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading portal…
+            </p>
+            <p className="my-0 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <Link
+                href="/portal/documents"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Documents
+              </Link>
+              <Link
+                href="/portal/quotes"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Quotes
+              </Link>
+              <Link
+                href="/portal/orders"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Orders
+              </Link>
+              <Link
+                href="/portal/invoices"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Invoices
+              </Link>
+              <Link
+                href="/portal/memberships"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Memberships
+              </Link>
+              <Link
+                href="/referrals"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
+              >
+                Share referrals
+              </Link>
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   if (!signedIn) {
     return (
-      <>
-        <h1>Customer portal</h1>
-        <p role="alert">Sign in to view and manage only your own appointments.</p>
-        <p>
-          <a href="/sign-in">Sign in</a> · <a href="/">Back to home</a>
-        </p>
-      </>
+      <div className="mx-auto max-w-2xl space-y-6">
+        <PageHeader
+          title="Customer portal"
+          description="Sign in to view and manage only your own appointments and records."
+        />
+        <Alert variant="destructive">
+          <AlertTitle>Sign in required</AlertTitle>
+          <AlertDescription>
+            Sign in to view and manage only your own appointments.
+          </AlertDescription>
+        </Alert>
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href="/sign-in">Sign in</LinkButton>
+          <LinkButton href="/" variant="outline">
+            Back to home
+          </LinkButton>
+        </div>
+      </div>
     );
   }
 
@@ -445,237 +508,395 @@ export default function PortalPage() {
   const nextVisit = upcoming[0] ?? null;
 
   return (
-    <>
-      <h1>Customer portal</h1>
-      <p>
-        Only your linked contact&apos;s appointments are shown. Profile edits, shared files,
-        receipts and public progress are handled separately; internal staff notes are never shown
-        here.
-      </p>
-      <p>
-        <a href="/">Back to home</a> · <a href="/book">Book an appointment</a> ·{" "}
-        <a href="/portal/documents">Documents</a> · <a href="/portal/quotes">Quotes</a> ·{" "}
-        <a href="/portal/orders">Orders</a> · <a href="/portal/memberships">Memberships</a> ·{" "}
-        <a href="/referrals">Share referrals</a> · <a href="/account">Account and devices</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Customer portal"
+        description="Only your linked contact's appointments are shown. Profile edits, shared files, receipts and public progress are handled separately; internal staff notes are never shown here."
+        actions={
+          <>
+            <LinkButton href="/book">Book an appointment</LinkButton>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Back to home
+            </Link>
+          </>
+        }
+      />
+
+      <nav aria-label="Customer record shortcuts" className="flex flex-wrap gap-x-4">
+        <Link
+          href="/portal/documents"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Documents
+        </Link>
+        <Link
+          href="/portal/quotes"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Quotes
+        </Link>
+        <Link
+          href="/portal/orders"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Orders
+        </Link>
+        <Link
+          href="/portal/invoices"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Invoices
+        </Link>
+        <Link
+          href="/portal/memberships"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Memberships
+        </Link>
+        <Link
+          href="/referrals"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Share referrals
+        </Link>
+        <Link
+          href="/account"
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+        >
+          Account and devices
+        </Link>
+      </nav>
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Portal action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Portal updated">
+          {message}
+        </StatusMessage>
+      ) : null}
       {accessState === "reauth" || !signedIn ? (
-        <p>
-          Access needs reauthentication: {accessMessage || "Sign in again."}{" "}
-          <a href="/sign-in">Sign in again</a>
-        </p>
+        <Alert variant="warning">
+          <AlertTitle>Access needs reauthentication</AlertTitle>
+          <AlertDescription>
+            Access needs reauthentication: {accessMessage || "Sign in again."}{" "}
+            <Link href="/sign-in" className="underline underline-offset-4">
+              Sign in again
+            </Link>
+          </AlertDescription>
+        </Alert>
       ) : null}
       {accessState === "required" ? (
-        <p>
-          {accessMessage || "Link a verified contact to view appointments."} Use the action token
-          provided by the business below.
-        </p>
+        <Alert variant="info">
+          <AlertTitle>Verify your contact</AlertTitle>
+          <AlertDescription>
+            {accessMessage || "Link a verified contact to view appointments."} Use the action token
+            provided by the business below.
+          </AlertDescription>
+        </Alert>
       ) : null}
-      <h2>Verify a portal action link</h2>
-      <form onSubmit={claimLink}>
-        <label htmlFor="portal-token">Action token</label>
-        <input
-          id="portal-token"
-          value={actionToken}
-          onChange={(event) => setActionToken(event.target.value)}
-          required
-        />
-        <button type="submit" disabled={busy}>
-          Verify and link contact
-        </button>
-      </form>
-      <p>
-        Action links are single-purpose, expire, and cannot be reused. If a link expired or was
-        revoked, <a href="/sign-in">sign in safely</a> and request a fresh link.
-      </p>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Verify a portal action link</CardTitle>
+          <CardDescription>
+            Use the single-use action token provided by the business to link your contact.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="m-0 grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+            onSubmit={claimLink}
+          >
+            <Field label="Action token" htmlFor="portal-token" required>
+              <Input
+                id="portal-token"
+                value={actionToken}
+                onChange={(event) => setActionToken(event.target.value)}
+                required
+              />
+            </Field>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Verifying…" : "Verify and link contact"}
+            </Button>
+          </form>
+          <p className="my-2 text-sm text-muted-foreground">
+            Action links are single-purpose, expire, and cannot be reused. If a link expired or was
+            revoked,{" "}
+            <Link href="/sign-in" className="underline underline-offset-4">
+              sign in safely
+            </Link>{" "}
+            and request a fresh link.
+          </p>
+        </CardContent>
+      </Card>
+
       {accessState === "ok" ? (
         <>
-          <h2>Verified profile</h2>
-          <p>
-            Corrections are requests only until verified through the single-use email link. An
-            unconfirmed email change never changes this contact or transfers appointment access.
-          </p>
-          {profile ? (
-            <>
-              <p>
-                Contact {profile.contactId} · current display {profile.display} · email{" "}
-                {profile.email ?? "none"} · phone {profile.phone ?? "none"}
-              </p>
-              {profile.pendingCorrection ? (
-                <p>
-                  Pending correction {profile.pendingCorrection.id} for fields{" "}
-                  {profile.pendingCorrection.fields.join(", ")}, expires{" "}
-                  {new Date(profile.pendingCorrection.expiresAt).toLocaleString()}. Not applied
-                  until verified.
-                </p>
+          <Card>
+            <CardHeader>
+              <CardTitle>Verified profile</CardTitle>
+              <CardDescription>
+                Corrections are requests only until verified through the single-use email link. An
+                unconfirmed email change never changes this contact or transfers appointment access.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {profile ? (
+                <>
+                  <p className="my-0 text-sm">
+                    Contact {profile.contactId} · current display {profile.display} · email{" "}
+                    {profile.email ?? "none"} · phone {profile.phone ?? "none"}
+                  </p>
+                  {profile.pendingCorrection ? (
+                    <Alert variant="warning">
+                      <AlertTitle>Pending correction</AlertTitle>
+                      <AlertDescription>
+                        Pending correction {profile.pendingCorrection.id} for fields{" "}
+                        {profile.pendingCorrection.fields.join(", ")}, expires{" "}
+                        {new Date(profile.pendingCorrection.expiresAt).toLocaleString()}. Not
+                        applied until verified.
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+                  <form
+                    className="m-0 grid gap-4 sm:grid-cols-3"
+                    onSubmit={requestProfileCorrection}
+                  >
+                    <Field label="Display name" htmlFor="profile-display">
+                      <Input
+                        id="profile-display"
+                        value={profileForm.display}
+                        onChange={(event) =>
+                          setProfileForm({ ...profileForm, display: event.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field label="Email" htmlFor="profile-email">
+                      <Input
+                        id="profile-email"
+                        type="email"
+                        value={profileForm.email}
+                        onChange={(event) =>
+                          setProfileForm({ ...profileForm, email: event.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field label="Phone" htmlFor="profile-phone">
+                      <Input
+                        id="profile-phone"
+                        type="tel"
+                        value={profileForm.phone}
+                        onChange={(event) =>
+                          setProfileForm({ ...profileForm, phone: event.target.value })
+                        }
+                      />
+                    </Field>
+                    <div className="sm:col-span-3">
+                      <Button type="submit" disabled={busy}>
+                        Request verified profile correction
+                      </Button>
+                    </div>
+                  </form>
+                </>
+              ) : (
+                <p className="my-0 text-sm text-muted-foreground">Profile is loading…</p>
+              )}
+              {profileError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Profile action failed</AlertTitle>
+                  <AlertDescription>{profileError}</AlertDescription>
+                </Alert>
               ) : null}
-              <form onSubmit={requestProfileCorrection}>
-                <label htmlFor="profile-display">Display name</label>
-                <input
-                  id="profile-display"
-                  value={profileForm.display}
-                  onChange={(event) =>
-                    setProfileForm({ ...profileForm, display: event.target.value })
-                  }
-                />
-                <label htmlFor="profile-email">Email</label>
-                <input
-                  id="profile-email"
-                  type="email"
-                  value={profileForm.email}
-                  onChange={(event) =>
-                    setProfileForm({ ...profileForm, email: event.target.value })
-                  }
-                />
-                <label htmlFor="profile-phone">Phone</label>
-                <input
-                  id="profile-phone"
-                  type="tel"
-                  value={profileForm.phone}
-                  onChange={(event) =>
-                    setProfileForm({ ...profileForm, phone: event.target.value })
-                  }
-                />
-                <button type="submit" disabled={busy}>
-                  Request verified profile correction
-                </button>
-              </form>
-            </>
-          ) : (
-            <p>Profile is loading…</p>
-          )}
-          {profileError ? (
-            <p className="error" role="alert">
-              {profileError}
-            </p>
-          ) : null}
-          {profileMessage ? <p role="status">{profileMessage}</p> : null}
+              {profileMessage ? (
+                <StatusMessage tone="success" title="Profile verification">
+                  {profileMessage}
+                </StatusMessage>
+              ) : null}
+            </CardContent>
+          </Card>
+
           {correctionId && correctionToken ? (
-            <section>
-              <h2>Verify profile correction</h2>
-              <p>
-                A verification link was opened for correction {correctionId}. Confirm while signed
-                in; the link works once.
-              </p>
-              <button
-                type="button"
-                disabled={verifyBusy}
-                onClick={() => void verifyProfileCorrection()}
-              >
-                Verify profile correction
-              </button>
-            </section>
+            <Card>
+              <CardHeader>
+                <CardTitle>Verify profile correction</CardTitle>
+                <CardDescription>
+                  A verification link was opened for correction {correctionId}. Confirm while signed
+                  in; the link works once.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  type="button"
+                  disabled={verifyBusy}
+                  onClick={() => void verifyProfileCorrection()}
+                >
+                  {verifyBusy ? "Verifying…" : "Verify profile correction"}
+                </Button>
+              </CardContent>
+            </Card>
           ) : null}
-          <h2>Next visit</h2>
-          {nextVisit ? (
-            <p>
-              {nextVisit.serviceTitle} at {nextVisit.locationName} on{" "}
-              {formatInZone(nextVisit.start, nextVisit.zone)} ({nextVisit.zone}) · policy:{" "}
-              {nextVisit.policy.policy.cancellation}
-            </p>
+
+          <section aria-labelledby="next-visit-heading">
+            <Card>
+              <CardHeader>
+                <CardTitle id="next-visit-heading">Next visit</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {nextVisit ? (
+                  <p className="my-0 text-sm">
+                    {nextVisit.serviceTitle} at {nextVisit.locationName} on{" "}
+                    {formatInZone(nextVisit.start, nextVisit.zone)} ({nextVisit.zone}) · policy:{" "}
+                    {nextVisit.policy.policy.cancellation}
+                  </p>
+                ) : (
+                  <p className="my-0 text-sm text-muted-foreground">
+                    No upcoming visits. Your past appointments remain available below.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+
+          {items.length === 0 ? (
+            <EmptyState
+              title="No appointments"
+              description="No appointments are linked to this contact yet."
+            />
           ) : (
-            <p>No upcoming visits. Your past appointments remain available below.</p>
+            <ul className="m-0 grid list-none gap-4 p-0">
+              {items.map((item) => (
+                <li key={item.id}>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        {item.serviceTitle} · {formatInZone(item.start, item.zone)} –{" "}
+                        {formatInZone(item.end, item.zone)} ({item.zone})
+                      </CardTitle>
+                      <CardDescription>
+                        {item.locationName} · {item.status} · revision {item.revision}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <p className="my-0">
+                        Cancellation: {item.policy.policy.cancellation} Reschedule:{" "}
+                        {item.policy.policy.reschedule} Late fee:{" "}
+                        {item.policy.policy.lateFeeMinor === 0
+                          ? "none"
+                          : `${item.policy.policy.lateFeeMinor} minor units`}
+                      </p>
+                      <p className="my-0">Consequences: {item.cancellationConsequences}</p>
+                      <p className="my-0">
+                        Resources:{" "}
+                        {item.allocations
+                          .filter((allocation) => allocation.status !== "released")
+                          .map(
+                            (allocation) => `${allocation.resourceKind}:${allocation.resourceName}`,
+                          )
+                          .join(", ") || "released"}
+                      </p>
+                      <div>
+                        <h4 className="my-1 text-sm font-semibold">History</h4>
+                        <ol className="m-0 grid list-decimal gap-1 pl-5 text-xs">
+                          {item.history.map((entry) => (
+                            <li key={entry.id}>
+                              #{entry.seq} {entry.action} at{" "}
+                              {formatInZone(entry.createdAt, item.zone)}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+
+                      {item.canMove ? (
+                        <div className="space-y-3 rounded-lg border border-border bg-background/40 p-3">
+                          <Field label="Move date" htmlFor={`move-date-${item.id}`}>
+                            <Input
+                              id={`move-date-${item.id}`}
+                              type="date"
+                              value={
+                                moveDates[item.id] ??
+                                new Date(item.start).toISOString().slice(0, 10)
+                              }
+                              onChange={(event) =>
+                                setMoveDates((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void findMoves(item)}
+                          >
+                            Show available moves
+                          </Button>
+                          {(moveSlots[item.id] ?? []).length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {(moveSlots[item.id] ?? []).map((slot) => (
+                                <Button
+                                  key={slot.start}
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="min-h-11 sm:min-h-9"
+                                  disabled={busy}
+                                  onClick={() => void moveAppointment(item, slot.start)}
+                                >
+                                  Move to {formatInZone(slot.start, item.zone)}
+                                </Button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {item.canCancel ? (
+                        <div className="space-y-3 rounded-lg border border-border bg-background/40 p-3">
+                          <Field label="Cancellation reason" htmlFor={`cancel-reason-${item.id}`}>
+                            <Input
+                              id={`cancel-reason-${item.id}`}
+                              value={cancelReasons[item.id] ?? ""}
+                              onChange={(event) =>
+                                setCancelReasons((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void cancelAppointment(item)}
+                          >
+                            Cancel appointment
+                          </Button>
+                        </div>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ul>
           )}
-          {items.length === 0 ? <p>No appointments are linked to this contact yet.</p> : null}
-          <ul>
-            {items.map((item) => (
-              <li key={item.id}>
-                <h3>
-                  {item.serviceTitle} · {formatInZone(item.start, item.zone)} –{" "}
-                  {formatInZone(item.end, item.zone)} ({item.zone})
-                </h3>
-                <p>
-                  {item.locationName} · {item.status} · revision {item.revision}
-                </p>
-                <p>
-                  Cancellation: {item.policy.policy.cancellation} Reschedule:{" "}
-                  {item.policy.policy.reschedule} Late fee:{" "}
-                  {item.policy.policy.lateFeeMinor === 0
-                    ? "none"
-                    : `${item.policy.policy.lateFeeMinor} minor units`}
-                </p>
-                <p>Consequences: {item.cancellationConsequences}</p>
-                <p>
-                  Resources:{" "}
-                  {item.allocations
-                    .filter((allocation) => allocation.status !== "released")
-                    .map((allocation) => `${allocation.resourceKind}:${allocation.resourceName}`)
-                    .join(", ") || "released"}
-                </p>
-                <h4>History</h4>
-                <ol>
-                  {item.history.map((entry) => (
-                    <li key={entry.id}>
-                      #{entry.seq} {entry.action} at {formatInZone(entry.createdAt, item.zone)}
-                    </li>
-                  ))}
-                </ol>
-                {item.canMove ? (
-                  <>
-                    <label htmlFor={`move-date-${item.id}`}>Move date</label>
-                    <input
-                      id={`move-date-${item.id}`}
-                      type="date"
-                      value={moveDates[item.id] ?? new Date(item.start).toISOString().slice(0, 10)}
-                      onChange={(event) =>
-                        setMoveDates((current) => ({
-                          ...current,
-                          [item.id]: event.target.value,
-                        }))
-                      }
-                    />
-                    <button type="button" disabled={busy} onClick={() => void findMoves(item)}>
-                      Show available moves
-                    </button>{" "}
-                    {(moveSlots[item.id] ?? []).map((slot) => (
-                      <button
-                        key={slot.start}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void moveAppointment(item, slot.start)}
-                      >
-                        Move to {formatInZone(slot.start, item.zone)}
-                      </button>
-                    ))}
-                  </>
-                ) : null}{" "}
-                {item.canCancel ? (
-                  <>
-                    <label htmlFor={`cancel-reason-${item.id}`}>Cancellation reason</label>
-                    <input
-                      id={`cancel-reason-${item.id}`}
-                      value={cancelReasons[item.id] ?? ""}
-                      onChange={(event) =>
-                        setCancelReasons((current) => ({
-                          ...current,
-                          [item.id]: event.target.value,
-                        }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void cancelAppointment(item)}
-                    >
-                      Cancel appointment
-                    </button>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+
           {next ? (
-            <button type="button" disabled={busy} onClick={() => void load(next)}>
-              Load more appointments
-            </button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void load(next)}>
+              {busy ? "Loading…" : "Load more appointments"}
+            </Button>
           ) : null}
         </>
       ) : null}
-    </>
+    </div>
   );
 }

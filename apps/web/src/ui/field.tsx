@@ -92,7 +92,7 @@ export function Field({
       </div>
       {content}
       {hint ? (
-        <p id={hintId} className="text-xs leading-relaxed text-muted-foreground">
+        <p id={hintId} className="my-0 text-xs leading-relaxed text-muted-foreground">
           {hint}
         </p>
       ) : null}
@@ -100,7 +100,7 @@ export function Field({
         <p
           id={errorId}
           role="alert"
-          className="flex items-start gap-1.5 text-xs font-medium leading-relaxed text-destructive"
+          className="my-0 flex items-start gap-1.5 text-xs font-medium leading-relaxed text-destructive"
         >
           <CircleExclamationPoint aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <span>{error}</span>

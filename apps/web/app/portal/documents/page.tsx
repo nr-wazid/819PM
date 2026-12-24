@@ -1,6 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface PortalSignature {
   id: string;
@@ -245,228 +255,337 @@ export default function PortalDocumentsPage() {
 
   const portalSearchSection = (
     <section aria-labelledby="portal-document-search-heading">
-      <h2 id="portal-document-search-heading">Search your documents</h2>
-      <p>
-        Portal search only returns metadata for your linked contact&apos;s own document checklist.
-        It never expands into staff destinations, other contacts or internal staff records.
-      </p>
-      <p>
-        Zero-result searches are counted only when you opt in to analytics in{" "}
-        <a href="/preferences">privacy preferences</a>, without storing your search terms.
-      </p>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void runPortalSearch();
-        }}
-      >
-        <label htmlFor="portal-search-query">Document term</label>
-        <input
-          id="portal-search-query"
-          type="search"
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-        />
-        <label htmlFor="portal-search-locale">Locale</label>
-        <input
-          id="portal-search-locale"
-          value={searchLocale}
-          onChange={(event) => setSearchLocale(event.target.value)}
-        />
-        <button type="submit" disabled={searchBusy}>
-          {searchBusy ? "Searching…" : "Search documents"}
-        </button>
-      </form>
-      {searchError ? (
-        <p className="error" role="alert">
-          {searchError}
-        </p>
-      ) : null}
-      {searchResults ? (
-        <div role="status">
-          {searchResults.items.length === 0 ? (
-            <p>No document metadata matches that search.</p>
-          ) : (
-            <ul>
-              {searchResults.items.map((item) => (
-                <li key={`${item.subject}-${item.locale}`}>
-                  <a href={item.path}>{item.title}</a>
-                  <p>{item.snippet}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle id="portal-document-search-heading">Search your documents</CardTitle>
+          <CardDescription>
+            Portal search only returns metadata for your linked contact&apos;s own document
+            checklist. It never expands into staff destinations, other contacts or internal staff
+            records.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="my-0 text-xs text-muted-foreground">
+            Zero-result searches are counted only when you opt in to analytics in{" "}
+            <Link href="/preferences" className="underline underline-offset-4">
+              privacy preferences
+            </Link>
+            , without storing your search terms.
+          </p>
+          <form
+            className="m-0 grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runPortalSearch();
+            }}
+          >
+            <Field label="Document term" htmlFor="portal-search-query" required>
+              <Input
+                id="portal-search-query"
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+            </Field>
+            <Field label="Locale" htmlFor="portal-search-locale">
+              <Input
+                id="portal-search-locale"
+                value={searchLocale}
+                onChange={(event) => setSearchLocale(event.target.value)}
+              />
+            </Field>
+            <Button type="submit" disabled={searchBusy}>
+              {searchBusy ? "Searching…" : "Search documents"}
+            </Button>
+          </form>
+          {searchError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Document search failed</AlertTitle>
+              <AlertDescription>{searchError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {searchResults ? (
+            <div role="status" className="space-y-2">
+              {searchResults.items.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">
+                  No document metadata matches that search.
+                </p>
+              ) : (
+                <ul className="m-0 grid list-none gap-2 p-0">
+                  {searchResults.items.map((item) => (
+                    <li
+                      key={`${item.subject}-${item.locale}`}
+                      className="rounded-lg border border-border bg-background/40 p-3"
+                    >
+                      <Link
+                        href={item.path}
+                        className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+                      >
+                        {item.title}
+                      </Link>
+                      <p className="my-0 text-sm text-muted-foreground">{item.snippet}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
     </section>
   );
 
   if (loading) {
     return (
-      <>
-        <h1>Document checklist</h1>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Document checklist"
+          description="Upload requested documents, review versions and sign exact document versions."
+        />
         {portalSearchSection}
-        <p role="status">Loading your documents…</p>
-      </>
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading your documents…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Document checklist</h1>
-      <p>
-        Only your linked contact&apos;s document requests are shown. Internal staff notes and other
-        customers&apos; files are never shown here.
-      </p>
-      <p>
-        <a href="/portal">Back to portal</a> · <a href="/">Home</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Document checklist"
+        description="Only your linked contact's document requests are shown. Internal staff notes and other customers' files are never shown here."
+        actions={
+          <>
+            <Link
+              href="/portal"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Back to portal
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Home
+            </Link>
+          </>
+        }
+      />
+
       {portalSearchSection}
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Document action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
-      {checklists.length === 0 && !error ? <p>No document requests yet.</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Documents updated">
+          {message}
+        </StatusMessage>
+      ) : null}
+      {checklists.length === 0 && !error ? (
+        <EmptyState title="No document requests" description="No document requests yet." />
+      ) : null}
+
       {checklists.map((checklist) => (
         <section key={checklist.id} aria-label={`Document checklist ${checklist.id}`}>
-          <h2>Checklist · {checklist.state}</h2>
-          {checklist.items.map((item) => (
-            <article key={item.id}>
-              <h3>
-                {item.label} · {item.state}
-              </h3>
-              <p>
-                Allowed types: {item.allowedTypes.join(", ")} ·{" "}
-                {item.required ? "Required" : "Optional"}
-              </p>
-              {item.versions.length === 0 ? <p>Waiting for your upload.</p> : null}
-              {item.versions.map((version) => (
-                <div key={version.id}>
-                  <p>
-                    Version {version.number} · {version.filename} · {version.state}
-                    {version.reviewReason
-                      ? ` · Staff requested a correction: ${version.reviewReason}`
-                      : ""}
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Checklist · {checklist.state}</CardTitle>
+                <Badge
+                  variant={
+                    checklist.state === "complete" || checklist.state === "accepted"
+                      ? "success"
+                      : checklist.state === "overdue"
+                        ? "danger"
+                        : "secondary"
+                  }
+                >
+                  {checklist.state}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {checklist.items.map((item) => (
+                <article
+                  key={item.id}
+                  className="rounded-lg border border-border bg-background/40 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="m-0 text-base font-semibold">
+                      {item.label} · {item.state}
+                    </h3>
+                    <Badge variant={item.required ? "warning" : "outline"}>
+                      {item.required ? "Required" : "Optional"}
+                    </Badge>
+                  </div>
+                  <p className="my-1 text-xs text-muted-foreground">
+                    Allowed types: {item.allowedTypes.join(", ")} ·{" "}
+                    {item.required ? "Required" : "Optional"}
                   </p>
-                  {version.canDownload ? (
-                    <p>
-                      <a
-                        href={`/api/v1/portal/document-versions/${encodeURIComponent(version.id)}/download`}
-                      >
-                        Download {version.filename}
-                      </a>
-                    </p>
-                  ) : version.state === "quarantined" ? (
-                    <p>Quarantined until inspection completes; no preview or public URL exists.</p>
+                  {item.versions.length === 0 ? (
+                    <p className="my-1 text-sm text-muted-foreground">Waiting for your upload.</p>
                   ) : null}
-                  {version.signature ? (
-                    <div>
-                      <p>
-                        <strong>Signed</strong> by {version.signature.signerSubject} at{" "}
-                        {new Date(version.signature.signedAt).toLocaleString()} · assurance{" "}
-                        {String(version.signature.evidence.assurance ?? "standard")}
+                  {item.versions.map((version) => (
+                    <div
+                      key={version.id}
+                      className="mt-3 space-y-3 rounded-lg border border-border bg-surface p-3 text-sm"
+                    >
+                      <p className="my-0">
+                        Version {version.number} · {version.filename} · {version.state}
+                        {version.reviewReason
+                          ? ` · Staff requested a correction: ${version.reviewReason}`
+                          : ""}
                       </p>
-                      <p>
-                        Statement: {version.signature.statement} · immutable digest{" "}
-                        {version.signature.digest} · evidence digest{" "}
-                        {String(version.signature.evidence.evidenceDigest ?? "not recorded")}
-                      </p>
+                      {version.canDownload ? (
+                        <Link
+                          href={`/api/v1/portal/document-versions/${encodeURIComponent(version.id)}/download`}
+                          className="inline-flex min-h-11 items-center underline underline-offset-4"
+                        >
+                          Download {version.filename}
+                        </Link>
+                      ) : version.state === "quarantined" ? (
+                        <p className="my-0 text-warning-subtle-foreground">
+                          Quarantined until inspection completes; no preview or public URL exists.
+                        </p>
+                      ) : null}
+                      {version.signature ? (
+                        <div className="space-y-1 rounded-md border border-success/40 bg-success-subtle p-2 text-success-subtle-foreground">
+                          <p className="my-0">
+                            <strong>Signed</strong> by {version.signature.signerSubject} at{" "}
+                            {new Date(version.signature.signedAt).toLocaleString()} · assurance{" "}
+                            {String(version.signature.evidence.assurance ?? "standard")}
+                          </p>
+                          <p className="my-0 text-xs">
+                            Statement: {version.signature.statement} · immutable digest{" "}
+                            {version.signature.digest} · evidence digest{" "}
+                            {String(version.signature.evidence.evidenceDigest ?? "not recorded")}
+                          </p>
+                        </div>
+                      ) : null}
+                      {version.canSign ? (
+                        <div className="space-y-3">
+                          <p className="my-0 text-xs text-muted-foreground">
+                            Exact immutable version {version.number} ({version.filename},{" "}
+                            {version.size} bytes) · SHA-256 {version.digest}
+                          </p>
+                          <Field
+                            label={`Signature statement for version ${version.number} (${version.filename})`}
+                            htmlFor={`sign-statement-${version.id}`}
+                          >
+                            <Input
+                              id={`sign-statement-${version.id}`}
+                              value={signStatements[version.id] ?? DEFAULT_SIGNATURE_STATEMENT}
+                              onChange={(event) =>
+                                setSignStatements({
+                                  ...signStatements,
+                                  [version.id]: event.target.value,
+                                })
+                              }
+                            />
+                          </Field>
+                          <Button
+                            type="button"
+                            disabled={signingVersion === version.id}
+                            onClick={() => void signVersion(version)}
+                          >
+                            {signingVersion === version.id
+                              ? "Recording signature…"
+                              : `Sign version ${version.number}`}
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
-                  {version.canSign ? (
-                    <div>
-                      <p>
-                        Exact immutable version {version.number} ({version.filename}, {version.size}{" "}
-                        bytes) · SHA-256 {version.digest}
-                      </p>
-                      <label>
-                        Signature statement for version {version.number} ({version.filename})
-                        <input
-                          value={signStatements[version.id] ?? DEFAULT_SIGNATURE_STATEMENT}
+                  ))}
+                  {item.canUpload ? (
+                    <div className="mt-3 grid gap-3 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                      <Field
+                        label={`Upload replacement for ${item.label}`}
+                        htmlFor={`upload-file-${item.id}`}
+                      >
+                        <Input
+                          id={`upload-file-${item.id}`}
+                          type="file"
+                          accept={item.allowedTypes.join(",")}
                           onChange={(event) =>
-                            setSignStatements({
-                              ...signStatements,
-                              [version.id]: event.target.value,
-                            })
+                            setFiles({ ...files, [item.id]: event.target.files?.[0] ?? null })
                           }
                         />
-                      </label>
-                      <button
+                      </Field>
+                      <Button
                         type="button"
-                        disabled={signingVersion === version.id}
-                        onClick={() => void signVersion(version)}
+                        disabled={busyItem === item.id}
+                        onClick={() => void upload(item.id)}
                       >
-                        {signingVersion === version.id
-                          ? "Recording signature…"
-                          : `Sign version ${version.number}`}
-                      </button>
+                        {busyItem === item.id ? "Uploading…" : "Upload file"}
+                      </Button>
                     </div>
-                  ) : null}
-                </div>
+                  ) : (
+                    <p className="my-1 text-sm text-muted-foreground">
+                      This item is already accepted.
+                    </p>
+                  )}
+                </article>
               ))}
-              {item.canUpload ? (
-                <div>
-                  <label>
-                    Upload replacement for {item.label}
-                    <input
-                      type="file"
-                      accept={item.allowedTypes.join(",")}
-                      onChange={(event) =>
-                        setFiles({ ...files, [item.id]: event.target.files?.[0] ?? null })
-                      }
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busyItem === item.id}
-                    onClick={() => void upload(item.id)}
-                  >
-                    {busyItem === item.id ? "Uploading…" : "Upload file"}
-                  </button>
-                </div>
-              ) : (
-                <p>This item is already accepted.</p>
-              )}
-            </article>
-          ))}
+            </CardContent>
+          </Card>
         </section>
       ))}
+
       <section aria-labelledby="shared-documents-heading">
-        <h2 id="shared-documents-heading">Documents shared with you</h2>
-        <p>
-          These expiring, scoped grants come from another customer&apos;s checklist. Revocation or
-          expiry takes effect on the next download attempt.
-        </p>
-        {sharedDocuments.length === 0 ? <p>No documents have been shared with you.</p> : null}
-        {sharedDocuments.map((shared) => (
-          <article key={shared.grantId}>
-            <h3>
-              {shared.itemLabel} · {shared.version.filename} · {shared.version.state}
-            </h3>
-            <p>
-              Scope {shared.grant.scope} · expires{" "}
-              {new Date(shared.grant.expiresAt).toLocaleString()}
-              {shared.grant.revokedAt !== null
-                ? " · revoked"
-                : shared.canDownload
-                  ? " · active"
-                  : " · unavailable"}
-              {shared.grant.note ? ` · ${shared.grant.note}` : ""}
-            </p>
-            {shared.canDownload ? (
-              <p>
-                <a
-                  href={`/api/v1/portal/document-versions/${encodeURIComponent(shared.versionId)}/download`}
-                >
-                  Download {shared.version.filename}
-                </a>
+        <Card>
+          <CardHeader>
+            <CardTitle id="shared-documents-heading">Documents shared with you</CardTitle>
+            <CardDescription>
+              These expiring, scoped grants come from another customer&apos;s checklist. Revocation
+              or expiry takes effect on the next download attempt.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {sharedDocuments.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">
+                No documents have been shared with you.
               </p>
-            ) : null}
-          </article>
-        ))}
+            ) : (
+              sharedDocuments.map((shared) => (
+                <article
+                  key={shared.grantId}
+                  className="rounded-lg border border-border bg-background/40 p-4 text-sm"
+                >
+                  <h3 className="m-0 text-base font-semibold">
+                    {shared.itemLabel} · {shared.version.filename} · {shared.version.state}
+                  </h3>
+                  <p className="my-1 text-muted-foreground">
+                    Scope {shared.grant.scope} · expires{" "}
+                    {new Date(shared.grant.expiresAt).toLocaleString()}
+                    {shared.grant.revokedAt !== null
+                      ? " · revoked"
+                      : shared.canDownload
+                        ? " · active"
+                        : " · unavailable"}
+                    {shared.grant.note ? ` · ${shared.grant.note}` : ""}
+                  </p>
+                  {shared.canDownload ? (
+                    <Link
+                      href={`/api/v1/portal/document-versions/${encodeURIComponent(shared.versionId)}/download`}
+                      className="inline-flex min-h-11 items-center underline underline-offset-4"
+                    >
+                      Download {shared.version.filename}
+                    </Link>
+                  ) : null}
+                </article>
+              ))
+            )}
+          </CardContent>
+        </Card>
       </section>
-    </>
+    </div>
   );
 }

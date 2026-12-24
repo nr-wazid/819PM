@@ -1,0 +1,863 @@
+{
+  "role": "builder",
+  "incrementId": "UI.2",
+  "timestamp": "2026-12-24T14:47:00.936Z",
+  "head": "5e8383a65de5793ffa8d334350be849fc8581be8",
+  "fingerprint": "19241dbf9070dbb5e83b541c4b1f804daf194c34c0871295fb38bc57bc399604",
+  "verdict": "PASS",
+  "failures": [],
+  "warnings": [
+    "Existing verifier modified (requires verifier scrutiny): scripts/ui1-verify.ts"
+  ],
+  "changedFiles": [
+    {
+      "status": "M",
+      "path": "apps/web/app/account/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/brand/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/business/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/catalog/page.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/app/admin/cms/fields-builder.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/cms/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/health/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/help/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/media/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/roles/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/studio/help-panel.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/app/admin/studio/inspector-editors.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/admin/studio/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/book/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/brand/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/business/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/catalog/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/globals.css"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/layout.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/documents/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/invoices/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/memberships/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/orders/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/portal/quotes/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/search/search-client.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/setup/page.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/app/sign-in/page.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/advanced-json.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/alert.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/app-shell.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/button.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/card.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/checkbox.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/dialog.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/empty-state.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/field.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/index.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/link-button.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/native-select.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/page-header.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/portal-nav.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/portal-shell.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/public-brand-tokens.ts"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/public-brand.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/root-shell.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/src/ui/search-url.ts"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/section-directory.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/stat.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/status-message.tsx"
+    },
+    {
+      "status": "M",
+      "path": "apps/web/src/ui/toast.tsx"
+    },
+    {
+      "status": "??",
+      "path": "apps/web/tests/ui2-ui.test.ts"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/design-system.md"
+    },
+    {
+      "status": "M",
+      "path": "docs/operations/revisit-notes.md"
+    },
+    {
+      "status": "M",
+      "path": "package.json"
+    },
+    {
+      "status": "M",
+      "path": "scripts/ui1-verify.ts"
+    },
+    {
+      "status": "??",
+      "path": "scripts/ui2-verify.ts"
+    },
+    {
+      "status": "M",
+      "path": "specs/testing/evidence/UI1.md"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2.md"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/browser-report.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/gate-result.json"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/account-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/account-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/account-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/account-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-brand-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-brand-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-brand-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-brand-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-business-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-business-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-business-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-business-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-catalog-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-cms-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-cms-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-cms-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-cms-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-health-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-health-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-health-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-health-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-help-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-help-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-help-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-help-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-media-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-media-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-media-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-media-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-roles-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-roles-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-roles-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-roles-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/admin-studio-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/book-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/book-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/book-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/book-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/book-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/book-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/brand-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/brand-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/brand-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/brand-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/brand-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/brand-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/business-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/business-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/business-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/business-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/business-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/business-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/catalog-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/catalog-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/catalog-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/catalog-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/catalog-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/catalog-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/home-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/home-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/home-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/home-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/home-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/home-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-390x844-drawer-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-documents-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-documents-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-documents-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-documents-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-invoices-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-memberships-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-orders-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-orders-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-orders-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-orders-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/portal-quotes-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/setup-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/setup-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/setup-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/setup-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-1440x900-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-1440x900-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-390x844-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-390x844-light-error.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-390x844-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-768x1024-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/sign-in-768x1024-light.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/screenshots/staff-390x844-drawer-dark.png"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui1.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2-build.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2-lint.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2-schema-level.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2-smoke.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2-typecheck.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2-unit.log"
+    },
+    {
+      "status": "??",
+      "path": "specs/testing/evidence/UI2/ui2.log"
+    }
+  ],
+  "schemaBumpOnlyVerifiers": [],
+  "modifiedExistingVerifiers": [
+    "scripts/ui1-verify.ts"
+  ],
+  "protectedOk": true,
+  "selectedVerifiers": [
+    {
+      "name": "ui1",
+      "reasons": [
+        "existing verifier modified (must pass)"
+      ]
+    },
+    {
+      "name": "ui2",
+      "reasons": [
+        "slice verifier"
+      ]
+    }
+  ],
+  "skippedVerifiers": [],
+  "commands": [
+    {
+      "name": "lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "durationMs": 1136,
+      "log": "specs/testing/evidence/UI2/ui2-lint.log",
+      "sha256": "0ef9a1e2d2ec836c0a6605f5ab3dc613d468ff95e378000bbb34c036899f3864",
+      "passLines": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "durationMs": 3367,
+      "log": "specs/testing/evidence/UI2/ui2-typecheck.log",
+      "sha256": "468ea28e955cd42d1920050e92824aa4e0e620d4657485ea310e26420964d437",
+      "passLines": 0
+    },
+    {
+      "name": "unit",
+      "command": "bun run test",
+      "exitCode": 0,
+      "durationMs": 4683,
+      "log": "specs/testing/evidence/UI2/ui2-unit.log",
+      "sha256": "296325a2440ca2ace0dea619c4060d653a0dbf186085b3680a069f14102612d5",
+      "passLines": 0
+    },
+    {
+      "name": "build",
+      "command": "bun run build",
+      "exitCode": 0,
+      "durationMs": 6982,
+      "log": "specs/testing/evidence/UI2/ui2-build.log",
+      "sha256": "5ef59877f833d913bb370e503ab6bb08013955b5c6d04850f175a27ea698c419",
+      "passLines": 0
+    },
+    {
+      "name": "smoke",
+      "command": "bun run smoke",
+      "exitCode": 0,
+      "durationMs": 2332,
+      "log": "specs/testing/evidence/UI2/ui2-smoke.log",
+      "sha256": "c329114e438320deb24b66e6f72f4b439c389821684812c9eabd4694aa9fb3f3",
+      "passLines": 7
+    },
+    {
+      "name": "schema-level",
+      "command": "bun scripts/gate/bump-schema.ts --check",
+      "exitCode": 0,
+      "durationMs": 44,
+      "log": "specs/testing/evidence/UI2/ui2-schema-level.log",
+      "sha256": "71a8d310c41182bd9073ebef40d8a6aa995c7fe5fc1f687c5d6626a341510ee0",
+      "passLines": 0
+    },
+    {
+      "name": "verify:ui1",
+      "command": "bun scripts/ui1-verify.ts",
+      "exitCode": 0,
+      "durationMs": 4868,
+      "log": "specs/testing/evidence/UI2/ui1.log",
+      "sha256": "85607f8a049bbc381f99e74105f2d685fb5b3c873744ea0c1944cc394e63afa5",
+      "passLines": 22
+    },
+    {
+      "name": "verify:ui2",
+      "command": "bun scripts/ui2-verify.ts",
+      "exitCode": 0,
+      "durationMs": 6261,
+      "log": "specs/testing/evidence/UI2/ui2.log",
+      "sha256": "54ba66d8fa14554e31b50efb24719db55ec71d06c6c2c40665204f07e2d0ec0d",
+      "passLines": 25
+    }
+  ],
+  "notes": {
+    "parity": "skipped (no packages/database change)"
+  }
+}

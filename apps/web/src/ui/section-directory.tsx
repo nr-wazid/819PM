@@ -15,7 +15,7 @@ export function SectionDirectory({ analyticsNote, className }: SectionDirectoryP
       data-slot="section-directory"
       className={
         className ??
-        "mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
+        "m-0 mt-4 list-none divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface p-0"
       }
     >
       {NAV_SECTIONS.map((section) => {
@@ -33,7 +33,7 @@ export function SectionDirectory({ analyticsNote, className }: SectionDirectoryP
                 <Icon aria-hidden="true" className="size-4" />
               </span>
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold leading-snug text-foreground">
+                <h3 className="m-0 text-sm font-semibold leading-snug text-foreground">
                   <Link
                     href={section.href}
                     className="rounded-sm underline-offset-4 hover:underline"
@@ -41,19 +41,19 @@ export function SectionDirectory({ analyticsNote, className }: SectionDirectoryP
                     {section.label}
                   </Link>
                 </h3>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                <p className="my-0 mt-1 text-xs leading-relaxed text-muted-foreground">
                   {section.summary}
                 </p>
               </div>
             </div>
             <div className="min-w-0">
               {section.links.length > 0 ? (
-                <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+                <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1.5 p-0">
                   {section.links.map((link) => (
                     <li key={link.href}>
                       <Link
                         href={link.href}
-                        className="text-sm text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:text-primary hover:decoration-primary motion-reduce:transition-none"
+                        className="inline-flex min-h-11 items-center text-sm text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:text-primary hover:decoration-primary motion-reduce:transition-none"
                       >
                         {link.label}
                       </Link>
@@ -65,7 +65,7 @@ export function SectionDirectory({ analyticsNote, className }: SectionDirectoryP
               {section.links.length === 0 && !hasAnalyticsNote ? (
                 <Link
                   href={section.href}
-                  className="text-sm text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:text-primary hover:decoration-primary motion-reduce:transition-none"
+                  className="inline-flex min-h-11 items-center text-sm text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:text-primary hover:decoration-primary motion-reduce:transition-none"
                 >
                   Open {section.label}
                 </Link>

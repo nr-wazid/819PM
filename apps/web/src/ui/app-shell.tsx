@@ -55,7 +55,7 @@ function NavigationTree({ pathname, ariaLabel, touch = false, onNavigate }: Navi
               </span>
             </Link>
             {section.links.length > 0 ? (
-              <ul className="ml-4 mt-1 space-y-0.5 border-l border-sidebar-border pl-2">
+              <ul className="m-0 ml-4 mt-1 list-none space-y-0.5 border-l border-sidebar-border p-0 pl-2">
                 {section.links.map((link) => {
                   const linkActive = isActiveHref(pathname, link.href);
                   return (
@@ -219,7 +219,7 @@ export function AppShell({ children }: AppShellProps) {
                   onNavigate={() => setMobileOpen(false)}
                 />
                 <div className="border-t border-border pt-3">
-                  <ul className="grid gap-1 text-sm">
+                  <ul className="m-0 grid list-none gap-1 p-0 text-sm">
                     {[
                       { label: "Account and devices", href: "/account" },
                       { label: "Help center", href: "/admin/help" },

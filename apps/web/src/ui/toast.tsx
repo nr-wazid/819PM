@@ -61,7 +61,7 @@ export function Toast({
         >
           <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="font-semibold leading-snug">{title}</p>
+            <p className="my-0 font-semibold leading-snug">{title}</p>
             {description ? (
               <div className="leading-relaxed text-muted-foreground">{description}</div>
             ) : null}

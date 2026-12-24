@@ -1,6 +1,17 @@
 "use client";
 
+import { BookOpen, CircleHelp } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface HelpArticle {
   key: string;
@@ -37,6 +48,12 @@ interface HelpRouteAuditEntry {
   }>;
   requiredModules: string[];
   requiredAbilities: string[];
+}
+
+function routeStatusVariant(status: HelpRouteAuditEntry["status"]) {
+  if (status === "ok") return "success" as const;
+  if (status === "navigation_missing") return "warning" as const;
+  return "danger" as const;
 }
 
 export default function HelpCenterPage() {
@@ -141,167 +158,274 @@ export default function HelpCenterPage() {
   }
 
   return (
-    <>
-      <h1>Help center</h1>
-      <p>
-        Local help articles and guided walkthroughs. Related actions: filtered by current
-        permissions before rendering. Missing translation is labelled separately from localized
-        content. Documented route audit checks every documented route against current admin pages
-        and the live release enabled navigation. Never performs a business action or grants access.
-      </p>
-      <p>
-        <a href="/account">Back to account</a> · <a href="/admin/studio">Studio designs</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Help center"
+        description="Local help articles and guided walkthroughs. Related actions: filtered by current permissions before rendering. Missing translation is labelled separately from localized content. Documented route audit checks every documented route against current admin pages and the live release enabled navigation. Never performs a business action or grants access."
+        actions={
+          <>
+            <Link
+              href="/account"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4"
+            >
+              Back to account
+            </Link>
+            <Link
+              href="/admin/studio"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4"
+            >
+              Studio designs
+            </Link>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Help action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void load(context.trim(), locale.trim());
-        }}
-      >
-        <label htmlFor="help-context">Failure context or search term</label>
-        <input
-          id="help-context"
-          type="search"
-          value={context}
-          onChange={(event) => setContext(event.target.value)}
-        />
-        <label htmlFor="help-locale">Locale</label>
-        <input
-          id="help-locale"
-          type="text"
-          value={locale}
-          onChange={(event) => setLocale(event.target.value)}
-        />
-        <button type="submit" disabled={busy}>
-          Search local help
-        </button>
-      </form>
       {missingTranslation ? (
-        <p role="status">Missing translation — showing fallback locale {missingTitle || "en"}.</p>
+        <StatusMessage tone="warning" live="polite">
+          Missing translation — showing fallback locale {missingTitle || "en"}.
+        </StatusMessage>
       ) : null}
-      <section aria-labelledby="help-articles-heading">
-        <h2 id="help-articles-heading">Help articles</h2>
-        {articles.map((article) => (
-          <article key={article.key}>
-            <h3>{article.title}</h3>
-            {article.missingTranslation ? (
-              <p>
-                Missing translation for {locale}; showing {article.locale}.
-              </p>
-            ) : null}
-            <p>{article.body}</p>
-            <h4>Related actions</h4>
-            {article.actions.length > 0 ? (
-              <ul>
-                {article.actions.map((action) => (
-                  <li key={`${action.href}-${action.label}`}>
-                    <a href={action.href}>{action.label}</a>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CircleHelp aria-hidden="true" className="size-4 text-primary" />
+            Find help
+          </CardTitle>
+          <CardDescription>
+            Search by failure context or browse the guides for the current workflow.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="m-0 grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+            aria-busy={busy}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void load(context.trim(), locale.trim());
+            }}
+          >
+            <Field label="Failure context or search term" htmlFor="help-context">
+              <Input
+                id="help-context"
+                type="search"
+                value={context}
+                onChange={(event) => setContext(event.target.value)}
+              />
+            </Field>
+            <Field label="Locale" htmlFor="help-locale">
+              <Input
+                id="help-locale"
+                type="text"
+                value={locale}
+                onChange={(event) => setLocale(event.target.value)}
+              />
+            </Field>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Searching…" : "Search local help"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <section aria-labelledby="help-articles-heading" className="space-y-3">
+        <h2 id="help-articles-heading" className="m-0 flex items-center gap-2 text-lg">
+          <BookOpen aria-hidden="true" className="size-4 text-muted-foreground" />
+          Help articles
+        </h2>
+        {articles.length === 0 ? (
+          <EmptyState
+            icon={BookOpen}
+            title="No help articles loaded"
+            description="Search for a failure context or open a guide to see local documentation."
+          />
+        ) : (
+          <div className="grid gap-3">
+            {articles.map((article) => (
+              <Card key={article.key}>
+                <CardHeader>
+                  <CardTitle>{article.title}</CardTitle>
+                  {article.missingTranslation ? (
+                    <CardDescription>
+                      Missing translation for {locale}; showing {article.locale}.
+                    </CardDescription>
+                  ) : null}
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm leading-relaxed">
+                  <p className="my-0">{article.body}</p>
+                  <h4 className="my-0 text-sm font-semibold">Related actions</h4>
+                  {article.actions.length > 0 ? (
+                    <ul className="m-0 grid list-none gap-1 p-0">
+                      {article.actions.map((action) => (
+                        <li key={`${action.href}-${action.label}`} className="m-0">
+                          <Link
+                            href={action.href}
+                            className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+                          >
+                            {action.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="my-0 text-muted-foreground">
+                      No permitted or enabled shortcuts for this context.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="help-guides-heading" className="space-y-3">
+        <h2 id="help-guides-heading" className="m-0 text-lg">
+          Guides
+        </h2>
+        {guides.length === 0 ? (
+          <EmptyState
+            title="No guides loaded"
+            description="Guided walkthroughs appear for the matching failure context after help loads."
+          />
+        ) : (
+          <div className="grid gap-3">
+            {guides.map((guide) => {
+              const currentStep = guide.progress.completed
+                ? null
+                : (guide.steps.find((step) => step.id === guide.progress.step) ?? guide.steps[0]);
+              return (
+                <Card key={guide.key}>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle>{guide.title}</CardTitle>
+                      <Badge variant={guide.progress.completed ? "success" : "secondary"}>
+                        {guide.progress.completed
+                          ? "Completed"
+                          : `Current step: ${currentStep?.title ?? guide.progress.step}`}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <ol className="m-0 grid list-decimal gap-2 pl-5 text-sm">
+                      {guide.steps.map((step) => (
+                        <li key={step.id}>
+                          <span className="font-medium">{step.title}</span>: {step.instruction}
+                          {step.action ? (
+                            <>
+                              {" "}
+                              <Link
+                                href={step.action.href}
+                                className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+                              >
+                                {step.action.label}
+                              </Link>
+                            </>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ol>
+                  </CardContent>
+                  <CardFooter>
+                    {currentStep ? (
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void updateProgress(guide.key, currentStep.id, "advance")}
+                      >
+                        Verify and advance
+                      </Button>
+                    ) : null}
+                    {currentStep ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void updateProgress(guide.key, currentStep.id, "skip")}
+                      >
+                        Skip step
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void updateProgress(guide.key, guide.steps[0]?.id ?? "complete", "reset")
+                      }
+                    >
+                      Resume from beginning
+                    </Button>
+                  </CardFooter>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="help-routes-heading" className="space-y-3">
+        <h2 id="help-routes-heading" className="m-0 text-lg">
+          Documented route audit
+        </h2>
+        <Card>
+          <CardHeader>
+            <CardDescription>
+              Every documented help action route is checked against known admin pages and the live
+              release&apos;s public routes plus enabled navigation menus. Missing or unlinked routes
+              are omitted from related actions.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {routeAudit.length > 0 ? (
+              <ul className="m-0 grid list-none gap-2 p-0 text-sm">
+                {routeAudit.map((entry) => (
+                  <li
+                    key={`${entry.kind}-${entry.href}`}
+                    className="rounded-lg border border-border bg-background/40 p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={routeStatusVariant(entry.status)}>{entry.status}</Badge>
+                      <span className="text-muted-foreground">{entry.kind}</span>
+                      <span className="font-mono text-xs">{entry.href}</span>
+                    </div>
+                    <p className="my-1 text-xs text-muted-foreground">
+                      {entry.requiredModules.length > 0
+                        ? `modules: ${entry.requiredModules.join(", ")}`
+                        : ""}
+                      {entry.requiredModules.length > 0 && entry.requiredAbilities.length > 0
+                        ? " · "
+                        : ""}
+                      {entry.requiredAbilities.length > 0
+                        ? `abilities: ${entry.requiredAbilities.join(", ")}`
+                        : ""}
+                    </p>
+                    <p className="my-0 text-xs text-muted-foreground">
+                      sources:{" "}
+                      {entry.sources
+                        .map(
+                          (source) =>
+                            `${source.source}:${source.key}${source.locale ? `(${source.locale})` : ""}${source.stepId ? `#${source.stepId}` : ""}`,
+                        )
+                        .join(", ")}
+                    </p>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p>No permitted or enabled shortcuts for this context.</p>
-            )}
-          </article>
-        ))}
-      </section>
-      <section aria-labelledby="help-guides-heading">
-        <h2 id="help-guides-heading">Guides</h2>
-        {guides.map((guide) => {
-          const currentStep = guide.progress.completed
-            ? null
-            : (guide.steps.find((step) => step.id === guide.progress.step) ?? guide.steps[0]);
-          return (
-            <section key={guide.key}>
-              <h3>{guide.title}</h3>
-              <p>
-                {guide.progress.completed
-                  ? "Completed"
-                  : `Current step: ${currentStep?.title ?? guide.progress.step}`}
+              <p className="my-0 text-sm text-muted-foreground">
+                No documented routes available for this context.
               </p>
-              <ol>
-                {guide.steps.map((step) => (
-                  <li key={step.id}>
-                    {step.title}: {step.instruction}
-                    {step.action ? (
-                      <>
-                        {" "}
-                        <a href={step.action.href}>{step.action.label}</a>
-                      </>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-              {currentStep ? (
-                <div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void updateProgress(guide.key, currentStep.id, "advance")}
-                  >
-                    Verify and advance
-                  </button>{" "}
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => void updateProgress(guide.key, currentStep.id, "skip")}
-                  >
-                    Skip step
-                  </button>{" "}
-                </div>
-              ) : null}
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void updateProgress(guide.key, guide.steps[0]?.id ?? "complete", "reset")
-                }
-              >
-                Resume from beginning
-              </button>
-            </section>
-          );
-        })}
+            )}
+          </CardContent>
+        </Card>
       </section>
-      <section aria-labelledby="help-routes-heading">
-        <h2 id="help-routes-heading">Documented route audit</h2>
-        <p>
-          Every documented help action route is checked against known admin pages and the live
-          release's public routes plus enabled navigation menus. Missing or unlinked routes are
-          omitted from related actions.
-        </p>
-        {routeAudit.length > 0 ? (
-          <ul>
-            {routeAudit.map((entry) => (
-              <li key={`${entry.kind}-${entry.href}`}>
-                <strong>{entry.status}</strong> · {entry.kind} · {entry.href}
-                {entry.requiredModules.length > 0
-                  ? ` · modules: ${entry.requiredModules.join(", ")}`
-                  : ""}
-                {entry.requiredAbilities.length > 0
-                  ? ` · abilities: ${entry.requiredAbilities.join(", ")}`
-                  : ""}{" "}
-                · sources:{" "}
-                {entry.sources
-                  .map(
-                    (source) =>
-                      `${source.source}:${source.key}${source.locale ? `(${source.locale})` : ""}${source.stepId ? `#${source.stepId}` : ""}`,
-                  )
-                  .join(", ")}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>No documented routes available for this context.</p>
-        )}
-      </section>
-    </>
+    </div>
   );
 }

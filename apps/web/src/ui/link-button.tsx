@@ -19,7 +19,23 @@ export function LinkButton({
 }: LinkButtonProps) {
   const classes = cn(buttonVariants({ variant, size }), className);
   if (/^(https?:|mailto:|tel:)/.test(href)) {
-    return <a data-slot="link-button" href={href} className={classes} {...props} />;
+    return (
+      <a
+        data-slot="link-button"
+        data-variant={variant}
+        href={href}
+        className={classes}
+        {...props}
+      />
+    );
   }
-  return <Link data-slot="link-button" href={href} className={classes} {...props} />;
+  return (
+    <Link
+      data-slot="link-button"
+      data-variant={variant}
+      href={href}
+      className={classes}
+      {...props}
+    />
+  );
 }

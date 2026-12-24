@@ -1,6 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { Checkbox } from "@/ui/checkbox";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { NativeSelect } from "@/ui/native-select";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface Category {
   id: string;
@@ -277,354 +288,538 @@ export default function CatalogAdminPage() {
   }
 
   return (
-    <>
-      <h1>Service catalog</h1>
-      <p>
-        Sortable menu with branch overrides, missing assignment warnings and Visitor preview. Menu
-        items publish priced offerings without exposing an appointment control; bookable services
-        use M17 booking and quote-priced offerings require an explicit M34 quote before charging.
-      </p>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <PageHeader
+        title="Service catalog"
+        description="Sortable menu with branch overrides, missing assignment warnings and Visitor preview. Menu items publish priced offerings without exposing an appointment control; bookable services use M17 booking and quote-priced offerings require an explicit M34 quote before charging."
+        actions={
+          <>
+            <LinkButton href="/account" variant="outline">
+              Back to account
+            </LinkButton>
+            <LinkButton href="/catalog" variant="outline">
+              Public catalog
+            </LinkButton>
+          </>
+        }
+      >
+        <p className="my-1 text-sm text-muted-foreground">
+          Signed in as <strong>{email}</strong>.
+        </p>
+      </PageHeader>
+
       {loading ? (
-        <p role="status">Loading catalog…</p>
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading catalog…
+            </p>
+          </CardContent>
+        </Card>
       ) : (
         <>
-          <p>
-            Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
-            <a href="/catalog">Public catalog</a>
-          </p>
           {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
+            <Alert variant="destructive">
+              <AlertTitle>Catalog action failed</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           ) : null}
-          {message ? <p role="status">{message}</p> : null}
+          {message ? (
+            <StatusMessage tone="success" title="Catalog updated">
+              {message}
+            </StatusMessage>
+          ) : null}
 
           <section aria-labelledby="categories-heading">
-            <h2 id="categories-heading">Categories</h2>
-            <ul>
-              {[...categories]
-                .sort((a, b) => a.position - b.position)
-                .map((category) => (
-                  <li key={category.id}>
-                    {category.name} (position {category.position}){" "}
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => void moveCategory(category, "up")}
-                    >
-                      Move up
-                    </button>{" "}
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => void moveCategory(category, "down")}
-                    >
-                      Move down
-                    </button>
-                  </li>
-                ))}
-            </ul>
-            <label htmlFor="catalog-category-name">Category name</label>
-            <input
-              id="catalog-category-name"
-              type="text"
-              value={categoryForm.name}
-              onChange={(event) =>
-                setCategoryForm((current) => ({ ...current, name: event.target.value }))
-              }
-            />
-            <label htmlFor="catalog-category-position">Position</label>
-            <input
-              id="catalog-category-position"
-              type="number"
-              min={0}
-              value={categoryForm.position}
-              onChange={(event) =>
-                setCategoryForm((current) => ({ ...current, position: event.target.value }))
-              }
-            />
-            <button
-              type="button"
-              disabled={busy || categoryForm.name.trim().length === 0}
-              onClick={() => void createCategory()}
-            >
-              Create category
-            </button>
+            <Card>
+              <CardHeader>
+                <CardTitle id="categories-heading">Categories</CardTitle>
+                <CardDescription>
+                  Categories order the public menu. Move rows up or down, then add a new category.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {categories.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">No categories yet.</p>
+                ) : (
+                  <ul className="m-0 grid list-none gap-2 p-0">
+                    {[...categories]
+                      .sort((a, b) => a.position - b.position)
+                      .map((category) => (
+                        <li
+                          key={category.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 px-3 py-2"
+                        >
+                          <span className="text-sm font-medium">
+                            {category.name}{" "}
+                            <span className="font-normal text-muted-foreground">
+                              (position {category.position})
+                            </span>
+                          </span>
+                          <span className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="min-h-11 sm:min-h-9"
+                              disabled={busy}
+                              onClick={() => void moveCategory(category, "up")}
+                            >
+                              Move up
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="min-h-11 sm:min-h-9"
+                              disabled={busy}
+                              onClick={() => void moveCategory(category, "down")}
+                            >
+                              Move down
+                            </Button>
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+                <div className="grid gap-4 border-t border-border pt-4 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-end">
+                  <Field label="Category name" htmlFor="catalog-category-name" required>
+                    <Input
+                      id="catalog-category-name"
+                      type="text"
+                      value={categoryForm.name}
+                      onChange={(event) =>
+                        setCategoryForm((current) => ({ ...current, name: event.target.value }))
+                      }
+                    />
+                  </Field>
+                  <Field label="Position" htmlFor="catalog-category-position">
+                    <Input
+                      id="catalog-category-position"
+                      type="number"
+                      min={0}
+                      value={categoryForm.position}
+                      onChange={(event) =>
+                        setCategoryForm((current) => ({
+                          ...current,
+                          position: event.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    disabled={busy || categoryForm.name.trim().length === 0}
+                    onClick={() => void createCategory()}
+                  >
+                    Create category
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </section>
 
           <section aria-labelledby="services-heading">
-            <h2 id="services-heading">Services and menu items</h2>
-            <ul>
-              {services.map((row) => (
-                <li key={row.service.id}>
-                  <strong>{row.service.title}</strong> · {row.service.kind} · {row.service.pricing}
-                  {row.service.bookable
-                    ? ` · bookable ${row.service.durationMin ?? "?"}m`
-                    : " · not bookable"}
-                  {row.service.active ? "" : " · retired"}
-                  {row.offerings.length > 0
-                    ? ` · offerings: ${row.offerings
-                        .map(
-                          (offering) =>
-                            `${offering.locationId}=${offering.amount ?? "null"} ${offering.currency} v${offering.version}${offering.visible ? "" : " hidden"}`,
-                        )
-                        .join(", ")}`
-                    : " · no offerings"}
-                  {row.missingLocations.length > 0
-                    ? ` · missing assignments: ${row.missingLocations.join(", ")}`
-                    : ""}
-                </li>
-              ))}
-            </ul>
-            <label htmlFor="catalog-service-category">Category</label>
-            <select
-              id="catalog-service-category"
-              value={serviceForm.categoryId}
-              onChange={(event) =>
-                setServiceForm((current) => ({ ...current, categoryId: event.target.value }))
-              }
-            >
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="catalog-service-title">Title</label>
-            <input
-              id="catalog-service-title"
-              type="text"
-              value={serviceForm.title}
-              onChange={(event) =>
-                setServiceForm((current) => ({ ...current, title: event.target.value }))
-              }
-            />
-            <label htmlFor="catalog-service-kind">Kind</label>
-            <select
-              id="catalog-service-kind"
-              value={serviceForm.kind}
-              onChange={(event) =>
-                setServiceForm((current) => ({ ...current, kind: event.target.value }))
-              }
-            >
-              <option value="menu_item">menu_item</option>
-              <option value="service">service</option>
-              <option value="package">package</option>
-            </select>
-            <label htmlFor="catalog-service-pricing">Pricing</label>
-            <select
-              id="catalog-service-pricing"
-              value={serviceForm.pricing}
-              onChange={(event) =>
-                setServiceForm((current) => ({ ...current, pricing: event.target.value }))
-              }
-            >
-              <option value="fixed">fixed</option>
-              <option value="starting">starting</option>
-              <option value="free">free</option>
-              <option value="quote">quote</option>
-            </select>
-            <label htmlFor="catalog-service-duration">Duration minutes (bookable only)</label>
-            <input
-              id="catalog-service-duration"
-              type="number"
-              min={1}
-              value={serviceForm.durationMin}
-              onChange={(event) =>
-                setServiceForm((current) => ({ ...current, durationMin: event.target.value }))
-              }
-            />
-            <label htmlFor="catalog-service-bookable">
-              <input
-                id="catalog-service-bookable"
-                type="checkbox"
-                checked={serviceForm.bookable}
-                onChange={(event) =>
-                  setServiceForm((current) => ({ ...current, bookable: event.target.checked }))
-                }
-              />{" "}
-              Bookable
-            </label>
-            <button
-              type="button"
-              disabled={
-                busy || serviceForm.title.trim().length === 0 || serviceForm.categoryId.length === 0
-              }
-              onClick={() => void createService()}
-            >
-              Create service
-            </button>
+            <Card>
+              <CardHeader>
+                <CardTitle id="services-heading">Services and menu items</CardTitle>
+                <CardDescription>
+                  Menu items, bookable services and packages available across branches.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {services.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">No services yet.</p>
+                ) : (
+                  <ul className="m-0 grid list-none gap-2 p-0">
+                    {services.map((row) => (
+                      <li
+                        key={row.service.id}
+                        className="rounded-lg border border-border bg-background/40 p-3 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong>{row.service.title}</strong>
+                          <Badge variant="outline">{row.service.kind}</Badge>
+                          <Badge variant="secondary">{row.service.pricing}</Badge>
+                          {row.service.bookable ? (
+                            <Badge variant="info">bookable {row.service.durationMin ?? "?"}m</Badge>
+                          ) : (
+                            <Badge>not bookable</Badge>
+                          )}
+                          {row.service.active ? (
+                            <Badge variant="success">active</Badge>
+                          ) : (
+                            <Badge variant="warning">retired</Badge>
+                          )}
+                        </div>
+                        <p className="my-1 text-muted-foreground">
+                          {row.offerings.length > 0
+                            ? `offerings: ${row.offerings
+                                .map(
+                                  (offering) =>
+                                    `${offering.locationId}=${offering.amount ?? "null"} ${offering.currency} v${offering.version}${offering.visible ? "" : " hidden"}`,
+                                )
+                                .join(", ")}`
+                            : "no offerings"}
+                        </p>
+                        {row.missingLocations.length > 0 ? (
+                          <p className="my-0 text-xs font-medium text-warning-subtle-foreground">
+                            missing assignments: {row.missingLocations.join(", ")}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2">
+                  <Field label="Category" htmlFor="catalog-service-category" required>
+                    <NativeSelect
+                      id="catalog-service-category"
+                      value={serviceForm.categoryId}
+                      onChange={(event) =>
+                        setServiceForm((current) => ({
+                          ...current,
+                          categoryId: event.target.value,
+                        }))
+                      }
+                    >
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Title" htmlFor="catalog-service-title" required>
+                    <Input
+                      id="catalog-service-title"
+                      type="text"
+                      value={serviceForm.title}
+                      onChange={(event) =>
+                        setServiceForm((current) => ({ ...current, title: event.target.value }))
+                      }
+                    />
+                  </Field>
+                  <Field label="Kind" htmlFor="catalog-service-kind">
+                    <NativeSelect
+                      id="catalog-service-kind"
+                      value={serviceForm.kind}
+                      onChange={(event) =>
+                        setServiceForm((current) => ({ ...current, kind: event.target.value }))
+                      }
+                    >
+                      <option value="menu_item">menu_item</option>
+                      <option value="service">service</option>
+                      <option value="package">package</option>
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Pricing" htmlFor="catalog-service-pricing">
+                    <NativeSelect
+                      id="catalog-service-pricing"
+                      value={serviceForm.pricing}
+                      onChange={(event) =>
+                        setServiceForm((current) => ({ ...current, pricing: event.target.value }))
+                      }
+                    >
+                      <option value="fixed">fixed</option>
+                      <option value="starting">starting</option>
+                      <option value="free">free</option>
+                      <option value="quote">quote</option>
+                    </NativeSelect>
+                  </Field>
+                  <Field
+                    label="Duration minutes (bookable only)"
+                    htmlFor="catalog-service-duration"
+                    hint="Required for bookable services; leave blank for menu items."
+                  >
+                    <Input
+                      id="catalog-service-duration"
+                      type="number"
+                      min={1}
+                      value={serviceForm.durationMin}
+                      onChange={(event) =>
+                        setServiceForm((current) => ({
+                          ...current,
+                          durationMin: event.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+                  <label
+                    htmlFor="catalog-service-bookable"
+                    className="flex min-h-11 items-end gap-2 pb-2 text-sm font-medium"
+                  >
+                    <Checkbox
+                      id="catalog-service-bookable"
+                      checked={serviceForm.bookable}
+                      onChange={(event) =>
+                        setServiceForm((current) => ({
+                          ...current,
+                          bookable: event.target.checked,
+                        }))
+                      }
+                    />
+                    Bookable
+                  </label>
+                  <div className="sm:col-span-2">
+                    <Button
+                      type="button"
+                      disabled={
+                        busy ||
+                        serviceForm.title.trim().length === 0 ||
+                        serviceForm.categoryId.length === 0
+                      }
+                      onClick={() => void createService()}
+                    >
+                      Create service
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           </section>
 
           <section aria-labelledby="offerings-heading">
-            <h2 id="offerings-heading">Branch price overrides</h2>
-            <label htmlFor="catalog-offering-service">Service</label>
-            <select
-              id="catalog-offering-service"
-              value={offeringForm.serviceId}
-              onChange={(event) =>
-                setOfferingForm((current) => ({ ...current, serviceId: event.target.value }))
-              }
-            >
-              {services.map((row) => (
-                <option key={row.service.id} value={row.service.id}>
-                  {row.service.title} ({row.service.pricing})
-                </option>
-              ))}
-            </select>
-            <label htmlFor="catalog-offering-location">Branch</label>
-            <select
-              id="catalog-offering-location"
-              value={offeringForm.locationId}
-              onChange={(event) =>
-                setOfferingForm((current) => ({ ...current, locationId: event.target.value }))
-              }
-            >
-              {locations.map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.name}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="catalog-offering-amount">Amount minor units (omit for quote)</label>
-            <input
-              id="catalog-offering-amount"
-              type="number"
-              min={0}
-              value={offeringForm.amount}
-              onChange={(event) =>
-                setOfferingForm((current) => ({ ...current, amount: event.target.value }))
-              }
-            />
-            <label htmlFor="catalog-offering-currency">Currency</label>
-            <input
-              id="catalog-offering-currency"
-              type="text"
-              maxLength={3}
-              value={offeringForm.currency}
-              onChange={(event) =>
-                setOfferingForm((current) => ({ ...current, currency: event.target.value }))
-              }
-            />
-            <label htmlFor="catalog-offering-visible">
-              <input
-                id="catalog-offering-visible"
-                type="checkbox"
-                checked={offeringForm.visible}
-                onChange={(event) =>
-                  setOfferingForm((current) => ({ ...current, visible: event.target.checked }))
-                }
-              />{" "}
-              Visible at branch
-            </label>
-            <button type="button" disabled={busy} onClick={() => void saveOffering()}>
-              Save branch price
-            </button>
+            <Card>
+              <CardHeader>
+                <CardTitle id="offerings-heading">Branch price overrides</CardTitle>
+                <CardDescription>
+                  Set a branch-specific price and visibility. Omit the amount for quote pricing.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <Field label="Service" htmlFor="catalog-offering-service">
+                  <NativeSelect
+                    id="catalog-offering-service"
+                    value={offeringForm.serviceId}
+                    onChange={(event) =>
+                      setOfferingForm((current) => ({
+                        ...current,
+                        serviceId: event.target.value,
+                      }))
+                    }
+                  >
+                    {services.map((row) => (
+                      <option key={row.service.id} value={row.service.id}>
+                        {row.service.title} ({row.service.pricing})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field label="Branch" htmlFor="catalog-offering-location">
+                  <NativeSelect
+                    id="catalog-offering-location"
+                    value={offeringForm.locationId}
+                    onChange={(event) =>
+                      setOfferingForm((current) => ({
+                        ...current,
+                        locationId: event.target.value,
+                      }))
+                    }
+                  >
+                    {locations.map((location) => (
+                      <option key={location.id} value={location.id}>
+                        {location.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field
+                  label="Amount minor units (omit for quote)"
+                  htmlFor="catalog-offering-amount"
+                  hint="For example 4900 for 49.00 in the selected currency."
+                >
+                  <Input
+                    id="catalog-offering-amount"
+                    type="number"
+                    min={0}
+                    value={offeringForm.amount}
+                    onChange={(event) =>
+                      setOfferingForm((current) => ({ ...current, amount: event.target.value }))
+                    }
+                  />
+                </Field>
+                <Field label="Currency" htmlFor="catalog-offering-currency">
+                  <Input
+                    id="catalog-offering-currency"
+                    type="text"
+                    maxLength={3}
+                    value={offeringForm.currency}
+                    onChange={(event) =>
+                      setOfferingForm((current) => ({ ...current, currency: event.target.value }))
+                    }
+                  />
+                </Field>
+                <label
+                  htmlFor="catalog-offering-visible"
+                  className="flex min-h-11 items-center gap-2 text-sm font-medium sm:col-span-2"
+                >
+                  <Checkbox
+                    id="catalog-offering-visible"
+                    checked={offeringForm.visible}
+                    onChange={(event) =>
+                      setOfferingForm((current) => ({
+                        ...current,
+                        visible: event.target.checked,
+                      }))
+                    }
+                  />
+                  Visible at branch
+                </label>
+                <div className="sm:col-span-2">
+                  <Button type="button" disabled={busy} onClick={() => void saveOffering()}>
+                    Save branch price
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </section>
 
           <section aria-labelledby="packages-heading">
-            <h2 id="packages-heading">Package lines</h2>
-            <label htmlFor="catalog-package-service">Package service</label>
-            <select
-              id="catalog-package-service"
-              value={packageForm.packageServiceId}
-              onChange={(event) =>
-                setPackageForm((current) => ({
-                  ...current,
-                  packageServiceId: event.target.value,
-                }))
-              }
-            >
-              {services.map((row) => (
-                <option key={row.service.id} value={row.service.id}>
-                  {row.service.title} ({row.service.kind})
-                </option>
-              ))}
-            </select>
-            <label htmlFor="catalog-package-item">Included service</label>
-            <select
-              id="catalog-package-item"
-              value={packageForm.itemServiceId}
-              onChange={(event) =>
-                setPackageForm((current) => ({ ...current, itemServiceId: event.target.value }))
-              }
-            >
-              <option value="">Choose a service</option>
-              {services.map((row) => (
-                <option key={row.service.id} value={row.service.id}>
-                  {row.service.title}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="catalog-package-units">Units</label>
-            <input
-              id="catalog-package-units"
-              type="number"
-              min={1}
-              value={packageForm.units}
-              onChange={(event) =>
-                setPackageForm((current) => ({ ...current, units: event.target.value }))
-              }
-            />
-            <button
-              type="button"
-              disabled={busy || packageForm.itemServiceId.length === 0}
-              onClick={() => void createPackageLine()}
-            >
-              Add package line
-            </button>
+            <Card>
+              <CardHeader>
+                <CardTitle id="packages-heading">Package lines</CardTitle>
+                <CardDescription>
+                  Include another service in a package with a unit count.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-3">
+                <Field label="Package service" htmlFor="catalog-package-service">
+                  <NativeSelect
+                    id="catalog-package-service"
+                    value={packageForm.packageServiceId}
+                    onChange={(event) =>
+                      setPackageForm((current) => ({
+                        ...current,
+                        packageServiceId: event.target.value,
+                      }))
+                    }
+                  >
+                    {services.map((row) => (
+                      <option key={row.service.id} value={row.service.id}>
+                        {row.service.title} ({row.service.kind})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field label="Included service" htmlFor="catalog-package-item">
+                  <NativeSelect
+                    id="catalog-package-item"
+                    value={packageForm.itemServiceId}
+                    onChange={(event) =>
+                      setPackageForm((current) => ({
+                        ...current,
+                        itemServiceId: event.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">Choose a service</option>
+                    {services.map((row) => (
+                      <option key={row.service.id} value={row.service.id}>
+                        {row.service.title}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field label="Units" htmlFor="catalog-package-units">
+                  <Input
+                    id="catalog-package-units"
+                    type="number"
+                    min={1}
+                    value={packageForm.units}
+                    onChange={(event) =>
+                      setPackageForm((current) => ({ ...current, units: event.target.value }))
+                    }
+                  />
+                </Field>
+                <div className="sm:col-span-3">
+                  <Button
+                    type="button"
+                    disabled={busy || packageForm.itemServiceId.length === 0}
+                    onClick={() => void createPackageLine()}
+                  >
+                    Add package line
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </section>
 
           <section aria-labelledby="preview-heading">
-            <h2 id="preview-heading">Visitor preview</h2>
-            <label htmlFor="catalog-preview-location">Branch</label>
-            <select
-              id="catalog-preview-location"
-              value={previewLocation}
-              onChange={(event) => setPreviewLocation(event.target.value)}
-            >
-              {locations.map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.name}
-                </option>
-              ))}
-            </select>{" "}
-            <button type="button" disabled={busy} onClick={() => void loadPreview()}>
-              Load visitor preview
-            </button>
-            {preview ? (
-              <div>
-                <p>
-                  Preview for {preview.locationName} ({preview.locationId})
-                </p>
-                {preview.categories.map((category) => (
-                  <div key={category.id}>
-                    <h3>{category.name}</h3>
-                    <ul>
-                      {category.items.map((item) => (
-                        <li key={item.serviceId}>
-                          {item.title} — {item.price.display} ({item.pricing})
-                          {item.bookable
-                            ? " · bookable (appointment action handled by booking)"
-                            : " · no appointment control"}
-                        </li>
+            <Card>
+              <CardHeader>
+                <CardTitle id="preview-heading">Visitor preview</CardTitle>
+                <CardDescription>
+                  Preview the published branch menu without exposing an appointment control for menu
+                  items.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-end gap-3">
+                  <Field
+                    label="Branch"
+                    htmlFor="catalog-preview-location"
+                    className="min-w-48 flex-1"
+                  >
+                    <NativeSelect
+                      id="catalog-preview-location"
+                      value={previewLocation}
+                      onChange={(event) => setPreviewLocation(event.target.value)}
+                    >
+                      {locations.map((location) => (
+                        <option key={location.id} value={location.id}>
+                          {location.name}
+                        </option>
                       ))}
-                    </ul>
+                    </NativeSelect>
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void loadPreview()}
+                  >
+                    Load visitor preview
+                  </Button>
+                </div>
+                {preview ? (
+                  <div className="space-y-3 rounded-lg border border-border bg-background/40 p-4">
+                    <p className="my-0 text-sm text-muted-foreground">
+                      Preview for {preview.locationName} ({preview.locationId})
+                    </p>
+                    {preview.categories.map((category) => (
+                      <div key={category.id}>
+                        <h3 className="my-1 text-base font-semibold">{category.name}</h3>
+                        <ul className="m-0 grid list-none gap-2 p-0 text-sm">
+                          {category.items.map((item) => (
+                            <li key={item.serviceId} className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{item.title}</span>
+                              <span>— {item.price.display}</span>
+                              <Badge variant="outline">{item.pricing}</Badge>
+                              <span className="text-muted-foreground">
+                                {item.bookable
+                                  ? "· bookable (appointment action handled by booking)"
+                                  : "· no appointment control"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                    {preview.missingLocations.length > 0 ? (
+                      <p className="my-0 text-sm font-medium text-warning-subtle-foreground">
+                        Missing offering assignments for bookable services:{" "}
+                        {preview.missingLocations.join(", ")}
+                      </p>
+                    ) : null}
                   </div>
-                ))}
-                {preview.missingLocations.length > 0 ? (
-                  <p>
-                    Missing offering assignments for bookable services:{" "}
-                    {preview.missingLocations.join(", ")}
-                  </p>
                 ) : null}
-              </div>
-            ) : null}
+              </CardContent>
+            </Card>
           </section>
         </>
       )}
-    </>
+    </div>
   );
 }

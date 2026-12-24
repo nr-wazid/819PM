@@ -1,6 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Card, CardContent } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { PageHeader } from "@/ui/page-header";
+import { PublicBrandScope } from "@/ui/public-brand";
+import { Skeleton } from "@/ui/skeleton";
 
 interface BrandPreview {
   revision: {
@@ -66,35 +73,75 @@ export default function PublicBrandPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Brand preview</h1>
-        <p role="status">Loading published brand…</p>
-      </>
+      <PublicBrandScope className="space-y-6">
+        <PageHeader
+          title="Brand preview"
+          description="Resolved published brand tokens in context."
+        />
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading published brand…
+            </p>
+            <Skeleton className="h-11 w-2/3" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
+      </PublicBrandScope>
     );
   }
 
   return (
-    <>
-      <h1>Brand preview</h1>
+    <PublicBrandScope className="space-y-6">
+      <PageHeader
+        title="Brand preview"
+        description="This page renders the currently published business brand tokens at page scope."
+        actions={
+          <>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Home
+            </Link>
+            <Link
+              href="/admin/brand"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Brand management
+            </Link>
+            <Link
+              href="/account"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Account
+            </Link>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Published brand unavailable</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {!brand ? <p>No published brand revision yet.</p> : null}
+      {!brand ? (
+        <EmptyState title="No published brand" description="No published brand revision yet." />
+      ) : null}
       {brand ? (
         <section
           aria-labelledby="published-brand-heading"
+          className="space-y-4 rounded-xl border border-border bg-surface p-4 text-surface-foreground sm:p-6"
           style={{
             background: brand.revision.components.body.background,
             color: brand.revision.components.body.color,
             fontFamily: brand.revision.components.body.font ?? undefined,
-            padding: "1rem",
-            border: "1px solid #cbd5e1",
           }}
         >
           <h2
             id="published-brand-heading"
+            className="m-0 text-xl font-semibold"
             style={{
               color: brand.revision.components.heading.color,
               fontFamily: brand.revision.components.heading.font ?? undefined,
@@ -109,39 +156,40 @@ export default function PublicBrandPage() {
               width={160}
             />
           ) : (
-            <p>No published logo.</p>
+            <p className="my-0">No published logo.</p>
           )}
-          <p>
+          <p className="my-0">
             Body text with published tokens. Accent:{" "}
             {String(brand.revision.resolvedTokens["color.accent"] ?? "unset")}
           </p>
-          <button
-            type="button"
+          <span
+            className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium"
             style={{
               background: brand.revision.components.button.background,
               color: brand.revision.components.button.color,
             }}
           >
             Published action
-          </button>
-          <p>
+          </span>
+          <p className="my-0">
             Approved fonts:{" "}
             {brand.fonts.length > 0
               ? brand.fonts.map((font) => (
-                  <a
+                  <Link
                     key={font.id}
                     href={`/api/v1/public/brand/fonts/${encodeURIComponent(font.id)}/content`}
+                    className="mr-2 underline underline-offset-4"
                   >
                     {font.family} {font.weight}{" "}
-                  </a>
+                  </Link>
                 ))
               : "none"}
           </p>
-          <p>
+          <p className="my-0">
             Icons:{" "}
             {brand.icons.length > 0
               ? brand.icons.map((icon) => (
-                  <span key={icon.key}>
+                  <span key={icon.key} className="mr-2 inline-flex items-center gap-1">
                     <img
                       src={`/api/v1/public/brand/icons/${encodeURIComponent(icon.key)}/content`}
                       alt={icon.alt || icon.title}
@@ -154,18 +202,19 @@ export default function PublicBrandPage() {
               : "none"}
           </p>
           {brand.revision.issues.length > 0 ? (
-            <ul>
-              {brand.revision.issues.map((issue) => (
-                <li key={issue.code}>{issue.message}</li>
-              ))}
-            </ul>
+            <Alert variant="warning">
+              <AlertTitle>Issues to review</AlertTitle>
+              <AlertDescription>
+                <ul className="my-1 grid list-disc gap-1 pl-5">
+                  {brand.revision.issues.map((issue) => (
+                    <li key={issue.code}>{issue.message}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
           ) : null}
         </section>
       ) : null}
-      <p>
-        <a href="/">Home</a> · <a href="/admin/brand">Brand management</a> ·{" "}
-        <a href="/account">Account</a>
-      </p>
-    </>
+    </PublicBrandScope>
   );
 }

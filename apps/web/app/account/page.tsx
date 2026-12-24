@@ -1,6 +1,16 @@
 "use client";
 
+import { LogOut, MonitorSmartphone, ShieldAlert, UserRound } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { PageHeader } from "@/ui/page-header";
+import { Skeleton } from "@/ui/skeleton";
+import { Stat } from "@/ui/stat";
 
 interface SessionItem {
   id: string;
@@ -36,6 +46,45 @@ interface InstallationSummary {
   };
   policyRevision: number;
 }
+
+const SHORTCUTS: ReadonlyArray<{ readonly label: string; readonly href: string }> = [
+  { label: "Manage two-factor authentication", href: "/account/mfa" },
+  { label: "Manage roles and access", href: "/admin/roles" },
+  { label: "Business profile and hours", href: "/admin/business" },
+  { label: "Localization and translations", href: "/admin/localization" },
+  { label: "Media library", href: "/admin/media" },
+  { label: "Brand management", href: "/admin/brand" },
+  { label: "CMS collections", href: "/admin/cms" },
+  { label: "Studio designs", href: "/admin/studio" },
+  { label: "Navigation menus", href: "/admin/navigation" },
+  { label: "Website releases", href: "/admin/site" },
+  { label: "SEO metadata", href: "/admin/seo" },
+  { label: "Search", href: "/search" },
+  { label: "Maintenance status", href: "/maintenance" },
+  { label: "Security alerts", href: "/admin/security" },
+  { label: "Developer tools", href: "/admin/developer" },
+  { label: "CRM contacts", href: "/admin/crm" },
+  { label: "Tasks", href: "/admin/tasks" },
+  { label: "Bookings", href: "/admin/bookings" },
+  { label: "Documents", href: "/admin/documents" },
+  { label: "Quotes", href: "/admin/quotes" },
+  { label: "Orders", href: "/admin/orders" },
+  { label: "Payments", href: "/admin/payments" },
+  { label: "Invoices", href: "/admin/invoices" },
+  { label: "Gift cards", href: "/admin/gift-cards" },
+  { label: "Loyalty", href: "/admin/loyalty" },
+  { label: "Referrals", href: "/admin/referrals" },
+  { label: "Memberships", href: "/admin/memberships" },
+  { label: "Queue", href: "/admin/queue" },
+  { label: "Self check-in", href: "/check-in" },
+  { label: "Portal links", href: "/admin/portal" },
+  { label: "Customer portal", href: "/portal" },
+  { label: "Forms", href: "/admin/forms" },
+  { label: "Interactive questionnaires", href: "/admin/interactive" },
+  { label: "Resources and roster", href: "/admin/resources" },
+  { label: "Tracking links", href: "/admin/links" },
+  { label: "Backup and recovery", href: "/admin/backups" },
+];
 
 function maskToken(token: string): string {
   return token.length <= 4 ? "••••" : `••••${token.slice(-4)}`;
@@ -194,111 +243,189 @@ export default function AccountPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Account and devices</h1>
-        <p role="status">Loading account…</p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Account and devices"
+          description="Review your sign-in, active devices and workspace shortcuts."
+        />
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading account…
+            </p>
+            <Skeleton className="h-11 w-2/3" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Account and devices</h1>
-      {user ? (
-        <p>
-          Signed in as <strong>{user.email}</strong>.{" "}
-          <a href="/account/mfa">Manage two-factor authentication</a> ·{" "}
-          <a href="/admin/roles">Manage roles and access</a> ·{" "}
-          <a href="/admin/business">Business profile and hours</a> ·{" "}
-          <a href="/admin/localization">Localization and translations</a> ·{" "}
-          <a href="/admin/media">Media library</a> · <a href="/admin/brand">Brand management</a> ·{" "}
-          <a href="/admin/cms">CMS collections</a> · <a href="/admin/studio">Studio designs</a> ·{" "}
-          <a href="/admin/navigation">Navigation menus</a> ·{" "}
-          <a href="/admin/site">Website releases</a> · <a href="/admin/seo">SEO metadata</a> ·{" "}
-          <a href="/search">Search</a> · <a href="/maintenance">Maintenance status</a> ·{" "}
-          <a href="/admin/security">Security alerts</a> ·{" "}
-          <a href="/admin/developer">Developer tools</a> · <a href="/admin/crm">CRM contacts</a> ·{" "}
-          <a href="/admin/tasks">Tasks</a> · <a href="/admin/bookings">Bookings</a> ·{" "}
-          <a href="/admin/documents">Documents</a> · <a href="/admin/quotes">Quotes</a> ·{" "}
-          <a href="/admin/orders">Orders</a> · <a href="/admin/payments">Payments</a> ·{" "}
-          <a href="/admin/invoices">Invoices</a> · <a href="/admin/gift-cards">Gift cards</a> ·{" "}
-          <a href="/admin/loyalty">Loyalty</a> · <a href="/admin/referrals">Referrals</a> ·{" "}
-          <a href="/admin/memberships">Memberships</a> · <a href="/admin/queue">Queue</a> ·{" "}
-          <a href="/check-in">Self check-in</a> · <a href="/admin/portal">Portal links</a> ·{" "}
-          <a href="/portal">Customer portal</a> · <a href="/admin/forms">Forms</a> ·{" "}
-          <a href="/admin/interactive">Interactive questionnaires</a> ·{" "}
-          <a href="/admin/resources">Resources and roster</a> ·{" "}
-          <a href="/admin/links">Tracking links</a> ·{" "}
-          <a href="/admin/backups">Backup and recovery</a>
-        </p>
-      ) : null}
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Account and devices"
+        description={
+          user ? (
+            <>
+              Signed in as <strong>{user.email}</strong>. Review active sessions, security notices
+              and installation details.
+            </>
+          ) : (
+            "Review active sessions, security notices and installation details."
+          )
+        }
+        actions={
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void signOut()}>
+            <LogOut aria-hidden="true" className="size-4" />
+            Sign out
+          </Button>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Account action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
+
       {warnings.length > 0 ? (
-        <section aria-labelledby="security-warnings-heading">
-          <h2 id="security-warnings-heading">Security warnings</h2>
-          <ul className="session-list">
+        <section aria-labelledby="security-warnings-heading" className="space-y-3">
+          <h2 id="security-warnings-heading" className="m-0 flex items-center gap-2 text-lg">
+            <ShieldAlert aria-hidden="true" className="size-4 text-warning" />
+            Security warnings
+          </h2>
+          <div className="grid gap-3">
             {warnings.map((warning) => (
-              <li key={warning.id}>
-                <strong>Account security notice</strong>
-                <div>{warning.message}</div>
-                <div>Recorded: {new Date(warning.createdAt).toLocaleString()}</div>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => void acknowledgeWarning(warning.id)}
-                >
-                  Dismiss warning
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {installation ? (
-        <section aria-labelledby="installation-heading">
-          <h2 id="installation-heading">Installation</h2>
-          <p>
-            Status: {installation.installation.operatingState} · schema level{" "}
-            {installation.installation.schemaLevel} · policy revision {installation.policyRevision}
-          </p>
-        </section>
-      ) : null}
-      <section aria-labelledby="devices-heading">
-        <h2 id="devices-heading">Signed-in devices</h2>
-        <p>Tokens and network details are masked.</p>
-        <ul className="session-list">
-          {sessions.map((session, index) => {
-            const isCurrent = session.id === currentSessionId;
-            return (
-              <li key={session.id}>
-                <strong>{isCurrent ? "This device" : `Device ${index + 1}`}</strong>
-                <div>Device: {maskUserAgent(session.userAgent)}</div>
-                <div>Network: {maskIp(session.ipAddress)}</div>
-                <div>Session reference: {maskToken(session.token)}</div>
-                <div>Started: {new Date(session.createdAt).toLocaleString()}</div>
-                {!isCurrent ? (
-                  <button
+              <Card key={warning.id} className="border-warning/40">
+                <CardHeader>
+                  <CardTitle>Account security notice</CardTitle>
+                  <CardDescription>{warning.message}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="my-0 text-xs text-muted-foreground">
+                    Recorded: {new Date(warning.createdAt).toLocaleString()}
+                  </p>
+                  <Button
                     type="button"
-                    className="secondary"
+                    variant="outline"
                     disabled={busy}
-                    onClick={() => void revokeSession(session.token)}
+                    onClick={() => void acknowledgeWarning(warning.id)}
                   >
-                    Sign out this device
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+                    Dismiss warning
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {installation ? (
+        <section aria-labelledby="installation-heading" className="space-y-3">
+          <h2 id="installation-heading" className="m-0 text-lg">
+            Installation
+          </h2>
+          <Card>
+            <CardContent className="grid gap-3 p-5 sm:grid-cols-3">
+              <Stat label="Status" value={installation.installation.operatingState} />
+              <Stat label="Schema level" value={installation.installation.schemaLevel} />
+              <Stat label="Policy revision" value={installation.policyRevision} />
+            </CardContent>
+            <CardFooter>
+              <p className="my-0 text-sm text-muted-foreground">
+                Status: {installation.installation.operatingState} · schema level{" "}
+                {installation.installation.schemaLevel} · policy revision{" "}
+                {installation.policyRevision}
+              </p>
+            </CardFooter>
+          </Card>
+        </section>
+      ) : null}
+
+      <section aria-labelledby="devices-heading" className="space-y-3">
+        <div>
+          <h2 id="devices-heading" className="m-0 text-lg">
+            Signed-in devices
+          </h2>
+          <p className="my-1 text-sm text-muted-foreground">
+            Tokens and network details are masked.
+          </p>
+        </div>
+        {sessions.length === 0 ? (
+          <EmptyState
+            icon={MonitorSmartphone}
+            title="No active sessions recorded"
+            description="Sessions appear here after the next successful sign-in."
+          />
+        ) : (
+          <div className="grid gap-3">
+            {sessions.map((session, index) => {
+              const isCurrent = session.id === currentSessionId;
+              return (
+                <Card key={session.id}>
+                  <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
+                    <CardTitle className="flex items-center gap-2">
+                      <MonitorSmartphone
+                        aria-hidden="true"
+                        className="size-4 text-muted-foreground"
+                      />
+                      {isCurrent ? "This device" : `Device ${index + 1}`}
+                    </CardTitle>
+                    {isCurrent ? <Badge variant="success">Current session</Badge> : null}
+                  </CardHeader>
+                  <CardContent className="space-y-1 text-sm">
+                    <p className="my-0">Device: {maskUserAgent(session.userAgent)}</p>
+                    <p className="my-0">Network: {maskIp(session.ipAddress)}</p>
+                    <p className="my-0 font-mono text-xs">
+                      Session reference: {maskToken(session.token)}
+                    </p>
+                    <p className="my-0">Started: {new Date(session.createdAt).toLocaleString()}</p>
+                  </CardContent>
+                  {!isCurrent ? (
+                    <CardFooter>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void revokeSession(session.token)}
+                      >
+                        Sign out this device
+                      </Button>
+                    </CardFooter>
+                  ) : null}
+                </Card>
+              );
+            })}
+          </div>
+        )}
       </section>
-      <button type="button" disabled={busy} onClick={() => void signOut()}>
-        Sign out
-      </button>
-    </>
+
+      {user ? (
+        <section aria-labelledby="shortcuts-heading" className="space-y-3">
+          <h2 id="shortcuts-heading" className="m-0 flex items-center gap-2 text-lg">
+            <UserRound aria-hidden="true" className="size-4 text-muted-foreground" />
+            Workspace shortcuts
+          </h2>
+          <Card>
+            <CardContent className="p-3">
+              <ul className="m-0 grid list-none gap-1 p-0 sm:grid-cols-2 lg:grid-cols-3">
+                {SHORTCUTS.map((item) => (
+                  <li key={item.href} className="m-0">
+                    <Link
+                      href={item.href}
+                      className="flex min-h-11 items-center rounded-lg px-2 text-sm text-foreground underline decoration-border underline-offset-4 transition-colors duration-150 hover:bg-muted hover:text-primary motion-reduce:transition-none"
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </section>
+      ) : null}
+    </div>
   );
 }

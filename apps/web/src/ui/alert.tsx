@@ -47,7 +47,11 @@ export function Alert({ className, variant = "info", role, children, ...props }:
 
 export function AlertTitle({ className, ...props }: ComponentProps<"p">) {
   return (
-    <p data-slot="alert-title" className={cn("font-semibold leading-snug", className)} {...props} />
+    <p
+      data-slot="alert-title"
+      className={cn("my-0 font-semibold leading-snug", className)}
+      {...props}
+    />
   );
 }
 

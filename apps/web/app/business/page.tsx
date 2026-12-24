@@ -1,6 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { PageHeader } from "@/ui/page-header";
+import { PublicBrandScope } from "@/ui/public-brand";
+import { Skeleton } from "@/ui/skeleton";
 
 interface Contact {
   email?: string;
@@ -104,107 +112,171 @@ export default function PublicBusinessPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Business profile</h1>
-        <p role="status">Loading business profile…</p>
-      </>
+      <PublicBrandScope className="space-y-6">
+        <PageHeader
+          title="Business profile"
+          description="Contact details, locations, departments and opening hours."
+        />
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading business profile…
+            </p>
+            <Skeleton className="h-11 w-2/3" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
+      </PublicBrandScope>
     );
   }
 
   return (
-    <>
-      <h1>Business profile</h1>
+    <PublicBrandScope className="space-y-6">
+      <PageHeader
+        title="Business profile"
+        description="Published business details, locations, departments, contact channels and opening hours."
+        actions={
+          <Link
+            href="/account"
+            className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+          >
+            Account
+          </Link>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Business profile unavailable</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
+
       {data?.business ? (
         <section aria-labelledby="business-details">
-          <h2 id="business-details">{data.business.name}</h2>
-          <p>
-            Locale: {data.business.locale} · Currency: {data.business.currency}
-          </p>
-          <p>
-            {data.business.contact.email ? (
-              <>
-                Email:{" "}
-                <a href={`mailto:${data.business.contact.email}`}>{data.business.contact.email}</a>{" "}
-                ·{" "}
-              </>
-            ) : null}
-            {data.business.contact.phone ? <>Phone: {data.business.contact.phone} · </> : null}
-            {data.business.contact.website ? (
-              <a href={data.business.contact.website}>Website</a>
-            ) : null}
-          </p>
+          <Card>
+            <CardHeader>
+              <CardTitle id="business-details">{data.business.name}</CardTitle>
+              <CardDescription>
+                Locale: {data.business.locale} · Currency: {data.business.currency}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              {data.business.contact.email ? (
+                <Link
+                  href={`mailto:${data.business.contact.email}`}
+                  className="inline-flex min-h-11 items-center underline underline-offset-4"
+                >
+                  Email: {data.business.contact.email}
+                </Link>
+              ) : null}
+              {data.business.contact.phone ? (
+                <span>Phone: {data.business.contact.phone}</span>
+              ) : null}
+              {data.business.contact.website ? (
+                <Link
+                  href={data.business.contact.website}
+                  className="inline-flex min-h-11 items-center underline underline-offset-4"
+                >
+                  Website
+                </Link>
+              ) : null}
+            </CardContent>
+          </Card>
         </section>
       ) : (
-        <p>Business profile has not been configured yet.</p>
+        <EmptyState
+          title="Business profile not configured"
+          description="Business profile has not been configured yet."
+        />
       )}
-      <section aria-labelledby="locations-public-heading">
-        <h2 id="locations-public-heading">Locations and hours</h2>
-        {(data?.locations ?? []).length === 0 ? <p>No active locations are published.</p> : null}
-        <ul className="session-list">
-          {(data?.locations ?? []).map((location) => {
-            const locationHours = hours[location.id];
-            return (
-              <li key={location.id}>
-                <strong>{location.name}</strong> ({location.zone})
-                <div>
-                  {location.address.line1}
-                  {location.address.line2 ? `, ${location.address.line2}` : ""},{" "}
-                  {location.address.city}
-                  {location.address.region ? `, ${location.address.region}` : ""}
-                  {location.address.postalCode ? ` ${location.address.postalCode}` : ""}
-                  {location.address.country ? `, ${location.address.country}` : ""}
-                </div>
-                {location.address.directions ? (
-                  <div>Directions: {location.address.directions}</div>
-                ) : null}
-                <div>
-                  Contact: <ContactLine contact={location.effectiveContact} />
-                </div>
-                {location.departments.length > 0 ? (
-                  <div>
-                    Departments:
-                    <ul>
-                      {location.departments.map((department) => (
-                        <li key={department.id}>
-                          {department.name}: <ContactLine contact={department.effectiveContact} />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {locationHours ? (
-                  locationHours.configured ? (
-                    <ul>
-                      {locationHours.days.map((day) => (
-                        <li key={day.date}>
-                          {day.date}:{" "}
-                          {day.intervals.length > 0
-                            ? day.intervals
-                                .map((interval) => `${interval.start}–${interval.end}`)
-                                .join(", ")
-                            : day.exceptionApplied
-                              ? "Closed (date exception)"
-                              : "Closed"}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>Hours not configured for this location.</p>
-                  )
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+
+      <section aria-labelledby="locations-public-heading" className="space-y-3">
+        <h2 id="locations-public-heading" className="m-0 text-xl font-semibold tracking-tight">
+          Locations and hours
+        </h2>
+        {(data?.locations ?? []).length === 0 ? (
+          <EmptyState
+            title="No active locations"
+            description="No active locations are published."
+          />
+        ) : (
+          <div className="grid gap-4">
+            {(data?.locations ?? []).map((location) => {
+              const locationHours = hours[location.id];
+              return (
+                <Card key={location.id}>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle>{location.name}</CardTitle>
+                      <Badge variant="outline">Timezone: {location.zone}</Badge>
+                    </div>
+                    <CardDescription>
+                      {location.address.line1}
+                      {location.address.line2 ? `, ${location.address.line2}` : ""},{" "}
+                      {location.address.city}
+                      {location.address.region ? `, ${location.address.region}` : ""}
+                      {location.address.postalCode ? ` ${location.address.postalCode}` : ""}
+                      {location.address.country ? `, ${location.address.country}` : ""}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    {location.address.directions ? (
+                      <p className="my-0">Directions: {location.address.directions}</p>
+                    ) : null}
+                    <p className="my-0">
+                      Contact: <ContactLine contact={location.effectiveContact} />
+                    </p>
+                    {location.departments.length > 0 ? (
+                      <div>
+                        <p className="my-1 font-medium">Departments</p>
+                        <ul className="m-0 grid list-disc gap-1 pl-5">
+                          {location.departments.map((department) => (
+                            <li key={department.id}>
+                              {department.name}:{" "}
+                              <ContactLine contact={department.effectiveContact} />
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {locationHours ? (
+                      locationHours.configured ? (
+                        <div>
+                          <p className="my-1 font-medium">Upcoming hours</p>
+                          <ul className="m-0 grid list-none gap-1 p-0">
+                            {locationHours.days.map((day) => (
+                              <li
+                                key={day.date}
+                                className="flex flex-wrap justify-between gap-2 rounded-md border border-border bg-background/40 px-2 py-1"
+                              >
+                                <span className="font-mono text-xs">{day.date}</span>
+                                <span>
+                                  {day.intervals.length > 0
+                                    ? day.intervals
+                                        .map((interval) => `${interval.start}–${interval.end}`)
+                                        .join(", ")
+                                    : day.exceptionApplied
+                                      ? "Closed (date exception)"
+                                      : "Closed"}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <p className="my-0 text-muted-foreground">
+                          Hours not configured for this location.
+                        </p>
+                      )
+                    ) : null}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
       </section>
-      <p>
-        <a href="/account">Account</a>
-      </p>
-    </>
+    </PublicBrandScope>
   );
 }

@@ -58,7 +58,7 @@ export default function AdminOverviewPage() {
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    className="flex items-center justify-between gap-3 rounded-md px-1 py-2.5 text-foreground underline-offset-4 transition-colors duration-150 hover:text-primary hover:underline motion-reduce:transition-none"
+                    className="flex min-h-11 items-center justify-between gap-3 rounded-md px-2 py-2 text-foreground underline-offset-4 transition-colors duration-150 hover:bg-muted hover:text-primary hover:underline motion-reduce:transition-none"
                   >
                     <span className="font-medium">{item.label}</span>
                     <span className="text-right text-xs text-muted-foreground">{item.hint}</span>
@@ -94,11 +94,11 @@ export default function AdminOverviewPage() {
         <div className="max-w-3xl">
           <h2
             id="sections-heading"
-            className="text-lg font-semibold tracking-tight text-foreground"
+            className="m-0 text-lg font-semibold tracking-tight text-foreground"
           >
             All sections
           </h2>
-          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+          <p className="my-1 text-sm leading-relaxed text-muted-foreground">
             The twelve workspace sections and their owning pages. Unavailable capabilities stay
             marked in place instead of showing placeholder records.
           </p>

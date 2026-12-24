@@ -175,8 +175,58 @@
   }
 
   h1 {
-    font-size: 1.75rem;
+    font-size: 1.875rem;
+    font-weight: 600;
     line-height: 1.2;
+    letter-spacing: -0.01em;
+    margin-block: 0 0.75rem;
+  }
+
+  h2 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.3;
+    margin-block: 1.5rem 0.5rem;
+  }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
+    margin-block: 1.25rem 0.375rem;
+  }
+
+  h4 {
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    margin-block: 1rem 0.25rem;
+  }
+
+  p {
+    margin-block: 0.5rem;
+  }
+
+  ul,
+  ol {
+    margin-block: 0.5rem;
+    padding-left: 1.25rem;
+  }
+
+  ul {
+    list-style: disc;
+  }
+
+  ol {
+    list-style: decimal;
+  }
+
+  li {
+    margin-block: 0.2rem;
+  }
+
+  code {
+    font-size: 0.875em;
   }
 
   form {
@@ -203,6 +253,17 @@
     background-color: var(--surface);
     border: 1px solid var(--input);
     border-radius: var(--radius-sm);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    display: inline-block;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--primary);
+    vertical-align: middle;
   }
 
   button {
@@ -260,6 +321,33 @@
     outline: 3px solid var(--ring);
     outline-offset: 2px;
   }
+}
+
+/* Public pages override the operational semantic tokens only inside their page scope. */
+.public-brand-scope {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-operational-sans), ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+}
+
+.public-brand-scope[data-public-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+.public-brand-scope h1,
+.public-brand-scope h2,
+.public-brand-scope h3,
+.public-brand-scope h4 {
+  font-family:
+    var(--public-heading-font, var(--font-operational-sans)), ui-sans-serif, system-ui, sans-serif;
+  color: var(--public-heading-color, var(--foreground));
+}
+
+.public-brand-scope [data-slot="button"][data-variant="default"],
+.public-brand-scope [data-slot="link-button"][data-variant="default"] {
+  background-color: var(--public-button-bg, var(--primary));
+  color: var(--public-button-color, var(--primary-foreground));
 }
 
 /* Unlayered so it overrides utility transitions and animations without !important. */

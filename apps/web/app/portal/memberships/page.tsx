@@ -1,6 +1,24 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { LinkButton } from "@/ui/link-button";
+import { PageHeader } from "@/ui/page-header";
+import { Stat } from "@/ui/stat";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/ui/table";
 
 interface Membership {
   id: string;
@@ -90,97 +108,174 @@ export default function PortalMembershipsPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Membership visits</h1>
-        <p role="status">Loading your memberships…</p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Membership visits"
+          description="One-time packages, remaining visits and period breakdowns."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading your memberships…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   if (!signedIn) {
     return (
-      <>
-        <h1>Membership visits</h1>
-        <p>Sign in and link your customer contact to see your membership visits.</p>
-        <p>
-          <a href="/sign-in">Sign in</a> · <a href="/">Back to home</a> ·{" "}
-          <a href="/portal">Customer portal</a>
-        </p>
-      </>
+      <div className="mx-auto max-w-2xl space-y-6">
+        <PageHeader
+          title="Membership visits"
+          description="Sign in and link your customer contact to see your membership visits."
+        />
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p className="my-0 text-sm text-muted-foreground">
+              Sign in and link your customer contact to see your membership visits.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <LinkButton href="/sign-in">Sign in</LinkButton>
+              <LinkButton href="/" variant="outline">
+                Back to home
+              </LinkButton>
+              <LinkButton href="/portal" variant="outline">
+                Customer portal
+              </LinkButton>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Membership visits</h1>
-      <p>
-        Only memberships for your linked contact are shown. Each package lists its included
-        services, remaining visits, validity end date and period breakdown.
-      </p>
-      <p>
-        <a href="/portal">Back to portal</a> · <a href="/">Home</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Membership visits"
+        description="Only memberships for your linked contact are shown. Each package lists its included services, remaining visits, validity end date and period breakdown."
+        actions={
+          <>
+            <Link
+              href="/portal"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Back to portal
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Home
+            </Link>
+          </>
+        }
+      />
+
       {error ? (
-        <div className="error" role="alert">
-          <p>{error}</p>
-          <button type="button" onClick={() => void load()}>
-            Retry
-          </button>
-        </div>
+        <Alert variant="destructive">
+          <AlertTitle>Memberships unavailable</AlertTitle>
+          <AlertDescription>
+            <p className="my-0">{error}</p>
+            <div className="mt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 sm:min-h-9"
+                onClick={() => void load()}
+              >
+                Retry
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       ) : null}
+
       {memberships.length === 0 && !error ? (
-        <p>No membership packages are attached to your contact yet.</p>
+        <EmptyState
+          title="No membership packages"
+          description="No membership packages are attached to your contact yet."
+        />
       ) : null}
+
       {memberships.map((membership) => (
         <article key={membership.id} aria-labelledby={`membership-${membership.id}`}>
-          <h2 id={`membership-${membership.id}`}>
-            {membership.plan.key} version {membership.plan.version} · {membership.state}
-          </h2>
-          <p>
-            <strong>One-time package</strong> · no automatic renewal · valid until{" "}
-            {formatTimestamp(membership.paidUntil)}
-          </p>
-          <dl>
-            <dt>Remaining visits</dt>
-            <dd>
-              <strong>{membership.currentRemainingUnits}</strong>
-            </dd>
-            <dt>Total visits per period</dt>
-            <dd>{membership.plan.units}</dd>
-            <dt>Included services</dt>
-            <dd>{membership.plan.serviceIds.join(", ")}</dd>
-            <dt>Period validity</dt>
-            <dd>{membership.plan.period.validityDays} days</dd>
-          </dl>
-          {membership.periods.length === 0 ? (
-            <p>No paid period is recorded yet.</p>
-          ) : (
-            <table>
-              <caption>Membership periods</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Starts</th>
-                  <th scope="col">Ends</th>
-                  <th scope="col">Granted</th>
-                  <th scope="col">Used or reserved</th>
-                  <th scope="col">Remaining</th>
-                </tr>
-              </thead>
-              <tbody>
-                {membership.periods.map((period) => (
-                  <tr key={period.id}>
-                    <td>{formatTimestamp(period.starts)}</td>
-                    <td>{formatTimestamp(period.ends)}</td>
-                    <td>{period.granted}</td>
-                    <td>{period.usedUnits}</td>
-                    <td>{period.remainingUnits}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle id={`membership-${membership.id}`}>
+                  {membership.plan.key} version {membership.plan.version} · {membership.state}
+                </CardTitle>
+                <Badge
+                  variant={
+                    membership.state === "active"
+                      ? "success"
+                      : membership.state === "expired"
+                        ? "danger"
+                        : "secondary"
+                  }
+                >
+                  {membership.state}
+                </Badge>
+              </div>
+              <CardDescription>
+                <strong>One-time package</strong> · no automatic renewal · valid until{" "}
+                {formatTimestamp(membership.paidUntil)}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Stat label="Remaining visits" value={membership.currentRemainingUnits} />
+                <Stat label="Total visits per period" value={membership.plan.units} />
+                <Stat
+                  label="Included services"
+                  value={
+                    <span className="break-words text-base">
+                      {membership.plan.serviceIds.join(", ")}
+                    </span>
+                  }
+                />
+                <Stat
+                  label="Period validity"
+                  value={`${membership.plan.period.validityDays} days`}
+                />
+              </div>
+              {membership.periods.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">
+                  No paid period is recorded yet.
+                </p>
+              ) : (
+                <Table label="Membership periods">
+                  <TableCaption>Membership periods</TableCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Starts</TableHead>
+                      <TableHead>Ends</TableHead>
+                      <TableHead>Granted</TableHead>
+                      <TableHead>Used or reserved</TableHead>
+                      <TableHead>Remaining</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {membership.periods.map((period) => (
+                      <TableRow key={period.id}>
+                        <TableCell>{formatTimestamp(period.starts)}</TableCell>
+                        <TableCell>{formatTimestamp(period.ends)}</TableCell>
+                        <TableCell>{period.granted}</TableCell>
+                        <TableCell>{period.usedUnits}</TableCell>
+                        <TableCell>{period.remainingUnits}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
         </article>
       ))}
-    </>
+    </div>
   );
 }

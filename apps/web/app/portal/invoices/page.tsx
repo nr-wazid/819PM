@@ -1,6 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { PageHeader } from "@/ui/page-header";
+import { Stat } from "@/ui/stat";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/ui/table";
 
 interface InvoiceLine {
   description: string;
@@ -156,145 +173,249 @@ export default function PortalInvoicesPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Invoices and receipts</h1>
-        <p role="status">Loading your invoices…</p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Invoices and receipts"
+          description="Your invoices, balances, corrections and receipts."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading your invoices…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Invoices and receipts</h1>
-      <p>
-        Only invoices for your linked contact are shown. Receipts preserve the seller, recipient and
-        line details from when the invoice was issued.
-      </p>
-      <p>
-        <a href="/portal">Back to portal</a> · <a href="/portal/payments">Payments</a> ·{" "}
-        <a href="/">Home</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Invoices and receipts"
+        description="Only invoices for your linked contact are shown. Receipts preserve the seller, recipient and line details from when the invoice was issued."
+        actions={
+          <>
+            <Link
+              href="/portal"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Back to portal
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Home
+            </Link>
+          </>
+        }
+      />
+
       {error ? (
-        <div className="error" role="alert">
-          <p>{error}</p>
-          <button type="button" onClick={() => void load()}>
-            Retry
-          </button>
-        </div>
+        <Alert variant="destructive">
+          <AlertTitle>Invoices unavailable</AlertTitle>
+          <AlertDescription>
+            <p className="my-0">{error}</p>
+            <div className="mt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 sm:min-h-9"
+                onClick={() => void load()}
+              >
+                Retry
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       ) : null}
+
       {receipt ? (
-        <article aria-labelledby="portal-receipt-heading">
-          <h2 id="portal-receipt-heading">Receipt {receipt.number}</h2>
-          <p>Issued {new Date(receipt.createdAt).toLocaleString()}</p>
-          <pre>{JSON.stringify(receipt.snapshot, null, 2)}</pre>
-          <button type="button" onClick={() => window.print()}>
-            Print receipt
-          </button>
-          <button type="button" onClick={() => setReceipt(null)}>
-            Back to invoices
-          </button>
-        </article>
+        <Card aria-labelledby="portal-receipt-heading">
+          <CardHeader>
+            <CardTitle id="portal-receipt-heading">Receipt {receipt.number}</CardTitle>
+            <CardDescription>Issued {new Date(receipt.createdAt).toLocaleString()}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <dl className="m-0 grid gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+              {Object.entries(receipt.snapshot).map(([key, value]) => (
+                <div key={key} className="contents">
+                  <dt className="font-medium text-muted-foreground">{key}</dt>
+                  <dd className="m-0 break-words">
+                    {value !== null && typeof value === "object"
+                      ? JSON.stringify(value)
+                      : String(value ?? "—")}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <details className="rounded-lg border border-border bg-muted/40 px-3 py-2">
+              <summary className="flex min-h-11 cursor-pointer select-none items-center text-sm font-medium">
+                Receipt snapshot JSON
+              </summary>
+              <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-surface p-3 font-mono text-xs">
+                {JSON.stringify(receipt.snapshot, null, 2)}
+              </pre>
+            </details>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => window.print()}>
+                Print receipt
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setReceipt(null)}>
+                Back to invoices
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
-      {invoices.length === 0 && !error ? <p>No invoices have been issued yet.</p> : null}
+
+      {invoices.length === 0 && !error ? (
+        <EmptyState title="No invoices yet" description="No invoices have been issued yet." />
+      ) : null}
+
       {invoices.map((invoice) => (
         <article key={invoice.id} aria-labelledby={`invoice-${invoice.id}-heading`}>
-          <h2 id={`invoice-${invoice.id}-heading`}>
-            {invoice.number ? `Invoice ${invoice.number}` : "Invoice"} ·{" "}
-            {STATE_LABELS[invoice.state] ?? invoice.state}
-          </h2>
-          <p>
-            Due {formatDate(invoice.dueDate)} · {invoice.currency}
-            {invoice.state === "overdue" ? " · Payment is overdue" : ""}
-          </p>
-          <dl>
-            <dt>Total</dt>
-            <dd>{formatMinor(invoice.totalMinor, invoice.currency)}</dd>
-            <dt>Payments received (net of refunds)</dt>
-            <dd>{formatMinor(invoice.netPaymentsMinor, invoice.currency)}</dd>
-            <dt>Payment refunds recorded</dt>
-            <dd>{formatMinor(invoice.refundsMinor, invoice.currency)}</dd>
-            <dt>Credits and credit notes</dt>
-            <dd>{formatMinor(invoice.creditsMinor, invoice.currency)}</dd>
-            <dt>Balance due</dt>
-            <dd>
-              <strong>{formatMinor(invoice.balanceMinor, invoice.currency)}</strong>
-            </dd>
-          </dl>
-          <table>
-            <caption>Invoice lines</caption>
-            <thead>
-              <tr>
-                <th scope="col">Description</th>
-                <th scope="col">Quantity</th>
-                <th scope="col">Unit price</th>
-                <th scope="col">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {keyedInvoiceLines(invoice.lines).map(({ key, line }) => (
-                <tr key={key}>
-                  <td>{line.description}</td>
-                  <td>{line.quantity}</td>
-                  <td>{formatMinor(line.unitPriceMinor, invoice.currency)}</td>
-                  <td>{formatMinor(line.amountMinor, invoice.currency)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {invoice.sellerSnapshot ? (
-            <details>
-              <summary>Seller details at issue</summary>
-              <pre>{JSON.stringify(invoice.sellerSnapshot, null, 2)}</pre>
-            </details>
-          ) : null}
-          <h3>Corrections and adjustments</h3>
-          {invoice.credits.length === 0 &&
-          invoice.refunds.length === 0 &&
-          invoice.adjustments.length === 0 ? (
-            <p>No credits, refunds or adjustments recorded.</p>
-          ) : (
-            <ul>
-              {invoice.credits.map((credit) => (
-                <li key={credit.id}>
-                  {credit.kind === "credit_note" ? "Credit note" : "Credit"} {credit.number} ·{" "}
-                  {formatMinor(credit.amountMinor, invoice.currency)} · {credit.reason}
-                </li>
-              ))}
-              {invoice.refunds.map((refund) => (
-                <li key={refund.id}>
-                  Payment refund · {formatMinor(refund.amountMinor, invoice.currency)}
-                </li>
-              ))}
-              {invoice.adjustments.map((adjustment) => (
-                <li key={adjustment.id}>
-                  Adjustment {adjustment.number} ·{" "}
-                  {formatMinor(adjustment.amountMinor, invoice.currency)} · {adjustment.reason}
-                </li>
-              ))}
-            </ul>
-          )}
-          <h3>Receipts</h3>
-          {invoice.receipts.length === 0 ? (
-            <p>
-              No receipt yet. A receipt appears after a matching payment is applied; pending
-              checkout is not counted as paid.
-            </p>
-          ) : null}
-          <ul>
-            {invoice.receipts.map((entry) => (
-              <li key={entry.id}>
-                <button
-                  type="button"
-                  disabled={busyId === entry.id}
-                  onClick={() => void openReceipt(entry.id)}
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle id={`invoice-${invoice.id}-heading`}>
+                  {invoice.number ? `Invoice ${invoice.number}` : "Invoice"} ·{" "}
+                  {STATE_LABELS[invoice.state] ?? invoice.state}
+                </CardTitle>
+                <Badge
+                  variant={
+                    invoice.state === "paid"
+                      ? "success"
+                      : invoice.state === "overdue"
+                        ? "danger"
+                        : invoice.state === "void"
+                          ? "outline"
+                          : "secondary"
+                  }
                 >
-                  {busyId === entry.id ? "Loading receipt…" : `View receipt ${entry.number}`}
-                </button>
-              </li>
-            ))}
-          </ul>
+                  {STATE_LABELS[invoice.state] ?? invoice.state}
+                </Badge>
+              </div>
+              <CardDescription>
+                Due {formatDate(invoice.dueDate)} · {invoice.currency}
+                {invoice.state === "overdue" ? " · Payment is overdue" : ""}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <Stat label="Total" value={formatMinor(invoice.totalMinor, invoice.currency)} />
+                <Stat
+                  label="Payments received (net of refunds)"
+                  value={formatMinor(invoice.netPaymentsMinor, invoice.currency)}
+                />
+                <Stat
+                  label="Payment refunds recorded"
+                  value={formatMinor(invoice.refundsMinor, invoice.currency)}
+                />
+                <Stat
+                  label="Credits and credit notes"
+                  value={formatMinor(invoice.creditsMinor, invoice.currency)}
+                />
+                <Stat
+                  label="Balance due"
+                  value={formatMinor(invoice.balanceMinor, invoice.currency)}
+                />
+              </div>
+
+              <Table label="Invoice lines">
+                <TableCaption>Invoice lines</TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Description</TableHead>
+                    <TableHead>Quantity</TableHead>
+                    <TableHead>Unit price</TableHead>
+                    <TableHead>Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {keyedInvoiceLines(invoice.lines).map(({ key, line }) => (
+                    <TableRow key={key}>
+                      <TableCell>{line.description}</TableCell>
+                      <TableCell>{line.quantity}</TableCell>
+                      <TableCell>{formatMinor(line.unitPriceMinor, invoice.currency)}</TableCell>
+                      <TableCell>{formatMinor(line.amountMinor, invoice.currency)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+
+              {invoice.sellerSnapshot ? (
+                <details className="rounded-lg border border-border bg-muted/40 px-3 py-2">
+                  <summary className="flex min-h-11 cursor-pointer select-none items-center text-sm font-medium">
+                    Seller details at issue
+                  </summary>
+                  <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-surface p-3 font-mono text-xs">
+                    {JSON.stringify(invoice.sellerSnapshot, null, 2)}
+                  </pre>
+                </details>
+              ) : null}
+
+              <div className="space-y-2">
+                <h3 className="m-0 text-base font-semibold">Corrections and adjustments</h3>
+                {invoice.credits.length === 0 &&
+                invoice.refunds.length === 0 &&
+                invoice.adjustments.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">
+                    No credits, refunds or adjustments recorded.
+                  </p>
+                ) : (
+                  <ul className="m-0 grid list-disc gap-1 pl-5 text-sm">
+                    {invoice.credits.map((credit) => (
+                      <li key={credit.id}>
+                        {credit.kind === "credit_note" ? "Credit note" : "Credit"} {credit.number} ·{" "}
+                        {formatMinor(credit.amountMinor, invoice.currency)} · {credit.reason}
+                      </li>
+                    ))}
+                    {invoice.refunds.map((refund) => (
+                      <li key={refund.id}>
+                        Payment refund · {formatMinor(refund.amountMinor, invoice.currency)}
+                      </li>
+                    ))}
+                    {invoice.adjustments.map((adjustment) => (
+                      <li key={adjustment.id}>
+                        Adjustment {adjustment.number} ·{" "}
+                        {formatMinor(adjustment.amountMinor, invoice.currency)} ·{" "}
+                        {adjustment.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="m-0 text-base font-semibold">Receipts</h3>
+                {invoice.receipts.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">
+                    No receipt yet. A receipt appears after a matching payment is applied; pending
+                    checkout is not counted as paid.
+                  </p>
+                ) : null}
+                <ul className="m-0 grid list-none gap-2 p-0">
+                  {invoice.receipts.map((entry) => (
+                    <li key={entry.id}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busyId === entry.id}
+                        onClick={() => void openReceipt(entry.id)}
+                      >
+                        {busyId === entry.id ? "Loading receipt…" : `View receipt ${entry.number}`}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </CardContent>
+          </Card>
         </article>
       ))}
-    </>
+    </div>
   );
 }

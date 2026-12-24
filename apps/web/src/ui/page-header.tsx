@@ -19,11 +19,11 @@ export function PageHeader({ title, description, actions, children, className }:
       )}
     >
       <div className="max-w-3xl space-y-1.5">
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight text-foreground sm:text-[1.75rem]">
+        <h1 className="m-0 text-2xl font-semibold leading-tight tracking-tight text-foreground sm:text-[1.75rem]">
           {title}
         </h1>
         {description ? (
-          <p className="text-sm leading-relaxed text-muted-foreground sm:text-[0.9375rem]">
+          <p className="my-0 text-sm leading-relaxed text-muted-foreground sm:text-[0.9375rem]">
             {description}
           </p>
         ) : null}

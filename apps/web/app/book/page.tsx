@@ -1,7 +1,17 @@
 "use client";
 
 import { formatPriceDisplay } from "@sbp/core/catalog";
+import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { PageHeader } from "@/ui/page-header";
+import { PublicBrandScope } from "@/ui/public-brand";
+import { StatusMessage } from "@/ui/status-message";
 
 interface Slot {
   start: string;
@@ -180,133 +190,211 @@ export default function BookPage() {
   const secondsLeft = hold ? Math.max(0, Math.floor((hold.hold.expiresAt - now) / 1000)) : 0;
 
   return (
-    <>
-      <h1>Book an appointment</h1>
-      <p>
-        <a href="/">Back to home</a>
-      </p>
-      <p>
-        Availability shows the branch pricing mode (fixed, from-price, free or quote-only); no
-        payment is collected on this page and quote-only bookings never initiate an unpriced charge.
-      </p>
-      <form onSubmit={loadAvailability}>
-        <label htmlFor="book-location">Location ID</label>
-        <input
-          id="book-location"
-          value={query.locationId}
-          onChange={(event) => setQuery({ ...query, locationId: event.target.value })}
-          required
-        />
-        <label htmlFor="book-service">Service ID</label>
-        <input
-          id="book-service"
-          value={query.serviceId}
-          onChange={(event) => setQuery({ ...query, serviceId: event.target.value })}
-          required
-        />
-        <label htmlFor="book-date">Date</label>
-        <input
-          id="book-date"
-          type="date"
-          value={query.date}
-          onChange={(event) => setQuery({ ...query, date: event.target.value })}
-          required
-        />
-        <button type="submit" disabled={busy}>
-          Show available times
-        </button>
-      </form>
+    <PublicBrandScope className="space-y-6">
+      <PageHeader
+        title="Book an appointment"
+        description="Availability shows the branch pricing mode (fixed, from-price, free or quote-only); no payment is collected on this page and quote-only bookings never initiate an unpriced charge."
+        actions={
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+          >
+            Back to home
+          </Link>
+        }
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Find available times</CardTitle>
+          <CardDescription>
+            Enter the location, service and date from the catalog or a booking link.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="m-0 grid gap-4 sm:grid-cols-2" onSubmit={loadAvailability}>
+            <Field label="Location ID" htmlFor="book-location" required>
+              <Input
+                id="book-location"
+                value={query.locationId}
+                onChange={(event) => setQuery({ ...query, locationId: event.target.value })}
+                required
+              />
+            </Field>
+            <Field label="Service ID" htmlFor="book-service" required>
+              <Input
+                id="book-service"
+                value={query.serviceId}
+                onChange={(event) => setQuery({ ...query, serviceId: event.target.value })}
+                required
+              />
+            </Field>
+            <Field label="Date" htmlFor="book-date" required>
+              <Input
+                id="book-date"
+                type="date"
+                value={query.date}
+                onChange={(event) => setQuery({ ...query, date: event.target.value })}
+                required
+              />
+            </Field>
+            <div className="flex items-end sm:col-span-2">
+              <Button type="submit" disabled={busy}>
+                {busy ? "Checking availability…" : "Show available times"}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Booking could not be completed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
+
       {availability ? (
-        <section>
-          <h2>
-            Times on {availability.date} ({availability.zone})
-          </h2>
-          <p>
-            Duration {availability.totalDurationMin} minutes · fee {availability.totalDisplay}
-          </p>
-          {availability.closure ? <p>Closed on this date.</p> : null}
-          {availability.slots.length === 0 ? <p>No available times for this date.</p> : null}
-          <ul>
-            {availability.slots.map((slot) => (
-              <li key={`${slot.start}-${slot.end}`}>
-                {slot.start}–{slot.end}{" "}
-                <button type="button" disabled={busy} onClick={() => void reserve(slot)}>
-                  Reserve {slot.start}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <h3>Your contact details</h3>
-          <label htmlFor="book-seats">Seats / party size (group appointments)</label>
-          <input
-            id="book-seats"
-            type="number"
-            min={1}
-            max={50}
-            value={seats}
-            onChange={(event) => setSeats(event.target.value)}
-          />
-          <label htmlFor="book-name">Name</label>
-          <input
-            id="book-name"
-            value={contact.display}
-            onChange={(event) => setContact({ ...contact, display: event.target.value })}
-          />
-          <label htmlFor="book-email">Email</label>
-          <input
-            id="book-email"
-            type="email"
-            value={contact.email}
-            onChange={(event) => setContact({ ...contact, email: event.target.value })}
-          />
-          <label htmlFor="book-phone">Phone</label>
-          <input
-            id="book-phone"
-            type="tel"
-            value={contact.phone}
-            onChange={(event) => setContact({ ...contact, phone: event.target.value })}
-          />
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              Times on {availability.date} ({availability.zone})
+            </CardTitle>
+            <CardDescription>
+              Duration {availability.totalDurationMin} minutes · fee {availability.totalDisplay}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {availability.closure ? (
+              <StatusMessage tone="warning">Closed on this date.</StatusMessage>
+            ) : null}
+            {availability.slots.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">
+                No available times for this date.
+              </p>
+            ) : (
+              <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+                {availability.slots.map((slot) => (
+                  <li
+                    key={`${slot.start}-${slot.end}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-3"
+                  >
+                    <span className="font-mono text-sm">
+                      {slot.start}–{slot.end}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 sm:min-h-9"
+                      disabled={busy}
+                      onClick={() => void reserve(slot)}
+                    >
+                      Reserve {slot.start}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <h3 className="m-0 text-base font-semibold">Your contact details</h3>
+              <p className="my-0 text-xs text-muted-foreground">
+                Provide at least a name, email or phone before reserving.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Seats / party size (group appointments)"
+                  htmlFor="book-seats"
+                  hint="Between 1 and 50 seats."
+                >
+                  <Input
+                    id="book-seats"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={seats}
+                    onChange={(event) => setSeats(event.target.value)}
+                  />
+                </Field>
+                <Field label="Name" htmlFor="book-name">
+                  <Input
+                    id="book-name"
+                    value={contact.display}
+                    onChange={(event) => setContact({ ...contact, display: event.target.value })}
+                  />
+                </Field>
+                <Field label="Email" htmlFor="book-email">
+                  <Input
+                    id="book-email"
+                    type="email"
+                    value={contact.email}
+                    onChange={(event) => setContact({ ...contact, email: event.target.value })}
+                  />
+                </Field>
+                <Field label="Phone" htmlFor="book-phone">
+                  <Input
+                    id="book-phone"
+                    type="tel"
+                    value={contact.phone}
+                    onChange={(event) => setContact({ ...contact, phone: event.target.value })}
+                  />
+                </Field>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       ) : null}
+
       {hold ? (
-        <section role="status">
-          <h2>Hold created</h2>
-          <p>
-            Hold {hold.hold.id} for{" "}
-            {hold.hold.allocations.map((allocation) => allocation.resourceName).join(" and ")}. Time{" "}
-            {new Date(hold.hold.start).toLocaleString()}–{new Date(hold.hold.end).toLocaleString()}{" "}
-            ({hold.hold.terms.zone}). Fee{" "}
-            {formatPriceDisplay(
-              hold.hold.terms.fee.pricing,
-              hold.hold.terms.fee.amount,
-              hold.hold.terms.fee.currency,
-            )}{" "}
-            ({hold.hold.terms.fee.pricing}). Expires in {secondsLeft}s.
-          </p>
-          <p>
-            Policy: free cancellation releases the slot immediately; rescheduling requires an
-            available replacement slot.
-          </p>
-          {secondsLeft > 0 && !booking ? (
-            <button type="button" disabled={busy} onClick={() => void confirmHold()}>
-              Confirm booking
-            </button>
-          ) : null}
-        </section>
+        <Card role="status">
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              Hold created
+              <Badge variant={secondsLeft > 0 ? "warning" : "danger"}>
+                Expires in {secondsLeft}s
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p className="my-0">
+              Hold {hold.hold.id} for{" "}
+              {hold.hold.allocations.map((allocation) => allocation.resourceName).join(" and ")}.
+              Time {new Date(hold.hold.start).toLocaleString()}–
+              {new Date(hold.hold.end).toLocaleString()} ({hold.hold.terms.zone}). Fee{" "}
+              {formatPriceDisplay(
+                hold.hold.terms.fee.pricing,
+                hold.hold.terms.fee.amount,
+                hold.hold.terms.fee.currency,
+              )}{" "}
+              ({hold.hold.terms.fee.pricing}). Expires in {secondsLeft}s.
+            </p>
+            <p className="my-0 text-muted-foreground">
+              Policy: free cancellation releases the slot immediately; rescheduling requires an
+              available replacement slot.
+            </p>
+            {secondsLeft > 0 && !booking ? (
+              <Button type="button" disabled={busy} onClick={() => void confirmHold()}>
+                {busy ? "Confirming…" : "Confirm booking"}
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
+
       {booking ? (
-        <section role="status">
-          <h2>Booking confirmed</h2>
-          <p>
-            Booking {booking.bookingId} is {booking.status}. Reception sees the same confirmed time.
-          </p>
-        </section>
+        <Card role="status" className="border-success/40">
+          <CardHeader>
+            <CardTitle>Booking confirmed</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="my-0 text-sm">
+              Booking {booking.bookingId} is {booking.status}. Reception sees the same confirmed
+              time.
+            </p>
+          </CardContent>
+        </Card>
       ) : null}
-    </>
+    </PublicBrandScope>
   );
 }

@@ -29,7 +29,7 @@ export function CardTitle({ className, ...props }: ComponentProps<"h2">) {
     <h2
       data-slot="card-title"
       className={cn(
-        "text-base font-semibold leading-tight tracking-tight text-foreground",
+        "m-0 text-base font-semibold leading-tight tracking-tight text-foreground",
         className,
       )}
       {...props}
@@ -41,7 +41,7 @@ export function CardDescription({ className, ...props }: ComponentProps<"p">) {
   return (
     <p
       data-slot="card-description"
-      className={cn("text-sm leading-relaxed text-muted-foreground", className)}
+      className={cn("my-0 text-sm leading-relaxed text-muted-foreground", className)}
       {...props}
     />
   );

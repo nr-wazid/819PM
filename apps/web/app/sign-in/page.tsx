@@ -1,6 +1,15 @@
 "use client";
 
+import { Eye, EyeOff, KeyRound, Mail } from "lucide-react";
+import Link from "next/link";
 import { type FormEvent, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 type Step = "password" | "challenge";
 
@@ -130,149 +139,214 @@ export default function SignInPage() {
   }
 
   return (
-    <>
-      <h1>Sign in</h1>
-      {step === "password" ? (
-        <form onSubmit={handlePasswordSubmit} aria-busy={submitting}>
-          <div>
-            <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              spellCheck={false}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="current-password">Password</label>
-            <input
-              id="current-password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="current-password"
-              required
-            />
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={showPassword}
-              onClick={() => setShowPassword((visible) => !visible)}
-            >
-              {showPassword ? "Hide password" : "Show password"}
-            </button>
-          </div>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <button type="submit" disabled={submitting}>
-            {submitting ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={handleChallengeSubmit} aria-busy={submitting}>
-          <p>
-            Two-factor authentication is required. Enter the code from your authenticator app
-            {recoveryMode ? " or one of your recovery codes." : "."}
-          </p>
-          {recoveryMode ? (
-            <div>
-              <label htmlFor="recovery-code">Recovery code</label>
-              <input
-                id="recovery-code"
-                name="code"
-                type="text"
-                autoComplete="off"
-                placeholder="XXXXX-XXXXX"
-                spellCheck={false}
-                required
-              />
-            </div>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <PageHeader
+        title="Sign in"
+        description="Access your workspace or customer portal. Use your password, a verification code, or a single-use email link."
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <KeyRound aria-hidden="true" className="size-4 text-primary" />
+            {step === "password" ? "Account sign in" : "Two-factor verification"}
+          </CardTitle>
+          <CardDescription>
+            {step === "password"
+              ? "Enter the email and password for your account."
+              : "Confirm your identity with a second factor before continuing."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {step === "password" ? (
+            <form className="m-0 grid gap-4" onSubmit={handlePasswordSubmit} aria-busy={submitting}>
+              <Field label="Email" htmlFor="email" required>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  spellCheck={false}
+                  required
+                />
+              </Field>
+              <Field label="Password" htmlFor="current-password" required>
+                <Input
+                  id="current-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                />
+              </Field>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-self-start"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? (
+                  <EyeOff aria-hidden="true" className="size-4" />
+                ) : (
+                  <Eye aria-hidden="true" className="size-4" />
+                )}
+                {showPassword ? "Hide password" : "Show password"}
+              </Button>
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Sign in failed</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+              <Button type="submit" disabled={submitting}>
+                {submitting ? "Signing in…" : "Sign in"}
+              </Button>
+            </form>
           ) : (
-            <div>
-              <label htmlFor="totp-code">Authenticator code</label>
-              <input
-                id="totp-code"
-                name="code"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                autoComplete="one-time-code"
+            <form
+              className="m-0 grid gap-4"
+              onSubmit={handleChallengeSubmit}
+              aria-busy={submitting}
+            >
+              <p className="my-0 text-sm leading-relaxed text-muted-foreground">
+                Two-factor authentication is required. Enter the code from your authenticator app
+                {recoveryMode ? " or one of your recovery codes." : "."}
+              </p>
+              {recoveryMode ? (
+                <Field label="Recovery code" htmlFor="recovery-code" required>
+                  <Input
+                    id="recovery-code"
+                    name="code"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="XXXXX-XXXXX"
+                    spellCheck={false}
+                    required
+                  />
+                </Field>
+              ) : (
+                <Field
+                  label="Authenticator code"
+                  htmlFor="totp-code"
+                  required
+                  hint="Enter the 6-digit code shown in your authenticator app."
+                >
+                  <Input
+                    id="totp-code"
+                    name="code"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    spellCheck={false}
+                    required
+                  />
+                </Field>
+              )}
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Verification failed</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+              <Button type="submit" disabled={submitting}>
+                {submitting ? "Verifying…" : recoveryMode ? "Use recovery code" : "Verify code"}
+              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setRecoveryMode((enabled) => !enabled);
+                    setError("");
+                  }}
+                >
+                  {recoveryMode ? "Use authenticator code instead" : "Use a recovery code"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setStep("password");
+                    setRecoveryMode(false);
+                    setError("");
+                  }}
+                >
+                  Start over
+                </Button>
+              </div>
+            </form>
+          )}
+        </CardContent>
+        <CardFooter>
+          <Link
+            href="/setup"
+            className="inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4"
+          >
+            First-time setup
+          </Link>
+          <Link
+            href="/reset-password"
+            className="inline-flex min-h-11 items-center text-sm font-medium text-foreground underline underline-offset-4"
+          >
+            Reset password
+          </Link>
+        </CardFooter>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Mail aria-hidden="true" className="size-4 text-primary" />
+            Passwordless sign-in
+          </CardTitle>
+          <CardDescription>
+            Portal customers can receive a single-use sign-in link by email without a password. It
+            expires quickly and cannot be reused.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form className="m-0 grid gap-4" onSubmit={handleMagicSubmit} aria-busy={magicSubmitting}>
+            <Field label="Email for passwordless link" htmlFor="magic-email" required>
+              <Input
+                id="magic-email"
+                name="magic-email"
+                type="email"
+                autoComplete="email"
                 spellCheck={false}
+                value={magicEmail}
+                onChange={(event) => setMagicEmail(event.target.value)}
                 required
               />
-            </div>
-          )}
-          {error ? (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <button type="submit" disabled={submitting}>
-            {submitting ? "Verifying…" : recoveryMode ? "Use recovery code" : "Verify code"}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setRecoveryMode((enabled) => !enabled);
-              setError("");
-            }}
-          >
-            {recoveryMode ? "Use authenticator code instead" : "Use a recovery code"}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setStep("password");
-              setRecoveryMode(false);
-              setError("");
-            }}
-          >
-            Start over
-          </button>
-        </form>
-      )}
-      <section>
-        <h2>Passwordless sign-in</h2>
-        <p>
-          Portal customers can receive a single-use sign-in link by email without a password. It
-          expires quickly and cannot be reused.
-        </p>
-        <form onSubmit={handleMagicSubmit} aria-busy={magicSubmitting}>
-          <label htmlFor="magic-email">Email for passwordless link</label>
-          <input
-            id="magic-email"
-            name="magic-email"
-            type="email"
-            autoComplete="email"
-            spellCheck={false}
-            value={magicEmail}
-            onChange={(event) => setMagicEmail(event.target.value)}
-            required
-          />
-          {magicError ? (
-            <p className="error" role="alert">
-              {magicError}
-            </p>
-          ) : null}
-          {magicMessage ? <p role="status">{magicMessage}</p> : null}
-          <button type="submit" disabled={magicSubmitting}>
-            {magicSubmitting ? "Sending link…" : "Email me a passwordless link"}
-          </button>
-        </form>
-        <p>
-          After signing in, <a href="/portal">open the customer portal</a>.
-        </p>
-      </section>
-      <p>
-        <a href="/setup">First-time setup</a> · <a href="/reset-password">Reset password</a>
-      </p>
-    </>
+            </Field>
+            {magicError ? (
+              <Alert variant="destructive">
+                <AlertTitle>Link not sent</AlertTitle>
+                <AlertDescription>{magicError}</AlertDescription>
+              </Alert>
+            ) : null}
+            {magicMessage ? (
+              <StatusMessage tone="success" title="Check your inbox">
+                {magicMessage}
+              </StatusMessage>
+            ) : null}
+            <Button type="submit" disabled={magicSubmitting}>
+              {magicSubmitting ? "Sending link…" : "Email me a passwordless link"}
+            </Button>
+          </form>
+        </CardContent>
+        <CardFooter>
+          <p className="my-0 text-sm text-muted-foreground">
+            After signing in,{" "}
+            <Link href="/portal" className="font-medium underline underline-offset-4">
+              open the customer portal
+            </Link>
+            .
+          </p>
+        </CardFooter>
+      </Card>
+    </div>
   );
 }

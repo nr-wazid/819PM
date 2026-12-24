@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
 import Script from "next/script";
 import type { ReactNode } from "react";
-import { AppShell } from "@/ui/app-shell";
+import { AppShellRouter } from "@/ui/root-shell";
 import { THEME_INIT_SCRIPT } from "@/ui/theme";
 import "./globals.css";
 
@@ -47,7 +47,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </Script>
       </head>
       <body>
-        <AppShell>{children}</AppShell>
+        <AppShellRouter>{children}</AppShellRouter>
       </body>
     </html>
   );

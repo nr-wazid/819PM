@@ -1,6 +1,19 @@
 "use client";
 
+import { ShieldCheck, Users } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { NativeSelect } from "@/ui/native-select";
+import { PageHeader } from "@/ui/page-header";
+import { Skeleton } from "@/ui/skeleton";
+import { StatusMessage } from "@/ui/status-message";
+import { Textarea } from "@/ui/textarea";
 
 interface RoleRule {
   ability: string;
@@ -233,7 +246,6 @@ export default function RolesPage() {
           : `Access revoked at ${grantScope}. Policy revision ${data?.policyRevision}.`,
       );
       if (!enable) {
-        // Clear any preview that may show the revoked rights.
         setPreview(null);
       }
       await loadRoles();
@@ -246,209 +258,287 @@ export default function RolesPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Roles and access</h1>
-        <p role="status">Loading roles…</p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Roles and access"
+          description="Review, preview and delegate scoped abilities for staff and portal accounts."
+        />
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading roles…
+            </p>
+            <Skeleton className="h-11 w-2/3" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Roles and access</h1>
-      <p>
-        Signed in as <strong>{email}</strong>. Current policy revision:{" "}
-        <strong>{policyRevision ?? "unknown"}</strong>.
-      </p>
-      <p>
-        <a href="/account">Back to account and devices</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Roles and access"
+        description={
+          <>
+            Signed in as <strong>{email}</strong>. Current policy revision:{" "}
+            <strong>{policyRevision ?? "unknown"}</strong>.
+          </>
+        }
+        actions={
+          <LinkButton href="/account" variant="outline">
+            Back to account and devices
+          </LinkButton>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Access change failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Policy updated">
+          {message}
+        </StatusMessage>
+      ) : null}
 
       <section aria-labelledby="roles-heading">
-        <h2 id="roles-heading">Roles</h2>
-        <ul className="session-list">
-          {roles.map((role) => (
-            <li key={role.id}>
-              <strong>{role.name}</strong>
-              {role.system ? " · system role" : ""}
-              <div>
-                Abilities:{" "}
-                {role.rules.map((rule) => `${rule.ability} (${rule.scope})`).join(", ") || "none"}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <Card>
+          <CardHeader>
+            <CardTitle id="roles-heading" className="flex items-center gap-2">
+              <Users aria-hidden="true" className="size-4 text-muted-foreground" />
+              Roles
+            </CardTitle>
+            <CardDescription>
+              System and delegated roles with their current abilities and scopes.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {roles.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">No roles loaded yet.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-3 p-0">
+                {roles.map((role) => (
+                  <li
+                    key={role.id}
+                    className="rounded-lg border border-border bg-background/40 p-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong>{role.name}</strong>
+                      {role.system ? <Badge variant="secondary">system role</Badge> : null}
+                    </div>
+                    <p className="my-1 text-sm text-muted-foreground">
+                      Abilities:{" "}
+                      {role.rules.map((rule) => `${rule.ability} (${rule.scope})`).join(", ") ||
+                        "none"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
       </section>
 
       <section aria-labelledby="preview-heading">
-        <h2 id="preview-heading">Preview role rights</h2>
-        <form onSubmit={handlePreview} aria-busy={busy}>
-          <div>
-            <label htmlFor="preview-role">Role</label>
-            <select
-              id="preview-role"
-              name="previewRole"
-              value={selectedRole}
-              onChange={(event) => setSelectedRole(event.target.value)}
+        <Card>
+          <CardHeader>
+            <CardTitle id="preview-heading">Preview role rights</CardTitle>
+            <CardDescription>
+              Check the effective abilities for a role at a specific scope key before granting
+              access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form
+              className="m-0 grid gap-4 sm:grid-cols-2"
+              onSubmit={handlePreview}
+              aria-busy={busy}
             >
-              {Array.from(
-                new Set([
-                  "receptionist",
-                  "portal",
-                  ...roles.map((role) => role.name),
-                  selectedRole,
-                ]),
-              ).map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="preview-scope">
-              Scope key
-              <span className="field-note">
-                installation, branch-a, business-acme, assigned or self
-              </span>
-            </label>
-            <input
-              id="preview-scope"
-              name="previewScope"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={scopeKey}
-              onChange={(event) => setScopeKey(event.target.value)}
-              required
-            />
-          </div>
-          <button type="submit" disabled={busy}>
-            {busy ? "Checking…" : "Preview rights"}
-          </button>
-        </form>
-        {preview ? (
-          <div aria-live="polite">
-            <p>
-              <strong>{preview.roleName}</strong> at <strong>{preview.scopeKey}</strong> can:
-            </p>
-            <ul>
-              {preview.abilities.map((ability) => (
-                <li key={ability}>{ability}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+              <Field label="Role" htmlFor="preview-role">
+                <NativeSelect
+                  id="preview-role"
+                  name="previewRole"
+                  value={selectedRole}
+                  onChange={(event) => setSelectedRole(event.target.value)}
+                >
+                  {Array.from(
+                    new Set([
+                      "receptionist",
+                      "portal",
+                      ...roles.map((role) => role.name),
+                      selectedRole,
+                    ]),
+                  ).map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field
+                label="Scope key"
+                htmlFor="preview-scope"
+                required
+                hint="installation, branch-a, business-acme, assigned or self"
+              >
+                <Input
+                  id="preview-scope"
+                  name="previewScope"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={scopeKey}
+                  onChange={(event) => setScopeKey(event.target.value)}
+                  required
+                />
+              </Field>
+              <div className="sm:col-span-2">
+                <Button type="submit" disabled={busy}>
+                  {busy ? "Checking…" : "Preview rights"}
+                </Button>
+              </div>
+            </form>
+            {preview ? (
+              <div
+                aria-live="polite"
+                className="rounded-lg border border-border bg-background/40 p-4 text-sm"
+              >
+                <p className="my-0">
+                  <strong>{preview.roleName}</strong> at <strong>{preview.scopeKey}</strong> can:
+                </p>
+                <ul className="my-2 grid list-disc gap-1 pl-5">
+                  {preview.abilities.map((ability) => (
+                    <li key={ability}>{ability}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
       </section>
 
       <section aria-labelledby="delegated-role-heading">
-        <h2 id="delegated-role-heading">Create or update a delegated role</h2>
-        <p>
-          Rules combine an explicit ability with a scope: installation, business, location, branch,
-          assigned or self. System roles cannot be changed.
-        </p>
-        <form onSubmit={saveRole} aria-busy={busy}>
-          <div>
-            <label htmlFor="role-name">Role name</label>
-            <input
-              id="role-name"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={roleNameInput}
-              onChange={(event) => setRoleNameInput(event.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="role-rules">
-              Rules (one per line: ability:scope)
-              <span className="field-note">For example records.read:business</span>
-            </label>
-            <textarea
-              id="role-rules"
-              rows={4}
-              spellCheck={false}
-              value={roleRulesInput}
-              onChange={(event) => setRoleRulesInput(event.target.value)}
-              required
-            />
-          </div>
-          <button type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Save role"}
-          </button>
-        </form>
+        <Card>
+          <CardHeader>
+            <CardTitle id="delegated-role-heading">Create or update a delegated role</CardTitle>
+            <CardDescription>
+              Rules combine an explicit ability with a scope: installation, business, location,
+              branch, assigned or self. System roles cannot be changed.
+            </CardDescription>
+          </CardHeader>
+          <form className="m-0 grid gap-4" onSubmit={saveRole} aria-busy={busy}>
+            <CardContent className="grid gap-4">
+              <Field label="Role name" htmlFor="role-name" required>
+                <Input
+                  id="role-name"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={roleNameInput}
+                  onChange={(event) => setRoleNameInput(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field
+                label="Rules (one per line: ability:scope)"
+                htmlFor="role-rules"
+                required
+                hint="For example records.read:business"
+              >
+                <Textarea
+                  id="role-rules"
+                  rows={4}
+                  spellCheck={false}
+                  value={roleRulesInput}
+                  onChange={(event) => setRoleRulesInput(event.target.value)}
+                  required
+                />
+              </Field>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Saving…" : "Save role"}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
       </section>
 
       <section aria-labelledby="grant-heading">
-        <h2 id="grant-heading">Grant or revoke access</h2>
-        <p>
-          Owner protection: at least one owner grant must remain. To hand over the business, grant
-          the owner role to another account before removing the current owner.
-        </p>
-        <form id="grant-form" aria-busy={busy}>
-          <div>
-            <label htmlFor="grant-user">User ID</label>
-            <input
-              id="grant-user"
-              name="userId"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="grant-role">Role</label>
-            <select id="grant-role" name="role" defaultValue={selectedRole}>
-              {Array.from(
-                new Set([
-                  "receptionist",
-                  "portal",
-                  "owner",
-                  ...roles.map((role) => role.name),
-                  selectedRole,
-                ]),
-              ).map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="grant-scope">Scope key</label>
-            <input
-              id="grant-scope"
-              name="scopeKey"
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              defaultValue={scopeKey}
-              required
-            />
-          </div>
-          <div>
-            <button type="button" disabled={busy} onClick={() => void submitGrant(true)}>
-              Grant access
-            </button>{" "}
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => void submitGrant(false)}
-            >
-              Revoke access
-            </button>
-          </div>
-        </form>
+        <Card>
+          <CardHeader>
+            <CardTitle id="grant-heading" className="flex items-center gap-2">
+              <ShieldCheck aria-hidden="true" className="size-4 text-muted-foreground" />
+              Grant or revoke access
+            </CardTitle>
+            <CardDescription>
+              Owner protection: at least one owner grant must remain. To hand over the business,
+              grant the owner role to another account before removing the current owner.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form id="grant-form" className="m-0 grid gap-4" aria-busy={busy}>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="User ID" htmlFor="grant-user" required>
+                  <Input
+                    id="grant-user"
+                    name="userId"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                  />
+                </Field>
+                <Field label="Role" htmlFor="grant-role">
+                  <NativeSelect id="grant-role" name="role" defaultValue={selectedRole}>
+                    {Array.from(
+                      new Set([
+                        "receptionist",
+                        "portal",
+                        "owner",
+                        ...roles.map((role) => role.name),
+                        selectedRole,
+                      ]),
+                    ).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field label="Scope key" htmlFor="grant-scope" required>
+                  <Input
+                    id="grant-scope"
+                    name="scopeKey"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    defaultValue={scopeKey}
+                    required
+                  />
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" disabled={busy} onClick={() => void submitGrant(true)}>
+                  Grant access
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void submitGrant(false)}
+                >
+                  Revoke access
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
       </section>
-    </>
+    </div>
   );
 }

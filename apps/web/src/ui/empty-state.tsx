@@ -30,9 +30,9 @@ export function EmptyState({
         <Icon aria-hidden="true" className="size-5" />
       </span>
       <div className="max-w-md space-y-1">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">{title}</h3>
+        <h3 className="m-0 text-base font-semibold tracking-tight text-foreground">{title}</h3>
         {description ? (
-          <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
+          <p className="my-0 text-sm leading-relaxed text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {action ? (

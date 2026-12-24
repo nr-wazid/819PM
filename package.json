@@ -144,7 +144,8 @@
     "verify:m34b": "bun scripts/m34b-verify.ts",
     "verify:m34c": "bun scripts/m34c-verify.ts",
     "verify:m53c": "bun scripts/m53c-verify.ts",
-    "verify:ui1": "bun scripts/ui1-verify.ts"
+    "verify:ui1": "bun scripts/ui1-verify.ts",
+    "verify:ui2": "bun scripts/ui2-verify.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

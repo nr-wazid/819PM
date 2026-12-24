@@ -1,6 +1,17 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { Checkbox } from "@/ui/checkbox";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { NativeSelect } from "@/ui/native-select";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface BrandIssue {
   code: string;
@@ -466,432 +477,639 @@ export default function BrandAdminPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Brand management</h1>
-        <p role="status">
-          Loading brand revisions, approved font families, weights, icons and license status…
-        </p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Brand management"
+          description="Published brand tokens, approved font families, weights, icons and license status."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading brand revisions, approved font families, weights, icons and license status…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Brand management</h1>
-      <p>
-        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
-        <a href="/brand">Public brand preview</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Brand management"
+        description={
+          <>
+            Signed in as <strong>{email}</strong>. Create and publish revisions, approve font
+            families and icons, and review contrast issues before release.
+          </>
+        }
+        actions={
+          <>
+            <LinkButton href="/account" variant="outline">
+              Back to account
+            </LinkButton>
+            <LinkButton href="/brand" variant="outline">
+              Public brand preview
+            </LinkButton>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Brand action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Brand updated">
+          {message}
+        </StatusMessage>
+      ) : null}
 
       <section aria-labelledby="revisions-heading">
-        <h2 id="revisions-heading">Brand revisions</h2>
-        <p>
-          Latest: {latest?.id ?? "none"} · Published: {published?.id ?? "none"}
-        </p>
-        {revisions.length === 0 ? <p>No brand revisions yet.</p> : null}
-        <ul className="session-list">
-          {revisions.map((revision) => (
-            <li key={revision.id}>
-              <strong>{revision.id}</strong> · {revision.state} · parent:{" "}
-              {revision.parentId ?? "none"} · issues: {revision.issues.length}
-              <div>
-                Accent: {String(revision.resolvedTokens["color.accent"] ?? "unset")} · Button:{" "}
-                {revision.components.button.background} / {revision.components.button.color}
-              </div>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setSelectedId(revision.id);
-                  void loadPreview(revision.id);
-                }}
-              >
-                Preview revision
-              </button>{" "}
-              {revision.state !== "published" ? (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => void publishRevision(revision.id)}
-                >
-                  Publish revision
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-
-        <h3>Create a brand revision</h3>
-        <form onSubmit={createRevision} aria-busy={busy}>
-          <div>
-            <label htmlFor="brand-parent">Parent revision (inherits omitted tokens)</label>
-            <select
-              id="brand-parent"
-              value={form.parent}
-              onChange={(event) => loadParentDefaults(event.target.value)}
-            >
-              <option value="">New root revision</option>
-              {revisions.map((revision) => (
-                <option key={revision.id} value={revision.id}>
-                  {revision.id} ({revision.state})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="brand-accent">Accent color</label>
-            <input
-              id="brand-accent"
-              type="text"
-              value={form.accent}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, accent: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-background">Background color</label>
-            <input
-              id="brand-background"
-              type="text"
-              value={form.background}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, background: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-text">Body text color</label>
-            <input
-              id="brand-text"
-              type="text"
-              value={form.text}
-              onChange={(event) => setForm((current) => ({ ...current, text: event.target.value }))}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-on-accent">On-accent text color</label>
-            <input
-              id="brand-on-accent"
-              type="text"
-              value={form.onAccent}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, onAccent: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-button-bg">Explicit button background override (optional)</label>
-            <input
-              id="brand-button-bg"
-              type="text"
-              value={form.buttonBackground}
-              placeholder="empty inherits color.accent"
-              onChange={(event) =>
-                setForm((current) => ({ ...current, buttonBackground: event.target.value }))
-              }
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-button-text">Explicit button text override (optional)</label>
-            <input
-              id="brand-button-text"
-              type="text"
-              value={form.buttonTextColor}
-              placeholder="empty inherits color.onAccent"
-              onChange={(event) =>
-                setForm((current) => ({ ...current, buttonTextColor: event.target.value }))
-              }
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-body-font">Body font family</label>
-            <input
-              id="brand-body-font"
-              type="text"
-              value={form.bodyFont}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, bodyFont: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-heading-font">Heading font family</label>
-            <input
-              id="brand-heading-font"
-              type="text"
-              value={form.headingFont}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, headingFont: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="brand-logo">Logo asset version id (optional)</label>
-            <input
-              id="brand-logo"
-              type="text"
-              value={form.logo}
-              onChange={(event) => setForm((current) => ({ ...current, logo: event.target.value }))}
-            />
-          </div>
-          <button type="submit" disabled={busy}>
-            Create revision
-          </button>
-        </form>
-      </section>
-
-      <section aria-labelledby="fonts-heading">
-        <h2 id="fonts-heading">Approved font families and icons</h2>
-        <p>
-          Font files are ready public WOFF2/WOFF/TTF assets. Only reviewed fonts with a non-empty
-          rights reference are available; disabled or unlicensed fonts block brand publication.
-        </p>
-        {fonts.length === 0 ? <p>No font faces registered yet.</p> : null}
-        <ul>
-          {fonts.map((font) => (
-            <li key={font.id}>
-              <strong>{font.family}</strong> weight {font.weight} ·{" "}
-              {font.reviewed ? "reviewed" : "pending"} ·{" "}
-              {font.rightsRef.trim().length > 0
-                ? `license ${font.rightsRef}`
-                : "no rights reference"}{" "}
-              · {font.available ? "available" : "unavailable"} ·{" "}
-              <a href={`/api/v1/brand/fonts/${encodeURIComponent(font.id)}/content`}>Font file</a>{" "}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void updateFont(font.id, {
-                    reviewed: !font.reviewed,
-                    ...(font.rightsRef.trim().length === 0 && !font.reviewed
-                      ? { rightsRef: "license-approved" }
-                      : {}),
-                  })
-                }
-              >
-                {font.reviewed ? "Disable review" : "Approve with license"}
-              </button>{" "}
-              <button
-                type="button"
-                disabled={busy || font.rightsRef.length === 0}
-                onClick={() => void updateFont(font.id, { rightsRef: "" })}
-              >
-                Revoke license
-              </button>{" "}
-              <button type="button" disabled={busy} onClick={() => void deleteFont(font.id)}>
-                Delete font
-              </button>
-            </li>
-          ))}
-        </ul>
-        <form onSubmit={registerFont}>
-          <label>
-            Font family
-            <input
-              value={fontForm.family}
-              onChange={(event) => setFontForm({ ...fontForm, family: event.target.value })}
-              placeholder="Cafe Display"
-            />
-          </label>{" "}
-          <label>
-            Weight
-            <input
-              value={fontForm.weight}
-              onChange={(event) => setFontForm({ ...fontForm, weight: event.target.value })}
-            />
-          </label>{" "}
-          <label>
-            Ready font asset version ID
-            <input
-              value={fontForm.assetVersionId}
-              onChange={(event) => setFontForm({ ...fontForm, assetVersionId: event.target.value })}
-            />
-          </label>{" "}
-          <label>
-            Rights reference
-            <input
-              value={fontForm.rightsRef}
-              onChange={(event) => setFontForm({ ...fontForm, rightsRef: event.target.value })}
-              placeholder="license-2026-web"
-            />
-          </label>{" "}
-          <label>
-            <input
-              type="checkbox"
-              checked={fontForm.reviewed}
-              onChange={(event) => setFontForm({ ...fontForm, reviewed: event.target.checked })}
-            />
-            Reviewed
-          </label>{" "}
-          <button
-            type="submit"
-            disabled={
-              busy ||
-              fontForm.family.trim().length === 0 ||
-              fontForm.assetVersionId.trim().length === 0
-            }
-          >
-            Register font face
-          </button>
-        </form>
-
-        {icons.length === 0 ? <p>No icons registered yet.</p> : null}
-        <ul>
-          {icons.map((icon) => (
-            <li key={icon.key}>
-              <strong>{icon.key}</strong> · {icon.title || "untitled"} · {icon.contentType} ·{" "}
-              {icon.width ?? "?"}×{icon.height ?? "?"} ·{" "}
-              <a href={`/api/v1/brand/icons/${encodeURIComponent(icon.key)}/content`}>Icon file</a>{" "}
-              <button type="button" disabled={busy} onClick={() => void deleteIcon(icon.key)}>
-                Remove icon
-              </button>
-            </li>
-          ))}
-        </ul>
-        <form onSubmit={upsertIcon}>
-          <label>
-            Icon key
-            <input
-              value={iconForm.key}
-              onChange={(event) => setIconForm({ ...iconForm, key: event.target.value })}
-              placeholder="coffee"
-            />
-          </label>{" "}
-          <label>
-            Ready image asset version ID
-            <input
-              value={iconForm.assetVersionId}
-              onChange={(event) => setIconForm({ ...iconForm, assetVersionId: event.target.value })}
-            />
-          </label>{" "}
-          <button
-            type="submit"
-            disabled={
-              busy ||
-              iconForm.key.trim().length === 0 ||
-              iconForm.assetVersionId.trim().length === 0
-            }
-          >
-            Register icon
-          </button>
-        </form>
-      </section>
-
-      {preview ? (
-        <section aria-labelledby="brand-preview-heading">
-          <h2 id="brand-preview-heading">
-            Preview of revision {preview.revision.id} ({preview.revision.state})
-          </h2>
-          {preview.revision.issues.length > 0 ? (
-            <div role="alert">
-              <h3>Issues to review before release</h3>
-              <ul>
-                {preview.revision.issues.map((issue) => (
-                  <li key={`${issue.code}-${issue.token}-${issue.relatedToken ?? ""}`}>
-                    <strong>{issue.severity}</strong> {issue.code}: {issue.message} Source:{" "}
-                    {issue.source.map((token) => (
-                      <a key={token} href={`#token-${token}`}>
-                        {token}{" "}
-                      </a>
-                    ))}
-                    {issue.fallback ? <> · fallback: {issue.fallback}</> : null}
-                    {issue.ratio !== null ? <> · ratio: {issue.ratio}:1</> : null}
+        <Card>
+          <CardHeader>
+            <CardTitle id="revisions-heading">Brand revisions</CardTitle>
+            <CardDescription>
+              Latest: {latest?.id ?? "none"} · Published: {published?.id ?? "none"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {revisions.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">No brand revisions yet.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-3 p-0">
+                {revisions.map((revision) => (
+                  <li
+                    key={revision.id}
+                    className="rounded-lg border border-border bg-background/40 p-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="font-mono text-sm">{revision.id}</strong>
+                      <Badge
+                        variant={
+                          revision.state === "published"
+                            ? "success"
+                            : revision.state === "draft"
+                              ? "warning"
+                              : "default"
+                        }
+                      >
+                        {revision.state}
+                      </Badge>
+                      <span className="text-sm text-muted-foreground">
+                        parent: {revision.parentId ?? "none"} · issues: {revision.issues.length}
+                      </span>
+                    </div>
+                    <p className="my-1 text-sm text-muted-foreground">
+                      Accent: {String(revision.resolvedTokens["color.accent"] ?? "unset")} · Button:{" "}
+                      {revision.components.button.background} / {revision.components.button.color}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setSelectedId(revision.id);
+                          void loadPreview(revision.id);
+                        }}
+                      >
+                        Preview revision
+                      </Button>
+                      {revision.state !== "published" ? (
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void publishRevision(revision.id)}
+                        >
+                          Publish revision
+                        </Button>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>
-            </div>
-          ) : (
-            <p>No contrast or font issues for this revision.</p>
-          )}
-
-          <div
-            style={{
-              background: preview.revision.components.body.background,
-              color: preview.revision.components.body.color,
-              fontFamily: preview.revision.components.body.font ?? undefined,
-              padding: "1rem",
-              border: "1px solid #cbd5e1",
-            }}
-          >
-            {preview.logo ? (
-              <img
-                src={`/api/v1/assets/${encodeURIComponent(preview.logo.assetId)}/variants/${encodeURIComponent(preview.logo.recipe)}/content?versionId=${encodeURIComponent(preview.logo.versionId)}`}
-                alt={preview.logo.alt || preview.logo.title}
-                width={160}
-              />
-            ) : (
-              <p>No logo selected.</p>
             )}
-            <h3
-              style={{
-                color: preview.revision.components.heading.color,
-                fontFamily: preview.revision.components.heading.font ?? undefined,
-              }}
-            >
-              Heading in context
-            </h3>
-            <p>
-              Body text preview with resolved brand tokens. Accent:{" "}
-              {String(preview.revision.resolvedTokens["color.accent"] ?? "unset")} · Heading font:{" "}
-              {preview.revision.components.heading.font ?? "default"}
-            </p>
-            <button
-              type="button"
-              style={{
-                background: preview.revision.components.button.background,
-                color: preview.revision.components.button.color,
-              }}
-            >
-              Primary action
-            </button>
-          </div>
-          <p>
-            Available fonts:{" "}
-            {preview.fonts.length > 0
-              ? preview.fonts.map((font) => `${font.family} ${font.weight}`).join(", ")
-              : "none registered"}
-          </p>
-          <p>
-            Published icons:{" "}
-            {preview.icons.length > 0
-              ? preview.icons.map((icon) => (
-                  <span key={icon.key}>
-                    <img
-                      src={`/api/v1/public/brand/icons/${encodeURIComponent(icon.key)}/content`}
-                      alt={icon.alt || icon.title}
-                      width={24}
-                      height={24}
-                    />{" "}
-                    {icon.key}{" "}
-                  </span>
-                ))
-              : "none registered"}
-          </p>
 
-          <h3>Resolved tokens</h3>
-          <ul>
-            {Object.entries(preview.revision.resolvedTokens).map(([key, value]) => (
-              <li key={key} id={`token-${key}`}>
-                {key}: {typeof value === "string" ? value : JSON.stringify(value)}
-              </li>
-            ))}
-          </ul>
+            <div className="border-t border-border pt-5">
+              <h3 className="m-0 text-base font-semibold">Create a brand revision</h3>
+              <form className="m-0 mt-3 grid gap-4" onSubmit={createRevision} aria-busy={busy}>
+                <Field
+                  label="Parent revision (inherits omitted tokens)"
+                  htmlFor="brand-parent"
+                  className="sm:max-w-md"
+                >
+                  <NativeSelect
+                    id="brand-parent"
+                    value={form.parent}
+                    onChange={(event) => loadParentDefaults(event.target.value)}
+                  >
+                    <option value="">New root revision</option>
+                    {revisions.map((revision) => (
+                      <option key={revision.id} value={revision.id}>
+                        {revision.id} ({revision.state})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field
+                    label="Accent color"
+                    htmlFor="brand-accent"
+                    required
+                    hint="Hex color such as #2563eb."
+                  >
+                    <Input
+                      id="brand-accent"
+                      type="text"
+                      value={form.accent}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, accent: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Field
+                    label="Background color"
+                    htmlFor="brand-background"
+                    required
+                    hint="Hex color such as #ffffff."
+                  >
+                    <Input
+                      id="brand-background"
+                      type="text"
+                      value={form.background}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, background: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Field label="Body text color" htmlFor="brand-text" required>
+                    <Input
+                      id="brand-text"
+                      type="text"
+                      value={form.text}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, text: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Field label="On-accent text color" htmlFor="brand-on-accent" required>
+                    <Input
+                      id="brand-on-accent"
+                      type="text"
+                      value={form.onAccent}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, onAccent: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Field
+                    label="Explicit button background override (optional)"
+                    htmlFor="brand-button-bg"
+                  >
+                    <Input
+                      id="brand-button-bg"
+                      type="text"
+                      value={form.buttonBackground}
+                      placeholder="empty inherits color.accent"
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          buttonBackground: event.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="Explicit button text override (optional)"
+                    htmlFor="brand-button-text"
+                  >
+                    <Input
+                      id="brand-button-text"
+                      type="text"
+                      value={form.buttonTextColor}
+                      placeholder="empty inherits color.onAccent"
+                      onChange={(event) =>
+                        setForm((current) => ({
+                          ...current,
+                          buttonTextColor: event.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="Body font family"
+                    htmlFor="brand-body-font"
+                    required
+                    hint="Use a registered font family or a generic fallback."
+                  >
+                    <Input
+                      id="brand-body-font"
+                      type="text"
+                      value={form.bodyFont}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, bodyFont: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Field label="Heading font family" htmlFor="brand-heading-font" required>
+                    <Input
+                      id="brand-heading-font"
+                      type="text"
+                      value={form.headingFont}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, headingFont: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                </div>
+                <Field label="Logo asset version id (optional)" htmlFor="brand-logo">
+                  <Input
+                    id="brand-logo"
+                    type="text"
+                    value={form.logo}
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, logo: event.target.value }))
+                    }
+                  />
+                </Field>
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Creating…" : "Create revision"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      <section aria-labelledby="fonts-heading">
+        <Card>
+          <CardHeader>
+            <CardTitle id="fonts-heading">Approved font families and icons</CardTitle>
+            <CardDescription>
+              Font files are ready public WOFF2/WOFF/TTF assets. Only reviewed fonts with a
+              non-empty rights reference are available; disabled or unlicensed fonts block brand
+              publication.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="space-y-3">
+              <h3 className="m-0 text-base font-semibold">Font faces</h3>
+              {fonts.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">No font faces registered yet.</p>
+              ) : (
+                <ul className="m-0 grid list-none gap-2 p-0">
+                  {fonts.map((font) => (
+                    <li
+                      key={font.id}
+                      className="rounded-lg border border-border bg-background/40 p-3 text-sm"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong>{font.family}</strong>
+                        <Badge>weight {font.weight}</Badge>
+                        <Badge variant={font.reviewed ? "success" : "warning"}>
+                          {font.reviewed ? "reviewed" : "pending"}
+                        </Badge>
+                        <Badge variant={font.rightsRef.trim().length > 0 ? "info" : "danger"}>
+                          {font.rightsRef.trim().length > 0
+                            ? `license ${font.rightsRef}`
+                            : "no rights reference"}
+                        </Badge>
+                        <Badge variant={font.available ? "success" : "danger"}>
+                          {font.available ? "available" : "unavailable"}
+                        </Badge>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <LinkButton
+                          href={`/api/v1/brand/fonts/${encodeURIComponent(font.id)}/content`}
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                        >
+                          Font file
+                        </LinkButton>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                          disabled={busy}
+                          onClick={() =>
+                            void updateFont(font.id, {
+                              reviewed: !font.reviewed,
+                              ...(font.rightsRef.trim().length === 0 && !font.reviewed
+                                ? { rightsRef: "license-approved" }
+                                : {}),
+                            })
+                          }
+                        >
+                          {font.reviewed ? "Disable review" : "Approve with license"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                          disabled={busy || font.rightsRef.length === 0}
+                          onClick={() => void updateFont(font.id, { rightsRef: "" })}
+                        >
+                          Revoke license
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                          disabled={busy}
+                          onClick={() => void deleteFont(font.id)}
+                        >
+                          Delete font
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <form
+                className="m-0 grid gap-4 rounded-lg border border-border bg-background/40 p-4"
+                onSubmit={registerFont}
+              >
+                <h4 className="my-0 text-sm font-semibold">Register a font face</h4>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Font family" htmlFor="brand-font-family">
+                    <Input
+                      id="brand-font-family"
+                      value={fontForm.family}
+                      onChange={(event) => setFontForm({ ...fontForm, family: event.target.value })}
+                      placeholder="Cafe Display"
+                    />
+                  </Field>
+                  <Field label="Weight" htmlFor="brand-font-weight">
+                    <Input
+                      id="brand-font-weight"
+                      value={fontForm.weight}
+                      onChange={(event) => setFontForm({ ...fontForm, weight: event.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label="Ready font asset version ID"
+                    htmlFor="brand-font-asset"
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      id="brand-font-asset"
+                      value={fontForm.assetVersionId}
+                      onChange={(event) =>
+                        setFontForm({ ...fontForm, assetVersionId: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Rights reference" htmlFor="brand-font-rights">
+                    <Input
+                      id="brand-font-rights"
+                      value={fontForm.rightsRef}
+                      onChange={(event) =>
+                        setFontForm({ ...fontForm, rightsRef: event.target.value })
+                      }
+                      placeholder="license-2026-web"
+                    />
+                  </Field>
+                  <label
+                    htmlFor="brand-font-reviewed"
+                    className="flex min-h-11 items-center gap-2 self-end text-sm font-medium"
+                  >
+                    <Checkbox
+                      id="brand-font-reviewed"
+                      checked={fontForm.reviewed}
+                      onChange={(event) =>
+                        setFontForm({ ...fontForm, reviewed: event.target.checked })
+                      }
+                    />
+                    Reviewed
+                  </label>
+                </div>
+                <div>
+                  <Button
+                    type="submit"
+                    disabled={
+                      busy ||
+                      fontForm.family.trim().length === 0 ||
+                      fontForm.assetVersionId.trim().length === 0
+                    }
+                  >
+                    Register font face
+                  </Button>
+                </div>
+              </form>
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-5">
+              <h3 className="m-0 text-base font-semibold">Icons</h3>
+              {icons.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">No icons registered yet.</p>
+              ) : (
+                <ul className="m-0 grid list-none gap-2 p-0">
+                  {icons.map((icon) => (
+                    <li
+                      key={icon.key}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm"
+                    >
+                      <span>
+                        <strong>{icon.key}</strong> · {icon.title || "untitled"} ·{" "}
+                        {icon.contentType} · {icon.width ?? "?"}×{icon.height ?? "?"}
+                      </span>
+                      <span className="flex flex-wrap gap-2">
+                        <LinkButton
+                          href={`/api/v1/brand/icons/${encodeURIComponent(icon.key)}/content`}
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                        >
+                          Icon file
+                        </LinkButton>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                          disabled={busy}
+                          onClick={() => void deleteIcon(icon.key)}
+                        >
+                          Remove icon
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form
+                className="m-0 grid gap-4 rounded-lg border border-border bg-background/40 p-4"
+                onSubmit={upsertIcon}
+              >
+                <h4 className="my-0 text-sm font-semibold">Register an icon</h4>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Icon key" htmlFor="brand-icon-key">
+                    <Input
+                      id="brand-icon-key"
+                      value={iconForm.key}
+                      onChange={(event) => setIconForm({ ...iconForm, key: event.target.value })}
+                      placeholder="coffee"
+                    />
+                  </Field>
+                  <Field label="Ready image asset version ID" htmlFor="brand-icon-asset">
+                    <Input
+                      id="brand-icon-asset"
+                      value={iconForm.assetVersionId}
+                      onChange={(event) =>
+                        setIconForm({ ...iconForm, assetVersionId: event.target.value })
+                      }
+                    />
+                  </Field>
+                </div>
+                <div>
+                  <Button
+                    type="submit"
+                    disabled={
+                      busy ||
+                      iconForm.key.trim().length === 0 ||
+                      iconForm.assetVersionId.trim().length === 0
+                    }
+                  >
+                    Register icon
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+
+      {preview ? (
+        <section aria-labelledby="brand-preview-heading" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle id="brand-preview-heading">
+                Preview of revision {preview.revision.id} ({preview.revision.state})
+              </CardTitle>
+              <CardDescription>
+                Review contrast findings and resolved tokens before publishing this revision.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {preview.revision.issues.length > 0 ? (
+                <Alert variant="warning" role="alert">
+                  <AlertTitle>Issues to review before release</AlertTitle>
+                  <AlertDescription>
+                    <ul className="my-1 grid list-disc gap-1 pl-5">
+                      {preview.revision.issues.map((issue) => (
+                        <li key={`${issue.code}-${issue.token}-${issue.relatedToken ?? ""}`}>
+                          <strong>{issue.severity}</strong> {issue.code}: {issue.message} Source:{" "}
+                          {issue.source.map((token) => (
+                            <a
+                              key={token}
+                              href={`#token-${token}`}
+                              className="inline-flex min-h-11 items-center underline underline-offset-4"
+                            >
+                              {token}{" "}
+                            </a>
+                          ))}
+                          {issue.fallback ? <> · fallback: {issue.fallback}</> : null}
+                          {issue.ratio !== null ? <> · ratio: {issue.ratio}:1</> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <p className="my-0 text-sm text-muted-foreground">
+                  No contrast or font issues for this revision.
+                </p>
+              )}
+
+              <div
+                className="rounded-lg border border-border p-4"
+                style={{
+                  background: preview.revision.components.body.background,
+                  color: preview.revision.components.body.color,
+                  fontFamily: preview.revision.components.body.font ?? undefined,
+                }}
+              >
+                {preview.logo ? (
+                  <img
+                    src={`/api/v1/assets/${encodeURIComponent(preview.logo.assetId)}/variants/${encodeURIComponent(preview.logo.recipe)}/content?versionId=${encodeURIComponent(preview.logo.versionId)}`}
+                    alt={preview.logo.alt || preview.logo.title}
+                    width={160}
+                  />
+                ) : (
+                  <p>No logo selected.</p>
+                )}
+                <h3
+                  style={{
+                    color: preview.revision.components.heading.color,
+                    fontFamily: preview.revision.components.heading.font ?? undefined,
+                  }}
+                >
+                  Heading in context
+                </h3>
+                <p>
+                  Body text preview with resolved brand tokens. Accent:{" "}
+                  {String(preview.revision.resolvedTokens["color.accent"] ?? "unset")} · Heading
+                  font: {preview.revision.components.heading.font ?? "default"}
+                </p>
+                <span
+                  className="inline-flex min-h-11 items-center rounded-lg px-4 text-sm font-medium"
+                  style={{
+                    background: preview.revision.components.button.background,
+                    color: preview.revision.components.button.color,
+                  }}
+                >
+                  Primary action
+                </span>
+              </div>
+              <p className="my-0 text-sm">
+                Available fonts:{" "}
+                {preview.fonts.length > 0
+                  ? preview.fonts.map((font) => `${font.family} ${font.weight}`).join(", ")
+                  : "none registered"}
+              </p>
+              <p className="my-0 text-sm">
+                Published icons:{" "}
+                {preview.icons.length > 0
+                  ? preview.icons.map((icon) => (
+                      <span key={icon.key} className="mr-2 inline-flex items-center gap-1">
+                        <img
+                          src={`/api/v1/public/brand/icons/${encodeURIComponent(icon.key)}/content`}
+                          alt={icon.alt || icon.title}
+                          width={24}
+                          height={24}
+                        />
+                        {icon.key}
+                      </span>
+                    ))
+                  : "none registered"}
+              </p>
+
+              <h3 className="m-0 text-base font-semibold">Resolved tokens</h3>
+              <ul className="m-0 grid list-none gap-1 rounded-lg border border-border bg-background/40 p-3 font-mono text-xs">
+                {Object.entries(preview.revision.resolvedTokens).map(([key, value]) => (
+                  <li key={key} id={`token-${key}`}>
+                    {key}: {typeof value === "string" ? value : JSON.stringify(value)}
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }

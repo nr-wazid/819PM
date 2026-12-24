@@ -1,3 +1,4 @@
+export { AdvancedJson, type AdvancedJsonProps } from "./advanced-json";
 export { Alert, AlertDescription, type AlertProps, AlertTitle, type AlertVariant } from "./alert";
 export { AppShell, type AppShellProps } from "./app-shell";
 export { Badge, type BadgeProps, badgeVariants } from "./badge";
@@ -16,6 +17,7 @@ export {
   CardHeader,
   CardTitle,
 } from "./card";
+export { Checkbox } from "./checkbox";
 export { cn } from "./cn";
 export {
   Dialog,
@@ -35,6 +37,7 @@ export { Field, type FieldControlProps, type FieldProps } from "./field";
 export { IconButton, type IconButtonProps } from "./icon-button";
 export { Input } from "./input";
 export { LinkButton, type LinkButtonProps } from "./link-button";
+export { NativeSelect } from "./native-select";
 export {
   findActiveSection,
   isActiveHref,
@@ -46,6 +49,26 @@ export {
 } from "./nav";
 export { SECTION_ICONS } from "./nav-icons";
 export { PageHeader, type PageHeaderProps } from "./page-header";
+export {
+  isActivePortalHref,
+  PORTAL_NAV_ITEMS,
+  PORTAL_UTILITY_ITEMS,
+  type PortalNavItem,
+} from "./portal-nav";
+export { PortalShell, type PortalShellProps } from "./portal-shell";
+export { PublicBrandScope, type PublicBrandScopeProps } from "./public-brand";
+export {
+  brandTokensFromPreview,
+  FALLBACK_PUBLIC_BRAND,
+  type PublicBrandPreviewLike,
+  type PublicBrandTokens,
+} from "./public-brand-tokens";
+export { AppShellRouter, isPortalPath } from "./root-shell";
+export {
+  buildSearchUrl,
+  type SearchScope as SearchUrlScope,
+  type SearchUrlInput,
+} from "./search-url";
 export { SectionDirectory, type SectionDirectoryProps } from "./section-directory";
 export {
   Select,

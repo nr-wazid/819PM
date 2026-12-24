@@ -713,7 +713,12 @@ async function runDialect(
       for (const { route, page } of fetched) {
         check(page.status === 200, `${route} status ${page.status}`);
         check(page.contentType.includes("text/html"), `${route} is not HTML`);
-        check(page.text.includes('data-ui-shell="operational"'), `${route} lacks app shell`);
+        // UI.2 introduced the customer portal shell on /portal and /portal/*.
+        const expectedShell =
+          route === "/portal" || route.startsWith("/portal/")
+            ? 'data-ui-shell="portal"'
+            : 'data-ui-shell="operational"';
+        check(page.text.includes(expectedShell), `${route} lacks expected app shell`);
         check(
           page.text.includes('aria-label="Primary navigation"'),
           `${route} lacks primary navigation`,

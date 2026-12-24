@@ -1,6 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { NativeSelect } from "@/ui/native-select";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface Folder {
   id: string;
@@ -574,486 +586,657 @@ export default function MediaAdminPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Media library</h1>
-        <p role="status">
-          Loading media assets, folders, tags, video and file handling, bulk upload and retry…
-        </p>
-      </>
+      <div className="mx-auto max-w-5xl space-y-6">
+        <PageHeader
+          title="Media library"
+          description="Assets, folders, tags, uploads, bulk retry and variant inspection."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading media assets, folders, tags, video and file handling, bulk upload and retry…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Media library</h1>
-      <p>
-        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
-        <a href="/media">Public media</a>
-      </p>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <PageHeader
+        title="Media library"
+        description={
+          <>
+            Signed in as <strong>{email}</strong>. Organize folders, tags, uploads and variants.
+          </>
+        }
+        actions={
+          <>
+            <LinkButton href="/account" variant="outline">
+              Back to account
+            </LinkButton>
+            <LinkButton href="/media" variant="outline">
+              Public media
+            </LinkButton>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Media action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Media updated">
+          {message}
+        </StatusMessage>
+      ) : null}
 
       <section aria-labelledby="folders-heading">
-        <h2 id="folders-heading">Folders and tags</h2>
-        {folders.length === 0 ? <p>No folders yet.</p> : null}
-        <ul>
-          {folders.map((folder) => (
-            <li key={folder.id}>
-              <strong>{folder.name}</strong> ·{" "}
-              {folder.parentId
-                ? `inside ${folders.find((entry) => entry.id === folder.parentId)?.name ?? folder.parentId}`
-                : "top level"}{" "}
-              · rev {folder.revision}{" "}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  setFolderEdit({
-                    id: folder.id,
-                    name: folder.name,
-                    parentId: folder.parentId ?? "",
-                  })
-                }
-              >
-                Edit folder
-              </button>{" "}
-              <button type="button" disabled={busy} onClick={() => void deleteFolder(folder.id)}>
-                Delete empty folder
-              </button>
-            </li>
-          ))}
-        </ul>
-        <form onSubmit={createFolder}>
-          <label>
-            Folder name
-            <input
-              value={folderForm.name}
-              onChange={(event) => setFolderForm({ ...folderForm, name: event.target.value })}
-              required
-            />
-          </label>{" "}
-          <label>
-            Parent folder
-            <select
-              value={folderForm.parentId}
-              onChange={(event) => setFolderForm({ ...folderForm, parentId: event.target.value })}
-            >
-              <option value="">Top level</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name}
-                </option>
-              ))}
-            </select>
-          </label>{" "}
-          <button type="submit" disabled={busy || folderForm.name.trim().length === 0}>
-            Create folder
-          </button>
-        </form>
-        {folderEdit.id ? (
-          <form onSubmit={updateFolder}>
-            <label>
-              Folder to edit
-              <select
-                value={folderEdit.id}
-                onChange={(event) => {
-                  const folder = folders.find((entry) => entry.id === event.target.value);
-                  setFolderEdit({
-                    id: folder?.id ?? "",
-                    name: folder?.name ?? "",
-                    parentId: folder?.parentId ?? "",
-                  });
-                }}
-              >
+        <Card>
+          <CardHeader>
+            <CardTitle id="folders-heading">Folders and tags</CardTitle>
+            <CardDescription>Create and reorganize folders for uploaded assets.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {folders.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">No folders yet.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-2 p-0">
                 {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.name}
-                  </option>
+                  <li
+                    key={folder.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm"
+                  >
+                    <span>
+                      <strong>{folder.name}</strong> ·{" "}
+                      {folder.parentId
+                        ? `inside ${folders.find((entry) => entry.id === folder.parentId)?.name ?? folder.parentId}`
+                        : "top level"}{" "}
+                      · rev {folder.revision}
+                    </span>
+                    <span className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 sm:min-h-9"
+                        disabled={busy}
+                        onClick={() =>
+                          setFolderEdit({
+                            id: folder.id,
+                            name: folder.name,
+                            parentId: folder.parentId ?? "",
+                          })
+                        }
+                      >
+                        Edit folder
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 sm:min-h-9"
+                        disabled={busy}
+                        onClick={() => void deleteFolder(folder.id)}
+                      >
+                        Delete empty folder
+                      </Button>
+                    </span>
+                  </li>
                 ))}
-              </select>
-            </label>{" "}
-            <label>
-              New folder name
-              <input
-                value={folderEdit.name}
-                onChange={(event) => setFolderEdit({ ...folderEdit, name: event.target.value })}
-              />
-            </label>{" "}
-            <label>
-              New parent
-              <select
-                value={folderEdit.parentId}
-                onChange={(event) => setFolderEdit({ ...folderEdit, parentId: event.target.value })}
+              </ul>
+            )}
+
+            <form className="m-0 grid gap-4 border-t border-border pt-4" onSubmit={createFolder}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Folder name" htmlFor="media-folder-name" required>
+                  <Input
+                    id="media-folder-name"
+                    value={folderForm.name}
+                    onChange={(event) => setFolderForm({ ...folderForm, name: event.target.value })}
+                    required
+                  />
+                </Field>
+                <Field label="Parent folder" htmlFor="media-folder-parent">
+                  <NativeSelect
+                    id="media-folder-parent"
+                    value={folderForm.parentId}
+                    onChange={(event) =>
+                      setFolderForm({ ...folderForm, parentId: event.target.value })
+                    }
+                  >
+                    <option value="">Top level</option>
+                    {folders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>
+                        {folder.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </div>
+              <div>
+                <Button type="submit" disabled={busy || folderForm.name.trim().length === 0}>
+                  Create folder
+                </Button>
+              </div>
+            </form>
+
+            {folderEdit.id ? (
+              <form
+                className="m-0 grid gap-4 rounded-lg border border-border bg-background/40 p-4"
+                onSubmit={updateFolder}
               >
-                <option value="">Top level</option>
-                {folders
-                  .filter((entry) => entry.id !== folderEdit.id)
-                  .map((folder) => (
-                    <option key={folder.id} value={folder.id}>
-                      {folder.name}
-                    </option>
-                  ))}
-              </select>
-            </label>{" "}
-            <button type="submit" disabled={busy}>
-              Save folder changes
-            </button>
-          </form>
-        ) : null}
+                <h3 className="m-0 text-base font-semibold">Edit folder</h3>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="Folder to edit" htmlFor="media-edit-folder">
+                    <NativeSelect
+                      id="media-edit-folder"
+                      value={folderEdit.id}
+                      onChange={(event) => {
+                        const folder = folders.find((entry) => entry.id === event.target.value);
+                        setFolderEdit({
+                          id: folder?.id ?? "",
+                          name: folder?.name ?? "",
+                          parentId: folder?.parentId ?? "",
+                        });
+                      }}
+                    >
+                      {folders.map((folder) => (
+                        <option key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field label="New folder name" htmlFor="media-edit-folder-name">
+                    <Input
+                      id="media-edit-folder-name"
+                      value={folderEdit.name}
+                      onChange={(event) =>
+                        setFolderEdit({ ...folderEdit, name: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="New parent" htmlFor="media-edit-folder-parent">
+                    <NativeSelect
+                      id="media-edit-folder-parent"
+                      value={folderEdit.parentId}
+                      onChange={(event) =>
+                        setFolderEdit({ ...folderEdit, parentId: event.target.value })
+                      }
+                    >
+                      <option value="">Top level</option>
+                      {folders
+                        .filter((entry) => entry.id !== folderEdit.id)
+                        .map((folder) => (
+                          <option key={folder.id} value={folder.id}>
+                            {folder.name}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </Field>
+                </div>
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    Save folder changes
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+          </CardContent>
+        </Card>
       </section>
 
       <section aria-labelledby="assets-heading">
-        <h2 id="assets-heading">Assets and filters</h2>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void loadAssets(filters);
-          }}
-        >
-          <label>
-            Folder
-            <select
-              value={filters.folderId}
-              onChange={(event) => setFilters({ ...filters, folderId: event.target.value })}
+        <Card>
+          <CardHeader>
+            <CardTitle id="assets-heading">Assets and filters</CardTitle>
+            <CardDescription>
+              Filter the library, then open an asset to upload versions or inspect variants.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form
+              className="m-0 grid gap-4 rounded-lg border border-border bg-background/40 p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void loadAssets(filters);
+              }}
             >
-              <option value="any">Any folder</option>
-              <option value="none">Unfiled</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name}
-                </option>
-              ))}
-            </select>
-          </label>{" "}
-          <label>
-            Tag
-            <input
-              value={filters.tag}
-              onChange={(event) => setFilters({ ...filters, tag: event.target.value })}
-            />
-          </label>{" "}
-          <label>
-            Kind
-            <select
-              value={filters.kind}
-              onChange={(event) => setFilters({ ...filters, kind: event.target.value })}
-            >
-              <option value="">Any kind</option>
-              <option value="image">image</option>
-              <option value="video">video</option>
-              <option value="file">file</option>
-            </select>
-          </label>{" "}
-          <label>
-            Search title
-            <input
-              value={filters.q}
-              onChange={(event) => setFilters({ ...filters, q: event.target.value })}
-            />
-          </label>{" "}
-          <button type="submit" disabled={busy}>
-            Apply filters
-          </button>{" "}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              const cleared = { folderId: "any", tag: "", kind: "", q: "" };
-              setFilters(cleared);
-              void loadAssets(cleared);
-            }}
-          >
-            Clear filters
-          </button>{" "}
-          <button type="button" disabled={busy} onClick={() => void load()}>
-            Refresh assets
-          </button>
-        </form>
-        {assets.length === 0 ? <p>No assets match the current filters.</p> : null}
-        <ul className="session-list">
-          {assets.map((asset) => (
-            <li key={asset.id}>
-              <strong>{asset.title}</strong> · {asset.kind} · {asset.visibility} · {asset.state}
-              <div>
-                Folder {folders.find((folder) => folder.id === asset.folderId)?.name ?? "unfiled"} ·
-                Tags {asset.tags.length > 0 ? asset.tags.join(", ") : "none"}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Folder" htmlFor="media-filter-folder">
+                  <NativeSelect
+                    id="media-filter-folder"
+                    value={filters.folderId}
+                    onChange={(event) => setFilters({ ...filters, folderId: event.target.value })}
+                  >
+                    <option value="any">Any folder</option>
+                    <option value="none">Unfiled</option>
+                    {folders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>
+                        {folder.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field label="Tag" htmlFor="media-filter-tag">
+                  <Input
+                    id="media-filter-tag"
+                    value={filters.tag}
+                    onChange={(event) => setFilters({ ...filters, tag: event.target.value })}
+                  />
+                </Field>
+                <Field label="Kind" htmlFor="media-filter-kind">
+                  <NativeSelect
+                    id="media-filter-kind"
+                    value={filters.kind}
+                    onChange={(event) => setFilters({ ...filters, kind: event.target.value })}
+                  >
+                    <option value="">Any kind</option>
+                    <option value="image">image</option>
+                    <option value="video">video</option>
+                    <option value="file">file</option>
+                  </NativeSelect>
+                </Field>
+                <Field label="Search title" htmlFor="media-filter-q">
+                  <Input
+                    id="media-filter-q"
+                    value={filters.q}
+                    onChange={(event) => setFilters({ ...filters, q: event.target.value })}
+                  />
+                </Field>
               </div>
-              <div>Alt: {asset.alt || "none"}</div>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setSelectedId(asset.id);
-                  void loadDetail(asset.id);
-                }}
-              >
-                Open asset
-              </button>{" "}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() =>
-                  setEditing({
-                    id: asset.id,
-                    title: asset.title,
-                    alt: asset.alt,
-                    tags: asset.tags.join(", "),
-                    folderId: asset.folderId ?? "",
-                  })
-                }
-              >
-                Edit metadata
-              </button>
-            </li>
-          ))}
-        </ul>
-        {editing.id ? (
-          <form onSubmit={updateAsset}>
-            <h3>Edit asset metadata</h3>
-            <label>
-              Title
-              <input
-                value={editing.title}
-                onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busy}>
+                  Apply filters
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    const cleared = { folderId: "any", tag: "", kind: "", q: "" };
+                    setFilters(cleared);
+                    void loadAssets(cleared);
+                  }}
+                >
+                  Clear filters
+                </Button>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => void load()}>
+                  Refresh assets
+                </Button>
+              </div>
+            </form>
+
+            {assets.length === 0 ? (
+              <EmptyState
+                title="No assets match the current filters"
+                description="Adjust the folder, tag, kind or title filter, or create an asset below."
               />
-            </label>{" "}
-            <label>
-              Alt text
-              <input
-                value={editing.alt}
-                onChange={(event) => setEditing({ ...editing, alt: event.target.value })}
-              />
-            </label>{" "}
-            <label>
-              Tags (comma separated)
-              <input
-                value={editing.tags}
-                onChange={(event) => setEditing({ ...editing, tags: event.target.value })}
-              />
-            </label>{" "}
-            <label>
-              Folder
-              <select
-                value={editing.folderId}
-                onChange={(event) => setEditing({ ...editing, folderId: event.target.value })}
-              >
-                <option value="">Unfiled</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.name}
-                  </option>
+            ) : (
+              <ul className="m-0 grid list-none gap-3 p-0">
+                {assets.map((asset) => (
+                  <li
+                    key={asset.id}
+                    className="rounded-lg border border-border bg-background/40 p-4 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong>{asset.title}</strong>
+                      <Badge variant="outline">{asset.kind}</Badge>
+                      <Badge variant="secondary">{asset.visibility}</Badge>
+                      <Badge
+                        variant={
+                          asset.state === "ready"
+                            ? "success"
+                            : asset.state === "failed"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {asset.state}
+                      </Badge>
+                    </div>
+                    <p className="my-1 text-muted-foreground">
+                      Folder{" "}
+                      {folders.find((folder) => folder.id === asset.folderId)?.name ?? "unfiled"} ·
+                      Tags {asset.tags.length > 0 ? asset.tags.join(", ") : "none"}
+                    </p>
+                    <p className="my-1 text-muted-foreground">Alt: {asset.alt || "none"}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setSelectedId(asset.id);
+                          void loadDetail(asset.id);
+                        }}
+                      >
+                        Open asset
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          setEditing({
+                            id: asset.id,
+                            title: asset.title,
+                            alt: asset.alt,
+                            tags: asset.tags.join(", "),
+                            folderId: asset.folderId ?? "",
+                          })
+                        }
+                      >
+                        Edit metadata
+                      </Button>
+                    </div>
+                  </li>
                 ))}
-              </select>
-            </label>{" "}
-            <button type="submit" disabled={busy}>
-              Save metadata
-            </button>{" "}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setEditing({ id: "", title: "", alt: "", tags: "", folderId: "" })}
-            >
-              Cancel
-            </button>
-          </form>
-        ) : null}
-        <h3>Create an asset</h3>
-        <form onSubmit={createAsset} aria-busy={busy}>
-          <div>
-            <label htmlFor="asset-title">Title</label>
-            <input id="asset-title" name="title" type="text" required />
-          </div>
-          <div>
-            <label htmlFor="asset-kind">Kind</label>
-            <select id="asset-kind" name="kind" defaultValue="image">
-              <option value="image">image</option>
-              <option value="video">video</option>
-              <option value="file">file</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="asset-folder">Folder</label>
-            <select id="asset-folder" name="folderId" defaultValue="">
-              <option value="">Unfiled</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="asset-alt">Default alt text</label>
-            <input id="asset-alt" name="alt" type="text" />
-          </div>
-          <div>
-            <label htmlFor="asset-tags">Tags (comma separated)</label>
-            <input id="asset-tags" name="tags" type="text" />
-          </div>
-          <div>
-            <label htmlFor="asset-visibility">Visibility class</label>
-            <select id="asset-visibility" name="visibility" defaultValue="public">
-              <option value="public">public</option>
-              <option value="restricted">restricted</option>
-            </select>
-          </div>
-          <button type="submit" disabled={busy}>
-            Create asset
-          </button>
-        </form>
+              </ul>
+            )}
+
+            {editing.id ? (
+              <form
+                className="m-0 grid gap-4 rounded-lg border border-border bg-background/40 p-4"
+                onSubmit={updateAsset}
+              >
+                <h3 className="m-0 text-base font-semibold">Edit asset metadata</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Title" htmlFor="media-edit-title">
+                    <Input
+                      id="media-edit-title"
+                      value={editing.title}
+                      onChange={(event) => setEditing({ ...editing, title: event.target.value })}
+                    />
+                  </Field>
+                  <Field label="Alt text" htmlFor="media-edit-alt">
+                    <Input
+                      id="media-edit-alt"
+                      value={editing.alt}
+                      onChange={(event) => setEditing({ ...editing, alt: event.target.value })}
+                    />
+                  </Field>
+                  <Field label="Tags (comma separated)" htmlFor="media-edit-tags">
+                    <Input
+                      id="media-edit-tags"
+                      value={editing.tags}
+                      onChange={(event) => setEditing({ ...editing, tags: event.target.value })}
+                    />
+                  </Field>
+                  <Field label="Folder" htmlFor="media-edit-folder-id">
+                    <NativeSelect
+                      id="media-edit-folder-id"
+                      value={editing.folderId}
+                      onChange={(event) => setEditing({ ...editing, folderId: event.target.value })}
+                    >
+                      <option value="">Unfiled</option>
+                      {folders.map((folder) => (
+                        <option key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" disabled={busy}>
+                    Save metadata
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      setEditing({ id: "", title: "", alt: "", tags: "", folderId: "" })
+                    }
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <h3 className="m-0 text-base font-semibold">Create an asset</h3>
+              <form className="m-0 grid gap-4" onSubmit={createAsset} aria-busy={busy}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Title" htmlFor="asset-title" required>
+                    <Input id="asset-title" name="title" type="text" required />
+                  </Field>
+                  <Field label="Kind" htmlFor="asset-kind">
+                    <NativeSelect id="asset-kind" name="kind" defaultValue="image">
+                      <option value="image">image</option>
+                      <option value="video">video</option>
+                      <option value="file">file</option>
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Folder" htmlFor="asset-folder">
+                    <NativeSelect id="asset-folder" name="folderId" defaultValue="">
+                      <option value="">Unfiled</option>
+                      {folders.map((folder) => (
+                        <option key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Default alt text" htmlFor="asset-alt">
+                    <Input id="asset-alt" name="alt" type="text" />
+                  </Field>
+                  <Field label="Tags (comma separated)" htmlFor="asset-tags">
+                    <Input id="asset-tags" name="tags" type="text" />
+                  </Field>
+                  <Field label="Visibility class" htmlFor="asset-visibility">
+                    <NativeSelect id="asset-visibility" name="visibility" defaultValue="public">
+                      <option value="public">public</option>
+                      <option value="restricted">restricted</option>
+                    </NativeSelect>
+                  </Field>
+                </div>
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    Create asset
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </CardContent>
+        </Card>
       </section>
 
       {selectedId ? (
         <section aria-labelledby="upload-heading">
-          <h2 id="upload-heading">Upload media</h2>
-          <form onSubmit={uploadImage} aria-busy={busy}>
-            <div>
-              <label htmlFor="media-file">
-                Media file matching the asset kind (PNG, JPEG, WebP, MP4, WebM, PDF, text, ZIP or
-                font)
-              </label>
-              <input
-                id="media-file"
-                name="file"
-                type="file"
-                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,font/woff2,font/woff,font/ttf,.mp4,.webm,.pdf,.txt,.zip,.woff2,.woff,.ttf"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="upload-alt">Alt text</label>
-              <input id="upload-alt" name="uploadAlt" type="text" />
-            </div>
-            <button type="submit" disabled={busy}>
-              Upload and finalize
-            </button>
-          </form>
+          <Card>
+            <CardHeader>
+              <CardTitle id="upload-heading">Upload media</CardTitle>
+              <CardDescription>
+                Upload a finalized file for the selected asset and wait for inspection.
+              </CardDescription>
+            </CardHeader>
+            <form className="m-0 grid gap-4" onSubmit={uploadImage} aria-busy={busy}>
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Media file matching the asset kind (PNG, JPEG, WebP, MP4, WebM, PDF, text, ZIP or font)"
+                  htmlFor="media-file"
+                  required
+                >
+                  <Input
+                    id="media-file"
+                    name="file"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,font/woff2,font/woff,font/ttf,.mp4,.webm,.pdf,.txt,.zip,.woff2,.woff,.ttf"
+                    required
+                  />
+                </Field>
+                <Field label="Alt text" htmlFor="upload-alt">
+                  <Input id="upload-alt" name="uploadAlt" type="text" />
+                </Field>
+              </CardContent>
+              <CardFooter>
+                <Button type="submit" disabled={busy}>
+                  {busy ? "Uploading…" : "Upload and finalize"}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
         </section>
       ) : null}
 
       <section aria-labelledby="bulk-heading">
-        <h2 id="bulk-heading">Bulk upload and retry</h2>
-        <form onSubmit={bulkUpload} aria-busy={busy}>
-          <label>
-            Files for one batch
-            <input
-              name="files"
-              type="file"
-              multiple
-              accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,font/woff2,font/woff,font/ttf,.mp4,.webm,.pdf,.txt,.zip,.woff2,.woff,.ttf"
-              required
-            />
-          </label>{" "}
-          <label>
-            Batch folder
-            <select name="batchFolder" defaultValue="">
-              <option value="">Unfiled</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name}
-                </option>
-              ))}
-            </select>
-          </label>{" "}
-          <button type="submit" disabled={busy}>
-            Upload batch
-          </button>
-        </form>
-        {batch ? (
-          <div>
-            <h3>Batch {batch.id}</h3>
-            <ul>
-              {batchItems.map((item) => (
-                <li key={item.id}>
-                  {item.filename} · {item.contentType} · {item.state}
-                  {item.errorCode ? ` (${item.errorCode})` : ""} · retries {item.retryCount}
-                  {item.state === "rejected" || item.state === "expired" ? (
-                    <>
-                      {" "}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void retryBatchItem(item)}
-                      >
-                        Retry this file
-                      </button>
-                    </>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <Card>
+          <CardHeader>
+            <CardTitle id="bulk-heading">Bulk upload and retry</CardTitle>
+            <CardDescription>
+              Upload several files in one batch and retry individual rejected items.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form className="m-0 grid gap-4" onSubmit={bulkUpload} aria-busy={busy}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Files for one batch" htmlFor="media-batch-files" required>
+                  <Input
+                    id="media-batch-files"
+                    name="files"
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,application/pdf,text/plain,application/zip,font/woff2,font/woff,font/ttf,.mp4,.webm,.pdf,.txt,.zip,.woff2,.woff,.ttf"
+                    required
+                  />
+                </Field>
+                <Field label="Batch folder" htmlFor="media-batch-folder">
+                  <NativeSelect id="media-batch-folder" name="batchFolder" defaultValue="">
+                    <option value="">Unfiled</option>
+                    {folders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>
+                        {folder.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </div>
+              <div>
+                <Button type="submit" disabled={busy}>
+                  {busy ? "Uploading…" : "Upload batch"}
+                </Button>
+              </div>
+            </form>
+            {batch ? (
+              <div className="space-y-3 border-t border-border pt-4">
+                <h3 className="m-0 text-base font-semibold">Batch {batch.id}</h3>
+                <ul className="m-0 grid list-none gap-2 p-0">
+                  {batchItems.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm"
+                    >
+                      <span>
+                        {item.filename} · {item.contentType} · {item.state}
+                        {item.errorCode ? ` (${item.errorCode})` : ""} · retries {item.retryCount}
+                      </span>
+                      {item.state === "rejected" || item.state === "expired" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 sm:min-h-9"
+                          disabled={busy}
+                          onClick={() => void retryBatchItem(item)}
+                        >
+                          Retry this file
+                        </Button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
       </section>
 
       {detail ? (
         <section aria-labelledby="detail-heading">
-          <h2 id="detail-heading">{detail.asset.title}</h2>
-          <p>
-            Kind {detail.asset.kind} · State: {detail.asset.state} · Visibility:{" "}
-            {detail.asset.visibility} · Folder:{" "}
-            {folders.find((folder) => folder.id === detail.asset.folderId)?.name ?? "unfiled"} ·
-            Tags: {detail.asset.tags.length > 0 ? detail.asset.tags.join(", ") : "none"} · Alt:{" "}
-            {detail.asset.alt || "none"} · Current version:{" "}
-            {detail.asset.currentVersionId ?? "none"}
-          </p>
-          {detail.versions.length === 0 ? <p>No finalized versions yet.</p> : null}
-          {detail.versions.map((version) => (
-            <article key={version.id}>
-              <h3>
-                Version {version.id} · digest {version.digest.slice(0, 16)}…
-              </h3>
-              <p>Focus: {JSON.stringify(version.focus)}</p>
-              {version.contentAvailable ? (
-                <p>
-                  <a
-                    href={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/content?versionId=${encodeURIComponent(version.id)}`}
-                  >
-                    Open original content
-                  </a>
-                </p>
-              ) : (
-                <p>
-                  Quarantined until inspection completes. Quarantined content has no public URL or
-                  preview.
-                </p>
-              )}
-              {version.contentAvailable &&
-              detail.asset.kind === "image" &&
-              version.variants.length === 0 ? (
-                <p>No variants generated yet.</p>
+          <Card>
+            <CardHeader>
+              <CardTitle id="detail-heading">{detail.asset.title}</CardTitle>
+              <CardDescription>
+                Kind {detail.asset.kind} · State: {detail.asset.state} · Visibility:{" "}
+                {detail.asset.visibility} · Folder:{" "}
+                {folders.find((folder) => folder.id === detail.asset.folderId)?.name ?? "unfiled"} ·
+                Tags: {detail.asset.tags.length > 0 ? detail.asset.tags.join(", ") : "none"} · Alt:{" "}
+                {detail.asset.alt || "none"} · Current version:{" "}
+                {detail.asset.currentVersionId ?? "none"}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {detail.versions.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">No finalized versions yet.</p>
               ) : null}
-              {version.contentAvailable &&
-              detail.asset.kind !== "image" &&
-              version.variants.length === 0 ? (
-                <p>
-                  Video and file versions are stored as verified originals without image thumbnails.
-                </p>
-              ) : null}
-              {version.contentAvailable
-                ? version.variants.map((variant) => (
-                    <figure key={variant.id}>
-                      <img
-                        src={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/variants/${encodeURIComponent(variant.recipe)}/content?versionId=${encodeURIComponent(version.id)}`}
-                        alt={detail.asset.alt || detail.asset.title}
-                        width={variant.width ?? undefined}
-                        height={variant.height ?? undefined}
-                      />
-                      <figcaption>
-                        {variant.recipe} · {variant.contentType} · {variant.width ?? "?"}×
-                        {variant.height ?? "?"} · {variant.size} bytes
-                      </figcaption>
-                    </figure>
-                  ))
-                : null}
-            </article>
-          ))}
+              {detail.versions.map((version) => (
+                <article
+                  key={version.id}
+                  className="rounded-lg border border-border bg-background/40 p-4"
+                >
+                  <h3 className="m-0 font-mono text-sm font-semibold">
+                    Version {version.id} · digest {version.digest.slice(0, 16)}…
+                  </h3>
+                  <p className="my-1 font-mono text-xs text-muted-foreground">
+                    Focus: {JSON.stringify(version.focus)}
+                  </p>
+                  {version.contentAvailable ? (
+                    <p className="my-1">
+                      <Link
+                        href={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/content?versionId=${encodeURIComponent(version.id)}`}
+                        className="inline-flex min-h-11 items-center underline underline-offset-4"
+                      >
+                        Open original content
+                      </Link>
+                    </p>
+                  ) : (
+                    <p className="my-1 text-sm text-muted-foreground">
+                      Quarantined until inspection completes. Quarantined content has no public URL
+                      or preview.
+                    </p>
+                  )}
+                  {version.contentAvailable &&
+                  detail.asset.kind === "image" &&
+                  version.variants.length === 0 ? (
+                    <p className="my-1 text-sm text-muted-foreground">No variants generated yet.</p>
+                  ) : null}
+                  {version.contentAvailable &&
+                  detail.asset.kind !== "image" &&
+                  version.variants.length === 0 ? (
+                    <p className="my-1 text-sm text-muted-foreground">
+                      Video and file versions are stored as verified originals without image
+                      thumbnails.
+                    </p>
+                  ) : null}
+                  {version.contentAvailable
+                    ? version.variants.map((variant) => (
+                        <figure key={variant.id} className="my-3 space-y-1">
+                          <img
+                            className="max-w-full rounded-lg border border-border"
+                            src={`/api/v1/assets/${encodeURIComponent(detail.asset.id)}/variants/${encodeURIComponent(variant.recipe)}/content?versionId=${encodeURIComponent(version.id)}`}
+                            alt={detail.asset.alt || detail.asset.title}
+                            width={variant.width ?? undefined}
+                            height={variant.height ?? undefined}
+                          />
+                          <figcaption className="text-xs text-muted-foreground">
+                            {variant.recipe} · {variant.contentType} · {variant.width ?? "?"}×
+                            {variant.height ?? "?"} · {variant.size} bytes
+                          </figcaption>
+                        </figure>
+                      ))
+                    : null}
+                </article>
+              ))}
+            </CardContent>
+          </Card>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }

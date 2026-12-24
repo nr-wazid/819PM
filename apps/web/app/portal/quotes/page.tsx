@@ -1,6 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface QuoteLine {
   serviceId: string | null;
@@ -139,110 +149,200 @@ export default function PortalQuotesPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Quote approvals</h1>
-        <p role="status">Loading your quotes…</p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Quote approvals"
+          description="Review sent revisions, accept or decline once before expiry."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading your quotes…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Quote approvals</h1>
-      <p>
-        Review the current sent revision, compare prior offers and accept or decline once before
-        expiry. Internal notes and other customers&apos; quotes are never shown here.
-      </p>
-      <p>
-        <a href="/portal">Back to portal</a> · <a href="/">Home</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Quote approvals"
+        description="Review the current sent revision, compare prior offers and accept or decline once before expiry. Internal notes and other customers' quotes are never shown here."
+        actions={
+          <>
+            <Link
+              href="/portal"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Back to portal
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Home
+            </Link>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Quote decision failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
-      <label>
-        Accepted document evidence ID (required when the quote approval requirement asks for it)
-        <input value={evidenceId} onChange={(event) => setEvidenceId(event.target.value)} />
-      </label>
-      <p>
-        Requirements: <code>document_evidence</code> needs an accepted document version for your
-        contact; <code>signed_document_evidence</code> also needs your signature on that exact
-        document version.
-      </p>
-      {quotes.length === 0 && !error ? <p>No quotes sent yet.</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Quote updated">
+          {message}
+        </StatusMessage>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Approval evidence</CardTitle>
+          <CardDescription>
+            Requirements: <code>document_evidence</code> needs an accepted document version for your
+            contact; <code>signed_document_evidence</code> also needs your signature on that exact
+            document version.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Field
+            label="Accepted document evidence ID (required when the quote approval requirement asks for it)"
+            htmlFor="quote-evidence-id"
+          >
+            <Input
+              id="quote-evidence-id"
+              value={evidenceId}
+              onChange={(event) => setEvidenceId(event.target.value)}
+            />
+          </Field>
+        </CardContent>
+      </Card>
+
+      {quotes.length === 0 && !error ? (
+        <EmptyState title="No quotes" description="No quotes sent yet." />
+      ) : null}
+
       {quotes.map((quote) => (
-        <section key={quote.id} aria-label={`Quote ${quote.id}`}>
-          <h2>
-            Quote {quote.id} · {quote.status} · {quote.currency}
-          </h2>
-          {quote.revisions.map((revision) => (
-            <article key={revision.id}>
-              <h3>
-                Revision {revision.number} · {revision.state} · total {revision.totalMinor}{" "}
-                {revision.currency}
-              </h3>
-              <p>
-                {revision.templateSnapshot
-                  ? `${revision.templateSnapshot.title} · template ${revision.templateSnapshot.name} v${revision.templateSnapshot.version}`
-                  : "Standard proposal"}
-                {revision.templateSnapshot?.intro ? ` · ${revision.templateSnapshot.intro}` : ""}
-              </p>
-              <p>
-                Approval requirement: {revision.approvalRequirement} ·{" "}
-                <a href={`/api/v1/portal/quote-revisions/${encodeURIComponent(revision.id)}/pdf`}>
-                  Download proposal PDF
-                </a>
-              </p>
-              <ul>
-                {revision.lines.map((line) => (
-                  <li
-                    key={`${revision.id}-${line.description}-${line.quantity}-${line.unitPriceMinor}-${line.adjustmentMinor}-${line.amountMinor}-${line.serviceId ?? ""}-${line.locationId ?? ""}`}
+        <section key={quote.id} aria-label={`Quote ${quote.id}`} className="space-y-4">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>
+                  Quote {quote.id} · {quote.currency}
+                </CardTitle>
+                <Badge
+                  variant={
+                    quote.status === "accepted"
+                      ? "success"
+                      : quote.status === "declined"
+                        ? "danger"
+                        : "secondary"
+                  }
+                >
+                  {quote.status}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {quote.revisions.map((revision) => {
+                const isCurrentSent =
+                  revision.id === quote.revisions.find((entry) => entry.state === "sent")?.id &&
+                  revision.state === "sent";
+                return (
+                  <article
+                    key={revision.id}
+                    className="space-y-3 rounded-lg border border-border bg-background/40 p-4"
                   >
-                    {line.description} × {line.quantity} @ {line.unitPriceMinor} +{" "}
-                    {line.adjustmentMinor} = {line.amountMinor}
-                  </li>
-                ))}
-              </ul>
-              <p>
-                Valid until {new Date(revision.validUntil).toLocaleString()} · Terms:{" "}
-                {revision.terms}
-              </p>
-              {revision.templateSnapshot?.footer ? <p>{revision.templateSnapshot.footer}</p> : null}
-              {revision.id === quote.revisions.find((entry) => entry.state === "sent")?.id &&
-              revision.state === "sent" ? (
-                <div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void decide(revision.id, "accept")}
-                  >
-                    Accept revision {revision.number}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void decide(revision.id, "decline")}
-                  >
-                    Decline revision {revision.number}
-                  </button>
-                </div>
-              ) : null}
-            </article>
-          ))}
-          <h3>Receipts</h3>
-          {quote.decisions.length === 0 ? <p>No decision recorded.</p> : null}
-          <ul>
-            {quote.decisions.map((decision) => (
-              <li key={decision.revisionId}>
-                {decision.outcome} at {new Date(decision.at).toLocaleString()}
-                {decision.evidenceId ? ` · evidence ${decision.evidenceId}` : ""}
-              </li>
-            ))}
-          </ul>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="m-0 text-base font-semibold">
+                        Revision {revision.number} · total {revision.totalMinor} {revision.currency}
+                      </h3>
+                      <Badge variant={revision.state === "sent" ? "info" : "outline"}>
+                        {revision.state}
+                      </Badge>
+                    </div>
+                    <p className="my-0 text-sm text-muted-foreground">
+                      {revision.templateSnapshot
+                        ? `${revision.templateSnapshot.title} · template ${revision.templateSnapshot.name} v${revision.templateSnapshot.version}`
+                        : "Standard proposal"}
+                      {revision.templateSnapshot?.intro
+                        ? ` · ${revision.templateSnapshot.intro}`
+                        : ""}
+                    </p>
+                    <p className="my-0 text-sm">
+                      Approval requirement: {revision.approvalRequirement} ·{" "}
+                      <Link
+                        href={`/api/v1/portal/quote-revisions/${encodeURIComponent(revision.id)}/pdf`}
+                        className="underline underline-offset-4"
+                      >
+                        Download proposal PDF
+                      </Link>
+                    </p>
+                    <ul className="m-0 grid list-disc gap-1 pl-5 text-sm">
+                      {revision.lines.map((line) => (
+                        <li
+                          key={`${revision.id}-${line.description}-${line.quantity}-${line.unitPriceMinor}-${line.adjustmentMinor}-${line.amountMinor}-${line.serviceId ?? ""}-${line.locationId ?? ""}`}
+                        >
+                          {line.description} × {line.quantity} @ {line.unitPriceMinor} +{" "}
+                          {line.adjustmentMinor} = {line.amountMinor}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="my-0 text-xs text-muted-foreground">
+                      Valid until {new Date(revision.validUntil).toLocaleString()} · Terms:{" "}
+                      {revision.terms}
+                    </p>
+                    {revision.templateSnapshot?.footer ? (
+                      <p className="my-0 text-xs text-muted-foreground">
+                        {revision.templateSnapshot.footer}
+                      </p>
+                    ) : null}
+                    {isCurrentSent ? (
+                      <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void decide(revision.id, "accept")}
+                        >
+                          Accept revision {revision.number}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void decide(revision.id, "decline")}
+                        >
+                          Decline revision {revision.number}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </CardContent>
+            <CardFooter className="flex-col items-start gap-2 border-t border-border pt-4">
+              <h3 className="m-0 text-base font-semibold">Receipts</h3>
+              {quote.decisions.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">No decision recorded.</p>
+              ) : (
+                <ul className="m-0 grid list-disc gap-1 pl-5 text-sm">
+                  {quote.decisions.map((decision) => (
+                    <li key={decision.revisionId}>
+                      {decision.outcome} at {new Date(decision.at).toLocaleString()}
+                      {decision.evidenceId ? ` · evidence ${decision.evidenceId}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardFooter>
+          </Card>
         </section>
       ))}
-    </>
+    </div>
   );
 }

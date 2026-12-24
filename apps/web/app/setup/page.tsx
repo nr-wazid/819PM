@@ -1,6 +1,17 @@
 "use client";
 
+import { CircleCheck, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { PageHeader } from "@/ui/page-header";
+import { Skeleton } from "@/ui/skeleton";
+import { StatusMessage } from "@/ui/status-message";
 
 type SetupStatus = "loading" | "unclaimed" | "claimed" | "in_progress" | "unavailable";
 
@@ -72,96 +83,148 @@ export default function SetupPage() {
   }
 
   return (
-    <>
-      <h1>First-time setup</h1>
-      {status === "loading" ? <p role="status">Checking installation status…</p> : null}
-      {status === "unavailable" ? (
-        <p className="error" role="alert">
-          Installation status is unavailable right now. Reload to try again.
-        </p>
-      ) : null}
-      {status === "claimed" ? (
-        <section aria-live="polite">
-          <p>
-            {created
-              ? "The owner account was created. Sign in to continue."
-              : "This installation already has an owner."}
-          </p>
-          <p>
-            <a href="/sign-in">Continue to sign in</a>
-          </p>
-        </section>
-      ) : null}
-      {status === "in_progress" ? (
-        <p role="status">
-          Setup is already in progress. Wait a moment, then <a href="/setup">check again</a>.
-        </p>
-      ) : null}
-      {status === "unclaimed" ? (
-        <form onSubmit={handleSubmit} aria-busy={submitting}>
-          <p>
-            Claim this installation with the local setup token. Only one owner account can be
-            created.
-          </p>
-          <div>
-            <label htmlFor="email">Owner email</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              spellCheck={false}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="credential">Password (at least 12 characters)</label>
-            <input
-              id="credential"
-              name="credential"
-              type={showCredential ? "text" : "password"}
-              autoComplete="new-password"
-              minLength={12}
-              required
-            />
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={showCredential}
-              onClick={() => setShowCredential((visible) => !visible)}
-            >
-              {showCredential ? "Hide password" : "Show password"}
-            </button>
-          </div>
-          <div>
-            <label htmlFor="claimProof">Local setup token</label>
-            <input
-              id="claimProof"
-              name="claimProof"
-              type={showProof ? "text" : "password"}
-              autoComplete="off"
-              spellCheck={false}
-              required
-            />
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={showProof}
-              onClick={() => setShowProof((visible) => !visible)}
-            >
-              {showProof ? "Hide setup token" : "Show setup token"}
-            </button>
-          </div>
-          {error ? (
-            <p className="error" role="alert">
-              {error}
+    <div className="mx-auto max-w-2xl space-y-6">
+      <PageHeader
+        title="First-time setup"
+        description="Claim this installation with the local setup token and create the single owner account."
+      />
+
+      {status === "loading" ? (
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p role="status" className="my-0 flex items-center gap-2 text-sm text-muted-foreground">
+              <ShieldCheck aria-hidden="true" className="size-4" />
+              Checking installation status…
             </p>
-          ) : null}
-          <button type="submit" disabled={submitting}>
-            {submitting ? "Creating owner…" : "Claim installation"}
-          </button>
-        </form>
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
       ) : null}
-    </>
+
+      {status === "unavailable" ? (
+        <Alert variant="destructive">
+          <AlertTitle>Installation status unavailable</AlertTitle>
+          <AlertDescription>
+            Installation status is unavailable right now. Reload to try again.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {status === "claimed" ? (
+        <Card aria-live="polite">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CircleCheck aria-hidden="true" className="size-4 text-primary" />
+              {created ? "Owner account created" : "Installation already claimed"}
+            </CardTitle>
+            <CardDescription>
+              {created
+                ? "The owner account was created. Sign in to continue."
+                : "This installation already has an owner."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LinkButton href="/sign-in">Continue to sign in</LinkButton>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {status === "in_progress" ? (
+        <StatusMessage tone="warning" title="Setup already in progress">
+          Setup is already in progress. Wait a moment, then{" "}
+          <Link
+            href="/setup"
+            className="inline-flex min-h-11 items-center underline underline-offset-4"
+          >
+            check again
+          </Link>
+          .
+        </StatusMessage>
+      ) : null}
+
+      {status === "unclaimed" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Claim this installation</CardTitle>
+            <CardDescription>
+              Claim this installation with the local setup token. Only one owner account can be
+              created.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="m-0 grid gap-4" onSubmit={handleSubmit} aria-busy={submitting}>
+              <Field label="Owner email" htmlFor="email" required>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  spellCheck={false}
+                  required
+                />
+              </Field>
+              <Field
+                label="Password (at least 12 characters)"
+                htmlFor="credential"
+                required
+                hint="Use at least 12 characters. Store it safely; it secures the owner account."
+              >
+                <Input
+                  id="credential"
+                  name="credential"
+                  type={showCredential ? "text" : "password"}
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                />
+              </Field>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-self-start"
+                aria-pressed={showCredential}
+                onClick={() => setShowCredential((visible) => !visible)}
+              >
+                {showCredential ? "Hide password" : "Show password"}
+              </Button>
+              <Field
+                label="Local setup token"
+                htmlFor="claimProof"
+                required
+                hint="Provided by your operator environment as INSTALL_CLAIM_TOKEN."
+              >
+                <Input
+                  id="claimProof"
+                  name="claimProof"
+                  type={showProof ? "text" : "password"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </Field>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-self-start"
+                aria-pressed={showProof}
+                onClick={() => setShowProof((visible) => !visible)}
+              >
+                {showProof ? "Hide setup token" : "Show setup token"}
+              </Button>
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Setup could not be completed</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+              <Button type="submit" disabled={submitting}>
+                {submitting ? "Creating owner…" : "Claim installation"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
   );
 }

@@ -50,7 +50,7 @@ export function StatusMessage({
     >
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1 space-y-0.5">
-        {title ? <p className="font-semibold leading-snug">{title}</p> : null}
+        {title ? <p className="my-0 font-semibold leading-snug">{title}</p> : null}
         <div>{children}</div>
       </div>
     </div>

@@ -1,6 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { EmptyState } from "@/ui/empty-state";
+import { PageHeader } from "@/ui/page-header";
 
 interface PortalMilestone {
   id: string;
@@ -84,67 +90,140 @@ export default function PortalOrdersPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Service progress</h1>
-        <p role="status">Loading service orders…</p>
-      </>
+      <div className="mx-auto max-w-3xl space-y-6">
+        <PageHeader
+          title="Service progress"
+          description="Customer-visible milestones and public progress updates for your orders."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading service orders…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>Service progress</h1>
-      <p>
-        Only your linked contact&apos;s customer-visible milestones and public progress updates are
-        shown. Internal work notes and internal milestones stay private.
-      </p>
-      <p>
-        <a href="/portal">Back to portal</a> · <a href="/portal/quotes">Quotes</a> ·{" "}
-        <a href="/">Home</a>
-      </p>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        title="Service progress"
+        description="Only your linked contact's customer-visible milestones and public progress updates are shown. Internal work notes and internal milestones stay private."
+        actions={
+          <>
+            <Link
+              href="/portal"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Back to portal
+            </Link>
+            <Link
+              href="/portal/quotes"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Quotes
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Home
+            </Link>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Service progress unavailable</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {orders.length === 0 && !error ? <p>No active service orders.</p> : null}
+
+      {orders.length === 0 && !error ? (
+        <EmptyState title="No active orders" description="No active service orders." />
+      ) : null}
+
       {orders.map((order) => (
         <section key={order.id} aria-label={`Service order ${order.id}`}>
-          <h2>
-            Order {order.id} · {order.state}
-          </h2>
-          {order.quote ? (
-            <p>
-              From accepted quote <a href="/portal/quotes">{order.quote.quoteId}</a> · revision{" "}
-              {order.quote.revisionNumber} · {formatMinor(order.quote.totalMinor)}{" "}
-              {order.quote.currency}
-              {order.quote.acceptedAt !== null
-                ? ` · accepted ${new Date(order.quote.acceptedAt).toLocaleString()}`
-                : ""}
-            </p>
-          ) : null}
-          <h3>Milestones</h3>
-          <ul>
-            {order.milestones.map((milestone) => (
-              <li key={milestone.id}>
-                {milestone.title} · {milestone.completedAt !== null ? "completed" : "pending"}
-                {milestone.dueAt !== null
-                  ? ` · due ${new Date(milestone.dueAt).toLocaleDateString()}`
-                  : ""}
-              </li>
-            ))}
-          </ul>
-          <h3>Progress updates</h3>
-          {order.progressFacts.length === 0 ? <p>No public progress updates yet.</p> : null}
-          <ul>
-            {order.progressFacts.map((fact) => (
-              <li key={fact.id}>
-                #{fact.seq} {fact.summary}
-              </li>
-            ))}
-          </ul>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>
+                  Order {order.id} · {order.state}
+                </CardTitle>
+                <Badge
+                  variant={
+                    order.state === "completed"
+                      ? "success"
+                      : order.state === "cancelled"
+                        ? "danger"
+                        : "secondary"
+                  }
+                >
+                  {order.state}
+                </Badge>
+              </div>
+              {order.quote ? (
+                <CardDescription>
+                  From accepted quote{" "}
+                  <Link href="/portal/quotes" className="underline underline-offset-4">
+                    {order.quote.quoteId}
+                  </Link>{" "}
+                  · revision {order.quote.revisionNumber} · {formatMinor(order.quote.totalMinor)}{" "}
+                  {order.quote.currency}
+                  {order.quote.acceptedAt !== null
+                    ? ` · accepted ${new Date(order.quote.acceptedAt).toLocaleString()}`
+                    : ""}
+                </CardDescription>
+              ) : null}
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div>
+                <h3 className="my-1 text-base font-semibold">Milestones</h3>
+                <ul className="m-0 grid list-none gap-2 p-0">
+                  {order.milestones.map((milestone) => (
+                    <li
+                      key={milestone.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-3"
+                    >
+                      <span>
+                        {milestone.title} ·{" "}
+                        {milestone.completedAt !== null ? "completed" : "pending"}
+                        {milestone.dueAt !== null
+                          ? ` · due ${new Date(milestone.dueAt).toLocaleDateString()}`
+                          : ""}
+                      </span>
+                      <Badge variant={milestone.completedAt !== null ? "success" : "warning"}>
+                        {milestone.completedAt !== null ? "completed" : "pending"}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h3 className="my-1 text-base font-semibold">Progress updates</h3>
+                {order.progressFacts.length === 0 ? (
+                  <p className="my-0 text-muted-foreground">No public progress updates yet.</p>
+                ) : (
+                  <ul className="m-0 grid list-none gap-2 p-0">
+                    {order.progressFacts.map((fact) => (
+                      <li
+                        key={fact.id}
+                        className="rounded-lg border border-border bg-background/40 p-3"
+                      >
+                        #{fact.seq} {fact.summary}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </section>
       ))}
-    </>
+    </div>
   );
 }

@@ -1,6 +1,16 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/ui/card";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { NativeSelect } from "@/ui/native-select";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
 
 interface Contact {
   email?: string;
@@ -571,584 +581,770 @@ export default function BusinessAdminPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>Business profile and hours</h1>
-        <p role="status">Loading business profile…</p>
-      </>
+      <div className="mx-auto max-w-4xl space-y-6">
+        <PageHeader
+          title="Business profile and hours"
+          description="Manage the public business profile, branch locations, contacts, departments and opening hours."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading business profile…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   const selected = locations.find((location) => location.id === selectedId) ?? null;
 
   return (
-    <>
-      <h1>Business profile and hours</h1>
-      <p>
-        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a> ·{" "}
-        <a href="/business">Public business page</a>
-      </p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Business profile and hours"
+        description={
+          <>
+            Signed in as <strong>{email}</strong>. Manage the public business profile, branch
+            locations, contacts, departments and opening hours.
+          </>
+        }
+        actions={
+          <>
+            <LinkButton href="/account" variant="outline">
+              Back to account
+            </LinkButton>
+            <LinkButton href="/business" variant="outline">
+              Public business page
+            </LinkButton>
+          </>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>Business profile action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="Saved">
+          {message}
+        </StatusMessage>
+      ) : null}
 
       <section aria-labelledby="profile-heading">
-        <h2 id="profile-heading">Business profile</h2>
-        <form onSubmit={saveBusiness} aria-busy={busy}>
-          <div>
-            <label htmlFor="business-name">Business name</label>
-            <input
-              id="business-name"
-              name="name"
-              type="text"
-              defaultValue={business?.name ?? ""}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="business-locale">Locale</label>
-            <input
-              id="business-locale"
-              name="locale"
-              type="text"
-              defaultValue={business?.locale ?? "en-US"}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="business-currency">Currency (ISO code)</label>
-            <input
-              id="business-currency"
-              name="currency"
-              type="text"
-              maxLength={3}
-              defaultValue={business?.currency ?? "USD"}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="contact-email">Contact email (optional)</label>
-            <input
-              id="contact-email"
-              name="contactEmail"
-              type="email"
-              defaultValue={business?.contact.email ?? ""}
-            />
-          </div>
-          <div>
-            <label htmlFor="contact-phone">Contact phone (optional)</label>
-            <input
-              id="contact-phone"
-              name="contactPhone"
-              type="tel"
-              defaultValue={business?.contact.phone ?? ""}
-            />
-          </div>
-          <div>
-            <label htmlFor="contact-website">Website (optional)</label>
-            <input
-              id="contact-website"
-              name="contactWebsite"
-              type="url"
-              defaultValue={business?.contact.website ?? ""}
-            />
-          </div>
-          <button type="submit" disabled={busy}>
-            Save business profile
-          </button>
-        </form>
+        <Card>
+          <CardHeader>
+            <CardTitle id="profile-heading">Business profile</CardTitle>
+            <CardDescription>
+              Public contact details, locale and display currency for the business.
+            </CardDescription>
+          </CardHeader>
+          <form className="m-0 grid gap-4" onSubmit={saveBusiness} aria-busy={busy}>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <Field label="Business name" htmlFor="business-name" required>
+                <Input
+                  id="business-name"
+                  name="name"
+                  type="text"
+                  defaultValue={business?.name ?? ""}
+                  required
+                />
+              </Field>
+              <Field
+                label="Locale"
+                htmlFor="business-locale"
+                required
+                hint="Locale tag used for formatting, for example en-US."
+              >
+                <Input
+                  id="business-locale"
+                  name="locale"
+                  type="text"
+                  defaultValue={business?.locale ?? "en-US"}
+                  required
+                />
+              </Field>
+              <Field
+                label="Currency (ISO code)"
+                htmlFor="business-currency"
+                required
+                hint="Three-letter ISO code, for example USD."
+              >
+                <Input
+                  id="business-currency"
+                  name="currency"
+                  type="text"
+                  maxLength={3}
+                  defaultValue={business?.currency ?? "USD"}
+                  required
+                />
+              </Field>
+              <Field label="Contact email (optional)" htmlFor="contact-email">
+                <Input
+                  id="contact-email"
+                  name="contactEmail"
+                  type="email"
+                  defaultValue={business?.contact.email ?? ""}
+                />
+              </Field>
+              <Field label="Contact phone (optional)" htmlFor="contact-phone">
+                <Input
+                  id="contact-phone"
+                  name="contactPhone"
+                  type="tel"
+                  defaultValue={business?.contact.phone ?? ""}
+                />
+              </Field>
+              <Field label="Website (optional)" htmlFor="contact-website">
+                <Input
+                  id="contact-website"
+                  name="contactWebsite"
+                  type="url"
+                  defaultValue={business?.contact.website ?? ""}
+                />
+              </Field>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Saving…" : "Save business profile"}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
       </section>
 
       <section aria-labelledby="locations-heading">
-        <h2 id="locations-heading">Locations</h2>
-        <ul className="session-list">
-          {locations.map((location) => (
-            <li key={location.id}>
-              <strong>{location.name}</strong> ({location.zone}) ·{" "}
-              {location.active ? "active" : "archived"}
-              <div>
-                {location.address.line1}, {location.address.city}
-                {location.address.region ? `, ${location.address.region}` : ""}
-              </div>
-              {location.address.directions ? (
-                <div>Directions: {location.address.directions}</div>
-              ) : null}
-              <div>Effective contact: {formatContact(location.effectiveContact)}</div>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setSelectedId(location.id)}
-              >
-                Edit hours
-              </button>{" "}
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => void archiveLocation(location)}
-              >
-                {location.active ? "Archive location" : "Re-enable location"}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <h3>Add a location</h3>
-        <form onSubmit={createLocation} aria-busy={busy}>
-          <div>
-            <label htmlFor="location-name">Location name</label>
-            <input id="location-name" name="name" type="text" required />
-          </div>
-          <div>
-            <label htmlFor="location-line1">Address line 1</label>
-            <input id="location-line1" name="line1" type="text" required />
-          </div>
-          <div>
-            <label htmlFor="location-line2">Address line 2 (optional)</label>
-            <input id="location-line2" name="line2" type="text" />
-          </div>
-          <div>
-            <label htmlFor="location-city">City</label>
-            <input id="location-city" name="city" type="text" required />
-          </div>
-          <div>
-            <label htmlFor="location-region">Region (optional)</label>
-            <input id="location-region" name="region" type="text" />
-          </div>
-          <div>
-            <label htmlFor="location-postal">Postal code (optional)</label>
-            <input id="location-postal" name="postalCode" type="text" />
-          </div>
-          <div>
-            <label htmlFor="location-country">Country (optional)</label>
-            <input id="location-country" name="country" type="text" />
-          </div>
-          <div>
-            <label htmlFor="location-directions">Directions (optional)</label>
-            <input id="location-directions" name="directions" type="text" />
-          </div>
-          <div>
-            <label htmlFor="location-contact-email">Contact email override (optional)</label>
-            <input id="location-contact-email" name="contactEmail" type="email" />
-          </div>
-          <div>
-            <label htmlFor="location-contact-phone">Contact phone override (optional)</label>
-            <input id="location-contact-phone" name="contactPhone" type="tel" />
-          </div>
-          <div>
-            <label htmlFor="location-contact-website">Website override (optional)</label>
-            <input id="location-contact-website" name="contactWebsite" type="url" />
-          </div>
-          <div>
-            <label htmlFor="location-zone">Named time zone (IANA)</label>
-            <input id="location-zone" name="zone" type="text" defaultValue="UTC" required />
-          </div>
-          <button type="submit" disabled={busy}>
-            Create location
-          </button>
-        </form>
+        <Card>
+          <CardHeader>
+            <CardTitle id="locations-heading">Locations</CardTitle>
+            <CardDescription>
+              Branches published on the public website. Hours, contacts and departments are managed
+              per location.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {locations.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">No locations recorded yet.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-3 p-0">
+                {locations.map((location) => (
+                  <li
+                    key={location.id}
+                    className="rounded-lg border border-border bg-background/40 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h3 className="m-0 text-base font-semibold">
+                          {location.name}{" "}
+                          <span className="font-normal text-muted-foreground">
+                            ({location.zone})
+                          </span>
+                        </h3>
+                        <p className="my-1 text-sm text-muted-foreground">
+                          {location.address.line1}, {location.address.city}
+                          {location.address.region ? `, ${location.address.region}` : ""}
+                        </p>
+                      </div>
+                      <Badge variant={location.active ? "success" : "warning"}>
+                        {location.active ? "active" : "archived"}
+                      </Badge>
+                    </div>
+                    {location.address.directions ? (
+                      <p className="my-1 text-sm">Directions: {location.address.directions}</p>
+                    ) : null}
+                    <p className="my-1 text-sm">
+                      Effective contact: {formatContact(location.effectiveContact)}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setSelectedId(location.id)}
+                      >
+                        Edit hours
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void archiveLocation(location)}
+                      >
+                        {location.active ? "Archive location" : "Re-enable location"}
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="border-t border-border pt-4">
+              <h3 className="m-0 text-base font-semibold">Add a location</h3>
+              <form className="m-0 mt-3 grid gap-4" onSubmit={createLocation} aria-busy={busy}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Location name" htmlFor="location-name" required>
+                    <Input id="location-name" name="name" type="text" required />
+                  </Field>
+                  <Field label="Named time zone (IANA)" htmlFor="location-zone" required>
+                    <Input id="location-zone" name="zone" type="text" defaultValue="UTC" required />
+                  </Field>
+                  <Field label="Address line 1" htmlFor="location-line1" required>
+                    <Input id="location-line1" name="line1" type="text" required />
+                  </Field>
+                  <Field label="Address line 2 (optional)" htmlFor="location-line2">
+                    <Input id="location-line2" name="line2" type="text" />
+                  </Field>
+                  <Field label="City" htmlFor="location-city" required>
+                    <Input id="location-city" name="city" type="text" required />
+                  </Field>
+                  <Field label="Region (optional)" htmlFor="location-region">
+                    <Input id="location-region" name="region" type="text" />
+                  </Field>
+                  <Field label="Postal code (optional)" htmlFor="location-postal">
+                    <Input id="location-postal" name="postalCode" type="text" />
+                  </Field>
+                  <Field label="Country (optional)" htmlFor="location-country">
+                    <Input id="location-country" name="country" type="text" />
+                  </Field>
+                </div>
+                <Field label="Directions (optional)" htmlFor="location-directions">
+                  <Input id="location-directions" name="directions" type="text" />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="Contact email override (optional)" htmlFor="location-contact-email">
+                    <Input id="location-contact-email" name="contactEmail" type="email" />
+                  </Field>
+                  <Field label="Contact phone override (optional)" htmlFor="location-contact-phone">
+                    <Input id="location-contact-phone" name="contactPhone" type="tel" />
+                  </Field>
+                  <Field label="Website override (optional)" htmlFor="location-contact-website">
+                    <Input id="location-contact-website" name="contactWebsite" type="url" />
+                  </Field>
+                </div>
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Creating…" : "Create location"}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </CardContent>
+        </Card>
       </section>
 
       {selected ? (
         <section aria-labelledby="location-contact-heading">
-          <h2 id="location-contact-heading">Contact and departments for {selected.name}</h2>
-          {!selected.active ? (
-            <p>
-              This location is archived. Historical contact overrides and departments remain
-              readable; re-enable the location to edit them.
-            </p>
-          ) : null}
-          <h3>Location contact overrides</h3>
-          <p>
-            Leave a channel blank to inherit the business contact. Effective contact:{" "}
-            {formatContact(selected.effectiveContact)}
-          </p>
-          <form onSubmit={saveLocationContact} aria-busy={busy}>
-            <div>
-              <label htmlFor="override-email">Location override email (optional)</label>
-              <input
-                id="override-email"
-                type="email"
-                value={locationContact.email}
-                disabled={!selected.active}
-                onChange={(event) =>
-                  setLocationContact((current) => ({ ...current, email: event.target.value }))
-                }
-              />
-            </div>
-            <div>
-              <label htmlFor="override-phone">Location override phone (optional)</label>
-              <input
-                id="override-phone"
-                type="tel"
-                value={locationContact.phone}
-                disabled={!selected.active}
-                onChange={(event) =>
-                  setLocationContact((current) => ({ ...current, phone: event.target.value }))
-                }
-              />
-            </div>
-            <div>
-              <label htmlFor="override-website">Location override website (optional)</label>
-              <input
-                id="override-website"
-                type="url"
-                value={locationContact.website}
-                disabled={!selected.active}
-                onChange={(event) =>
-                  setLocationContact((current) => ({ ...current, website: event.target.value }))
-                }
-              />
-            </div>
-            <button type="submit" disabled={busy || !selected.active}>
-              Save location contact overrides
-            </button>
-          </form>
+          <Card>
+            <CardHeader>
+              <CardTitle id="location-contact-heading">
+                Contact and departments for {selected.name}
+              </CardTitle>
+              <CardDescription>
+                Location contact overrides inherit from the business profile when blank.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {!selected.active ? (
+                <Alert variant="warning">
+                  <AlertTitle>Location archived</AlertTitle>
+                  <AlertDescription>
+                    This location is archived. Historical contact overrides and departments remain
+                    readable; re-enable the location to edit them.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-          <h3>Departments</h3>
-          {departments.length === 0 ? <p>No departments recorded for this location.</p> : null}
-          <ul className="session-list">
-            {departments.map((department) => (
-              <li key={department.id}>
-                <strong>{department.name}</strong> · effective contact:{" "}
-                {formatContact(department.effectiveContact)}
-                <div>Override channels: {formatContact(department.contact)}</div>
-                {selected.active ? (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      setEditingDepartment({
-                        id: department.id,
-                        name: department.name,
-                        email: department.contact.email ?? "",
-                        phone: department.contact.phone ?? "",
-                        website: department.contact.website ?? "",
-                      })
-                    }
-                  >
-                    Edit department
-                  </button>
-                ) : null}
-                {editingDepartment?.id === department.id ? (
-                  <form onSubmit={saveDepartmentEdit} aria-busy={busy}>
-                    <div>
-                      <label htmlFor={`edit-department-name-${department.id}`}>
-                        Department name
-                      </label>
-                      <input
-                        id={`edit-department-name-${department.id}`}
-                        type="text"
-                        value={editingDepartment.name}
-                        onChange={(event) =>
-                          setEditingDepartment((current) =>
-                            current ? { ...current, name: event.target.value } : current,
-                          )
-                        }
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={`edit-department-email-${department.id}`}>
-                        Override email (optional)
-                      </label>
-                      <input
-                        id={`edit-department-email-${department.id}`}
+              <div className="space-y-3">
+                <h3 className="m-0 text-base font-semibold">Location contact overrides</h3>
+                <p className="my-0 text-sm text-muted-foreground">
+                  Leave a channel blank to inherit the business contact. Effective contact:{" "}
+                  {formatContact(selected.effectiveContact)}
+                </p>
+                <form className="m-0 grid gap-4" onSubmit={saveLocationContact} aria-busy={busy}>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Field label="Location override email (optional)" htmlFor="override-email">
+                      <Input
+                        id="override-email"
                         type="email"
-                        value={editingDepartment.email}
+                        value={locationContact.email}
+                        disabled={!selected.active}
                         onChange={(event) =>
-                          setEditingDepartment((current) =>
-                            current ? { ...current, email: event.target.value } : current,
-                          )
+                          setLocationContact((current) => ({
+                            ...current,
+                            email: event.target.value,
+                          }))
                         }
                       />
-                    </div>
-                    <div>
-                      <label htmlFor={`edit-department-phone-${department.id}`}>
-                        Override phone (optional)
-                      </label>
-                      <input
-                        id={`edit-department-phone-${department.id}`}
+                    </Field>
+                    <Field label="Location override phone (optional)" htmlFor="override-phone">
+                      <Input
+                        id="override-phone"
                         type="tel"
-                        value={editingDepartment.phone}
+                        value={locationContact.phone}
+                        disabled={!selected.active}
                         onChange={(event) =>
-                          setEditingDepartment((current) =>
-                            current ? { ...current, phone: event.target.value } : current,
-                          )
+                          setLocationContact((current) => ({
+                            ...current,
+                            phone: event.target.value,
+                          }))
                         }
                       />
+                    </Field>
+                    <Field label="Location override website (optional)" htmlFor="override-website">
+                      <Input
+                        id="override-website"
+                        type="url"
+                        value={locationContact.website}
+                        disabled={!selected.active}
+                        onChange={(event) =>
+                          setLocationContact((current) => ({
+                            ...current,
+                            website: event.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <div>
+                    <Button type="submit" disabled={busy || !selected.active}>
+                      Save location contact overrides
+                    </Button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="space-y-3 border-t border-border pt-4">
+                <h3 className="m-0 text-base font-semibold">Departments</h3>
+                {departments.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">
+                    No departments recorded for this location.
+                  </p>
+                ) : null}
+                <ul className="m-0 grid list-none gap-3 p-0">
+                  {departments.map((department) => (
+                    <li
+                      key={department.id}
+                      className="rounded-lg border border-border bg-background/40 p-4"
+                    >
+                      <strong>{department.name}</strong> · effective contact:{" "}
+                      {formatContact(department.effectiveContact)}
+                      <div className="text-sm text-muted-foreground">
+                        Override channels: {formatContact(department.contact)}
+                      </div>
+                      {selected.active ? (
+                        <div className="mt-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() =>
+                              setEditingDepartment({
+                                id: department.id,
+                                name: department.name,
+                                email: department.contact.email ?? "",
+                                phone: department.contact.phone ?? "",
+                                website: department.contact.website ?? "",
+                              })
+                            }
+                          >
+                            Edit department
+                          </Button>
+                        </div>
+                      ) : null}
+                      {editingDepartment?.id === department.id ? (
+                        <form
+                          className="m-0 mt-3 grid gap-4 border-t border-border pt-3"
+                          onSubmit={saveDepartmentEdit}
+                          aria-busy={busy}
+                        >
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                              label="Department name"
+                              htmlFor={`edit-department-name-${department.id}`}
+                              required
+                            >
+                              <Input
+                                id={`edit-department-name-${department.id}`}
+                                type="text"
+                                value={editingDepartment.name}
+                                onChange={(event) =>
+                                  setEditingDepartment((current) =>
+                                    current ? { ...current, name: event.target.value } : current,
+                                  )
+                                }
+                                required
+                              />
+                            </Field>
+                            <Field
+                              label="Override email (optional)"
+                              htmlFor={`edit-department-email-${department.id}`}
+                            >
+                              <Input
+                                id={`edit-department-email-${department.id}`}
+                                type="email"
+                                value={editingDepartment.email}
+                                onChange={(event) =>
+                                  setEditingDepartment((current) =>
+                                    current ? { ...current, email: event.target.value } : current,
+                                  )
+                                }
+                              />
+                            </Field>
+                            <Field
+                              label="Override phone (optional)"
+                              htmlFor={`edit-department-phone-${department.id}`}
+                            >
+                              <Input
+                                id={`edit-department-phone-${department.id}`}
+                                type="tel"
+                                value={editingDepartment.phone}
+                                onChange={(event) =>
+                                  setEditingDepartment((current) =>
+                                    current ? { ...current, phone: event.target.value } : current,
+                                  )
+                                }
+                              />
+                            </Field>
+                            <Field
+                              label="Override website (optional)"
+                              htmlFor={`edit-department-website-${department.id}`}
+                            >
+                              <Input
+                                id={`edit-department-website-${department.id}`}
+                                type="url"
+                                value={editingDepartment.website}
+                                onChange={(event) =>
+                                  setEditingDepartment((current) =>
+                                    current ? { ...current, website: event.target.value } : current,
+                                  )
+                                }
+                              />
+                            </Field>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button type="submit" disabled={busy}>
+                              Save department
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setEditingDepartment(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+
+                {selected.active ? (
+                  <form
+                    className="m-0 grid gap-4 border-t border-border pt-4"
+                    onSubmit={addDepartment}
+                    aria-busy={busy}
+                  >
+                    <h4 className="my-0 text-sm font-semibold">Add a department</h4>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Department name" htmlFor="new-department-name" required>
+                        <Input
+                          id="new-department-name"
+                          type="text"
+                          value={newDepartment.name}
+                          onChange={(event) =>
+                            setNewDepartment((current) => ({
+                              ...current,
+                              name: event.target.value,
+                            }))
+                          }
+                          required
+                        />
+                      </Field>
+                      <Field label="Override email (optional)" htmlFor="new-department-email">
+                        <Input
+                          id="new-department-email"
+                          type="email"
+                          value={newDepartment.email}
+                          onChange={(event) =>
+                            setNewDepartment((current) => ({
+                              ...current,
+                              email: event.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
+                      <Field label="Override phone (optional)" htmlFor="new-department-phone">
+                        <Input
+                          id="new-department-phone"
+                          type="tel"
+                          value={newDepartment.phone}
+                          onChange={(event) =>
+                            setNewDepartment((current) => ({
+                              ...current,
+                              phone: event.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
+                      <Field label="Override website (optional)" htmlFor="new-department-website">
+                        <Input
+                          id="new-department-website"
+                          type="url"
+                          value={newDepartment.website}
+                          onChange={(event) =>
+                            setNewDepartment((current) => ({
+                              ...current,
+                              website: event.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
                     </div>
                     <div>
-                      <label htmlFor={`edit-department-website-${department.id}`}>
-                        Override website (optional)
-                      </label>
-                      <input
-                        id={`edit-department-website-${department.id}`}
-                        type="url"
-                        value={editingDepartment.website}
-                        onChange={(event) =>
-                          setEditingDepartment((current) =>
-                            current ? { ...current, website: event.target.value } : current,
-                          )
-                        }
-                      />
+                      <Button type="submit" disabled={busy}>
+                        Add department
+                      </Button>
                     </div>
-                    <button type="submit" disabled={busy}>
-                      Save department
-                    </button>{" "}
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => setEditingDepartment(null)}
-                    >
-                      Cancel
-                    </button>
                   </form>
                 ) : null}
-              </li>
-            ))}
-          </ul>
-          {selected.active ? (
-            <form onSubmit={addDepartment} aria-busy={busy}>
-              <h3>Add a department</h3>
-              <div>
-                <label htmlFor="new-department-name">Department name</label>
-                <input
-                  id="new-department-name"
-                  type="text"
-                  value={newDepartment.name}
-                  onChange={(event) =>
-                    setNewDepartment((current) => ({ ...current, name: event.target.value }))
-                  }
-                  required
-                />
               </div>
-              <div>
-                <label htmlFor="new-department-email">Override email (optional)</label>
-                <input
-                  id="new-department-email"
-                  type="email"
-                  value={newDepartment.email}
-                  onChange={(event) =>
-                    setNewDepartment((current) => ({ ...current, email: event.target.value }))
-                  }
-                />
-              </div>
-              <div>
-                <label htmlFor="new-department-phone">Override phone (optional)</label>
-                <input
-                  id="new-department-phone"
-                  type="tel"
-                  value={newDepartment.phone}
-                  onChange={(event) =>
-                    setNewDepartment((current) => ({ ...current, phone: event.target.value }))
-                  }
-                />
-              </div>
-              <div>
-                <label htmlFor="new-department-website">Override website (optional)</label>
-                <input
-                  id="new-department-website"
-                  type="url"
-                  value={newDepartment.website}
-                  onChange={(event) =>
-                    setNewDepartment((current) => ({ ...current, website: event.target.value }))
-                  }
-                />
-              </div>
-              <button type="submit" disabled={busy}>
-                Add department
-              </button>
-            </form>
-          ) : null}
+            </CardContent>
+          </Card>
         </section>
       ) : null}
 
       {selected ? (
         <section aria-labelledby="hours-heading">
-          <h2 id="hours-heading">Hours for {selected.name}</h2>
-          <p>
-            Use 24-hour HH:MM intervals separated by commas (for example 09:00-12:00, 13:00-17:00).
-            An end before the start crosses midnight and renders on both local dates. Leave a day
-            blank when closed.
-          </p>
-          <form onSubmit={saveHours} aria-busy={busy}>
-            <div>
-              <label htmlFor="hours-zone">Time zone (IANA)</label>
-              <input
-                id="hours-zone"
-                type="text"
-                value={zone}
-                onChange={(event) => setZone(event.target.value)}
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="copy-from">Copy day</label>
-              <select
-                id="copy-from"
-                value={copyFrom}
-                onChange={(event) => setCopyFrom(Number(event.target.value))}
-              >
-                {WEEKDAYS.map((label, index) => (
-                  <option key={label} value={index}>
-                    {label}
-                  </option>
-                ))}
-              </select>{" "}
-              <select
-                aria-label="Copy to day"
-                value={copyTo}
-                onChange={(event) => setCopyTo(Number(event.target.value))}
-              >
-                {WEEKDAYS.map((label, index) => (
-                  <option key={label} value={index}>
-                    {label}
-                  </option>
-                ))}
-              </select>{" "}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() =>
-                  setWeekText((current) =>
-                    current.map((value, index) =>
-                      index === copyTo ? (current[copyFrom] ?? "") : value,
-                    ),
-                  )
-                }
-              >
-                Copy day hours
-              </button>
-            </div>
-            {WEEKDAYS.map((label, index) => (
-              <div key={label}>
-                <label htmlFor={`week-${index}`}>{label}</label>
-                <input
-                  id={`week-${index}`}
-                  type="text"
-                  placeholder="closed"
-                  value={weekText[index] ?? ""}
-                  onChange={(event) =>
-                    setWeekText((current) =>
-                      current.map((value, dayIndex) =>
-                        dayIndex === index ? event.target.value : value,
-                      ),
-                    )
-                  }
-                />
-              </div>
-            ))}
-            <h3>Holiday and date exceptions</h3>
-            <p>
-              An exception replaces that date&apos;s weekly hours. Leave intervals empty to close
-              the date.
-            </p>
-            {exceptions.map((row, index) => (
-              <div key={row.id}>
-                <label htmlFor={`exception-day-${row.id}`}>Exception date {index + 1}</label>
-                <input
-                  id={`exception-day-${row.id}`}
-                  type="date"
-                  value={row.day}
-                  onChange={(event) =>
-                    setExceptions((current) =>
-                      current.map((candidate) =>
-                        candidate.id === row.id
-                          ? { ...candidate, day: event.target.value }
-                          : candidate,
-                      ),
-                    )
-                  }
-                />
-                <label htmlFor={`exception-text-${row.id}`}>Intervals (empty = closed)</label>
-                <input
-                  id={`exception-text-${row.id}`}
-                  type="text"
-                  value={row.text}
-                  onChange={(event) =>
-                    setExceptions((current) =>
-                      current.map((candidate) =>
-                        candidate.id === row.id
-                          ? { ...candidate, text: event.target.value }
-                          : candidate,
-                      ),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() =>
-                    setExceptions((current) =>
-                      current.filter((candidate) => candidate.id !== row.id),
-                    )
-                  }
-                >
-                  Remove exception
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="secondary"
-              onClick={() =>
-                setExceptions((current) => [
-                  ...current,
-                  { id: crypto.randomUUID(), day: "", text: "" },
-                ])
-              }
-            >
-              Add date exception
-            </button>
-            <button type="submit" disabled={busy}>
-              Save weekly hours
-            </button>
-          </form>
+          <Card>
+            <CardHeader>
+              <CardTitle id="hours-heading">Hours for {selected.name}</CardTitle>
+              <CardDescription>
+                Use 24-hour HH:MM intervals separated by commas (for example 09:00-12:00,
+                13:00-17:00). An end before the start crosses midnight and renders on both local
+                dates. Leave a day blank when closed.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <form className="m-0 grid gap-4" onSubmit={saveHours} aria-busy={busy}>
+                <Field label="Time zone (IANA)" htmlFor="hours-zone" required>
+                  <Input
+                    id="hours-zone"
+                    type="text"
+                    value={zone}
+                    onChange={(event) => setZone(event.target.value)}
+                    required
+                  />
+                </Field>
 
-          <h3>Public preview</h3>
-          <div>
-            <label htmlFor="preview-date">Preview date</label>
-            <input
-              id="preview-date"
-              type="date"
-              value={previewDate}
-              onChange={(event) => setPreviewDate(event.target.value)}
-            />
-            <label htmlFor="preview-time">Preview time</label>
-            <input
-              id="preview-time"
-              type="time"
-              value={previewTime}
-              onChange={(event) => setPreviewTime(event.target.value)}
-            />
-            <button type="button" disabled={busy} onClick={() => void runPreview()}>
-              Public preview
-            </button>
-          </div>
-          {preview ? (
-            <div aria-live="polite">
-              <p>
-                <strong>{preview.status}</strong> · {preview.reason} · {preview.date} {preview.time}{" "}
-                ({preview.zone})
-              </p>
-              <p>
-                Intervals:{" "}
-                {preview.intervals.length > 0
-                  ? preview.intervals
-                      .map((interval) => `${interval.start}–${interval.end}`)
-                      .join(", ")
-                  : preview.status === "not_configured"
-                    ? "Hours have not been configured for this location."
-                    : "Closed"}
-              </p>
-              {preview.exceptionApplied ? <p>Date exception applied.</p> : null}
-            </div>
-          ) : null}
+                <div className="rounded-lg border border-border bg-background/40 p-3">
+                  <p className="my-0 mb-2 text-sm font-medium">Copy hours between days</p>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Field label="Copy day" htmlFor="copy-from" className="min-w-40 flex-1">
+                      <NativeSelect
+                        id="copy-from"
+                        value={copyFrom}
+                        onChange={(event) => setCopyFrom(Number(event.target.value))}
+                      >
+                        {WEEKDAYS.map((label, index) => (
+                          <option key={label} value={index}>
+                            {label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field label="Copy to day" htmlFor="copy-to" className="min-w-40 flex-1">
+                      <NativeSelect
+                        id="copy-to"
+                        value={copyTo}
+                        onChange={(event) => setCopyTo(Number(event.target.value))}
+                      >
+                        {WEEKDAYS.map((label, index) => (
+                          <option key={label} value={index}>
+                            {label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setWeekText((current) =>
+                          current.map((value, index) =>
+                            index === copyTo ? (current[copyFrom] ?? "") : value,
+                          ),
+                        )
+                      }
+                    >
+                      Copy day hours
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {WEEKDAYS.map((label, index) => (
+                    <Field key={label} label={label} htmlFor={`week-${index}`}>
+                      <Input
+                        id={`week-${index}`}
+                        type="text"
+                        placeholder="closed"
+                        value={weekText[index] ?? ""}
+                        onChange={(event) =>
+                          setWeekText((current) =>
+                            current.map((value, dayIndex) =>
+                              dayIndex === index ? event.target.value : value,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
+                  ))}
+                </div>
+
+                <div className="space-y-3 border-t border-border pt-4">
+                  <h3 className="m-0 text-base font-semibold">Holiday and date exceptions</h3>
+                  <p className="my-0 text-sm text-muted-foreground">
+                    An exception replaces that date&apos;s weekly hours. Leave intervals empty to
+                    close the date.
+                  </p>
+                  <div className="grid gap-3">
+                    {exceptions.map((row, index) => (
+                      <div
+                        key={row.id}
+                        className="grid gap-3 rounded-lg border border-border bg-background/40 p-3 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end"
+                      >
+                        <Field
+                          label={`Exception date ${index + 1}`}
+                          htmlFor={`exception-day-${row.id}`}
+                        >
+                          <Input
+                            id={`exception-day-${row.id}`}
+                            type="date"
+                            value={row.day}
+                            onChange={(event) =>
+                              setExceptions((current) =>
+                                current.map((candidate) =>
+                                  candidate.id === row.id
+                                    ? { ...candidate, day: event.target.value }
+                                    : candidate,
+                                ),
+                              )
+                            }
+                          />
+                        </Field>
+                        <Field
+                          label="Intervals (empty = closed)"
+                          htmlFor={`exception-text-${row.id}`}
+                        >
+                          <Input
+                            id={`exception-text-${row.id}`}
+                            type="text"
+                            value={row.text}
+                            onChange={(event) =>
+                              setExceptions((current) =>
+                                current.map((candidate) =>
+                                  candidate.id === row.id
+                                    ? { ...candidate, text: event.target.value }
+                                    : candidate,
+                                ),
+                              )
+                            }
+                          />
+                        </Field>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() =>
+                            setExceptions((current) =>
+                              current.filter((candidate) => candidate.id !== row.id),
+                            )
+                          }
+                        >
+                          Remove exception
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setExceptions((current) => [
+                        ...current,
+                        { id: crypto.randomUUID(), day: "", text: "" },
+                      ])
+                    }
+                  >
+                    Add date exception
+                  </Button>
+                </div>
+
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Saving…" : "Save weekly hours"}
+                  </Button>
+                </div>
+              </form>
+
+              <div className="space-y-3 border-t border-border pt-4">
+                <h3 className="m-0 text-base font-semibold">Public preview</h3>
+                <div className="flex flex-wrap items-end gap-3">
+                  <Field label="Preview date" htmlFor="preview-date" className="min-w-40 flex-1">
+                    <Input
+                      id="preview-date"
+                      type="date"
+                      value={previewDate}
+                      onChange={(event) => setPreviewDate(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Preview time" htmlFor="preview-time" className="min-w-32 flex-1">
+                    <Input
+                      id="preview-time"
+                      type="time"
+                      value={previewTime}
+                      onChange={(event) => setPreviewTime(event.target.value)}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void runPreview()}
+                  >
+                    Public preview
+                  </Button>
+                </div>
+                {preview ? (
+                  <div
+                    aria-live="polite"
+                    className="rounded-lg border border-border bg-background/40 p-4 text-sm"
+                  >
+                    <p className="my-0">
+                      <strong>{preview.status}</strong> · {preview.reason} · {preview.date}{" "}
+                      {preview.time} ({preview.zone})
+                    </p>
+                    <p className="my-1">
+                      Intervals:{" "}
+                      {preview.intervals.length > 0
+                        ? preview.intervals
+                            .map((interval) => `${interval.start}–${interval.end}`)
+                            .join(", ")
+                        : preview.status === "not_configured"
+                          ? "Hours have not been configured for this location."
+                          : "Closed"}
+                    </p>
+                    {preview.exceptionApplied ? (
+                      <p className="my-0">Date exception applied.</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }

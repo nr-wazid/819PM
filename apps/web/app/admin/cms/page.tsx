@@ -1,7 +1,30 @@
 "use client";
 
 import type { CmsField } from "@sbp/contracts";
+import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/ui/card";
+import { Checkbox } from "@/ui/checkbox";
+import { Field } from "@/ui/field";
+import { Input } from "@/ui/input";
+import { LinkButton } from "@/ui/link-button";
+import { NativeSelect } from "@/ui/native-select";
+import { PageHeader } from "@/ui/page-header";
+import { StatusMessage } from "@/ui/status-message";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/ui/table";
+import { Textarea } from "@/ui/textarea";
+import { FieldsBuilder, RepeaterInput } from "./fields-builder";
 
 interface CmsSchema {
   id: string;
@@ -598,480 +621,685 @@ export default function CmsAdminPage() {
 
   if (loading) {
     return (
-      <>
-        <h1>CMS collections</h1>
-        <p role="status">
-          Loading CMS collections, entries, CSV/JSON transfers and schema migrations…
-        </p>
-      </>
+      <div className="mx-auto max-w-5xl space-y-6">
+        <PageHeader
+          title="CMS collections"
+          description="Structured collections, schema versions, field bindings, draft entries and import/export."
+        />
+        <Card>
+          <CardContent className="p-5">
+            <p role="status" className="my-0 text-sm text-muted-foreground">
+              Loading CMS collections, entries, CSV/JSON transfers and schema migrations…
+            </p>
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
   return (
-    <>
-      <h1>CMS collections</h1>
-      <p>
-        Signed in as <strong>{email}</strong>. <a href="/account">Back to account</a>
-      </p>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <PageHeader
+        title="CMS collections"
+        description={
+          <>
+            Signed in as <strong>{email}</strong>. Manage collections, schema versions, field
+            bindings, draft entries and CSV/JSON transfers without database migrations.
+          </>
+        }
+        actions={
+          <LinkButton href="/account" variant="outline">
+            Back to account
+          </LinkButton>
+        }
+      />
+
       {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertTitle>CMS action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
-      {message ? <p role="status">{message}</p> : null}
+      {message ? (
+        <StatusMessage tone="success" title="CMS updated">
+          {message}
+        </StatusMessage>
+      ) : null}
 
       <section aria-labelledby="collections-heading">
-        <h2 id="collections-heading">Collections</h2>
-        <ul className="session-list">
-          {collections.map((collection) => (
-            <li key={collection.key}>
-              <strong>{collection.key}</strong> · schema v{collection.activeSchema?.number ?? 0} ·{" "}
-              {collection.activeSchema?.fields.length ?? 0} fields
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setFilter("");
-                  setLocale("en");
-                  setCursor(null);
-                  setSelectedKey(collection.key);
-                }}
-              >
-                Open collection
-              </button>
-            </li>
-          ))}
-        </ul>
-        <h3>Create a collection (Blog preset or custom fields, no database migration)</h3>
-        <form onSubmit={createCollection} aria-busy={busy}>
-          <div>
-            <label htmlFor="cms-collection-key">Collection key</label>
-            <input
-              id="cms-collection-key"
-              type="text"
-              value={newCollection.key}
-              onChange={(event) =>
-                setNewCollection((current) => ({ ...current, key: event.target.value }))
-              }
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="cms-preset">Preset (optional)</label>
-            <select
-              id="cms-preset"
-              value={newCollection.preset}
-              onChange={(event) =>
-                setNewCollection((current) => ({ ...current, preset: event.target.value }))
-              }
-            >
-              <option value="">Custom fields JSON</option>
-              <option value="blog">Blog preset</option>
-            </select>
-          </div>
-          {newCollection.preset ? null : (
-            <div>
-              <label htmlFor="cms-fields-json">Fields JSON</label>
-              <textarea
-                id="cms-fields-json"
-                rows={6}
-                value={newCollection.fieldsJson}
-                onChange={(event) =>
-                  setNewCollection((current) => ({ ...current, fieldsJson: event.target.value }))
-                }
-              />
+        <Card>
+          <CardHeader>
+            <CardTitle id="collections-heading">Collections</CardTitle>
+            <CardDescription>
+              Open a collection to manage its schema, bindings and entries.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {collections.length === 0 ? (
+              <p className="my-0 text-sm text-muted-foreground">No collections yet.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-2 p-0">
+                {collections.map((collection) => (
+                  <li
+                    key={collection.key}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-3 text-sm"
+                  >
+                    <span>
+                      <strong>{collection.key}</strong> · schema v
+                      {collection.activeSchema?.number ?? 0} ·{" "}
+                      {collection.activeSchema?.fields.length ?? 0} fields
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11 sm:min-h-9"
+                      onClick={() => {
+                        setFilter("");
+                        setLocale("en");
+                        setCursor(null);
+                        setSelectedKey(collection.key);
+                      }}
+                    >
+                      Open collection
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="space-y-3 border-t border-border pt-5">
+              <h3 className="m-0 text-base font-semibold">
+                Create a collection (Blog preset or custom fields, no database migration)
+              </h3>
+              <form className="m-0 grid gap-4" onSubmit={createCollection} aria-busy={busy}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Collection key" htmlFor="cms-collection-key" required>
+                    <Input
+                      id="cms-collection-key"
+                      type="text"
+                      value={newCollection.key}
+                      onChange={(event) =>
+                        setNewCollection((current) => ({ ...current, key: event.target.value }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Field label="Preset (optional)" htmlFor="cms-preset">
+                    <NativeSelect
+                      id="cms-preset"
+                      value={newCollection.preset}
+                      onChange={(event) =>
+                        setNewCollection((current) => ({
+                          ...current,
+                          preset: event.target.value,
+                        }))
+                      }
+                    >
+                      <option value="">Custom fields JSON</option>
+                      <option value="blog">Blog preset</option>
+                    </NativeSelect>
+                  </Field>
+                </div>
+                {newCollection.preset ? null : (
+                  <FieldsBuilder
+                    idPrefix="cms-new"
+                    json={newCollection.fieldsJson}
+                    onChange={(fieldsJson) =>
+                      setNewCollection((current) => ({ ...current, fieldsJson }))
+                    }
+                    advancedTextareaId="cms-fields-json"
+                    advancedLabel="Fields JSON"
+                    addLabel="Add custom field"
+                  />
+                )}
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Creating…" : "Create collection"}
+                  </Button>
+                </div>
+              </form>
             </div>
-          )}
-          <button type="submit" disabled={busy}>
-            Create collection
-          </button>
-        </form>
+          </CardContent>
+        </Card>
       </section>
 
       {selected ? (
         <section aria-labelledby="schema-heading">
-          <h2 id="schema-heading">Schema for {selected.key}</h2>
-          {selected.activeSchema ? (
-            <p>
-              Active schema {selected.activeSchema.id} (v{selected.activeSchema.number})
-            </p>
-          ) : null}
-          <form onSubmit={updateSchema} aria-busy={busy}>
-            <div>
-              <label htmlFor="cms-schema-json">
-                Fields JSON (keep field IDs when renaming; remove fields to test affected consumers)
-              </label>
-              <textarea
-                id="cms-schema-json"
-                rows={10}
-                value={schemaJson}
-                onChange={(event) => setSchemaJson(event.target.value)}
-              />
-            </div>
-            <button type="submit" disabled={busy}>
-              Save schema version
-            </button>
-          </form>
+          <Card>
+            <CardHeader>
+              <CardTitle id="schema-heading">Schema for {selected.key}</CardTitle>
+              <CardDescription>
+                {selected.activeSchema
+                  ? `Active schema ${selected.activeSchema.id} (v${selected.activeSchema.number})`
+                  : "No active schema yet."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <form className="m-0 grid gap-4" onSubmit={updateSchema} aria-busy={busy}>
+                <FieldsBuilder
+                  idPrefix={`cms-schema-${selected.key}`}
+                  json={schemaJson}
+                  onChange={setSchemaJson}
+                  advancedTextareaId="cms-schema-json"
+                  advancedLabel="Fields JSON (keep field IDs when renaming; remove fields to test affected consumers)"
+                  addLabel="Add schema field"
+                />
+                <div>
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Saving…" : "Save schema version"}
+                  </Button>
+                </div>
+              </form>
 
-          <h3>Field bindings</h3>
-          <ul>
-            {bindings.map((binding) => (
-              <li key={binding.id}>
-                field {binding.fieldId} → consumer {binding.consumer}
-              </li>
-            ))}
-          </ul>
-          <form onSubmit={createBinding} aria-busy={busy}>
-            <div>
-              <label htmlFor="cms-binding-field">Field</label>
-              <select
-                id="cms-binding-field"
-                value={newBinding.fieldId}
-                onChange={(event) =>
-                  setNewBinding((current) => ({ ...current, fieldId: event.target.value }))
-                }
-                required
-              >
-                <option value="">Select field</option>
-                {(selected.activeSchema?.fields ?? []).map((field) => (
-                  <option key={field.id} value={field.id}>
-                    {field.key} ({field.id})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="cms-binding-consumer">Consumer</label>
-              <input
-                id="cms-binding-consumer"
-                type="text"
-                value={newBinding.consumer}
-                onChange={(event) =>
-                  setNewBinding((current) => ({ ...current, consumer: event.target.value }))
-                }
-                required
-              />
-            </div>
-            <button type="submit" disabled={busy}>
-              Bind consumer
-            </button>
-          </form>
+              <div className="space-y-3 border-t border-border pt-5">
+                <h3 className="m-0 text-base font-semibold">Field bindings</h3>
+                {bindings.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">No field bindings yet.</p>
+                ) : (
+                  <ul className="m-0 grid list-none gap-1 p-0 text-sm">
+                    {bindings.map((binding) => (
+                      <li key={binding.id}>
+                        field {binding.fieldId} → consumer {binding.consumer}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <form
+                  className="m-0 grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+                  onSubmit={createBinding}
+                  aria-busy={busy}
+                >
+                  <Field label="Field" htmlFor="cms-binding-field" required>
+                    <NativeSelect
+                      id="cms-binding-field"
+                      value={newBinding.fieldId}
+                      onChange={(event) =>
+                        setNewBinding((current) => ({ ...current, fieldId: event.target.value }))
+                      }
+                      required
+                    >
+                      <option value="">Select field</option>
+                      {(selected.activeSchema?.fields ?? []).map((field) => (
+                        <option key={field.id} value={field.id}>
+                          {field.key} ({field.id})
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Consumer" htmlFor="cms-binding-consumer" required>
+                    <Input
+                      id="cms-binding-consumer"
+                      type="text"
+                      value={newBinding.consumer}
+                      onChange={(event) =>
+                        setNewBinding((current) => ({
+                          ...current,
+                          consumer: event.target.value,
+                        }))
+                      }
+                      required
+                    />
+                  </Field>
+                  <Button type="submit" disabled={busy}>
+                    Bind consumer
+                  </Button>
+                </form>
+              </div>
+            </CardContent>
+          </Card>
         </section>
       ) : null}
 
       {selected?.activeSchema ? (
         <section aria-labelledby="entries-heading">
-          <h2 id="entries-heading">Entries in {selected.key}</h2>
-          <form onSubmit={applyFilter} aria-busy={busy}>
-            <div>
-              <label htmlFor="cms-filter">Filter (field:op:value)</label>
-              <input
-                id="cms-filter"
-                type="text"
-                placeholder="price:gte:100"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="cms-locale">Locale</label>
-              <input
-                id="cms-locale"
-                type="text"
-                value={locale}
-                onChange={(event) => setLocale(event.target.value)}
-              />
-            </div>
-            <button type="submit" disabled={busy}>
-              Filter entries
-            </button>{" "}
-            <button
-              type="button"
-              className="secondary"
-              disabled={!nextCursor || busy}
-              onClick={() => {
-                if (!nextCursor) return;
-                setCursor(nextCursor);
-                void loadEntries(selected.key, filter, locale, nextCursor);
-              }}
-            >
-              Next page
-            </button>{" "}
-            <button
-              type="button"
-              className="secondary"
-              disabled={cursor === null}
-              onClick={() => {
-                setCursor(null);
-                void loadEntries(selected.key, filter, locale, null);
-              }}
-            >
-              First page
-            </button>
-          </form>
-          {entries.length === 0 ? <p>No entries match.</p> : null}
-          <ul className="session-list">
-            {entries.map((entry) => (
-              <li key={entry.entryId}>
-                <strong>{entry.entryId}</strong> · {entry.status} · {entry.locale}
-                <div>{JSON.stringify(entry.fields)}</div>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void openEntry(entry.entryId)}
+          <Card>
+            <CardHeader>
+              <CardTitle id="entries-heading">Entries in {selected.key}</CardTitle>
+              <CardDescription>
+                Filter saved entries, open a draft revision or create a new draft.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <form
+                className="m-0 grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end"
+                onSubmit={applyFilter}
+                aria-busy={busy}
+              >
+                <Field
+                  label="Filter (field:op:value)"
+                  htmlFor="cms-filter"
+                  hint="For example price:gte:100"
                 >
-                  Reopen draft
-                </button>
-              </li>
-            ))}
-          </ul>
-
-          <h3>Create draft entry</h3>
-          <form onSubmit={createEntry} aria-busy={busy}>
-            {selected.activeSchema.fields.map((field) => (
-              <div key={field.id}>
-                <label htmlFor={`entry-${field.key}`}>
-                  {field.label}
-                  {field.required ? " *" : ""}
-                  {field.unique ? " (unique)" : ""}
-                </label>
-                {field.type === "computed" ? (
-                  <p>Computed values are derived on read from the formula.</p>
-                ) : field.type === "boolean" ? (
-                  <input
-                    id={`entry-${field.key}`}
-                    type="checkbox"
-                    checked={Boolean(entryValues[field.key])}
-                    onChange={(event) =>
-                      setEntryValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.checked,
-                      }))
-                    }
+                  <Input
+                    id="cms-filter"
+                    type="text"
+                    placeholder="price:gte:100"
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
                   />
-                ) : field.type === "select" ? (
-                  <select
-                    id={`entry-${field.key}`}
-                    value={String(entryValues[field.key] ?? "")}
-                    onChange={(event) =>
-                      setEntryValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
+                </Field>
+                <Field label="Locale" htmlFor="cms-locale">
+                  <Input
+                    id="cms-locale"
+                    type="text"
+                    value={locale}
+                    onChange={(event) => setLocale(event.target.value)}
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-2 sm:col-span-3">
+                  <Button type="submit" disabled={busy}>
+                    Filter entries
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!nextCursor || busy}
+                    onClick={() => {
+                      if (!nextCursor) return;
+                      setCursor(nextCursor);
+                      void loadEntries(selected.key, filter, locale, nextCursor);
+                    }}
                   >
-                    <option value="">Select</option>
-                    {(field.options ?? []).map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                ) : field.type === "repeater" ? (
-                  <textarea
-                    id={`entry-${field.key}`}
-                    rows={3}
-                    placeholder='[{"name":"Example","price":10}]'
-                    value={String(entryValues[field.key] ?? "")}
-                    onChange={(event) =>
-                      setEntryValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                  />
-                ) : field.type === "rich_text" ? (
-                  <textarea
-                    id={`entry-${field.key}`}
-                    rows={3}
-                    value={String(entryValues[field.key] ?? "")}
-                    onChange={(event) =>
-                      setEntryValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                  />
-                ) : (
-                  <input
-                    id={`entry-${field.key}`}
-                    type={field.type === "number" ? "number" : "text"}
-                    placeholder={
-                      field.type === "media"
-                        ? "Asset version ID"
-                        : field.type === "relation"
-                          ? field.multiple
-                            ? "Entry IDs separated by commas"
-                            : "Related entry ID"
-                          : undefined
-                    }
-                    value={String(entryValues[field.key] ?? "")}
-                    onChange={(event) =>
-                      setEntryValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                  />
-                )}
-                {field.subfields && field.subfields.length > 0 ? (
-                  <p>
-                    Repeater subfields:{" "}
-                    {field.subfields
-                      .map((subfield) => `${subfield.key} (${subfield.type})`)
-                      .join(", ")}
-                  </p>
-                ) : null}
-              </div>
-            ))}
-            <button type="submit" disabled={busy}>
-              Save draft
-            </button>
-          </form>
+                    Next page
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={cursor === null}
+                    onClick={() => {
+                      setCursor(null);
+                      void loadEntries(selected.key, filter, locale, null);
+                    }}
+                  >
+                    First page
+                  </Button>
+                </div>
+              </form>
 
-          {openedEntry ? (
-            <div aria-live="polite">
-              <h3>Opened draft {openedEntry.entry.id}</h3>
-              <p>Status: {openedEntry.headRevision?.status ?? "none"}</p>
-              <ul>
-                {openedEntry.revisions.map((revision) => (
-                  <li key={revision.id}>
-                    revision {revision.id} ({revision.status}, {revision.locale}):{" "}
-                    {JSON.stringify(revision.fields)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <section aria-labelledby="transfer-heading">
-            <h2 id="transfer-heading">Import, export and schema migrations</h2>
-            <p>
-              Export JSON or CSV for the active schema, preview/import rows with per-row rejections,
-              and dry-run type changes before promoting a migration. Failed migration dry runs keep
-              the old schema active and its entries readable.
-            </p>
-            <p>
-              Export:{" "}
-              <a
-                href={`/api/v1/collections/${encodeURIComponent(selected.key)}/entries/export?format=json${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`}
-              >
-                JSON
-              </a>{" "}
-              ·{" "}
-              <a
-                href={`/api/v1/collections/${encodeURIComponent(selected.key)}/entries/export?format=csv${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`}
-              >
-                CSV
-              </a>
-            </p>
-            <form onSubmit={dryRunMigration} aria-busy={busy}>
-              <p>
-                Dry-run a proposed schema (edit the schema JSON above; existing field IDs preserve
-                rename/type-change identity) before promotion.
-              </p>
-              <button type="submit" disabled={busy}>
-                Dry-run schema migration
-              </button>
-            </form>
-            {migrations.length === 0 ? <p>No schema migrations yet.</p> : null}
-            <ul>
-              {migrations.map((migration) => (
-                <li key={migration.id}>
-                  <strong>{migration.id}</strong> · {migration.state} · target schema v
-                  {migration.report.toSchemaNumber} · converted{" "}
-                  {migration.report.summary.convertedRevisions} / failed{" "}
-                  {migration.report.summary.failedRevisions}
-                  {migration.report.failures.length > 0 ? (
-                    <ul>
-                      {migration.report.failures.map((failure) => (
-                        <li key={`${failure.revisionId}-${failure.fieldKey}`}>
-                          {failure.locale} · {failure.fieldKey}: {failure.message}
+              {entries.length === 0 ? (
+                <p className="my-0 text-sm text-muted-foreground">No entries match.</p>
+              ) : (
+                <Table label="CMS entries">
+                  <TableCaption>
+                    {entries.length} entries shown{cursor ? " from the current cursor page" : ""}.
+                  </TableCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Entry</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Locale</TableHead>
+                      <TableHead>Fields</TableHead>
+                      <TableHead>
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {entries.map((entry) => (
+                      <TableRow key={entry.entryId}>
+                        <TableCell className="font-mono text-xs">{entry.entryId}</TableCell>
+                        <TableCell>
+                          <Badge variant={entry.status === "published" ? "success" : "secondary"}>
+                            {entry.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{entry.locale}</TableCell>
+                        <TableCell>
+                          <code className="block max-w-md break-all text-xs text-muted-foreground">
+                            {JSON.stringify(entry.fields)}
+                          </code>
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-11 sm:min-h-9"
+                            onClick={() => void openEntry(entry.entryId)}
+                          >
+                            Reopen draft
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+
+              <div className="space-y-3 border-t border-border pt-5">
+                <h3 className="m-0 text-base font-semibold">Create draft entry</h3>
+                <form className="m-0 grid gap-4" onSubmit={createEntry} aria-busy={busy}>
+                  {selected.activeSchema.fields.map((field) => {
+                    const labelText = `${field.label}${field.required ? " *" : ""}${field.unique ? " (unique)" : ""}`;
+                    if (field.type === "computed") {
+                      return (
+                        <div key={field.id} className="space-y-1">
+                          <p className="my-0 text-sm font-medium text-foreground">{labelText}</p>
+                          <p className="my-0 text-xs text-muted-foreground">
+                            Computed values are derived on read from the formula.
+                          </p>
+                        </div>
+                      );
+                    }
+                    if (field.type === "repeater") {
+                      return (
+                        <RepeaterInput
+                          key={field.id}
+                          id={`entry-${field.key}`}
+                          label={labelText}
+                          subfields={field.subfields ?? []}
+                          value={String(entryValues[field.key] ?? "")}
+                          onChange={(value) =>
+                            setEntryValues((current) => ({ ...current, [field.key]: value }))
+                          }
+                        />
+                      );
+                    }
+                    if (field.type === "boolean") {
+                      return (
+                        <Field key={field.id} label={labelText} htmlFor={`entry-${field.key}`}>
+                          <Checkbox
+                            id={`entry-${field.key}`}
+                            checked={Boolean(entryValues[field.key])}
+                            onChange={(event) =>
+                              setEntryValues((current) => ({
+                                ...current,
+                                [field.key]: event.target.checked,
+                              }))
+                            }
+                          />
+                        </Field>
+                      );
+                    }
+                    if (field.type === "select") {
+                      return (
+                        <Field key={field.id} label={labelText} htmlFor={`entry-${field.key}`}>
+                          <NativeSelect
+                            id={`entry-${field.key}`}
+                            value={String(entryValues[field.key] ?? "")}
+                            onChange={(event) =>
+                              setEntryValues((current) => ({
+                                ...current,
+                                [field.key]: event.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">Select</option>
+                            {(field.options ?? []).map((option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                          </NativeSelect>
+                        </Field>
+                      );
+                    }
+                    if (field.type === "rich_text") {
+                      return (
+                        <Field key={field.id} label={labelText} htmlFor={`entry-${field.key}`}>
+                          <Textarea
+                            id={`entry-${field.key}`}
+                            rows={3}
+                            value={String(entryValues[field.key] ?? "")}
+                            onChange={(event) =>
+                              setEntryValues((current) => ({
+                                ...current,
+                                [field.key]: event.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                      );
+                    }
+                    return (
+                      <Field
+                        key={field.id}
+                        label={labelText}
+                        htmlFor={`entry-${field.key}`}
+                        hint={
+                          field.subfields && field.subfields.length > 0
+                            ? `Repeater subfields: ${field.subfields
+                                .map((subfield) => `${subfield.key} (${subfield.type})`)
+                                .join(", ")}`
+                            : field.type === "media"
+                              ? "Asset version ID"
+                              : field.type === "relation"
+                                ? field.multiple
+                                  ? "Entry IDs separated by commas"
+                                  : "Related entry ID"
+                                : undefined
+                        }
+                      >
+                        <Input
+                          id={`entry-${field.key}`}
+                          type={field.type === "number" ? "number" : "text"}
+                          value={String(entryValues[field.key] ?? "")}
+                          onChange={(event) =>
+                            setEntryValues((current) => ({
+                              ...current,
+                              [field.key]: event.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
+                    );
+                  })}
+                  <div>
+                    <Button type="submit" disabled={busy}>
+                      {busy ? "Saving…" : "Save draft"}
+                    </Button>
+                  </div>
+                </form>
+
+                {openedEntry ? (
+                  <div
+                    aria-live="polite"
+                    className="space-y-2 rounded-lg border border-border bg-background/40 p-4"
+                  >
+                    <h3 className="m-0 text-base font-semibold">
+                      Opened draft {openedEntry.entry.id}
+                    </h3>
+                    <p className="my-0 text-sm">
+                      Status: {openedEntry.headRevision?.status ?? "none"}
+                    </p>
+                    <ul className="m-0 grid list-none gap-2 p-0 text-sm">
+                      {openedEntry.revisions.map((revision) => (
+                        <li
+                          key={revision.id}
+                          className="rounded-md border border-border bg-surface p-2 font-mono text-xs"
+                        >
+                          revision {revision.id} ({revision.status}, {revision.locale}):{" "}
+                          {JSON.stringify(revision.fields)}
                         </li>
                       ))}
                     </ul>
-                  ) : null}
-                  {migration.state === "planned" ? (
-                    <>
-                      {" "}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void promoteMigration(migration.id)}
-                      >
-                        Promote migration
-                      </button>
-                    </>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            <form onSubmit={runImport} aria-busy={busy}>
-              <h3>Import entries</h3>
-              <label>
-                Format
-                <select
-                  value={importFormat}
-                  onChange={(event) =>
-                    setImportFormat(event.target.value === "csv" ? "csv" : "json")
-                  }
-                >
-                  <option value="json">JSON</option>
-                  <option value="csv">CSV</option>
-                </select>
-              </label>{" "}
-              <label>
-                Default locale (optional)
-                <input
-                  value={importLocale}
-                  onChange={(event) => setImportLocale(event.target.value)}
-                  placeholder="en"
-                />
-              </label>{" "}
-              <label>
-                <input
-                  type="checkbox"
-                  checked={importDryRun}
-                  onChange={(event) => setImportDryRun(event.target.checked)}
-                />
-                Dry-run preview (no entries written)
-              </label>
-              <label>
-                Import data
-                <textarea
-                  value={importData}
-                  onChange={(event) => setImportData(event.target.value)}
-                  rows={6}
-                />
-              </label>
-              <button type="submit" disabled={busy || importData.trim().length === 0}>
-                Run import
-              </button>
-            </form>
-            {importReport ? (
-              <div>
-                <h3>
-                  Import report ({importReport.format},{" "}
-                  {importReport.dryRun ? "dry-run" : "committed"})
-                </h3>
-                <p>
-                  Accepted {importReport.acceptedRows}/{importReport.totalRows} · rejected{" "}
-                  {importReport.rejectedRows}
-                </p>
-                <ul>
-                  {importReport.rows.map((row) => (
-                    <li key={row.row}>
-                      Row {row.row}: {row.action}
-                      {row.locale ? ` (${row.locale})` : ""}
-                      {row.entryId ? ` · entry ${row.entryId}` : ""}
-                      {row.issues.map((issue) => ` · ${issue.fieldKey}: ${issue.message}`).join("")}
-                    </li>
-                  ))}
-                </ul>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </section>
+
+              <div className="space-y-4 border-t border-border pt-5">
+                <h2 id="transfer-heading" className="m-0 text-lg font-semibold">
+                  Import, export and schema migrations
+                </h2>
+                <p className="my-0 text-sm leading-relaxed text-muted-foreground">
+                  Export JSON or CSV for the active schema, preview/import rows with per-row
+                  rejections, and dry-run type changes before promoting a migration. Failed
+                  migration dry runs keep the old schema active and its entries readable.
+                </p>
+                <p className="my-0 text-sm">
+                  Export:{" "}
+                  <Link
+                    href={`/api/v1/collections/${encodeURIComponent(selected.key)}/entries/export?format=json${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`}
+                    className="inline-flex min-h-11 items-center underline underline-offset-4"
+                  >
+                    JSON
+                  </Link>{" "}
+                  ·{" "}
+                  <Link
+                    href={`/api/v1/collections/${encodeURIComponent(selected.key)}/entries/export?format=csv${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`}
+                    className="inline-flex min-h-11 items-center underline underline-offset-4"
+                  >
+                    CSV
+                  </Link>
+                </p>
+                <form
+                  className="m-0 grid gap-3 rounded-lg border border-border bg-background/40 p-4"
+                  onSubmit={dryRunMigration}
+                  aria-busy={busy}
+                >
+                  <p className="my-0 text-sm">
+                    Dry-run a proposed schema (edit the schema JSON above; existing field IDs
+                    preserve rename/type-change identity) before promotion.
+                  </p>
+                  <div>
+                    <Button type="submit" variant="outline" disabled={busy}>
+                      Dry-run schema migration
+                    </Button>
+                  </div>
+                </form>
+                {migrations.length === 0 ? (
+                  <p className="my-0 text-sm text-muted-foreground">No schema migrations yet.</p>
+                ) : (
+                  <ul className="m-0 grid list-none gap-2 p-0 text-sm">
+                    {migrations.map((migration) => (
+                      <li
+                        key={migration.id}
+                        className="rounded-lg border border-border bg-background/40 p-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="font-mono">{migration.id}</strong>
+                          <Badge
+                            variant={
+                              migration.state === "promoted"
+                                ? "success"
+                                : migration.state === "failed"
+                                  ? "danger"
+                                  : "warning"
+                            }
+                          >
+                            {migration.state}
+                          </Badge>
+                          <span className="text-muted-foreground">
+                            target schema v{migration.report.toSchemaNumber} · converted{" "}
+                            {migration.report.summary.convertedRevisions} / failed{" "}
+                            {migration.report.summary.failedRevisions}
+                          </span>
+                        </div>
+                        {migration.report.failures.length > 0 ? (
+                          <ul className="my-2 grid list-disc gap-1 pl-5 text-xs text-muted-foreground">
+                            {migration.report.failures.map((failure) => (
+                              <li key={`${failure.revisionId}-${failure.fieldKey}`}>
+                                {failure.locale} · {failure.fieldKey}: {failure.message}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {migration.state === "planned" ? (
+                          <div className="mt-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="min-h-11 sm:min-h-9"
+                              disabled={busy}
+                              onClick={() => void promoteMigration(migration.id)}
+                            >
+                              Promote migration
+                            </Button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <form
+                  className="m-0 grid gap-4 rounded-lg border border-border bg-background/40 p-4"
+                  onSubmit={runImport}
+                  aria-busy={busy}
+                >
+                  <h3 className="m-0 text-base font-semibold">Import entries</h3>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Format" htmlFor="cms-import-format">
+                      <NativeSelect
+                        id="cms-import-format"
+                        value={importFormat}
+                        onChange={(event) =>
+                          setImportFormat(event.target.value === "csv" ? "csv" : "json")
+                        }
+                      >
+                        <option value="json">JSON</option>
+                        <option value="csv">CSV</option>
+                      </NativeSelect>
+                    </Field>
+                    <Field label="Default locale (optional)" htmlFor="cms-import-locale">
+                      <Input
+                        id="cms-import-locale"
+                        value={importLocale}
+                        onChange={(event) => setImportLocale(event.target.value)}
+                        placeholder="en"
+                      />
+                    </Field>
+                  </div>
+                  <label
+                    htmlFor="cms-import-dry-run"
+                    className="flex min-h-11 items-center gap-2 text-sm font-medium"
+                  >
+                    <Checkbox
+                      id="cms-import-dry-run"
+                      checked={importDryRun}
+                      onChange={(event) => setImportDryRun(event.target.checked)}
+                    />
+                    Dry-run preview (no entries written)
+                  </label>
+                  <Field
+                    label="Import data"
+                    htmlFor="cms-import-data"
+                    hint="Paste JSON or CSV rows matching the active schema."
+                  >
+                    <Textarea
+                      id="cms-import-data"
+                      value={importData}
+                      onChange={(event) => setImportData(event.target.value)}
+                      rows={6}
+                      className="font-mono text-xs"
+                    />
+                  </Field>
+                  <div>
+                    <Button type="submit" disabled={busy || importData.trim().length === 0}>
+                      {busy ? "Importing…" : "Run import"}
+                    </Button>
+                  </div>
+                </form>
+                {importReport ? (
+                  <div className="rounded-lg border border-border bg-background/40 p-4">
+                    <h3 className="m-0 text-base font-semibold">
+                      Import report ({importReport.format},{" "}
+                      {importReport.dryRun ? "dry-run" : "committed"})
+                    </h3>
+                    <p className="my-1 text-sm">
+                      Accepted {importReport.acceptedRows}/{importReport.totalRows} · rejected{" "}
+                      {importReport.rejectedRows}
+                    </p>
+                    <ul className="m-0 grid list-disc gap-1 pl-5 text-sm">
+                      {importReport.rows.map((row) => (
+                        <li key={row.row}>
+                          Row {row.row}: {row.action}
+                          {row.locale ? ` (${row.locale})` : ""}
+                          {row.entryId ? ` · entry ${row.entryId}` : ""}
+                          {row.issues
+                            .map((issue) => ` · ${issue.fieldKey}: ${issue.message}`)
+                            .join("")}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
         </section>
       ) : null}
-    </>
+    </div>
   );
 }
