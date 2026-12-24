@@ -42,7 +42,13 @@ interface PresetSummary {
     collections?: Array<{ key: string; fields: Array<{ key: string }> }>;
     paths?: string[];
   };
-  conflicts: Array<{ key: string; kind: "page" | "template" | "collection"; label: string }>;
+  conflicts: Array<{
+    key: string;
+    kind: "page" | "template" | "collection";
+    label: string;
+    modified?: boolean;
+    stale?: boolean;
+  }>;
   advertisedPaths: AdvertisedPath[];
   missingModules: string[];
   materialized?: boolean;
@@ -52,7 +58,7 @@ interface ApplyDiff {
   presetKey: string;
   version: number;
   modules: { activated: string[]; alreadyActive: string[] };
-  collections: { created: string[]; preserved: string[] };
+  collections: { created: string[]; preserved: string[]; updated?: string[] };
   templates: {
     created: string[];
     preserved: string[];
@@ -66,10 +72,31 @@ interface ApplyDiff {
     revisionIds: string[];
     templateKeys: string[];
   }>;
-  conflicts: Array<{ key: string; kind: string; resolution: string }>;
+  conflicts: Array<{
+    key: string;
+    kind: string;
+    resolution: string;
+    modified?: boolean;
+    stale?: boolean;
+    outcome?: string;
+  }>;
   booking: { enabled: boolean; hidden: boolean };
   vocabulary: Record<string, string | null>;
   brandPreserved: { revisionId: string | null; logoVersionId: string | null };
+  preserved?: {
+    appointments: { count: number; unchanged: boolean };
+    contacts: { count: number; unchanged: boolean };
+    services: { count: number; unchanged: boolean };
+    cmsEntries: { count: number; unchanged: boolean };
+    business: { present: boolean; unchanged: boolean };
+  };
+}
+
+function defaultConflictChoice(conflict: {
+  modified?: boolean;
+  stale?: boolean;
+}): "keep" | "replace" | "skip" {
+  return conflict.modified === false && conflict.stale === true ? "replace" : "keep";
 }
 
 function optionLabel(preset: PresetSummary, kind: string): string {
@@ -83,6 +110,7 @@ export default function PresetsAdminPage() {
   const [email, setEmail] = useState("");
   const [presets, setPresets] = useState<PresetSummary[]>([]);
   const [configurations, setConfigurations] = useState<PresetSummary[]>([]);
+  const [revisions, setRevisions] = useState<PresetSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [choices, setChoices] = useState<Record<string, "keep" | "replace" | "skip">>({});
   const [runKey, setRunKey] = useState("");
@@ -113,9 +141,11 @@ export default function PresetsAdminPage() {
       const data = (await response.json()) as {
         presets: PresetSummary[];
         configurations: PresetSummary[];
+        revisions?: PresetSummary[];
       };
       setPresets(data.presets);
       setConfigurations(data.configurations);
+      setRevisions(data.revisions ?? []);
       const first = data.configurations[0] ?? data.presets[0];
       setSelectedId((current) => current || `${first?.key ?? ""}:${first?.number ?? ""}`);
     } catch {
@@ -130,11 +160,18 @@ export default function PresetsAdminPage() {
   }, [load]);
 
   const configurationIds = new Set(configurations.map((entry) => `${entry.key}:${entry.number}`));
+  const revisionIds = new Set(revisions.map((entry) => `${entry.key}:${entry.number}`));
   const extraPresets = presets.filter(
-    (entry) => !configurationIds.has(`${entry.key}:${entry.number}`),
+    (entry) =>
+      !configurationIds.has(`${entry.key}:${entry.number}`) &&
+      !revisionIds.has(`${entry.key}:${entry.number}`),
   );
-  const allOptions: Array<{ preset: PresetSummary; kind: "configuration" | "preset" }> = [
+  const allOptions: Array<{
+    preset: PresetSummary;
+    kind: "configuration" | "revision" | "preset";
+  }> = [
     ...configurations.map((preset) => ({ preset, kind: "configuration" as const })),
+    ...revisions.map((preset) => ({ preset, kind: "revision" as const })),
     ...extraPresets.map((preset) => ({ preset, kind: "preset" as const })),
   ];
   const selectedEntry =
@@ -152,7 +189,7 @@ export default function PresetsAdminPage() {
     try {
       const conflictChoices: Record<string, "keep" | "replace" | "skip"> = {};
       for (const conflict of selected.conflicts) {
-        conflictChoices[conflict.key] = choices[conflict.key] ?? "keep";
+        conflictChoices[conflict.key] = choices[conflict.key] ?? defaultConflictChoice(conflict);
       }
       const body: {
         version: number;
@@ -180,6 +217,7 @@ export default function PresetsAdminPage() {
           data.diff.booking.hidden ? "hidden" : "enabled"
         }.`,
       );
+      setChoices({});
       await load();
     } catch {
       setError("Preset could not be applied. Check the connection and try again.");
@@ -195,7 +233,9 @@ export default function PresetsAdminPage() {
         Compare presets by resulting pages, setup questions and enabled features. Show keep, replace
         or skip on individual conflicts. Custom setup can start with a blank editable design. Preset
         application activates allowed module dependencies and creates drafts only; it never sends
-        external messages or seeds fictional people.
+        external messages or seeds fictional people. Revised presets apply only missing or
+        still-unmodified defaults, record conflicts, and preserve appointments, contacts and edited
+        content.
       </p>
       {loading ? (
         <p role="status">Loading presets…</p>
@@ -308,11 +348,16 @@ export default function PresetsAdminPage() {
                   {selected.conflicts.map((conflict) => (
                     <li key={conflict.key}>
                       <label htmlFor={`conflict-${conflict.key}`}>
-                        {conflict.kind}: {conflict.label} ({conflict.key})
+                        {conflict.kind}: {conflict.label} ({conflict.key}) ·{" "}
+                        {conflict.modified === true
+                          ? "edited content — keep preserves it"
+                          : conflict.stale === true
+                            ? "unmodified default — replace applies the revision"
+                            : "matches current preset defaults"}
                       </label>
                       <select
                         id={`conflict-${conflict.key}`}
-                        value={choices[conflict.key] ?? "keep"}
+                        value={choices[conflict.key] ?? defaultConflictChoice(conflict)}
                         onChange={(event) =>
                           setChoices((current) => ({
                             ...current,
@@ -362,12 +407,34 @@ export default function PresetsAdminPage() {
                   </p>
                   <p>
                     Templates created: {result.diff.templates.created.join(", ") || "none"} ·
-                    preserved: {result.diff.templates.preserved.join(", ") || "none"}
+                    preserved: {result.diff.templates.preserved.join(", ") || "none"} · replaced:{" "}
+                    {result.diff.templates.replaced.join(", ") || "none"}
                   </p>
                   <p>
                     Collections created: {result.diff.collections.created.join(", ") || "none"} ·
-                    preserved: {result.diff.collections.preserved.join(", ") || "none"}
+                    preserved: {result.diff.collections.preserved.join(", ") || "none"} · updated:{" "}
+                    {(result.diff.collections.updated ?? []).join(", ") || "none"}
                   </p>
+                  {result.diff.conflicts.length > 0 ? (
+                    <p>
+                      Conflicts:{" "}
+                      {result.diff.conflicts
+                        .map(
+                          (conflict) =>
+                            `${conflict.key}=${conflict.resolution}/${conflict.outcome ?? "recorded"}${conflict.modified ? " (edited)" : ""}`,
+                        )
+                        .join(", ")}
+                    </p>
+                  ) : null}
+                  {result.diff.preserved ? (
+                    <p>
+                      Preserved: appointments {result.diff.preserved.appointments.count} · contacts{" "}
+                      {result.diff.preserved.contacts.count} · services{" "}
+                      {result.diff.preserved.services.count} · CMS entries{" "}
+                      {result.diff.preserved.cmsEntries.count} · business{" "}
+                      {result.diff.preserved.business.present ? "present" : "none"}
+                    </p>
+                  ) : null}
                   <p>
                     Booking hidden: {result.diff.booking.hidden ? "yes" : "no"} · brand preserved:{" "}
                     {result.diff.brandPreserved.revisionId ?? "none"} (logo{" "}

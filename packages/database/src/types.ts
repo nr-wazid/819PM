@@ -3756,6 +3756,7 @@ export interface UnitOfWorkContext {
       createdAt: number;
     }): Promise<PresetRecord | null>;
     getApplication(runKey: string): Promise<PresetApplicationRecord | null>;
+    listApplications(presetKey?: string): Promise<readonly PresetApplicationRecord[]>;
     recordApplication(input: {
       runKey: string;
       presetKey: string;
@@ -5066,6 +5067,7 @@ export interface UnitOfWorkContext {
       to?: number;
       limit?: number;
     }): Promise<readonly BookingRecord[]>;
+    listAllBookings(): Promise<readonly BookingRecord[]>;
     updateBooking(input: {
       id: string;
       status?: BookingStatus;

@@ -100,6 +100,119 @@ export function selectAdvertisedPresetPaths(
   return result;
 }
 
+export function canonicalPresetValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalPresetValue).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalPresetValue(entry)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+export interface PresetTemplateComparable {
+  readonly content: unknown;
+  readonly requires: unknown;
+  readonly rights: string;
+}
+
+export function samePresetTemplateDefinition(
+  definition: PresetTemplateComparable,
+  candidate: PresetTemplateComparable,
+): boolean {
+  return (
+    canonicalPresetValue({
+      content: definition.content,
+      requires: definition.requires,
+      rights: definition.rights,
+    }) ===
+    canonicalPresetValue({
+      content: candidate.content,
+      requires: candidate.requires,
+      rights: candidate.rights,
+    })
+  );
+}
+
+function presetFieldSignature(raw: object): Record<string, unknown> {
+  const field = raw as Record<string, unknown>;
+  const type = String(field.type);
+  const key = String(field.key);
+  const signature: Record<string, unknown> = {
+    key,
+    label: typeof field.label === "string" ? field.label : key,
+    type,
+    required: field.required === true,
+    unique: field.unique === true,
+  };
+  if (type === "select") {
+    signature.options = Array.isArray(field.options) ? field.options.map(String) : [];
+  }
+  if (type === "repeater") {
+    const subfields = Array.isArray(field.subfields) ? field.subfields : [];
+    signature.subfields = subfields.map((entry) => {
+      const subfield = entry as Record<string, unknown>;
+      const subType = String(subfield.type);
+      const subKey = String(subfield.key);
+      return {
+        key: subKey,
+        label: typeof subfield.label === "string" ? subfield.label : subKey,
+        type: subType,
+        required: subfield.required === true,
+        ...(subType === "select"
+          ? { options: Array.isArray(subfield.options) ? subfield.options.map(String) : [] }
+          : {}),
+        ...(subType === "number" && typeof subfield.min === "number" ? { min: subfield.min } : {}),
+        ...(subType === "number" && typeof subfield.max === "number" ? { max: subfield.max } : {}),
+      };
+    });
+  }
+  if (
+    type === "relation" &&
+    typeof field.targetCollection === "string" &&
+    field.targetCollection.length > 0
+  ) {
+    signature.targetCollection = field.targetCollection;
+  }
+  if (type === "relation" && typeof field.multiple === "boolean") {
+    signature.multiple = field.multiple;
+  }
+  if (type === "computed" && typeof field.formula === "string" && field.formula.length > 0) {
+    signature.formula = field.formula;
+  }
+  if (typeof field.readAbility === "string" && field.readAbility.length > 0) {
+    signature.readAbility = field.readAbility;
+  }
+  if (typeof field.writeAbility === "string" && field.writeAbility.length > 0) {
+    signature.writeAbility = field.writeAbility;
+  }
+  if (type === "number" && typeof field.min === "number") signature.min = field.min;
+  if (type === "number" && typeof field.max === "number") signature.max = field.max;
+  return signature;
+}
+
+export function samePresetCollectionFields(
+  definitionFields: readonly object[],
+  currentFields: readonly object[],
+): boolean {
+  return (
+    canonicalPresetValue(definitionFields.map(presetFieldSignature)) ===
+    canonicalPresetValue(currentFields.map(presetFieldSignature))
+  );
+}
+
+export function samePresetPageDefinition(
+  definition: { readonly title: string; readonly templateKeys: readonly string[] },
+  candidate: { readonly title: string; readonly templateKeys: readonly string[] },
+): boolean {
+  return (
+    definition.title === candidate.title &&
+    canonicalPresetValue(definition.templateKeys) === canonicalPresetValue(candidate.templateKeys)
+  );
+}
+
 export interface BuiltInPresetCollection {
   readonly key: string;
   readonly fields: readonly Readonly<Record<string, unknown>>[];
@@ -742,4 +855,233 @@ export function getBuiltInPresetConfiguration(
 
 export function hasBuiltInPresetConfigurationKey(key: string): boolean {
   return PRESET_CONFIGURATIONS.some((entry) => entry.key === key);
+}
+
+const DENTAL_REVISED_CONFIGURATION: BuiltInPresetConfiguration = {
+  key: "dental",
+  number: 2,
+  title: "Dental practice (revised)",
+  description:
+    "Revised dental configuration with updated treatment copy, aftercare planning and a follow-up page.",
+  modules: {
+    required: [...BASE_MODULES, "catalog", "appointments", "forms"],
+    setupQuestions: [
+      { key: "treatments", question: "Which treatments should appear first on the website?" },
+      {
+        key: "appointment_types",
+        question: "What appointment types or visit lengths should be offered?",
+      },
+      {
+        key: "practice_locations",
+        question: "Which practice locations and opening hours should be published?",
+      },
+      {
+        key: "aftercare_plan",
+        question: "What aftercare guidance and review timing should follow treatment?",
+      },
+    ],
+  },
+  vocabulary: {
+    headline: "Gentle dental care for every stage",
+    intro:
+      "Revised treatment information, appointment requests, preparation and aftercare for your visit.",
+    servicesHeading: "Treatments and aftercare",
+    primaryAction: "View treatments",
+    bookingAction: "Book an appointment",
+  },
+  templates: [
+    sectionTemplate({
+      key: "dental-hero",
+      title: "Dental practice hero",
+      purpose: "hero",
+      industry: "dental",
+      sectionTitle: "Gentle dental care for every stage",
+      subtitle:
+        "Revised treatment information, appointment requests, preparation and aftercare for your visit.",
+      heading: "Care that fits your day",
+      body: "Preventive check-ups, hygiene visits, restorative treatment and aftercare planning.",
+      button: { label: "View treatments", href: "/treatments" },
+      collections: ["dental-treatments"],
+    }),
+    sectionTemplate({
+      key: "dental-treatments",
+      title: "Dental treatment list",
+      purpose: "services",
+      industry: "dental",
+      sectionTitle: "Treatments we provide",
+      subtitle: "Explore routine, restorative and aftercare support offered by the practice.",
+      heading: "Routine, restorative and aftercare",
+      body: "Check-ups · Hygiene visits · Fillings · Crowns · Emergency appointments · Aftercare reviews",
+      collections: ["dental-treatments"],
+    }),
+    sectionTemplate({
+      key: "dental-aftercare",
+      title: "Dental aftercare guide",
+      purpose: "aftercare",
+      industry: "dental",
+      sectionTitle: "Aftercare and next steps",
+      subtitle: "Know what to expect after treatment and when to book a review.",
+      heading: "Plan your follow-up",
+      body: "Aftercare instructions · Review appointments · Contact the practice for concerns",
+      button: { label: "Book a review", href: "/book" },
+    }),
+  ],
+  pages: [
+    {
+      pageKey: "dental-home",
+      title: "Dental home",
+      templateKeys: ["dental-hero", "dental-treatments"],
+    },
+    { pageKey: "dental-treatments", title: "Treatments", templateKeys: ["dental-treatments"] },
+    {
+      pageKey: "dental-aftercare",
+      title: "Aftercare",
+      templateKeys: ["dental-aftercare"],
+    },
+  ],
+  defaults: {
+    booking: { enabled: true, hidden: false },
+    vocabulary: {
+      headline: "Gentle dental care for every stage",
+      intro:
+        "Revised treatment information, appointment requests, preparation and aftercare for your visit.",
+      servicesHeading: "Treatments and aftercare",
+      primaryAction: "View treatments",
+      bookingAction: "Book an appointment",
+    },
+    collections: [
+      {
+        key: "dental-treatments",
+        fields: [
+          textField("treatment", "Treatment", true),
+          textField("description", "Description", false),
+          textField("price", "Price", false),
+          textField("aftercare", "Aftercare notes", false),
+        ],
+      },
+    ],
+    paths: [
+      "catalog.menu",
+      "catalog.admin",
+      "appointments.book",
+      "appointments.admin",
+      "forms.public",
+      "forms.admin",
+    ],
+  },
+  createdAt: 0,
+};
+
+const CAFE_REVISED_CONFIGURATION: BuiltInPresetConfiguration = {
+  key: "cafe",
+  number: 3,
+  title: "Café (revised)",
+  description:
+    "Revised menu-focused café configuration with seasonal specials and updated guest guidance; booking stays hidden.",
+  modules: {
+    required: [...BASE_MODULES, "catalog"],
+    setupQuestions: [
+      {
+        key: "menu_focus",
+        question: "What menu items or specials should the café highlight first?",
+      },
+      { key: "service_style", question: "Is ordering at the counter or table service?" },
+      { key: "seasonal_specials", question: "Which seasonal specials should rotate on the menu?" },
+    ],
+  },
+  vocabulary: {
+    headline: "Fresh coffee and seasonal menus",
+    menuHeading: "Today's menu and specials",
+    menuIntro: "Browse espresso, pour-over, pastries and rotating seasonal specials.",
+    primaryAction: "View menu",
+    bookingAction: null,
+  },
+  templates: [
+    sectionTemplate({
+      key: "cafe-menu-hero",
+      title: "Café menu hero",
+      purpose: "hero",
+      industry: "cafe",
+      sectionTitle: "Fresh coffee and seasonal menus",
+      subtitle: "Browse today's menu of espresso, pour-over, pastries and seasonal specials.",
+      heading: "Today's menu and specials",
+      body: "Espresso, flat white, cold brew, pastries and rotating seasonal favourites.",
+      button: { label: "View menu", href: "/menu" },
+      collections: ["menu"],
+    }),
+    sectionTemplate({
+      key: "cafe-menu-list",
+      title: "Café menu list",
+      purpose: "menu",
+      industry: "cafe",
+      sectionTitle: "Menu highlights",
+      subtitle: "Seasonal menu and specials updated by the café team.",
+      heading: "Coffee, kitchen and season",
+      body: "Flat white · Cold brew · Croissant · Seasonal tart · Seasonal special",
+      collections: ["menu"],
+    }),
+    sectionTemplate({
+      key: "cafe-specials",
+      title: "Café seasonal specials",
+      purpose: "specials",
+      industry: "cafe",
+      sectionTitle: "Seasonal specials",
+      subtitle: "Rotating drinks and kitchen specials for the current season.",
+      heading: "What is new this season",
+      body: "Seasonal espresso · Iced specials · Fresh bakes · Limited kitchen plates",
+      collections: ["menu"],
+    }),
+  ],
+  pages: [
+    {
+      pageKey: "home",
+      title: "Café home",
+      templateKeys: ["cafe-menu-hero", "cafe-menu-list"],
+    },
+    {
+      pageKey: "menu",
+      title: "Menu and specials",
+      templateKeys: ["cafe-menu-list", "cafe-specials"],
+    },
+    { pageKey: "specials", title: "Specials", templateKeys: ["cafe-specials"] },
+  ],
+  defaults: {
+    booking: { enabled: false, hidden: true },
+    vocabulary: {
+      headline: "Fresh coffee and seasonal menus",
+      menuHeading: "Today's menu and specials",
+      menuIntro: "Browse espresso, pour-over, pastries and rotating seasonal specials.",
+      primaryAction: "View menu",
+      bookingAction: null,
+    },
+    collections: [
+      {
+        key: "menu",
+        fields: [
+          textField("item", "Menu item", true),
+          textField("description", "Description", false),
+          textField("price", "Price", false),
+          textField("season", "Season or specials note", false),
+        ],
+      },
+    ],
+    paths: ["catalog.menu", "catalog.admin", "website.editor", "website.releases"],
+  },
+  createdAt: 0,
+};
+
+export const PRESET_REVISIONS: readonly BuiltInPresetConfiguration[] = Object.freeze([
+  DENTAL_REVISED_CONFIGURATION,
+  CAFE_REVISED_CONFIGURATION,
+]);
+
+export function getBuiltInPresetRevision(
+  key: string,
+  number: number,
+): BuiltInPresetConfiguration | null {
+  return PRESET_REVISIONS.find((entry) => entry.key === key && entry.number === number) ?? null;
+}
+
+export function hasBuiltInPresetRevisionKey(key: string): boolean {
+  return PRESET_REVISIONS.some((entry) => entry.key === key);
 }

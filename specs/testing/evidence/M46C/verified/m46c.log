@@ -1,0 +1,13 @@
+PASS M46.C-upgrade sqlite: database seeded at previous level with original 0027 checksum applied 0088_preset_cafe_paths without checksum mismatch, updating cafe v1 defaults.paths consistently and journal sequentially
+PASS M46.C-1 sqlite: auth/validation preserved; catalog lists unchanged cafe v1/v2, six v1 configurations and revised dental v2/cafe v3 with consistent advertised paths and previewable definitions
+PASS M46.C-2 sqlite: working dental business created with edited service, CRM contact note, confirmed M17 appointment plus 520 SQL fixture appointments (521 total), CMS entry, edited dental-home revision and edited dental-hero template version
+PASS M46.C-3 sqlite: dental v2 applied missing defaults, updated still-unmodified template/page/collection preserving entry and field ids, preserved edited page/template and all 521 appointments (above 500-row API cap), contacts/services/business/CMS content with conflicts recorded
+PASS M46.C-4 sqlite: revised preset reapply created no duplicate defaults, runKey replay/conflict idempotent, explicit replace/skip recorded in application report, audit/outbox redacted with counts and sequenced streams
+PASS M46.C sqlite: revised preset materialization, conflict records, preserved working business state and idempotent replay persisted after restart with schema level 89
+PASS M46.C-upgrade postgres: database seeded at previous level with original 0027 checksum applied 0088_preset_cafe_paths without checksum mismatch, updating cafe v1 defaults.paths consistently and journal sequentially
+PASS M46.C-1 postgres: auth/validation preserved; catalog lists unchanged cafe v1/v2, six v1 configurations and revised dental v2/cafe v3 with consistent advertised paths and previewable definitions
+PASS M46.C-2 postgres: working dental business created with edited service, CRM contact note, confirmed M17 appointment plus 520 SQL fixture appointments (521 total), CMS entry, edited dental-home revision and edited dental-hero template version
+PASS M46.C-3 postgres: dental v2 applied missing defaults, updated still-unmodified template/page/collection preserving entry and field ids, preserved edited page/template and all 521 appointments (above 500-row API cap), contacts/services/business/CMS content with conflicts recorded
+PASS M46.C-4 postgres: revised preset reapply created no duplicate defaults, runKey replay/conflict idempotent, explicit replace/skip recorded in application report, audit/outbox redacted with counts and sequenced streams
+PASS M46.C postgres: revised preset materialization, conflict records, preserved working business state and idempotent replay persisted after restart with schema level 89
+M46.C checks passed

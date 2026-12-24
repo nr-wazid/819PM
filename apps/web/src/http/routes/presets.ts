@@ -58,6 +58,7 @@ export function registerPresetRoutes(app: Hono, deps?: Partial<ApiDependencies>)
         presetListResponseSchema.parse({
           presets: [...result.catalog.presets],
           configurations: [...result.catalog.configurations],
+          revisions: [...result.catalog.revisions],
         }),
         200,
       );
@@ -186,6 +187,17 @@ export function registerPresetRoutes(app: Hono, deps?: Partial<ApiDependencies>)
         const preservedPages = outcome.diff.pages.filter(
           (page) => page.status === "preserved",
         ).length;
+        const conflictResolutions = outcome.diff.conflicts.reduce(
+          (counts, conflict) => {
+            counts[conflict.resolution] += 1;
+            return counts;
+          },
+          { keep: 0, replace: 0, skip: 0 },
+        );
+        const editedConflicts = outcome.diff.conflicts.filter(
+          (conflict) => conflict.modified === true,
+        ).length;
+        const preserved = outcome.diff.preserved;
         await tx.audit.append({
           actorKey: `user:${session.user.id}`,
           action: "preset.applied",
@@ -198,10 +210,20 @@ export function registerPresetRoutes(app: Hono, deps?: Partial<ApiDependencies>)
             modulesActivated: outcome.diff.modules.activated.length,
             templatesCreated: outcome.diff.templates.created.length,
             templatesPreserved: outcome.diff.templates.preserved.length,
+            templatesReplaced: outcome.diff.templates.replaced.length,
             collectionsCreated: outcome.diff.collections.created.length,
+            collectionsUpdated: outcome.diff.collections.updated?.length ?? 0,
             pagesCreated: createdPages,
             pagesPreserved: preservedPages,
             conflictCount: outcome.diff.conflicts.length,
+            editedConflictCount: editedConflicts,
+            conflictsKept: conflictResolutions.keep,
+            conflictsReplaced: conflictResolutions.replace,
+            conflictsSkipped: conflictResolutions.skip,
+            appointmentsPreserved: preserved?.appointments.count ?? 0,
+            contactsPreserved: preserved?.contacts.count ?? 0,
+            servicesPreserved: preserved?.services.count ?? 0,
+            cmsEntriesPreserved: preserved?.cmsEntries.count ?? 0,
             bookingHidden: outcome.diff.booking.hidden,
           },
           trace: traceId,

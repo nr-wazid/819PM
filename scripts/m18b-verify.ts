@@ -828,9 +828,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 88, "schema level 88 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 89, "schema level 89 not recorded");
     pass(
-      `M18.B-3 ${dialect}: branch display returned active ticket numbers/states for two locations with no-store/no personal data and rejected missing/duplicate/invalid requests; schema 88 preserved`,
+      `M18.B-3 ${dialect}: branch display returned active ticket numbers/states for two locations with no-store/no personal data and rejected missing/duplicate/invalid requests; schema 89 preserved`,
     );
   } finally {
     await server.stop();

@@ -4525,6 +4525,8 @@ export const presetConflictSchema = z
     key: z.string().min(1).max(160),
     kind: z.enum(["page", "template", "collection"]),
     label: z.string().min(1).max(160),
+    modified: z.boolean().optional(),
+    stale: z.boolean().optional(),
   })
   .strict();
 
@@ -4546,6 +4548,7 @@ export const presetListResponseSchema = z
   .object({
     presets: z.array(presetSummarySchema),
     configurations: z.array(presetConfigurationSummarySchema),
+    revisions: z.array(presetConfigurationSummarySchema),
   })
   .strict();
 export type PresetListResponse = z.infer<typeof presetListResponseSchema>;
@@ -4581,6 +4584,25 @@ export const presetApplyPageResultSchema = z
   })
   .strict();
 
+export const presetPreservedContentSchema = z
+  .object({
+    appointments: z
+      .object({ count: z.number().int().nonnegative(), unchanged: z.literal(true) })
+      .strict(),
+    contacts: z
+      .object({ count: z.number().int().nonnegative(), unchanged: z.literal(true) })
+      .strict(),
+    services: z
+      .object({ count: z.number().int().nonnegative(), unchanged: z.literal(true) })
+      .strict(),
+    cmsEntries: z
+      .object({ count: z.number().int().nonnegative(), unchanged: z.literal(true) })
+      .strict(),
+    business: z.object({ present: z.boolean(), unchanged: z.literal(true) }).strict(),
+  })
+  .strict();
+export type PresetPreservedContent = z.infer<typeof presetPreservedContentSchema>;
+
 export const presetApplyDiffSchema = z
   .object({
     presetKey: presetKeySchema,
@@ -4595,6 +4617,7 @@ export const presetApplyDiffSchema = z
       .object({
         created: z.array(z.string().min(1)),
         preserved: z.array(z.string().min(1)),
+        updated: z.array(z.string().min(1)).optional(),
       })
       .strict(),
     templates: z
@@ -4612,6 +4635,9 @@ export const presetApplyDiffSchema = z
           key: z.string().min(1).max(160),
           kind: z.enum(["page", "template", "collection"]),
           resolution: presetConflictResolutionSchema,
+          modified: z.boolean().optional(),
+          stale: z.boolean().optional(),
+          outcome: z.enum(["preserved", "updated", "skipped"]).optional(),
         })
         .strict(),
     ),
@@ -4628,6 +4654,7 @@ export const presetApplyDiffSchema = z
         logoVersionId: z.string().min(1).nullable(),
       })
       .strict(),
+    preserved: presetPreservedContentSchema.optional(),
   })
   .strict();
 export type PresetApplyDiff = z.infer<typeof presetApplyDiffSchema>;

@@ -119,6 +119,19 @@ export function createPresetOperations(_dialect: DatabaseDialect, session: Prese
       `);
       return rows[0] ? mapApplication(rows[0]) : null;
     },
+    async listApplications(presetKey?: string): Promise<readonly PresetApplicationRecord[]> {
+      const rows = presetKey
+        ? await session.all<Record<string, unknown>>(sql`
+            SELECT ${APPLICATION_COLUMNS} FROM preset_application
+            WHERE preset_key = ${presetKey}
+            ORDER BY created_at ASC, run_key ASC
+          `)
+        : await session.all<Record<string, unknown>>(sql`
+            SELECT ${APPLICATION_COLUMNS} FROM preset_application
+            ORDER BY created_at ASC, run_key ASC
+          `);
+      return rows.map(mapApplication);
+    },
     async recordApplication(input: {
       runKey: string;
       presetKey: string;

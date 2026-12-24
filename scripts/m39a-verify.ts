@@ -812,9 +812,9 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
     const schemaRow = await db.inspector.query<{ schema_level: number | string }>(
       "SELECT schema_level FROM installation LIMIT 1",
     );
-    check(Number(schemaRow[0]?.schema_level) === 88, "schema level 88 not recorded");
+    check(Number(schemaRow[0]?.schema_level) === 89, "schema level 89 not recorded");
     pass(
-      `M39.A-4 ${dialect}: reopen incremented generation, reminder delivered once with no title leak, merged-target history preserved and schema level 88 recorded`,
+      `M39.A-4 ${dialect}: reopen incremented generation, reminder delivered once with no title leak, merged-target history preserved and schema level 89 recorded`,
     );
   } finally {
     await server.stop();

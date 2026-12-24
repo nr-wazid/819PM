@@ -30,7 +30,7 @@ const STORAGE_ENV = {
   S3_SECRET_KEY: process.env.S3_SECRET_KEY ?? "rustfsadmin",
   S3_BUCKET: process.env.S3_BUCKET ?? "service-platform",
 };
-const SCHEMA_LEVEL = 88;
+const SCHEMA_LEVEL = 89;
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

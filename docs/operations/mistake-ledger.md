@@ -417,3 +417,36 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 - [M0] `M46B.md:22` says 32 selected commands / 27 modified verifiers; fresh verify result has 32 selected verifiers / 39 total commands and 28 modified existing verifiers (all schema-literal-only).
 - Residual declared: browser/Playwright/accessibility proof; M46.C; curated functional path registry; no pre-existing schema-87 upgrade run; concurrent same-runKey race not stress-tested.
 - Status: OPEN (non-blocking follow-ups).
+
+## M46.C entries
+
+### G2-30 · M46.C edited applied migration 0027_presets, breaking upgrades
+- Category: regression / execution / migration safety
+- Severity: M3 (blocking, verifier FAIL)
+- Root cause: `packages/database/src/migrations/sqlite/0027_presets.sql:32` and `packages/database/src/migrations/postgres/0027_presets.sql:32` were modified in place to align café v1 `defaults.paths`; existing DBs at schema levels 28–88 retain old checksum in `schema_journal`, so `planMigrations` (`packages/database/src/migrations.ts:93-96`) refuses to continue.
+- Evidence: independent both-dialect reproduction restoring HEAD checksum in migrated DB → "Checksum mismatch for applied migration 0027_presets ... refusing to continue". Fresh-DB verifiers cannot detect; existing DBs never receive updated seed anyway.
+- Scope: migrations 0027 (both dialects), café seed alignment for existing DBs.
+- Correction: pending builder fix — restore 0027 files byte-identical to committed history; add a NEW migration to update café v1 `defaults.paths` for existing/fresh DBs; add upgrade tests from prior schema on SQLite and PostgreSQL; update schema level/literals/parity.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: never edit an applied migration; seed/backfill fixes always use new migration with upgrade test from prior schema.
+- Status: OPEN.
+
+### G2-31 · M46.C evidence falsely claims no migration/schema change
+- Category: verification / factual / omission
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `specs/testing/evidence/M46C.md:9,19,23` states "no migration"/"No schema migration" while both `0027_presets` migrations were edited, and Gaps omits upgrade break.
+- Scope: M46.C evidence packet.
+- Correction: pending builder fix — accurate migration list (new migration + schema level), upgrade test proof, honest gaps; every claim to artifact.
+- Verification: pending fresh evidence check.
+- Prevention: evidence scope must be generated from `git diff --name-only` and verified against actual changed paths.
+- Status: OPEN.
+
+### G2-32 · M46.C appointment preservation snapshot capped at 500
+- Category: requirement / execution / completeness
+- Severity: M2 (blocking, verifier FAIL)
+- Root cause: `apps/web/src/presets.ts:488` snapshots/counts appointments via `listBookings({ limit: 500 })` and `packages/database/src/booking-ops.ts:531` clamps limit to 500; businesses with >500 appointments get understated `preserved.appointments.count` and preservation invariant ignores appointments beyond first 500.
+- Scope: preset apply snapshot/preservation invariant for appointments.
+- Correction: pending builder fix — capture all appointments (dedicated complete snapshot/count op or pagination), verify preservation across all rows; add test >500 appointments (e.g. 501+) on both dialects.
+- Verification: pending fresh gate + verifier PASS.
+- Prevention: preservation invariants must cover complete datasets, never clamped page queries; test boundary above caps.
+- Status: OPEN.

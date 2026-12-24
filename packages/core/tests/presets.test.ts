@@ -1,6 +1,10 @@
 import {
   PRESET_CONFIGURATIONS,
   PRESET_FUNCTIONAL_PATHS,
+  PRESET_REVISIONS,
+  samePresetCollectionFields,
+  samePresetPageDefinition,
+  samePresetTemplateDefinition,
   scanTemplateForbiddenData,
   selectAdvertisedPresetPaths,
   validateTemplateSectionNode,
@@ -75,6 +79,78 @@ describe("preset configurations", () => {
     }
     const cafe = PRESET_CONFIGURATIONS.find((entry) => entry.key === "cafe");
     expect(cafe?.defaults.paths).toContain("catalog.menu");
+  });
+
+  it("defines revised built-in presets with valid templates and additive page/collection changes", () => {
+    expect(PRESET_REVISIONS.map((entry) => `${entry.key}:${entry.number}`)).toEqual([
+      "dental:2",
+      "cafe:3",
+    ]);
+    for (const revision of PRESET_REVISIONS) {
+      const base = PRESET_CONFIGURATIONS.find((entry) => entry.key === revision.key);
+      expect(base).toBeDefined();
+      expect(revision.number).toBeGreaterThan(base?.number ?? 0);
+      for (const template of revision.templates) {
+        const validated = validateTemplateSectionNode(template.content.node);
+        expect(validated.ok).toBe(true);
+        expect(scanTemplateForbiddenData(template, "template")).toBeNull();
+      }
+      const registryKeys = new Set(PRESET_FUNCTIONAL_PATHS.map((entry) => entry.key));
+      for (const pathKey of revision.defaults.paths) {
+        expect(registryKeys.has(pathKey)).toBe(true);
+      }
+    }
+    const dentalRevision = PRESET_REVISIONS.find((entry) => entry.key === "dental");
+    expect(dentalRevision?.pages.some((page) => page.pageKey === "dental-aftercare")).toBe(true);
+    expect(dentalRevision?.templates.some((entry) => entry.key === "dental-aftercare")).toBe(true);
+    const cafeRevision = PRESET_REVISIONS.find((entry) => entry.key === "cafe");
+    expect(cafeRevision?.modules.required).toContain("catalog");
+    expect(cafeRevision?.defaults.booking).toEqual({ enabled: false, hidden: true });
+  });
+
+  it("compares preset template, collection and page definitions ignoring field identifiers", () => {
+    const dental = PRESET_CONFIGURATIONS.find((entry) => entry.key === "dental");
+    const revised = PRESET_REVISIONS.find((entry) => entry.key === "dental");
+    expect(dental).toBeDefined();
+    expect(revised).toBeDefined();
+    if (!dental || !revised) return;
+    const baseTemplate = dental.templates[0];
+    const revisedTemplate = revised.templates[0];
+    expect(baseTemplate && revisedTemplate).toBeTruthy();
+    if (!baseTemplate || !revisedTemplate) return;
+    expect(
+      samePresetTemplateDefinition(baseTemplate, {
+        content: baseTemplate.content,
+        requires: baseTemplate.requires,
+        rights: baseTemplate.rights,
+      }),
+    ).toBe(true);
+    expect(samePresetTemplateDefinition(baseTemplate, revisedTemplate)).toBe(false);
+    const baseCollection = dental.defaults.collections?.[0];
+    const revisedCollection = revised.defaults.collections?.[0];
+    expect(baseCollection && revisedCollection).toBeTruthy();
+    if (!baseCollection || !revisedCollection) return;
+    const storedFields = baseCollection.fields.map((field, index) => ({
+      ...field,
+      id: `field-${index}`,
+      label: typeof field.label === "string" ? field.label : String(field.key),
+      required: field.required === true,
+      unique: field.unique === true,
+    }));
+    expect(samePresetCollectionFields(baseCollection.fields, storedFields)).toBe(true);
+    expect(samePresetCollectionFields(revisedCollection.fields, storedFields)).toBe(false);
+    expect(
+      samePresetPageDefinition(
+        dental.pages[0] ?? { title: "", templateKeys: [] },
+        revised.pages[0] ?? { title: "", templateKeys: [] },
+      ),
+    ).toBe(true);
+    expect(
+      samePresetPageDefinition(dental.pages[0] ?? { title: "", templateKeys: [] }, {
+        title: "Changed",
+        templateKeys: ["dental-hero"],
+      }),
+    ).toBe(false);
   });
 
   it("filters advertised paths by installed modules and drops unknown keys", () => {

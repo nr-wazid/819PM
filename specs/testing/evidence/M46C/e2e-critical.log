@@ -1,0 +1,7 @@
+PASS E2E J1 sqlite: competing claims left one owner, worker rerun produced one reminder, and server restart preserved sign-in, audit and notice state
+PASS E2E J3 sqlite: two visitors raced one slot, confirmation stayed single, customer and reception read the same instant, failed move preserved both bookings, valid move freed the old slot and portal cancellation freed the new slot
+PASS E2E J5-doc sqlite: portal upload stayed private and quarantined until worker scan, staff accepted it, customer download matched exact bytes, another customer got 404 and revoked grant blocked the next read; DB/schema 89 verified
+PASS E2E J1 postgres: competing claims left one owner, worker rerun produced one reminder, and server restart preserved sign-in, audit and notice state
+PASS E2E J3 postgres: two visitors raced one slot, confirmation stayed single, customer and reception read the same instant, failed move preserved both bookings, valid move freed the old slot and portal cancellation freed the new slot
+PASS E2E J5-doc postgres: portal upload stayed private and quarantined until worker scan, staff accepted it, customer download matched exact bytes, another customer got 404 and revoked grant blocked the next read; DB/schema 89 verified
+E2E critical journeys passed

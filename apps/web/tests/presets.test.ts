@@ -1,8 +1,11 @@
 import { presetConfigurationSummarySchema, presetSchema } from "@sbp/contracts";
 import {
   getBuiltInPresetConfiguration,
+  getBuiltInPresetRevision,
   hasBuiltInPresetConfigurationKey,
+  hasBuiltInPresetRevisionKey,
   PRESET_CONFIGURATIONS,
+  PRESET_REVISIONS,
   selectAdvertisedPresetPaths,
 } from "@sbp/core";
 import { describe, expect, it } from "vitest";
@@ -18,6 +21,14 @@ describe("preset configuration contracts", () => {
       expect(hasBuiltInPresetConfigurationKey(configuration.key)).toBe(true);
     }
     expect(hasBuiltInPresetConfigurationKey("missing")).toBe(false);
+    for (const revision of PRESET_REVISIONS) {
+      expect(presetSchema.parse(revision).number).toBe(revision.number);
+      expect(getBuiltInPresetRevision(revision.key, revision.number)?.key).toBe(revision.key);
+      expect(getBuiltInPresetConfiguration(revision.key, revision.number)).toBeNull();
+      expect(hasBuiltInPresetRevisionKey(revision.key)).toBe(true);
+    }
+    expect(getBuiltInPresetRevision("dental", 3)).toBeNull();
+    expect(hasBuiltInPresetRevisionKey("missing")).toBe(false);
   });
 
   it("builds summary payloads with filtered advertised paths and missing modules", () => {

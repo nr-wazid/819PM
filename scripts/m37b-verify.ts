@@ -863,7 +863,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
         Number(dbState[0]?.adjustments) === 2 &&
         Number(dbState[0]?.reminders) === 2 &&
         Number(dbState[0]?.issued_events) === 3 &&
-        Number(dbState[0]?.schema_level) === 88 &&
+        Number(dbState[0]?.schema_level) === 89 &&
         actionCounts.get("invoice.refund_recorded") === 1 &&
         actionCounts.get("invoice.credit_note_issued") === 1 &&
         actionCounts.get("invoice.adjusted") === 2 &&
@@ -879,7 +879,7 @@ async function runScenario(dialect: "sqlite" | "postgres"): Promise<void> {
       })}`,
     );
     pass(
-      `M37.B-4 ${dialect}: 3 invoices, 1 application/receipt, 1 refund-backed credit note, 1 billing refund, 2 adjustments and 2 reminders persisted at schema 88 with audit redaction and portal correction history`,
+      `M37.B-4 ${dialect}: 3 invoices, 1 application/receipt, 1 refund-backed credit note, 1 billing refund, 2 adjustments and 2 reminders persisted at schema 89 with audit redaction and portal correction history`,
     );
   } finally {
     await server.stop();

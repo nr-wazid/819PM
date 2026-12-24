@@ -538,6 +538,13 @@ export function createBookingOperations(dialect: DatabaseDialect, session: Booki
       `);
       return rows.map(mapBooking);
     },
+    async listAllBookings(): Promise<readonly BookingRecord[]> {
+      const rows = await session.all<Record<string, unknown>>(sql`
+        SELECT ${BOOKING_COLUMNS} FROM booking
+        ORDER BY start_at ASC, id ASC
+      `);
+      return rows.map(mapBooking);
+    },
 
     async updateBooking(input: {
       id: string;

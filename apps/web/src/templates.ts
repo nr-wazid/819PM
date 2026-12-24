@@ -338,6 +338,7 @@ export async function applyTemplateInstantiation(
     readonly runId: string;
     readonly userId: string;
     readonly at: number;
+    readonly resetTree?: boolean;
   },
 ): Promise<TemplateApplyOutcome> {
   const content = contentFromVersion(input.version);
@@ -355,7 +356,10 @@ export async function applyTemplateInstantiation(
   }
   const design = await tx.studio.getDesign(input.target);
   if (!design) return { status: "target_missing" };
-  const head = design.headRevisionId ? await tx.studio.getRevision(design.headRevisionId) : null;
+  const head =
+    input.resetTree === true || !design.headRevisionId
+      ? null
+      : await tx.studio.getRevision(design.headRevisionId);
   const baseTree = head
     ? (JSON.parse(JSON.stringify(head.tree)) as Record<string, unknown>)
     : {
