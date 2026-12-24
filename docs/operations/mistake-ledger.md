@@ -99,4 +99,28 @@ Severities: M0 cosmetic, M1 minor, M2 functional, M3 significant, M4 critical.
 
 ## New entries (Generation 2)
 
-<!-- Append entries here: ID · title, category, severity, root cause, scope, correction, verification, prevention, status. -->
+### G2-01 · M53.C admin media `contentAvailable` ignores quarantined variant blobs
+- Category: omission / security (defense in depth)
+- Severity: M1 (non-blocking, verifier PASS)
+- Root cause: `apps/web/src/http/app.ts` and `apps/web/app/admin/media/page.tsx` compute `contentAvailable` from the version blob only; a tampered state with a clean version blob and quarantined variant blob still reports available and renders variant `<img>` tags (variant content endpoint returns 409, so no bytes/preview leak).
+- Scope: M04 admin media asset detail/variant previews.
+- Correction: pending follow-up increment/hardening; derive `contentAvailable`/variant availability from all required blob states via the shared delivery check.
+- Verification: verifier M53.C review (`0421034`) confirmed no bytes/preview served; unit/verifier run pending for fix.
+- Prevention: UI availability flags must derive from the same delivery predicate as byte-serving routes, covering every referenced blob.
+- Status: OPEN (non-blocking note).
+
+### G2-02 · Staging new files after verifier gate changed workspace fingerprint
+- Category: efficiency / process (harness interaction)
+- Severity: M1
+- Root cause: `workspaceFingerprint()` incorporates git status letters; new files change from `??` to `A` on `git add`, invalidating a verifier gate run on the unstaged tree and causing precommit evidence rejection.
+- Scope: steward commit flow for increments with new files.
+- Correction: after staging (`git add -A`), re-run the verifier gate (`increment.ts --role verifier`) via the verifier before commit, then restage regenerated evidence outputs (evidence directory excluded from fingerprint) and confirm `evidence.ts` exits 0.
+- Verification: M53.C fresh verifier gate on staged workspace `5234d93c7940…` passed; precommit OK; commit `0421034` (111/189 verified).
+- Prevention: record staging status before verifier gate or refresh the verifier gate after staging; never bypass precommit.
+- Status: mitigated (process noted).
+
+### M53.C non-blocking verifier notes (M0)
+- `scripts/m53c-verify.ts` PASS labels attribute schema-level M04 `text/html` rejection to the shared upload policy though the request schema stops it first; M38 `text/plain` is item-disallowed, not policy-disallowed (policy permits it). Behavior and evidence counts accurate. Correct labels in a future touch of the verifier.
+- Asset batch create/retry rely on schema constraints and route size pre-check rather than calling `evaluateUploadPolicy` directly; content PUT/worker/finalize enforce policy. Noted for central-rule consistency.
+- Precommit warns `Existing verifier modified` when a newly added verifier is staged as `A`; benign false positive.
+
